@@ -566,9 +566,15 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     private DateTimeOffset? _lastResult;
     private int? _lastSearching, _lastInMatch;
 
-    public ClientRuntime(LoadedConfig lc, bool headless = false)
+    /// <summary>[2026-11-25 server package] This card server runs inside the EXVS2 Server package (a VPS or a host PC), not
+    /// on a cab PC: no LM, no self-update, no browser, no cab-port healing, and the game / web port is never narrowed to
+    /// 127.0.0.1 (remote players' cabs use it). Every player feature (cards, owner sign-in, boards, friends, result
+    /// claims, presence) is the same code as the Client's.</summary>
+    public bool ServerProfile { get; }
+
+    public ClientRuntime(LoadedConfig lc, bool headless = false, bool serverProfile = false)
     {
-        Config = lc; Headless = headless;
+        Config = lc; Headless = headless || serverProfile; ServerProfile = serverProfile;
         Directory.CreateDirectory(lc.DataDir);
         Settings = ClientSettings.Load(lc.DataDir);
         InstallId = ClientInstallId.LoadOrCreate(lc.DataDir);
@@ -576,6 +582,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         _nextUpdateCheck = Settings.Update.CheckOnStart ? DateTimeOffset.Now.AddSeconds(20) : DateTimeOffset.Now.AddHours(Math.Clamp(Settings.Update.CheckHours, 1, 48));
         // Any prior restart-needed changes are loaded by this fresh process now.
         Settings.RestartNeeded = false;
+        if (serverProfile) { Settings.SetupComplete = true; Settings.StartLmOnStart = false; }
         Lm = new LmModule(lc.DataDir, Log);
         AutoNetwork = new ClientAutoNetwork(this);
         PortMap = new ClientPortMap(this);
@@ -692,7 +699,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         Log.Info("client", "EXVS2 Client started. Web UI: " + WebUrl);
         if (Config.TimeZoneWarning is { } tz) Log.Warn("config", tz);
         Settings.Save(Config.DataDir);
-        if (Updater is null && CanSelfUpdate(out var appDir)) UseUpdater(new Exvs2.CardServer.Local.Update.Updater(appDir, Config.DataDir, this, Log));
+        if (!ServerProfile && Updater is null && CanSelfUpdate(out var appDir)) UseUpdater(new Exvs2.CardServer.Local.Update.Updater(appDir, Config.DataDir, this, Log));
         // [2026-12-04] after an update, tell the waiting old process this version started (a few seconds in, so an early crash still counts)
         if (Exvs2.CardServer.Local.Update.UpdateRecovery.ReadStartCheck(Config.DataDir) is not null)
             _ = Task.Run(async () =>
@@ -713,7 +720,9 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             Log.Warn("gamefolders", "Couldn't set display to 1080p windowed: " + ex.Message);
         }
         // [2026-11-24] Start LM when the Client starts is on by default. Off leaves the LM stopped until Start LM is used.
-        if (Settings.StartLmOnStart)
+        if (ServerProfile)
+            Log.Info("lm", "Card server inside the EXVS2 Server package: no LM here (the Server's LM / relay hub module is separate).");
+        else if (Settings.StartLmOnStart)
             _ = Task.Run(async () => { try { await Lm.ApplyAsync(Settings.Lm, _cts.Token); } catch (OperationCanceledException) { } });
         else
             Log.Info("lm", "LM not started automatically (Start LM when the Client starts is off). Use Start LM on the Home page.");
@@ -773,11 +782,13 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     {
         // [2026-11-22] heal closed cabs before the listen ports are read: a stale this-PC Server= port (from an older
         // Client build) gets its listen.extraGame entry back, so it opens with this start and needs no second restart
+        if (!ServerProfile)
         try { Parity.Match.MigrateClosed(beforeBind: true); }
         catch (Exception ex) when (ex is not OperationCanceledException) { Log.Warn("cabs", "Couldn't check the cabs' matchmaking ports: " + ex.Message); }
         // [2026-11-24 security audit M8] this PC only while every cab is local and LAN access is off
         bool loopbackOnly;
-        try { loopbackOnly = ListenScope.LoopbackOnly(Settings.LanWebAccess, Games.List().Select(g => Games.State(g.Id).Server)); }
+        if (ServerProfile) loopbackOnly = false;
+        else try { loopbackOnly = ListenScope.LoopbackOnly(Settings.LanWebAccess, Games.List().Select(g => Games.State(g.Id).Server)); }
         catch (Exception ex) when (ex is not OperationCanceledException) { loopbackOnly = false; Log.Warn("web", "Couldn't read the cabs' Server= addresses, so the game port stays open to the LAN: " + ex.Message); }
         WebLoopbackOnly = loopbackOnly;
         Log.Info("web", loopbackOnly

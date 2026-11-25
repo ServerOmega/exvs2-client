@@ -39,6 +39,8 @@ public sealed class LeaderboardSnapshotSubmitter : IAsyncDisposable
 
     public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
     public Action<string>? Log { get; set; }
+    /// <summary>[2026-11-25 server package] Board keys cards kept from the card server they came from (CardStore.BoardKeys).</summary>
+    public Func<IReadOnlyDictionary<long, string>?>? KeptKeys { get; set; }
     public long Sent { get; private set; }
     public long Failed { get; private set; }
     public int LastAccepted { get; private set; }
@@ -129,7 +131,9 @@ public sealed class LeaderboardSnapshotSubmitter : IAsyncDisposable
         await _sending.WaitAsync(ct);
         try
         {
-            var entries = Build(mm.SubmitMinMatches, _cards(), GradeTable(), FavSuits());
+            IReadOnlyDictionary<long, string>? kept = null;
+            try { kept = KeptKeys?.Invoke(); } catch (Exception) { kept = null; }
+            var entries = Build(mm.SubmitMinMatches, _cards(), GradeTable(), FavSuits(), kept);
             var payload = new
             {
                 serverId = 0,
@@ -207,7 +211,8 @@ public sealed class LeaderboardSnapshotSubmitter : IAsyncDisposable
 
     public static List<object> Build(int minMatches, IReadOnlyList<CardRecord> cards,
         IReadOnlyList<Exvs2.CardServer.Protocol.Game.Response.Types.LoadClassMatch.Types.ClassGradeThreshold>? grades = null,
-        IReadOnlyDictionary<long, uint>? favoriteSuits = null)
+        IReadOnlyDictionary<long, uint>? favoriteSuits = null,
+        IReadOnlyDictionary<long, string>? keptKeys = null)
     {
         minMatches = Math.Max(1, minMatches);
         var list = new List<object>();
@@ -219,8 +224,11 @@ public sealed class LeaderboardSnapshotSubmitter : IAsyncDisposable
             var teamM = p.ClassTeamWin + p.ClassTeamLose;
             var mixM = p.FreeWin + p.FreeLose;
             if (soloM < minMatches && teamM < minMatches && mixM < minMatches) continue;
-            if (c.Key is not { Length: 32 }) continue;
-            var key = CardKeys.FromKey(c.Key).LeaderboardKey;
+            // [2026-11-25 server package] a card moved here from another card server keeps that server's board key
+            string key;
+            if (keptKeys is not null && keptKeys.TryGetValue(c.CardId, out var kept)) key = kept;
+            else if (c.Key is { Length: 32 }) key = CardKeys.FromKey(c.Key).LeaderboardKey;
+            else continue;
             var hidden = !c.User.OpenPlayerLevel;
             var fav = !hidden && favoriteSuits is not null && favoriteSuits.TryGetValue(c.CardId, out var fs) ? fs : 0u;
             list.Add(new

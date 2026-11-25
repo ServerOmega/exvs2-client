@@ -44,8 +44,14 @@ public static class LegacyImportCli
             var db = new Database(Path.Combine(lc.DataDir, Database.FileName));
             db.Migrate();
             var store = new CardStore(db);
+            // [2026-11-25 server package] --leaderboard-salt FILE (default: leaderboard_salt.txt next to the database copy)
+            var (salt, hidden) = Opt("--leaderboard-salt") is { } saltPath
+                ? (LegacyImport.ReadSalt(saltPath) ?? throw new LegacyImportException("--leaderboard-salt: not a readable leaderboard_salt.txt"),
+                   LegacyImport.ReadHidden(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(saltPath)) ?? ".", "leaderboard_hidden.json")))
+                : LegacyImport.BoardFilesNear(positional[0]);
             var rep = LegacyImport.Run(store, new LegacyImportOptions
             {
+                LeaderboardSalt = salt, HiddenOnBoards = hidden,
                 SourcePath = positional[0], ServerId = serverId, OldConfigPath = Opt("--old-config"),
                 Apply = args.Contains("--apply"), Label = Opt("--label") ?? "legacy",
             });
@@ -72,6 +78,7 @@ public static class LegacyImportCli
                     $"{r.HistoryRowsWritten} ledger rows {(r.DryRun ? "would be written" : "written")}, {r.HistoryRowsAlreadyPresent} already present");
         o.WriteLine($"  stats parity         : wins {r.SourceTotalWin} -> {r.ImportedTotalWin}, losses {r.SourceTotalLose} -> {r.ImportedTotalLose}: {(r.ParityOk ? "OK" : "MISMATCH")}");
         o.WriteLine($"  source file unchanged: {(r.SourceUnchanged ? "yes" : "NO")}");
+        o.WriteLine($"  board rows kept      : {r.BoardKeysKept} card(s) keep the old server's leaderboard key{(r.BoardKeysKept == 0 ? " (no leaderboard_salt.txt: imported cards start new board rows)" : "")}");
         o.WriteLine("  rows per table (imported cards):");
         foreach (var (t, n) in r.RowsPerTable.Where(kv => kv.Value > 0)) o.WriteLine($"    {t,-48} {n}");
         if (r.PreservedOnly.Count > 0)

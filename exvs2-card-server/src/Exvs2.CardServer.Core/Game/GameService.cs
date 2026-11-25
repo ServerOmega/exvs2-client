@@ -686,7 +686,7 @@ public sealed class GameService
         if (s.Result is { RoomId: > 0 } r)
             Claim(s.PilotId, r.RoomId, r.WinFlag ? ResultClaim.Win : ResultClaim.Loss,
                 ResultClaim.Hash(r.RoomId, r.PlayedAt, r.MstMobileSuitId, r.WinFlag, (int)r.OnlineMatchingMode), ResultClaim.HumansSeen(r),
-                ResultClaim.LbKeyOf(card.Key), ResultClaim.BoardOf(s), ResultClaim.HumanPartner(r));   // [fed-release] which leaderboard row
+                _cards.LeaderboardKeyOf(card), ResultClaim.BoardOf(s), ResultClaim.HumanPartner(r));   // [fed-release] which leaderboard row
     }
 
     private void SaveVsc(Request req, Response resp)

@@ -175,8 +175,12 @@ public sealed partial class OldDbImport
                 if (r.ServerId is null && cfg is null)
                     throw new LegacyImportException("The old server's Configurations\\server.json wasn't found next to the database, so its ServerId is unknown. " +
                         LegacyImport.WebServerIdHint + " Or give the path of its server.json there.");
+                // [2026-11-25 server package] the old server's board salt next to its database keeps each card's board row
+                var (salt, hidden) = LegacyImport.BoardFilesNear(loc.DbPath);
+                if (salt is not null) _log("info", "import: the old server's leaderboard key file was found; imported cards keep their board rows");
                 var rep = LegacyImport.Run(_store, new LegacyImportOptions
                 {
+                    LeaderboardSalt = salt, HiddenOnBoards = hidden,
                     SourcePath = copy.Path, ServerId = r.ServerId, OldConfigPath = r.ServerId is null ? cfg : null, Apply = apply, Label = "legacy",
                     Conflict = r.Overwrite ? ImportConflict.Overwrite : ImportConflict.Skip, OverwriteAnyCard = setupMode,
                     WebUi = true,

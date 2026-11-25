@@ -53,6 +53,13 @@ public sealed class LegacyImportOptions
     /// <summary>Called once per fresh card AFTER the import committed (label, access code, chip id), so the Client can keep
     /// the new card's secrets in its sealed saved-card list. Never called for a preview or a rolled-back import.</summary>
     public Action<string, string, string>? SaveFreshCard { get; init; }
+    /// <summary>[2026-11-25 server package] The previous server's leaderboard salt (its leaderboard_salt.txt, base64).
+    /// Set: every imported card keeps the board key that server gave it (<see cref="LegacyImport.OldBoardKey"/>), so the
+    /// matchmakers' boards keep one row per card. Null: imported cards get this server's own keys (a new row).</summary>
+    public byte[]? LeaderboardSalt { get; init; }
+    /// <summary>[2026-11-25 server package] Old local card ids whose owner hid their name on the boards
+    /// (leaderboard_hidden.json "Hidden"). Those cards are imported with the name hidden here too.</summary>
+    public IReadOnlySet<int>? HiddenOnBoards { get; init; }
 }
 
 public enum ImportConflict { Skip, Overwrite }
@@ -203,6 +210,8 @@ public static class LegacyImport
         public long SourceTotalLose { get; set; }
         public long ImportedTotalWin { get; set; }
         public long ImportedTotalLose { get; set; }
+        /// <summary>[2026-11-25 server package] Imported cards that keep the previous server's board key.</summary>
+        public int BoardKeysKept { get; set; }
         public bool ParityOk { get; set; }
         public bool SourceUnchanged { get; set; }
         /// <summary>Per table: rows read for the cards being imported.</summary>
@@ -227,6 +236,54 @@ public static class LegacyImport
         sb.Append((char)('1' + RandomNumberGenerator.GetInt32(9)));
         for (var d = 1; d < 20; d++) sb.Append((char)('0' + RandomNumberGenerator.GetInt32(10)));
         return (sb.ToString(), Convert.ToHexString(RandomNumberGenerator.GetBytes(16)));
+    }
+
+    /// <summary>[2026-11-25 server package] The board key the previous card server used for a card: HMAC-SHA256 with its
+    /// leaderboard salt over "exvs2-leaderboard-card:" + the local card id, first 16 bytes as lowercase hex (the formula
+    /// in exvs2-lobbies docs/FEDERATION.md, "Opaque leaderboard card key").</summary>
+    public static string OldBoardKey(byte[] salt, long localCardId)
+    {
+        using var h = new HMACSHA256(salt);
+        var mac = h.ComputeHash(Encoding.UTF8.GetBytes("exvs2-leaderboard-card:" + localCardId.ToString(CultureInfo.InvariantCulture)));
+        return Convert.ToHexString(mac, 0, 16).ToLowerInvariant();
+    }
+
+    /// <summary>[2026-11-25 server package] The previous server's board files next to its database (or its data folder):
+    /// leaderboard_salt.txt and leaderboard_hidden.json. Nulls when absent.</summary>
+    public static (byte[]? Salt, IReadOnlySet<int>? Hidden) BoardFilesNear(string dbPath)
+    {
+        var dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(dbPath)) ?? ".";
+        foreach (var d in new[] { dir, System.IO.Path.GetDirectoryName(dir) ?? dir })
+        {
+            var salt = ReadSalt(System.IO.Path.Combine(d, "leaderboard_salt.txt"));
+            if (salt is not null) return (salt, ReadHidden(System.IO.Path.Combine(d, "leaderboard_hidden.json")));
+        }
+        return (null, null);
+    }
+
+    /// <summary>leaderboard_hidden.json → the "Hidden" local card ids. Null when missing or unreadable.</summary>
+    public static IReadOnlySet<int>? ReadHidden(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var n = JsonNode.Parse(File.ReadAllText(path));
+            var arr = n?["Hidden"] as JsonArray ?? n?["hidden"] as JsonArray;
+            return arr is null ? new HashSet<int>() : arr.Select(x => x?.GetValue<int>() ?? 0).Where(x => x > 0).ToHashSet();
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException or FormatException) { return null; }
+    }
+
+    /// <summary>Reads a leaderboard_salt.txt (base64, at least 16 bytes). Null when missing or unreadable.</summary>
+    public static byte[]? ReadSalt(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var b = Convert.FromBase64String(File.ReadAllText(path).Trim());
+            return b.Length >= 16 ? b : null;
+        }
+        catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException) { return null; }
     }
 
     public static Report Run(CardStore store, LegacyImportOptions o, TimeProvider? time = null)
@@ -359,6 +416,7 @@ public static class LegacyImport
             rep.SourceTotalLose += rec.Profile.TotalLose;
             rep.TagTeams += data.T("exvs2ob_tag_team_data").Count;
 
+            if (o.HiddenOnBoards is { } hid && hid.Contains((int)localId)) rec.User.OpenPlayerLevel = false;   // [server package] kept "hide my name"
             rec.SyncColumns();
             rec.Name = NewCardFactory.Sanitize(rec.Name);
             long id;
@@ -375,6 +433,9 @@ public static class LegacyImport
                 rep.Imported++;
             }
             importedIds.Add(id);
+            if (o.LeaderboardSalt is { } salt && !CardStore.SetBoardKey(c, tx, id, OldBoardKey(salt, localId), "legacy:" + o.Label, now))
+                rep.Problems.Add($"old card #{localId}: it already has a different kept board key here; that one was left");
+            if (o.LeaderboardSalt is not null) rep.BoardKeysKept++;
             if (store.Access.Hash(S(card, "AccessCode")) is { } accessHash) CardStore.SetAccessHash(c, tx, id, accessHash);   // access-code-only sign-in
 
             WriteLegacyRow(c, tx, id, rep.SourceServerId, localId, (long)pilot, now, data);

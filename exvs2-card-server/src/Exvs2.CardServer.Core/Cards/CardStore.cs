@@ -612,6 +612,59 @@ public sealed class CardStore
         card.CardId, card.Name, card.Uid[..6], card.PilotId, inUse ?? ActiveCabinet(card.CardId) is not null, card.LastPlayedAt, card.Origin,
         card.Profile.TotalWin, card.Profile.TotalLose);
 
+    // ---- [2026-11-25 server package] leaderboard keys kept from another card server (Database migration 5) ----
+    private (long Version, Dictionary<long, string> Keys)? _boardKeys;
+
+    /// <summary>True when <paramref name="key"/> is 32 lowercase hex digits (the form every board key has).</summary>
+    public static bool IsBoardKey(string? key) =>
+        key is { Length: 32 } && key.All(ch => ch is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    /// <summary>The board key a card keeps from the card server it came from, or null (then its own CardKeys key is used).</summary>
+    public string? BoardKeyOf(long cardId) => BoardKeys().GetValueOrDefault(cardId);
+
+    /// <summary>Every kept board key (card id → key). Cached until the next card change in this process.</summary>
+    public IReadOnlyDictionary<long, string> BoardKeys()
+    {
+        var v = Version(_db.Path);
+        if (_boardKeys is { } bk && bk.Version == v) return bk.Keys;
+        var map = new Dictionary<long, string>();
+        using var c = _db.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT card_id, board_key FROM card_board_keys";
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) map[r.GetInt64(0)] = r.GetString(1);
+        _boardKeys = (v, map);
+        return map;
+    }
+
+    /// <summary>Keep <paramref name="key"/> as this card's board key (an import from another card server). An existing
+    /// kept key is never replaced by a different one: returns false and leaves it.</summary>
+    public static bool SetBoardKey(SqliteConnection c, SqliteTransaction? tx, long cardId, string key, string source, DateTimeOffset now)
+    {
+        if (!IsBoardKey(key)) throw new ArgumentException("board key must be 32 lowercase hex digits", nameof(key));
+        using (var q = c.CreateCommand())
+        {
+            q.Transaction = tx;
+            q.CommandText = "SELECT board_key FROM card_board_keys WHERE card_id = $c";
+            q.Parameters.AddWithValue("$c", cardId);
+            if (q.ExecuteScalar() is string existing) return existing == key;
+        }
+        using var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "INSERT INTO card_board_keys(card_id, board_key, source, created_at) VALUES($c, $k, $s, $t)";
+        cmd.Parameters.AddWithValue("$c", cardId);
+        cmd.Parameters.AddWithValue("$k", key);
+        cmd.Parameters.AddWithValue("$s", source);
+        cmd.Parameters.AddWithValue("$t", now.ToUnixTimeSeconds());
+        cmd.ExecuteNonQuery();
+        Changed(c);
+        return true;
+    }
+
+    /// <summary>The card's key on the matchmakers' boards: the kept one, else the one derived from its card key.</summary>
+    public string? LeaderboardKeyOf(CardRecord card) =>
+        BoardKeyOf(card.CardId) ?? (card.Key is { Length: 32 } ? CardKeys.FromKey(card.Key).LeaderboardKey : null);
+
     public int CardCount()
     {
         using var c = _db.Open();

@@ -127,6 +127,17 @@ public sealed class Database
             updated_at INTEGER NOT NULL
         );
         """,
+        // 5: [2026-11-25 server package] a card's leaderboard key kept from the card server it came from (the old card
+        // server keyed board rows with its own salted hash of the local card id). With a row here the card keeps that
+        // key on the matchmakers' boards, so moving a card server's cards here never makes a second board row.
+        """
+        CREATE TABLE card_board_keys (
+            card_id    INTEGER PRIMARY KEY REFERENCES cards(card_id) ON DELETE CASCADE,
+            board_key  TEXT NOT NULL,
+            source     TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        """,
     };
 
     public static int LatestVersion => Migrations.Length;
