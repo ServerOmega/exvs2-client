@@ -180,6 +180,7 @@ public sealed class ClientParity : IAsyncDisposable
             Grades = () => Exvs2.CardServer.Core.Game.GameTables.GradeThresholds(_rt.Config.Config.GameData.TablesPath),
             FavoriteSuits = () => new Exvs2.CardServer.Core.Stats.PlayStats(_ctx!.Db).FavoriteSuits(),
             KeptKeys = () => _ctx?.Cards.BoardKeys(),
+            KeptHidden = () => _ctx?.Cards.BoardHidden(),
         };
         Match = new CabMatchBook(rt, this);
         Cabs.Installer ??= rt.Hooks;

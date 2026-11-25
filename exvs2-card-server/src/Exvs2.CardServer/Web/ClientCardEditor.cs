@@ -262,9 +262,11 @@ public static class ClientCardEditor
             Validate(b);
             if (cards.ActiveCabinet(s.CardId) is not null)
                 throw new ApiException(409, "card_in_use", "The card is in a cab right now. Finish the session (or wait for it to time out) and try again.");
+            var levelShownChanged = false;
             cards.Update(s.CardId, c =>
             {
                 if (b.Revision is not { } rev) throw new ApiException(400, "revision", "Reload the page and try again.");
+                levelShownChanged = b.Profile?.OpenPlayerLevel is { } opl0 && opl0 != c.User.OpenPlayerLevel;
                 if (rev != c.Revision) throw new ApiException(409, "stale_revision", "The card changed since you read it. Reload and try again.");
                 var before = Snapshot(c);
                 CheckIds(c, b, labels);
@@ -274,6 +276,8 @@ public static class ClientCardEditor
                 Backup(c.CardId, before);
                 return true;
             });
+            // [2026-11-25 server package] the owner's own "show player level" choice now decides the boards too
+            if (levelShownChanged) cards.ClearBoardHidden(s.CardId);
             cards.Audit("owner", "card.settings", s.CardId, "card settings changed by the owner");
         }
 

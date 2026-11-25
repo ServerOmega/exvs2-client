@@ -614,6 +614,41 @@ public sealed class CardStore
 
     // ---- [2026-11-25 server package] leaderboard keys kept from another card server (Database migration 5) ----
     private (long Version, Dictionary<long, string> Keys)? _boardKeys;
+    private (long Version, Dictionary<long, bool> Hidden)? _boardHidden;
+
+    /// <summary>Board name choices kept from the card server a card came from (card id → hidden). A card not listed
+    /// follows its own "show player level" setting.</summary>
+    public IReadOnlyDictionary<long, bool> BoardHidden()
+    {
+        var v = Version(_db.Path);
+        if (_boardHidden is { } bh && bh.Version == v) return bh.Hidden;
+        var map = new Dictionary<long, bool>();
+        using var c = _db.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT card_id, board_hidden FROM card_board_keys WHERE board_hidden IS NOT NULL";
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) map[r.GetInt64(0)] = r.GetInt64(1) != 0;
+        _boardHidden = (v, map);
+        return map;
+    }
+
+    /// <summary>Set (or with null clear) the kept board name choice of a card that has a kept board key.</summary>
+    public static void SetBoardHidden(SqliteConnection c, SqliteTransaction? tx, long cardId, bool? hidden)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "UPDATE card_board_keys SET board_hidden = $h WHERE card_id = $c";
+        cmd.Parameters.AddWithValue("$c", cardId);
+        cmd.Parameters.AddWithValue("$h", hidden is null ? DBNull.Value : hidden.Value ? 1L : 0L);
+        if (cmd.ExecuteNonQuery() > 0) Changed(c);
+    }
+
+    /// <summary>The owner changed the card's own "show player level" setting: from now on it decides the boards too.</summary>
+    public void ClearBoardHidden(long cardId)
+    {
+        using var c = _db.Open();
+        SetBoardHidden(c, null, cardId, null);
+    }
 
     /// <summary>True when <paramref name="key"/> is 32 lowercase hex digits (the form every board key has).</summary>
     public static bool IsBoardKey(string? key) =>

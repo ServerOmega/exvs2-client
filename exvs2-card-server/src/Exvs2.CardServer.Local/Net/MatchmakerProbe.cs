@@ -50,6 +50,8 @@ public sealed class MatchmakerProbe
             try { j = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)); } catch (JsonException) { }
             int? Num(params string[] names) { foreach (var n in names) if (j?[n] is JsonValue v && v.TryGetValue<int>(out var i)) return i; return null; }
             // ONLINE_MATCHMAKING.md: {"version":"0.7.0+0f850d1","online":16,"searching":14,"inMatch":2,...}; older ones say "0.6.0-dev"
+            // [2026-11-25 server package] the STUN a matchmaker behind NAT advertises for cabs (Core.Matchmaking.AdvertisedStun)
+            Core.Matchmaking.AdvertisedStun.Note(matchUrl, j?["stun"] is JsonValue sv && sv.TryGetValue<string>(out var ss) ? ss : null);
             var version = j?["version"] is JsonValue vv && vv.TryGetValue<string>(out var vs) ? Core.BuildInfo.CleanVersion(vs) : null;
             return Last = new(MatchState.Online, "Matchmaking server is online.", Num("online"), Num("searching"), DateTimeOffset.Now, Num("inMatch"), version, pingMs, Num("searchingClassPartner"));
         }

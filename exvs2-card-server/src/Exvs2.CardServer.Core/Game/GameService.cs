@@ -328,7 +328,13 @@ public sealed class GameService
             r.ServerInfo.Add(new Rsp.RegisterPcb.Types.ServerInfo { ServerType = ServerType.SrvMatch, Uri = mm.MatchUrl, Port = port });
         }
         // SRV_STUN is required for online play: without it the cab never runs its NAT check and never sends EntryMatching.
-        if (mm.EffectiveStunHost() is { Length: > 0 } stun)
+        // [2026-11-25 server package] a matchmaker reached on a private address (a server on this LAN) with no StunHost set
+        // here: use the STUN it advertises outside its NAT, so the cabs learn their public address (docs/SERVER-PACKAGE.md 9.3)
+        if (string.IsNullOrWhiteSpace(mm.StunHost) && Uri.TryCreate(mm.MatchUrl ?? "", UriKind.Absolute, out var mu)
+            && Exvs2.CardServer.Core.Matchmaking.AdvertisedStun.IsPrivateHost(mu.Host)
+            && Exvs2.CardServer.Core.Matchmaking.AdvertisedStun.For(mm.MatchUrl) is { } adv)
+            r.ServerInfo.Add(new Rsp.RegisterPcb.Types.ServerInfo { ServerType = ServerType.SrvStun, Uri = adv.Host, Port = (uint)adv.Port });
+        else if (mm.EffectiveStunHost() is { Length: > 0 } stun)
             r.ServerInfo.Add(new Rsp.RegisterPcb.Types.ServerInfo { ServerType = ServerType.SrvStun, Uri = stun, Port = (uint)(mm.StunPort is > 0 and <= 65535 ? mm.StunPort : 3478) });
         resp.RegisterPcb = r;
         _log.LogInformation("cabinet registered {Pcb} type={Type} matchmaker={Label}", pcb, type.ToString(), mm.Label);

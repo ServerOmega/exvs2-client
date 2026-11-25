@@ -41,6 +41,10 @@ public sealed class LeaderboardSnapshotSubmitter : IAsyncDisposable
     public Action<string>? Log { get; set; }
     /// <summary>[2026-11-25 server package] Board keys cards kept from the card server they came from (CardStore.BoardKeys).</summary>
     public Func<IReadOnlyDictionary<long, string>?>? KeptKeys { get; set; }
+
+
+    /// <summary>[2026-11-25 server package] Board name choices kept from the card server a card came from.</summary>
+    public Func<IReadOnlyDictionary<long, bool>?>? KeptHidden { get; set; }
     public long Sent { get; private set; }
     public long Failed { get; private set; }
     public int LastAccepted { get; private set; }
@@ -133,7 +137,9 @@ public sealed class LeaderboardSnapshotSubmitter : IAsyncDisposable
         {
             IReadOnlyDictionary<long, string>? kept = null;
             try { kept = KeptKeys?.Invoke(); } catch (Exception) { kept = null; }
-            var entries = Build(mm.SubmitMinMatches, _cards(), GradeTable(), FavSuits(), kept);
+            IReadOnlyDictionary<long, bool>? keptHidden;
+            try { keptHidden = KeptHidden?.Invoke(); } catch (Exception) { keptHidden = null; }
+            var entries = Build(mm.SubmitMinMatches, _cards(), GradeTable(), FavSuits(), kept, keptHidden);
             var payload = new
             {
                 serverId = 0,
@@ -212,7 +218,8 @@ public sealed class LeaderboardSnapshotSubmitter : IAsyncDisposable
     public static List<object> Build(int minMatches, IReadOnlyList<CardRecord> cards,
         IReadOnlyList<Exvs2.CardServer.Protocol.Game.Response.Types.LoadClassMatch.Types.ClassGradeThreshold>? grades = null,
         IReadOnlyDictionary<long, uint>? favoriteSuits = null,
-        IReadOnlyDictionary<long, string>? keptKeys = null)
+        IReadOnlyDictionary<long, string>? keptKeys = null,
+        IReadOnlyDictionary<long, bool>? keptHidden = null)
     {
         minMatches = Math.Max(1, minMatches);
         var list = new List<object>();
@@ -229,7 +236,7 @@ public sealed class LeaderboardSnapshotSubmitter : IAsyncDisposable
             if (keptKeys is not null && keptKeys.TryGetValue(c.CardId, out var kept)) key = kept;
             else if (c.Key is { Length: 32 }) key = CardKeys.FromKey(c.Key).LeaderboardKey;
             else continue;
-            var hidden = !c.User.OpenPlayerLevel;
+            var hidden = keptHidden is not null && keptHidden.TryGetValue(c.CardId, out var kh) ? kh : !c.User.OpenPlayerLevel;
             var fav = !hidden && favoriteSuits is not null && favoriteSuits.TryGetValue(c.CardId, out var fs) ? fs : 0u;
             list.Add(new
             {

@@ -135,7 +135,10 @@ public sealed class Database
             card_id    INTEGER PRIMARY KEY REFERENCES cards(card_id) ON DELETE CASCADE,
             board_key  TEXT NOT NULL,
             source     TEXT NOT NULL,
-            created_at INTEGER NOT NULL
+            created_at INTEGER NOT NULL,
+            -- the name-on-the-boards choice made on that card server (1 hidden, 0 shown); NULL = follow the card's
+            -- own "show player level" setting. Cleared when the owner changes that setting here.
+            board_hidden INTEGER
         );
         """,
     };

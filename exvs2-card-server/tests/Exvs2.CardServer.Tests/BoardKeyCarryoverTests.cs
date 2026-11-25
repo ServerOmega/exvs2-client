@@ -115,8 +115,16 @@ public class LegacyImportBoardKeyTests
         var rb = s.Ctx.Cards.FindByUid(CardKeys.Derive(b.AccessCode, b.ChipId).Uid)!;
         Assert.Equal(Exvs2.CardServer.Core.Migration.LegacyImport.OldBoardKey(Salt, idA), s.Ctx.Cards.LeaderboardKeyOf(ra));
         Assert.Equal(Exvs2.CardServer.Core.Migration.LegacyImport.OldBoardKey(Salt, idB), s.Ctx.Cards.LeaderboardKeyOf(rb));
-        Assert.True(ra.User.OpenPlayerLevel);
-        Assert.False(rb.User.OpenPlayerLevel);
+        // the boards keep the old server's name choice; the card's in-game setting stays as it was
+        Assert.Equal(new Dictionary<long, bool> { [ra.CardId] = false, [rb.CardId] = true }, s.Ctx.Cards.BoardHidden());
+        var snap = JsonSerializer.Serialize(LeaderboardSnapshotSubmitter.Build(1, new[] { ra, rb }, null, keptKeys: s.Ctx.Cards.BoardKeys(), keptHidden: s.Ctx.Cards.BoardHidden()),
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+        using (var doc = JsonDocument.Parse(snap))
+        {
+            var rows = doc.RootElement.EnumerateArray().ToDictionary(e => e.GetProperty("key").GetString()!, e => e.GetProperty("hidden").GetBoolean());
+            Assert.False(rows[Exvs2.CardServer.Core.Migration.LegacyImport.OldBoardKey(Salt, idA)]);
+            Assert.True(rows[Exvs2.CardServer.Core.Migration.LegacyImport.OldBoardKey(Salt, idB)]);
+        }
 
         var again = Exvs2.CardServer.Core.Migration.LegacyImport.Run(s.Ctx.Cards, o);
         Assert.Equal((0, 2), (again.Imported, again.AlreadyPresent));
@@ -134,5 +142,21 @@ public class LegacyImportBoardKeyTests
             new Exvs2.CardServer.Core.Migration.LegacyImportOptions { SourcePath = f.DbPath, ServerId = 3, Apply = true });
         Assert.Equal((1, 0), (rep.Imported, rep.BoardKeysKept));
         Assert.Empty(s.Ctx.Cards.BoardKeys());
+    }
+
+    [Fact]
+    public async Task The_owner_changing_show_level_clears_the_kept_board_choice()
+    {
+        using var f = new LegacyFixture();
+        var a = FakeCard.Make(4321);
+        f.AddCard(a, "ALPHA", wins: 1, losses: 0, battles: 0);
+        await using var s = await TestServer.Start();
+        Exvs2.CardServer.Core.Migration.LegacyImport.Run(s.Ctx.Cards, new Exvs2.CardServer.Core.Migration.LegacyImportOptions
+        { SourcePath = f.DbPath, ServerId = 3, Apply = true, LeaderboardSalt = Salt, HiddenOnBoards = new HashSet<int>() });
+        var card = s.Ctx.Cards.FindByUid(CardKeys.Derive(a.AccessCode, a.ChipId).Uid)!;
+        Assert.False(s.Ctx.Cards.BoardHidden()[card.CardId]);
+        s.Ctx.Cards.ClearBoardHidden(card.CardId);
+        Assert.False(s.Ctx.Cards.BoardHidden().ContainsKey(card.CardId));
+        Assert.NotNull(s.Ctx.Cards.BoardKeyOf(card.CardId));     // the key itself stays
     }
 }

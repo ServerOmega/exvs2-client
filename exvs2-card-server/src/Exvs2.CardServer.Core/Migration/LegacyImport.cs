@@ -416,7 +416,6 @@ public static class LegacyImport
             rep.SourceTotalLose += rec.Profile.TotalLose;
             rep.TagTeams += data.T("exvs2ob_tag_team_data").Count;
 
-            if (o.HiddenOnBoards is { } hid && hid.Contains((int)localId)) rec.User.OpenPlayerLevel = false;   // [server package] kept "hide my name"
             rec.SyncColumns();
             rec.Name = NewCardFactory.Sanitize(rec.Name);
             long id;
@@ -435,6 +434,9 @@ public static class LegacyImport
             importedIds.Add(id);
             if (o.LeaderboardSalt is { } salt && !CardStore.SetBoardKey(c, tx, id, OldBoardKey(salt, localId), "legacy:" + o.Label, now))
                 rep.Problems.Add($"old card #{localId}: it already has a different kept board key here; that one was left");
+            // [server package] the boards keep that server's name choice (its leaderboard_hidden.json), not the card's in-game
+            // "show level" setting, which the old server never used for the boards
+            if (o.LeaderboardSalt is not null && o.HiddenOnBoards is { } hid) CardStore.SetBoardHidden(c, tx, id, hid.Contains((int)localId));
             if (o.LeaderboardSalt is not null) rep.BoardKeysKept++;
             if (store.Access.Hash(S(card, "AccessCode")) is { } accessHash) CardStore.SetAccessHash(c, tx, id, accessHash);   // access-code-only sign-in
 
