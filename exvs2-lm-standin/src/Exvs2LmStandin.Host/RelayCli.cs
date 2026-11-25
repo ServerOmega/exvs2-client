@@ -10,7 +10,7 @@ using Exvs2LmStandin.Relay;
 ///   hub          remote half (runs the LM for every connected relay)
 ///   relay-token  write a new random token file
 /// </summary>
-static class RelayCli
+public static class RelayCli
 {
     public const string Usage = """
         EXPERIMENTAL LM relay (see docs/RELAY.md)
