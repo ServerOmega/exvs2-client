@@ -185,9 +185,9 @@ pages.players = async () => {
   const fillPlayerPicker = () => {
     const sel = $("#plserver"); if (!sel) return;
     const cur = sel.value;
+    // Keep the current pick (including All servers) across refreshes. A fresh picker defaults to All servers.
     const keep = sel.options.length > 1 && (cur === "" || listed.some(s => s.id === cur));
-    const active = (listed.find(s => s.active) || listed[0] || {}).id || "";
-    const want = keep ? cur : active;
+    const want = keep ? cur : "";
     sel.replaceChildren(el("option", { value: "", text: "All servers" }), ...listed.map(s => el("option", { value: s.id, text: s.label + (s.active ? " (in use)" : "") })));
     if ([...sel.options].some(o => o.value === want)) sel.value = want;
     else sel.value = "";
@@ -252,7 +252,7 @@ pages.players = async () => {
       : [emptyRow(8, r.enabled ? "No cards in right now." : "Off.")]));
     if (status.operatorAccess) {
       try { listed = (await api("/api/op/servers")).servers || []; fillPlayerPicker(); } catch { listed = []; }
-      if (listed.length) { await drawListed($("#plserver") ? $("#plserver").value : (listed.find(s => s.active) || listed[0]).id); return; }
+      if (listed.length) { await drawListed($("#plserver") ? $("#plserver").value : ""); return; }
     }
     const s = r.server;
     const rows = s?.players || [];

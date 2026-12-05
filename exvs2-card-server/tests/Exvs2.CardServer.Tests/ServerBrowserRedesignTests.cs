@@ -156,6 +156,22 @@ public class ServerBrowserRedesignTests
     }
 
     [Fact]
+    public void Players_page_server_picker_defaults_to_all_servers()
+    {
+        var players = Encoding.UTF8.GetString(ClientWeb.Asset("players.html")!);
+        Assert.Contains("<option value=\"\">All servers</option>", players);
+        var parity = Encoding.UTF8.GetString(ClientWeb.Asset("parity.js")!);
+        // Fresh or rebuilt picker: All servers (empty value), not the in-use or first listed server.
+        Assert.Contains("const want = keep ? cur : \"\";", parity);
+        Assert.DoesNotContain("const want = keep ? cur : active;", parity);
+        Assert.DoesNotContain("(listed.find(s => s.active) || listed[0]).id", parity);
+        // A later pick, including All servers, is kept when the list is redrawn.
+        Assert.Contains("const keep = sel.options.length > 1 && (cur === \"\" || listed.some(s => s.id === cur));", parity);
+        Assert.Contains("await drawListed($(\"#plserver\") ? $(\"#plserver\").value : \"\");", parity);
+        Assert.Contains("On the matchmaking server · all servers", parity);
+    }
+
+    [Fact]
     public void Players_column_shows_only_the_online_count()
     {
         var js = Encoding.UTF8.GetString(ClientWeb.Asset("app.js")!);
