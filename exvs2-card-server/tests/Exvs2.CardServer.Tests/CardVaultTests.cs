@@ -289,4 +289,47 @@ public class CardVaultTests : IDisposable
         var fp = CabLaunch.Compose(_root, "vsac29_Release.exe", linux, null, windows: false, which: _ => null, spawnOnHost: true, extraEnv: extra).Psi;
         Assert.Contains("--env=" + CardHandoff.EnvVar + "=" + extra[CardHandoff.EnvVar], fp.ArgumentList);
     }
+    private sealed class NoneRunning : ICabRunningCheck { public string? RunningIn(string f) => null; }
+
+    [Fact]
+    public void Use_my_Client_card_in_this_cab_is_on_by_default_and_off_stops_the_handoff_and_writes_ClientCard_0()
+    {
+        var (folders, _, _) = Setup(2);
+        var set = new HookCardSetting(Data);
+        Assert.True(set.On(folders[0].Id));
+        Assert.True(set.On(folders[1].Id));
+        var hooks = new HookDllSettings(new NoneRunning(), Path.Combine(_root, "ship"));
+        var ini = Path.Combine(folders[0].Path, HookDllSettings.IniName);
+        File.WriteAllText(ini, "[hook]\r\nEnabled=1\r\nClientCard=1\r\n");
+
+        var msg = set.Apply(folders[0], false, hooks);
+        Assert.Contains("reads card.ini", msg);
+        Assert.False(set.On(folders[0].Id));
+        Assert.True(set.On(folders[1].Id));
+        Assert.False(new HookCardSetting(Data).On(folders[0].Id));            // kept across restarts
+        Assert.Contains("ClientCard=0", File.ReadAllText(ini));
+        Assert.Contains("Enabled=1", File.ReadAllText(ini));
+        Assert.DoesNotContain("'", msg);
+        Assert.False(CardHandoff.Wanted(true, true, set.On(folders[0].Id), "127.0.0.1:28080", 28080));
+        Assert.True(CardHandoff.Wanted(true, true, set.On(folders[1].Id), "127.0.0.1:28080", 28080));
+
+        Assert.Contains("uses your Client card", set.Apply(folders[0], true, hooks));
+        Assert.True(set.On(folders[0].Id));
+        Assert.Contains("ClientCard=1", File.ReadAllText(ini));
+        Assert.True(CardHandoff.Wanted(true, true, set.On(folders[0].Id), "127.0.0.1:28080", 28080));
+        Assert.False(CardHandoff.Wanted(false, true, true, "127.0.0.1:28080", 28080));
+        Assert.False(CardHandoff.Wanted(true, false, true, "127.0.0.1:28080", 28080));
+    }
+
+    [Fact]
+    public void Turning_the_Client_card_off_is_kept_even_when_the_hook_ini_cannot_be_written()
+    {
+        var (folders, _, _) = Setup(1);
+        var set = new HookCardSetting(Data);
+        var gone = new GameFolderEntry { Id = folders[0].Id, Name = folders[0].Name, Path = Path.Combine(_root, "missing-cab") };
+        set.Apply(gone, false, new HookDllSettings(new NoneRunning(), Path.Combine(_root, "ship")));
+        Assert.False(set.On(folders[0].Id));
+        set.Apply(gone, true, null);
+        Assert.True(set.On(folders[0].Id));
+    }
 }

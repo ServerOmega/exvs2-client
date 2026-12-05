@@ -30,7 +30,7 @@ public static class ClientCardVault
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new ApiException(409, "io", "A file step failed: " + ex.Message); }
     }
 
-    public sealed class VaultBody { public string? Id { get; set; } public string? Folder { get; set; } public string? Label { get; set; } public bool Archived { get; set; } }
+    public sealed class VaultBody { public string? Id { get; set; } public string? Folder { get; set; } public string? Label { get; set; } public bool Archived { get; set; } public bool On { get; set; } }
     public sealed class ExportBody { public string? Password { get; set; } public bool? IncludeStats { get; set; } }
     public sealed class ImportBody { public string? Data { get; set; } public string? Password { get; set; } }
 
@@ -42,10 +42,10 @@ public static class ClientCardVault
     public static string? HandoffFor(ClientRuntime rt, GameFolderEntry g, int port)
     {
         var e = rt.Games.CabCards.Get(g.Id);
-        if (e is not { UseClientCard: true } || rt.Games.CabCards.Identity(g.Id) is null) return null;
+        if (e is not { UseClientCard: true } || rt.Games.CabCards.Identity(g.Id) is null || !rt.Games.HookCard.On(g.Id)) return null;
         string? server;
         try { server = rt.Games.State(g.Id).Server; } catch (Exception) { return null; }
-        if (!CardHandoff.ServerIsThisClient(server, port)) return null;
+        if (!CardHandoff.Wanted(true, true, true, server, port)) return null;
         return Handoff.Issue(g.Id, port);
     }
 
@@ -101,7 +101,7 @@ public static class ClientCardVault
                 id = v.Id, label = v.Label, lastUsed = v.LastUsed, firstSeen = v.FirstSeen, lastCab = v.LastCab, inCab = svc.InCab(v.Id),
                 archived = v.Archived, clash = v.Clash, masked = v.Masked, from = v.Sources,
             }).ToList(),
-            cabs = rt.Games.List().Select(f => new { id = f.Id, name = f.Name, running = running.RunningIn(f.Path) is not null }).ToList(),
+            cabs = rt.Games.List().Select(f => new { id = f.Id, name = f.Name, running = running.RunningIn(f.Path) is not null, hookCard = rt.Games.HookCard.On(f.Id) }).ToList(),
         };
 
         app.MapGet("/api/op/vault", (HttpContext h, bool? archived) => { Op(h); return Ok(G(() => View(archived == true))); });
@@ -113,6 +113,17 @@ public static class ClientCardVault
                 var f = rt.Games.List().FirstOrDefault(x => x.Id == b.Folder || x.Name == b.Folder) ?? throw new GameFolderException("Pick a cab.");
                 CabSessions.EndForFolder(rt, f.Path);
                 var msg = svc.Restore(f.Id, b.Id ?? "");
+                rt.Log.Info("cards", msg);
+                return new { message = msg, view = View(false) };
+            }));
+        });
+        app.MapPost("/api/op/vault/hookcard", async (HttpContext h) =>
+        {
+            Op(h); Write(h); var b = await Body<VaultBody>(h);
+            return Ok(G(() =>
+            {
+                var cab = rt.Games.List().FirstOrDefault(f => f.Id == (b.Folder ?? "")) ?? throw new ApiException(404, "folder", "Pick a cab.");
+                var msg = rt.Games.HookCard.Apply(cab, b.On, rt.Hooks);
                 rt.Log.Info("cards", msg);
                 return new { message = msg, view = View(false) };
             }));

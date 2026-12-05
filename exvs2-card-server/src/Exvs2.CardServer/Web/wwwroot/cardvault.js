@@ -8,6 +8,15 @@
   function draw(v) {
     const rows = $("#cv-rows"); if (!rows) return;
     const cabs = v.cabs || [];
+    const hc = $("#cv-hookcards");
+    if (hc) hc.replaceChildren(...cabs.map(x => {
+      const box = el("input", { type: "checkbox" }); box.checked = x.hookCard !== false;
+      box.addEventListener("change", () => busy(null, async () => {
+        try { const r = await api("/api/op/vault/hookcard", { folder: x.id, on: box.checked }); banner(r.message); draw(r.view); }
+        catch (e) { box.checked = !box.checked; throw e; }
+      }));
+      return el("label", { class: "check" }, box, " Use my Client card in " + x.name);
+    }));
     $("#cv-empty").hidden = (v.cards || []).length > 0;
     rows.replaceChildren(...(v.cards || []).map(c => {
       const pick = el("select", { "aria-label": "Cab for " + c.label },

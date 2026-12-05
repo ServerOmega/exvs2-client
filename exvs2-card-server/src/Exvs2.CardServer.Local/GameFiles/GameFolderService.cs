@@ -191,6 +191,7 @@ public sealed class GameFolderService
         CabCards = new CabCardStore(dataDir);
         Vault = new CardVault(dataDir);
         CabCards.Vault = Vault;
+        HookCard = new HookCardSetting(dataDir);
         CabCards.CabNameFor = id => { try { return List().FirstOrDefault(f => f.Id == id)?.Name; } catch (Exception) { return null; } };
         _dataDirForCards = dataDir;
     }
@@ -199,6 +200,9 @@ public sealed class GameFolderService
 
     /// <summary>[2026-12-05] Card history ("Your cards"). Every card a cab used is kept here; nothing in it is deleted.</summary>
     public CardVault Vault { get; }
+
+    /// <summary>[2026-12-05] Per cab "Use my Client card in this cab" (on by default).</summary>
+    public HookCardSetting HookCard { get; }
 
     /// <summary>
     /// [2026-12-05] Bring older card lists into the history and keep a read-only copy of each folder's card.ini card. Safe to

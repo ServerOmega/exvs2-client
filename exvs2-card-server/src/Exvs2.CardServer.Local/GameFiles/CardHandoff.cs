@@ -83,6 +83,11 @@ public sealed class CardHandoff
     /// True when a cab's card server setting points at this Client (this PC, on this Client's port when a port is given).
     /// Only then does the hook get the Client card; a cab aimed at any other card server keeps using its card.ini.
     /// </summary>
+    /// <summary>Whether a cab this Client starts gets a handoff: it uses the Client card, has one, the per-cab
+    /// "Use my Client card in this cab" is on, and its card server is this Client.</summary>
+    public static bool Wanted(bool useClientCard, bool hasCard, bool hookCardOn, string? server, int clientPort, Func<IEnumerable<IPAddress>>? localAddresses = null) =>
+        useClientCard && hasCard && hookCardOn && ServerIsThisClient(server, clientPort, localAddresses);
+
     public static bool ServerIsThisClient(string? server, int clientPort, Func<IEnumerable<IPAddress>>? localAddresses = null)
     {
         if (string.IsNullOrWhiteSpace(server)) return false;
