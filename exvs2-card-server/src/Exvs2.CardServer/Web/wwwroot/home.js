@@ -106,6 +106,11 @@ pages.home = async () => {
     launch.addEventListener("change", () => busy(null, async () => { await api("/api/op/cabs/launch-with-play", { name: c.id, on: launch.checked }); }));
     const name = el("div", { class: "nmt", translate: "no" });
     const cardLine = el("div", { class: "cabcard", role: "status", hidden: true });
+    // [2026-12-05] a closed cab whose Server= is on this PC but on a port the Client doesn't open: one line and a Fix button
+    const portText = el("span", {});
+    const portFix = el("button", { type: "button", class: "ghost", text: "Fix", title: "Point this cab at the port the Client listens on" });
+    const portLine = el("div", { class: "cabcard", role: "status", hidden: true }, portText, " ", portFix);
+    portFix.addEventListener("click", () => busy(portFix, async () => { const x = await api("/api/op/cabs/fix-port", { name: c.id }); banner(x.message || "Fixed."); await refresh(); }));
     const state = el("td", { class: "st" });
     const toggle = el("button", { type: "button", class: "cabtoggle", "aria-label": "Play or stop " + c.name });
     const pick = el("select", { "aria-label": "New seat for " + c.name, "data-nodirty": "" });
@@ -116,15 +121,16 @@ pages.home = async () => {
     change.addEventListener("click", () => seat(c.id, +pick.value || null));
     undo.addEventListener("click", () => seat(c.id, null));
     // [2026-12-02 item 18] One actions cell that wraps, so every button stays visible without a sideways scrollbar.
-    const nameCell = el("td", { class: "nm" }, name, cardLine);
+    const nameCell = el("td", { class: "nm" }, name, cardLine, portLine);
     const tr = el("tr", {}, el("td", {}, launch), nameCell, state, el("td", { class: "acts" }, toggle, pick, change, undo, settings));
-    return { tr, launch, name, cardLine, state, toggle, pick, change, cab: c };
+    return { tr, launch, name, cardLine, portLine, portText, state, toggle, pick, change, cab: c };
   };
   const updateRow = (r, c) => {
     r.cab = c;
     if (document.activeElement !== r.launch && r.launch.checked !== !!c.launchWithPlay) r.launch.checked = !!c.launchWithPlay;
     setText(r.name, c.title); r.name.title = c.title;
     setText(r.cardLine, c.cardLine || ""); r.cardLine.hidden = !c.cardLine;   // [2026-12-05] plain card line from the Client
+    setText(r.portText, c.portLine || ""); r.portLine.hidden = !c.portLine;   // [2026-12-05] stale Server= port line (with Fix)
     setText(r.state, c.stopping === "closing" ? "Closing…" : c.stopping === "force-closing" ? "Ending…" : c.running ? "Running" : "Stopped");
     r.state.className = "st " + (c.running ? "ok" : "off");
     if (!cabBusy.has(c.id)) {

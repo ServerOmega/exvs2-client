@@ -320,10 +320,12 @@ public class CabMatchServerTests
         File.WriteAllText(Path.Combine(dirA, "config.ini"), "[config]\r\nServer=127.0.0.1:" + p + "\r\n");
         var a = c.Rt.Games.Add(dirA, "Cab 2");                         // no saved server
         var b = StaleCab(c, "EXVS2IB_V29_P3", "Cab 3", "127.0.0.1:" + p, fr);
+        // while cab 2 still sits on that port it isn't reused for the other server
+        Assert.True(c.Rt.Parity.Match.PointsAtClosedPort(c.Rt.Games.Find(a.Id)));
         await c.Rt.RestartCardServerAsync("(test)");
-        Assert.Equal("127.0.0.1:" + p, c.Rt.Games.State(a.Id).Server);
+        // [2026-12-05] cab 2 (no saved server) is now pointed at the main game port, which frees the old port for cab 3's own server
+        Assert.Equal("127.0.0.1:" + c.Rt.Server!.Context.GameListen!.IPEndPoint!.Port, c.Rt.Games.State(a.Id).Server);
         var now = CabGamePorts.PortFromServer(c.Rt.Games.State(b.Id).Server)!.Value;
-        Assert.NotEqual(p, now);
         Assert.Equal("http://server-b.example.invalid:28090/match", await SrvMatchAt(now));
     }
 
@@ -339,12 +341,12 @@ public class CabMatchServerTests
         Assert.Equal("192.0.2.10:28081", c.Rt.Games.State(cab.Id).Server);
         Assert.Empty(c.Rt.Config.Config.Listen.ExtraGame ?? new());
         Assert.Equal(fr, c.Rt.Games.Find(cab.Id).MatchServerId);
-        // a cab without a saved server keeps its this-PC address too
+        // [2026-12-05] a cab without a saved server whose this-PC port the Client doesn't open is pointed at the main game port
         var other = ParityFixtures.GameFolder(c.Dir, "EXVS2IB_V29_P4");
         File.WriteAllText(Path.Combine(other, "config.ini"), "[config]\r\nServer=127.0.0.1:28099\r\n");
         var f4 = c.Rt.Games.Add(other, "Cab 4");
         await c.Rt.RestartCardServerAsync("(test)");
-        Assert.Equal("127.0.0.1:28099", c.Rt.Games.State(f4.Id).Server);
+        Assert.Equal("127.0.0.1:" + c.Rt.Server!.Context.GameListen!.IPEndPoint!.Port, c.Rt.Games.State(f4.Id).Server);
     }
 
     static int FreePort() { var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0); l.Start(); var p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
