@@ -304,6 +304,24 @@ public class WebUiBugHuntTests
         Assert.Contains("Tap my card automatically", Asset("cardvault.js"));
     }
 
+    [Fact]
+    public void My_card_and_cabs_import_paths_still_use_the_same_endpoints()
+    {
+        var app = Asset("app.js");
+        Assert.Contains("/api/op/import/preview", app);
+        Assert.Contains("/api/op/import", app);
+        Assert.Contains("function importPanel", app);
+        var vault = Asset("cardvault.js");
+        Assert.Contains("/api/op/vault/import-preview", vault);
+        Assert.Contains("/api/op/vault/import", vault);
+        Assert.Contains("$(\"#cv-import\")", vault);
+        Assert.Contains("$(\"#cv-file\")", vault);
+        Assert.Contains("$(\"#cv-ipass\")", vault);
+        var settings = Asset("settings.html") + Asset("setup.html");
+        Assert.Contains("id=\"impgo\"", settings);
+        Assert.Contains("How to import", settings);
+    }
+
     [Theory]
     [InlineData("/cabs", null)]
     [InlineData("/games", "games")]

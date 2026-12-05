@@ -544,4 +544,86 @@ public class CardVaultTests : IDisposable
         Assert.Contains("taps your Client card automatically", note);
         Assert.True(s.On("cab-1"));
     }
+
+    [Fact]
+    public async Task Backup_import_keeps_name_created_and_stats_and_does_not_duplicate()
+    {
+        await using var a = await TestServer.Start();
+        await using var b = await TestServer.Start();
+        var cab = new FakeCab();
+        var mine = CardIdentity.Generate();
+        var made = new DateTimeOffset(2026, 11, 20, 11, 3, 0, TimeSpan.FromHours(-8));
+        var (_, pilot) = await cab.Login(a, new FakeCard(mine.AccessCode, mine.ChipId));
+        var src = a.Ctx.Cards.FindByUid(CardVault.UidOf(mine))!;
+        a.Ctx.Cards.Update(src.CardId, x => { x.User.PlayerName = "Nice Nature"; x.Name = "Nice Nature"; x.Profile.TotalWin = 12; x.Profile.TotalLose = 3; x.SyncColumns(); return true; });
+        src = a.Ctx.Cards.FindByUid(CardVault.UidOf(mine))!;
+
+        var (folders, store, vault) = Setup(1);
+        vault.Remember(mine, CardVault.Sources.NewRandom, label: "Nice Nature", created: made);
+        var svc = new CardVaultService(vault, store, () => folders, new Busy());
+        var payload = svc.BackupPayload(uids =>
+        {
+            var w = new StringWriter();
+            CardExchange.Export(a.Ctx.Cards, "test", w, includeUid: uids.Contains);
+            return w.ToString();
+        }, uid => a.Ctx.Cards.FindByUid(uid)?.CreatedAt);
+        Assert.Equal(made, payload.Cards.Single().Created);
+
+        var locked = CardBackupFile.Write(payload, "pw-test-1", iterations: 2000);
+        var need = Assert.Throws<CardBackupFile.BackupException>(() => CardBackupFile.Read(locked, null));
+        Assert.Equal("This backup is locked. Type its password.", need.Message);
+        Assert.True(need.NeedsPassword);
+        var wrong = Assert.Throws<CardBackupFile.BackupException>(() => CardBackupFile.Read(locked, "nope"));
+        Assert.Equal("Wrong password, or the file is damaged.", wrong.Message);
+        Assert.True(wrong.NeedsPassword);
+
+        var read = CardBackupFile.Read(locked, "pw-test-1");
+        var destDir = Path.Combine(_root, "dest-import");
+        var destVault = new CardVault(destDir);
+        var destSvc = new CardVaultService(destVault, new CabCardStore(destDir) { Vault = destVault }, () => folders, new Busy());
+        Assert.Equal(1, destSvc.Import(read));
+        var first = CardExchange.Import(b.Ctx.Cards, new StringReader(read.ServerData!), "backup", dryRun: false);
+        Assert.Equal(1, first.Imported);
+        var moved = b.Ctx.Cards.FindByUid(CardVault.UidOf(mine))!;
+        Assert.Equal("Nice Nature", moved.Name);
+        Assert.Equal(pilot, moved.PilotId);
+        Assert.Equal((12u, 3u), (moved.Profile.TotalWin, moved.Profile.TotalLose));
+        Assert.Equal(src.CreatedAt, moved.CreatedAt);
+        Assert.Equal(made, destVault.Find(mine)!.Created);
+        Assert.Equal(1, b.Ctx.Cards.CardCount());
+        Assert.Equal("Nice Nature", ClientCardSwitch.PreferredName(moved.Name, destVault.Find(mine)!.Label));
+
+        Assert.Equal(0, destSvc.Import(read));
+        var again = CardExchange.Import(b.Ctx.Cards, new StringReader(read.ServerData!), "backup", dryRun: false);
+        Assert.Equal(0, again.Imported);
+        Assert.True(again.SkippedExisting >= 1);
+        var after = b.Ctx.Cards.FindByUid(CardVault.UidOf(mine))!;
+        Assert.Equal(12u, after.Profile.TotalWin);
+        Assert.Equal(3u, after.Profile.TotalLose);
+        Assert.Equal(pilot, after.PilotId);
+        Assert.Equal("Nice Nature", after.Name);
+        Assert.Equal(src.CreatedAt, after.CreatedAt);
+        Assert.Equal(1, b.Ctx.Cards.CardCount());
+        Assert.Single(destVault.List());
+        Assert.Equal(made, destVault.Find(mine)!.Created);
+
+        var plain = CardBackupFile.Write(payload, null);
+        Assert.False(CardBackupFile.IsEncrypted(plain));
+        Assert.Contains(CardBackupFile.PlainWarning, System.Text.Encoding.UTF8.GetString(plain));
+        Assert.Equal(0, destSvc.Import(CardBackupFile.Read(plain, null)));
+        Assert.Equal(1, b.Ctx.Cards.CardCount());
+
+        var oldCard = CardIdentity.Generate();
+        var oldJson = "{\"format\":\"exvs2-card-backup\",\"version\":1,\"createdAt\":\"2026-12-05T11:18:00-08:00\",\"encrypted\":false,\"cards\":1,\"hasStats\":false,\"payload\":{\"cards\":[{\"label\":\"Old File\",\"accessCode\":\"" + oldCard.AccessCode + "\",\"chipId\":\"" + oldCard.ChipId + "\",\"firstSeen\":\"2026-12-05T10:17:22-08:00\",\"sources\":[\"backup\"]}]}}";
+        var oldRead = CardBackupFile.Read(System.Text.Encoding.UTF8.GetBytes(oldJson), null);
+        Assert.Null(oldRead.Cards.Single().Created);
+        Assert.Equal(1, destSvc.Import(oldRead));
+        Assert.Equal("Old File", destVault.Find(oldCard)!.Label);
+        Assert.Null(destVault.Find(oldCard)!.Created);
+        Assert.Equal(2, destVault.List().Count);
+
+        Assert.Equal("That isn't a card backup file.", Assert.Throws<CardBackupFile.BackupException>(() => CardBackupFile.Read("{\"format\":\"other\"}"u8.ToArray(), null)).Message);
+        Assert.Equal("That isn't a card backup file.", Assert.Throws<CardBackupFile.BackupException>(() => CardBackupFile.Read("not-json"u8.ToArray(), null)).Message);
+        Assert.Equal("That isn't a card backup file.", Assert.Throws<CardBackupFile.BackupException>(() => CardBackupFile.Read(Array.Empty<byte>(), null)).Message);
+    }
 }
