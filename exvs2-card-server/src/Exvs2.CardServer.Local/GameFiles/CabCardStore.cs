@@ -88,6 +88,20 @@ public sealed class CabCardStore
         catch (JsonException) { return null; }
     }
 
+    /// <summary>[2026-12-05] Card history. When set, every card is kept there before a mint, swap or undo changes this cab.</summary>
+    public CardVault? Vault { get; set; }
+    /// <summary>[2026-12-05] Folder id to the cab's display name (labels and "last cab" in the history).</summary>
+    public Func<string, string?>? CabNameFor { get; set; }
+
+    string CabName(string folderId) { try { return CabNameFor?.Invoke(folderId) ?? folderId; } catch (Exception) { return folderId; } }
+
+    /// <summary>Keep a card in the history first. A failure stops the change, so a card is never lost silently.</summary>
+    void Keep(CardIdentity? card, string source, string folderId, string? label = null)
+    {
+        if (card is null || !card.Valid || Vault is null) return;
+        Vault.Remember(card, source, label: label, cab: CabName(folderId));
+    }
+
     public Entry? Get(string folderId)
     {
         lock (_gate) return LoadMeta().FirstOrDefault(e => e.FolderId == folderId);
@@ -121,6 +135,7 @@ public sealed class CabCardStore
             var list = LoadMeta();
             if (list.Any(e => e.FolderId == folderId) && ReadSecret(SecretPath(folderId)) is not null) return null;
             var card = CardIdentity.Generate(c => (taken?.Invoke(c) ?? false) || TakenLocked(list, c, folderId));
+            Keep(card, CardVault.Sources.NewRandom, folderId, CabName(folderId) + " card");
             WriteSecret(SecretPath(folderId), card);
             list.RemoveAll(e => e.FolderId == folderId);
             list.Add(new Entry { FolderId = folderId, UseClientCard = true, Linked = false, Created = DateTimeOffset.UtcNow, Masked = card.Masked });
@@ -154,6 +169,10 @@ public sealed class CabCardStore
                 if (have is not null) { have.UseClientCard = true; SaveMeta(list); }
                 return;
             }
+            // [2026-12-05] the Undo slot holds one card; the one it held and the one leaving are kept in the history first
+            Keep(ReadSecret(PrevPath(folderId)), CardVault.Sources.SwappedOut, folderId);
+            Keep(prev, CardVault.Sources.SwappedOut, folderId);
+            Keep(card, CardVault.Sources.Assigned, folderId);
             if (prev is not null) WriteSecret(PrevPath(folderId), prev);
             else if (File.Exists(PrevPath(folderId))) SecretFiles.Delete(PrevPath(folderId));
             WriteSecret(SecretPath(folderId), card);
@@ -178,6 +197,8 @@ public sealed class CabCardStore
         {
             var prev = ReadSecret(PrevPath(folderId)) ?? throw new GameFolderException("This cab has no Client card swap to undo.");
             var current = ReadSecret(SecretPath(folderId));
+            Keep(current, CardVault.Sources.SwappedOut, folderId);
+            Keep(prev, CardVault.Sources.Restored, folderId);
             WriteSecret(SecretPath(folderId), prev);
             if (current is not null) WriteSecret(PrevPath(folderId), current);
             else SecretFiles.Delete(PrevPath(folderId));

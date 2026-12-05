@@ -30,6 +30,7 @@ public class HookPlayerOptionsTests
         Assert.Contains("NoMenuTimers", keys);
         Assert.Contains("FrameTiming", keys);
         Assert.Contains("LmSingleCab", keys);
+        Assert.Contains("ClientCard", keys);
         Assert.Contains("CleanQuit", keys);
         Assert.Contains("PingOverlay", keys);
         Assert.Contains("DynamicInputDelay", keys);
@@ -46,6 +47,7 @@ public class HookPlayerOptionsTests
         Assert.False(HookPlayerOptions.IsPlayerFacing("PadLog"));
         Assert.Contains("FrameTiming=1", HookDllSettings.DefaultIni());
         Assert.Contains("LmSingleCab=1", HookDllSettings.DefaultIni());
+        Assert.Contains("ClientCard=1", HookDllSettings.DefaultIni());
         Assert.Contains("PingOverlayOpacity=100", HookDllSettings.DefaultIni());
         Assert.Contains("RenderScale=100", HookDllSettings.DefaultIni());
         Assert.Contains("CleanQuit=0", HookDllSettings.DefaultIni());

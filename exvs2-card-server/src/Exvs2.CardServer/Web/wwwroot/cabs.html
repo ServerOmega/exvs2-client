@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cabs · EXVS2 Client</title><script src="/theme.js"></script><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/skins.css"><link rel="stylesheet" href="/parity.css"><script src="/app.js" defer></script><script src="/parity.js" defer></script><script src="/multicab.js" defer></script><script src="/arrange.js" defer></script></head>
+<title>Cabs · EXVS2 Client</title><script src="/theme.js"></script><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/skins.css"><link rel="stylesheet" href="/parity.css"><script src="/app.js" defer></script><script src="/parity.js" defer></script><script src="/multicab.js" defer></script><script src="/cardvault.js" defer></script><script src="/arrange.js" defer></script></head>
 <body data-page="cabs"><header class="top"><a class="brand" href="/"><span class="logo">EX</span><span id="srvname">EXVS2 Client</span></a>
 <button type="button" id="play" class="play" data-op hidden>Play</button>
 <nav><a href="/home">Home</a><a href="/room">Current room</a><a href="/servers" data-op>Servers</a><a href="/players">Players</a><a href="/cabs" data-op>Cabs</a><a href="/settings" data-op>Settings</a></nav>
@@ -78,7 +78,17 @@
 <div class="scrollx"><table class="tbl"><thead><tr><th>Card</th><th>Actions</th></tr></thead><tbody id="mc-sessionrows"></tbody></table></div>
 </div>
 <div class="row"><select id="mc-fromcab" aria-label="Cab"></select><button type="button" class="ghost" id="mc-addcur">Save this cab's card</button><input id="mc-newlabel" placeholder="Label for a new card (optional)" maxlength="40"><button type="button" class="ghost" id="mc-addrand">Add new random card</button></div>
-<p class="hint">Remove takes a card off this list only. Its name, stats and history stay on the card server and come back if you add the card again.</p></section></div>
+<p class="hint">Remove takes a card off this list only. Its name, stats and history stay on the card server and come back if you add the card again.</p></section>
+<section class="card" id="cv-cards" hidden><h2>Your cards</h2>
+<p class="muted">Every card your cabs have used is kept here, so a card is never lost. Use one in a closed cab to get it back with its stats.</p>
+<div class="scrollx"><table class="tbl"><thead><tr><th>Card</th><th>Last used</th><th>Use in a cab</th><th>Actions</th></tr></thead><tbody id="cv-rows"></tbody></table></div>
+<p class="muted" id="cv-empty" hidden>No cards yet. They show up here after a cab gets its first card.</p>
+<label class="check"><input type="checkbox" id="cv-showhidden"> Show removed cards</label>
+<h3>Backup file</h3>
+<p class="muted">Save your cards to a file to move them to another PC. Stats are included.</p>
+<div class="row"><input type="password" id="cv-pass" placeholder="Password (optional)" autocomplete="new-password" maxlength="200"><button type="button" class="ghost" id="cv-export">Save a backup file</button></div>
+<div class="row"><input type="file" id="cv-file" accept=".exvs2cards,application/json" aria-label="Backup file"><input type="password" id="cv-ipass" placeholder="Password, if it has one" autocomplete="off" maxlength="200"><button type="button" class="ghost" id="cv-import">Restore from backup file</button></div>
+<p class="hint">A backup without a password holds your cards in plain text. Anyone who has the file can play as you.</p></section></div>
 <div data-cabtab="ips" hidden><section class="card" id="mc-ips" role="tabpanel" aria-labelledby="cabtab-btn-ips"><h2>Multi-cab IPs <span id="mc-ipstate" class="pill">Off</span></h2>
 <p class="muted" id="mc-ipintro-linux" hidden>Every cab on this PC binds its own IPv4 address (config.ini IpAddress), and Linux can't bind an address this PC doesn't have. Turn on adds the missing ones to your network connection in NetworkManager; Turn off removes only what Turn on added.</p>
 <p class="muted" id="mc-ipintro-win">Every cab on this PC binds its own IPv4 address (config.ini IpAddress). On adds only the missing addresses to the network adapter until the next restart, so a crash or restart always turns it back off. Off removes only what On added; addresses you made yourself are never removed. Each switch asks for Windows admin once.</p>

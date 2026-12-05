@@ -112,6 +112,8 @@ public static class HookPlayerOptions
             "Linux (Wine/Proton) only: the cab also sends its LM discovery to this port so the stand-in LM can share this PC's address. 0 = off. The Client sets 49001 for a one-cab setup on Linux.", "int", "0"),
         new("LmSingleCab", "advanced", "Official LM: work with one cab",
             "Official LM only: the LM menu and replays keep working with just one cab running. On by default.", "onoff", "1"),
+        new("ClientCard", "advanced", "Card from the Client",
+            "When the Client starts this cab, the Client gives the game its card, so the card.ini in the game folder is not needed. Started any other way, the card reader works as usual. On by default.", "onoff", "1"),
         new("ResultCaptureSource", "advanced", "Result capture size (WxH)",
             "Optional source size such as 1920x1080. Leave blank for the default.", "text", ""),
         new("PingOverlayGoodMs", "advanced", "Ping overlay: green up to (ms)",
