@@ -106,6 +106,11 @@ pages.home = async () => {
     launch.addEventListener("change", () => busy(null, async () => { await api("/api/op/cabs/launch-with-play", { name: c.id, on: launch.checked }); }));
     const name = el("div", { class: "nmt", translate: "no" });
     const cardLine = el("div", { class: "cabcard", role: "status", hidden: true });
+    // [2026-12-05] a closed cab whose Server= is on this PC but on a port the Client doesn't open: one line and a Fix button
+    const portText = el("span", {});
+    const portFix = el("button", { type: "button", class: "ghost", text: "Fix", title: "Point this cab at the port the Client listens on" });
+    const portLine = el("div", { class: "cabcard", role: "status", hidden: true }, portText, " ", portFix);
+    portFix.addEventListener("click", () => busy(portFix, async () => { const x = await api("/api/op/cabs/fix-port", { name: c.id }); banner(x.message || "Fixed."); await refresh(); }));
     const state = el("td", { class: "st" });
     const toggle = el("button", { type: "button", class: "cabtoggle", "aria-label": "Play or stop " + c.name });
     const pick = el("select", { "aria-label": "New seat for " + c.name, "data-nodirty": "" });
@@ -122,9 +127,9 @@ pages.home = async () => {
       const x = await api("/api/op/vault/autotap", { folder: c.id, on: autoInp.checked });
       if (x && x.message) banner(x.message);
     }));
-    const nameCell = el("td", { class: "nm" }, name, cardLine, autoLab);
+    const nameCell = el("td", { class: "nm" }, name, cardLine, portLine, autoLab);
     const tr = el("tr", {}, el("td", {}, launch), nameCell, state, el("td", { class: "acts" }, toggle, pick, change, undo, settings));
-    return { tr, launch, name, cardLine, autoInp, autoLab, state, toggle, pick, change, cab: c };
+    return { tr, launch, name, cardLine, portLine, portText, autoInp, autoLab, state, toggle, pick, change, cab: c };
   };
   const updateRow = (r, c) => {
     r.cab = c;
@@ -134,6 +139,7 @@ pages.home = async () => {
     r.autoLab.hidden = !c.hookCard;
     r.autoInp.setAttribute("aria-label", "Tap my card automatically on " + c.name);
     if (document.activeElement !== r.autoInp && r.autoInp.checked !== !!c.autoTap) r.autoInp.checked = !!c.autoTap;
+    setText(r.portText, c.portLine || ""); r.portLine.hidden = !c.portLine;   // [2026-12-05] stale Server= port line (with Fix)
     setText(r.state, c.stopping === "closing" ? "Closing…" : c.stopping === "force-closing" ? "Ending…" : c.running ? "Running" : "Stopped");
     r.state.className = "st " + (c.running ? "ok" : "off");
     if (!cabBusy.has(c.id)) {

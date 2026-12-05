@@ -67,6 +67,12 @@ public sealed class GameService
         if (CardSignedIn is not { } cb) return;
         try { cb(pcb, uid); } catch (Exception) { }
     }
+    /// <summary>
+    /// [2026-12-05] True when "use Client card" is on for this redacted PCB tag but the cab's Client card secret is missing or
+    /// unreadable. The request is still answered from the card the cab sent (never a hard reject); this only feeds the cab-row
+    /// warning and the log. The callback must not throw.
+    /// </summary>
+    public Func<string, bool>? ClientCardMissingForPcb { get; set; }
 
     /// <summary>[2026-11-25 class-rank] The tables class progression judges by (the same LoadClassMatch the cabs get), or
     /// null while it is off.</summary>
@@ -391,15 +397,26 @@ public sealed class GameService
 
     // ------------------------------------------------------------------ cards
 
-    private static CardKeys KeysFrom(bool isCard, string? accessCode, string? chipId)
+    /// <summary>
+    /// [2026-12-05] The card the cab sent, the way the upstream card server reads it: whatever access code and chip id came, with
+    /// no strict is_card check (a cab that sends them without the flag still works). If only one of the two arrived, that one stands
+    /// in for both so the card still has a steady identity. Null only when the cab sent neither: there is truly nothing to use.
+    /// </summary>
+    internal static CardKeys? KeysFrom(string? accessCode, string? chipId)
     {
-        if (!isCard || string.IsNullOrWhiteSpace(accessCode) || string.IsNullOrWhiteSpace(chipId))
-            throw new GameRequestException(Error.ErrRequest, "card required");
-        return CardKeys.Derive(accessCode, chipId);
+        var ac = CardKeys.Normalize(accessCode);
+        var chip = CardKeys.Normalize(chipId);
+        if (ac.Length == 0 && chip.Length == 0) return null;
+        if (ac.Length == 0) ac = chip;
+        if (chip.Length == 0) chip = ac;
+        return CardKeys.Derive(ac, chip);
     }
 
-    /// <summary>Client-owned card when override is on for this PCB; otherwise the values the cab sent.</summary>
-    private CardKeys KeysFor(string pcb, bool isCard, string? accessCode, string? chipId, out string? notedAccess)
+    /// <summary>
+    /// Client-owned card when override is on for this PCB; otherwise the values the cab sent. Never throws for a missing card:
+    /// returns null when there is nothing to use, so the caller can refuse with a proper card error the game can show.
+    /// </summary>
+    private CardKeys? KeysFor(string pcb, bool isCard, string? accessCode, string? chipId, out string? notedAccess)
     {
         try
         {
@@ -410,8 +427,15 @@ public sealed class GameService
             }
         }
         catch (Exception ex) { _log.LogWarning("client card override failed {Pcb}: {Why}", pcb, ex.GetType().Name); }
-        notedAccess = accessCode;
-        return KeysFrom(isCard, accessCode, chipId);
+        bool missing;
+        try { missing = ClientCardMissingForPcb?.Invoke(pcb) ?? false; } catch { missing = true; }
+        if (missing)
+        {
+            CardNote(pcb, CardEventKind.ClientCardMissing);
+            _log.LogWarning("client card is on for {Pcb} but its card file is missing; using the card the cab sent", pcb);
+        }
+        notedAccess = string.IsNullOrWhiteSpace(accessCode) ? chipId : accessCode;
+        return KeysFrom(accessCode, chipId);
     }
 
     private async Task PreLoadCard(Request req, Response resp, string pcb, CancellationToken ct)
@@ -419,8 +443,19 @@ public sealed class GameService
         var p = req.PreLoadCard ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         CardNote(pcb, CardEventKind.Requested);
         var keys = KeysFor(pcb, p.IsCard, p.AccessCode, p.ChipId, out var notedAccess);
-        var card = _cards.FindByUid(keys.Uid);
         var r = new Rsp.PreLoadCard { AcidError = AcidError.AcidSuccess };
+        if (keys is null)
+        {
+            // Nothing to use: not the Client card and no card values from the cab. Say so in a way the game can show,
+            // instead of failing the whole request.
+            r.SessionId = "";
+            r.AcidError = AcidError.AcidNoUse;
+            resp.PreLoadCard = r;
+            CardNote(pcb, CardEventKind.NoCardData);
+            _log.LogWarning("card request from {Pcb} had no card data (is_card={IsCard}); answered with a card error", pcb, p.IsCard);
+            return;
+        }
+        var card = _cards.FindByUid(keys.Uid);
         if (card is null)
         {
             if (!Cfg.Cards.AllowRegistration)
@@ -477,7 +512,9 @@ public sealed class GameService
         var p = req.RegisterCard ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         var keys = KeysFor(pcb, p.IsCard, p.AccessCode, p.ChipId, out var notedAccess);
         var s = _cards.GetSession(p.SessionId);
-        if (s is null || (s.PendingKey is { } pk && !pk.AsSpan().SequenceEqual(keys.Key)))
+        // A cab that sends no card values on this step still finishes the card the session opened.
+        if (keys is null && s?.PendingKey is { Length: 32 } sk) keys = CardKeys.FromKey(sk);
+        if (s is null || keys is null || (s.PendingKey is { } pk && !pk.AsSpan().SequenceEqual(keys.Key)))
             throw new GameRequestException(Error.ErrRequest, "unknown session");
         if (!Cfg.Cards.AllowRegistration) throw new GameRequestException(Error.ErrServiceSuspend, "registration closed");
         var (card, created) = _cards.Create(keys, Cfg);
@@ -805,7 +842,7 @@ public sealed class GameService
     {
         var p = req.LoadRoom ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         var keys = KeysFor(pcb, p.IsCard, p.AccessCode, p.ChipId, out _);
-        var card = _cards.FindByUid(keys.Uid);
+        var card = keys is null ? null : _cards.FindByUid(keys.Uid);
         // Status must be 1 for the LM to read the reply at all; is_new_card=true makes it show "card cannot be used".
         var r = new Rsp.LoadRoom { Status = 1, AcidError = AcidError.AcidSuccess };
         if (card is null) { r.IsNewCard = true; resp.LoadRoom = r; return; }
@@ -838,7 +875,7 @@ public sealed class GameService
             r.Rooms.Add(g);
         }
         resp.LoadRoom = r;
-        _log.LogInformation("LM room list card={Card} rooms={Count} registry={Registry}", keys.Hint, r.Rooms.Count, rooms is null ? "down" : "ok");
+        _log.LogInformation("LM room list card={Card} rooms={Count} registry={Registry}", keys?.Hint, r.Rooms.Count, rooms is null ? "down" : "ok");
     }
 
     private async Task RegisterRoom(Request req, Response resp, CancellationToken ct)

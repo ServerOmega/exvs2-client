@@ -66,7 +66,12 @@ public sealed class ClientParity : IAsyncDisposable
         return CardReaderCheck.RowLine(refusal, CardReaderCheck.Inspect(g.Path), tags.Any(t => CardWatch.NoCardSeen(t, running)));
     }
 
-    /// <summary>[2026-12-05] Warn only: log a cab's card-reader problem when Play is pressed. Play still goes ahead.</summary>
+    /// <summary>[2026-12-05] True when this closed cab's Server= is on this PC but on a port this Client doesn't open (the cab row shows
+    /// <see cref="CabMatchBook.StalePortLine"/> and a Fix button).</summary>
+    public bool StalePort(GameFolderEntry g) { try { return Match.PointsAtClosedPort(g); } catch (Exception) { return false; } }
+
+    /// <summary>[2026-12-05] Warn only: log a cab's card-reader problem (and a Server= port the Client isn't listening on) when Play is
+    /// pressed. Play still goes ahead.</summary>
     internal void WarnCardReader(IEnumerable<string> ids)
     {
         foreach (var id in ids)
@@ -75,6 +80,7 @@ public sealed class ClientParity : IAsyncDisposable
             {
                 var g = _rt.Games.Find(id);
                 if (CardReaderCheck.Line(CardReaderCheck.Inspect(g.Path)) is { } line) _rt.Log.Warn("cabs", $"{_rt.CabName(g.Id)}: {line}");
+                if (StalePort(g)) _rt.Log.Warn("cabs", $"{_rt.CabName(g.Id)}: {CabMatchBook.StalePortLine}");
             }
             catch (GameFolderException) { }
         }
@@ -1234,6 +1240,21 @@ public sealed class ClientParity : IAsyncDisposable
                 matchSplitWarning = p.Match.SplitWarning(),
                 // [2026-12-05] one plain line per cab about its card (refusal, a card the game can't read, or none read yet)
                 cardLines = CardLines(),
+                // [2026-12-05] cabs whose Server= is on this PC but on a port the Client doesn't open: the row shows a line and a Fix button
+                portLine = CabMatchBook.StalePortLine, stalePorts = rt.Games.List().Where(g => p.StalePort(g)).Select(g => g.Id).ToList(),
+            });
+        });
+        app.MapPost("/api/op/cabs/fix-port", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<Dictionary<string, string>>(h);
+            var name = (b.GetValueOrDefault("name") ?? b.GetValueOrDefault("id") ?? "").Trim();
+            if (name.Length == 0) throw new ApiException(400, "name", "Pick a game folder.");
+            return G(() =>
+            {
+                var g = rt.Games.Find(name);
+                var fixedIt = p.Match.FixStalePort(g);
+                return Ok(new { ok = true, fixedPort = fixedIt, restartNeeded = rt.Settings.RestartNeeded, message = fixedIt ? "Fixed. This cab now uses the right port." : "This cab's port is already fine." });
             });
         });
         Dictionary<string, string> CardLines()

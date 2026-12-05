@@ -17,6 +17,10 @@ public enum CardEventKind
     RefusedInUse,
     /// <summary>The card is new and this server is not adding new cards.</summary>
     RefusedClosed,
+    /// <summary>"Use Client card" is on for this cab but its Client card file is missing; the card the cab sent is used instead.</summary>
+    ClientCardMissing,
+    /// <summary>The card request carried no card data at all, so there was nothing to use.</summary>
+    NoCardData,
 }
 
 /// <summary>
@@ -31,6 +35,8 @@ public sealed class CabCardWatch
 
     public const string InUseLine = "This card is already in use on another cab.";
     public const string ClosedLine = "This server isn't adding new cards right now.";
+    public const string ClientCardMissingLine = "This cab's Client card file is missing, so the card it sent is used.";
+    public const string NoCardDataLine = "The game sent a card request with no card in it.";
     public const string NoCardSeenLine = "No card has been read on this cab yet. If you tapped one, the game isn't reading it.";
 
     private sealed class Cab
@@ -38,6 +44,7 @@ public sealed class CabCardWatch
         public DateTimeOffset Up;
         public bool CardSeen;
         public CardEventKind? Refusal;
+        public bool ClientCardMissing;
     }
 
     private readonly ConcurrentDictionary<string, Cab> _cabs = new(StringComparer.Ordinal);
@@ -57,13 +64,17 @@ public sealed class CabCardWatch
                 _cabs.TryAdd(pcb, new Cab { Up = _now() });
                 break;
             case CardEventKind.Requested:
-                _cabs.AddOrUpdate(pcb, _ => new Cab { Up = _now(), CardSeen = true }, (_, c) => { c.CardSeen = true; return c; });
+                _cabs.AddOrUpdate(pcb, _ => new Cab { Up = _now(), CardSeen = true }, (_, c) => { c.CardSeen = true; c.ClientCardMissing = false; return c; });
                 break;
             case CardEventKind.Accepted:
                 _cabs.AddOrUpdate(pcb, _ => new Cab { Up = _now(), CardSeen = true }, (_, c) => { c.CardSeen = true; c.Refusal = null; return c; });
                 break;
+            case CardEventKind.ClientCardMissing:
+                _cabs.AddOrUpdate(pcb, _ => new Cab { Up = _now(), ClientCardMissing = true }, (_, c) => { c.ClientCardMissing = true; return c; });
+                break;
             case CardEventKind.RefusedInUse:
             case CardEventKind.RefusedClosed:
+            case CardEventKind.NoCardData:
                 _cabs.AddOrUpdate(pcb, _ => new Cab { Up = _now(), CardSeen = true, Refusal = kind }, (_, c) => { c.CardSeen = true; c.Refusal = kind; return c; });
                 break;
         }
@@ -80,13 +91,15 @@ public sealed class CabCardWatch
     public string? Refusal(string? pcb, bool running)
     {
         if (!running || string.IsNullOrEmpty(pcb) || !_cabs.TryGetValue(pcb, out var c)) return null;
-        return c.Refusal is { } k ? RefusalText(k) : null;
+        if (c.Refusal is { } k) return RefusalText(k);
+        return c.ClientCardMissing ? ClientCardMissingLine : null;
     }
 
     public static string? RefusalText(CardEventKind kind) => kind switch
     {
         CardEventKind.RefusedInUse => InUseLine,
         CardEventKind.RefusedClosed => ClosedLine,
+        CardEventKind.NoCardData => NoCardDataLine,
         _ => null,
     };
 }

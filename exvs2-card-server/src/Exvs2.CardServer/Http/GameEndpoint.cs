@@ -74,7 +74,23 @@ public static class GameEndpoint
         ctx.Response.ContentLength = bytes.Length;
         await ctx.Response.Body.WriteAsync(bytes, ctx.RequestAborted);
         var cov = GameService.Table.TryGetValue(req.Type, out var c) ? c : Coverage.Unsupported;
-        log.Log(LevelFor(req.Type, resp.Error, cov), "game {Type} pcb={Pcb} error={Error} coverage={Coverage} ms={Ms}",
-            req.Type.ToString(), Redact.Serial(req.PcbSerial), resp.Error.ToString(), cov.ToString(), sw.ElapsedMilliseconds);
+        if (resp.Error == Error.Success)
+            log.Log(LevelFor(req.Type, resp.Error, cov), "game {Type} pcb={Pcb} error={Error} coverage={Coverage} ms={Ms}",
+                req.Type.ToString(), Redact.Serial(req.PcbSerial), resp.Error.ToString(), cov.ToString(), sw.ElapsedMilliseconds);
+        else
+            log.Log(LevelFor(req.Type, resp.Error, cov), "game {Type} pcb={Pcb} error={Error} message={Message} coverage={Coverage} ms={Ms}",
+                req.Type.ToString(), Redact.Serial(req.PcbSerial), resp.Error.ToString(), FailureMessage(resp), cov.ToString(), sw.ElapsedMilliseconds);
+    }
+
+    /// <summary>
+    /// [2026-12-05] The server's own error text for a failed game request, safe to log: our fixed one-line messages only (never card
+    /// ids or secrets), control characters removed and cut short. "none" when the reply had no text.
+    /// </summary>
+    public static string FailureMessage(Response resp)
+    {
+        var m = resp.HasErrorMsg ? resp.ErrorMsg : "";
+        if (string.IsNullOrWhiteSpace(m)) return "none";
+        var clean = new string(m.Where(ch => !char.IsControl(ch)).ToArray()).Trim();
+        return clean.Length == 0 ? "none" : clean.Length > 80 ? clean[..80] : clean;
     }
 }

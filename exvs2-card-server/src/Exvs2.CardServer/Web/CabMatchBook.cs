@@ -102,9 +102,49 @@ public sealed class CabMatchBook
                 }
                 else if (saved.Length == 0 && fromPort.Length > 0)
                     _rt.Games.SetMatchServer(g.Id, fromPort);
+                else if (saved.Length == 0 && stale)
+                {
+                    // [2026-12-05] no saved server and a this-PC port this Client doesn't open (a test Client's, an older build's): the
+                    // cab can't reach any card server. Point it at the main game port (the Client default); host stays as it was.
+                    var before = st.Server;
+                    CabGamePorts.ApplyServer(_rt, g, null);
+                    _rt.Log.Info("cabs", $"{_rt.CabName(g.Id)}: its config.ini Server= ({before}) was a port this Client doesn't open; it now uses {_rt.Games.State(g.Id).Server}.");
+                }
             }
             catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException or InvalidOperationException) { }
         }
+    }
+
+    /// <summary>One plain line for a cab row and the pre-launch warning.</summary>
+    public const string StalePortLine = "This cab points at a port the Client isn't listening on.";
+
+    /// <summary>
+    /// [2026-12-05] True when this closed cab's config.ini Server= is on this PC but on a port this Client doesn't open, so the cab
+    /// can't reach the card server. A running cab or a cab pointed at another PC never counts.
+    /// </summary>
+    public bool PointsAtClosedPort(GameFolderEntry e)
+    {
+        try
+        {
+            var st = _rt.Games.State(e.Id);
+            return string.IsNullOrWhiteSpace(st.Running) && CabGamePorts.IsStaleOurs(_rt, st.Server);
+        }
+        catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException or InvalidOperationException) { return false; }
+    }
+
+    /// <summary>
+    /// [2026-12-05] The Fix button: point a closed cab with a stale port at its saved server's port, or the main game port when it
+    /// has none. True when it wrote Server= (false: nothing to fix). A new listen port needs a card server restart, as in Assign.
+    /// </summary>
+    public bool FixStalePort(GameFolderEntry e)
+    {
+        if (!PointsAtClosedPort(e)) return false;
+        var saved = e.MatchServerId ?? "";
+        var before = _rt.Games.State(e.Id).Server;
+        var added = CabGamePorts.ApplyServer(_rt, e, saved.Length == 0 ? null : saved);
+        if (added) _rt.Settings.RestartNeeded = true;
+        _rt.Log.Info("cabs", $"{_rt.CabName(e.Id)}: its config.ini Server= ({before}) was a port this Client doesn't open; it now uses {_rt.Games.State(e.Id).Server}.");
+        return true;
     }
 
     /// <summary>True when this folder will talk to a matchmaking server (its own choice, or the Client default).</summary>

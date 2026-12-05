@@ -919,6 +919,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (Server?.Context.Game is { } g)
         {
             g.ClientCardForPcb = pcb => Games.CabCards.OverrideForPcb(pcb, Games.List());
+            g.ClientCardMissingForPcb = pcb => Games.CabCards.ClientCardMissingForPcb(pcb, Games.List());
             // [2026-12-05] "Last used" in Your cards = when the card last signed in on a cab (not when it was handed over)
             g.CardSignedIn = (pcb, uid) => System.Threading.Tasks.Task.Run(() =>
             {

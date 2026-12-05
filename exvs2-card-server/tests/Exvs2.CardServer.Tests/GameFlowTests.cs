@@ -183,7 +183,10 @@ public class GameFlowTests
 
         var noCard = cab.R(MethodType.MthdPreLoadCard);
         noCard.PreLoadCard = new Request.Types.PreLoadCard { IsCard = false, ChipId = "", MuchaCountryCode = "JPN" };
-        Assert.Equal(Error.ErrRequest, (await s.Send(noCard)).Error);
+        // [2026-12-05] nothing to use is a card error the game can show, not a failed request
+        var none = await s.Send(noCard);
+        Assert.Equal(Error.Success, none.Error);
+        Assert.Equal(AcidError.AcidNoUse, none.PreLoadCard.AcidError);
     }
 
     [Fact]

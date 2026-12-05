@@ -194,6 +194,8 @@ public static class ClientShell
                 cardLine = SafeCardLine(rt, g, on),
                 hookCard = rt.Games.HookCard.On(g.Id),
                 autoTap = rt.Games.AutoTap.On(g.Id),
+                // [2026-12-05] a closed cab whose Server= is on this PC but on a port the Client doesn't open (the row adds a Fix button)
+                portLine = !on && rt.Parity.StalePort(g) ? CabMatchBook.StalePortLine : null,
             });
         }
 
