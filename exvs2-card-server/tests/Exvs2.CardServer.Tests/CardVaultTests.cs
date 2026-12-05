@@ -143,12 +143,19 @@ public class CardVaultTests : IDisposable
         var svc = new CardVaultService(vault, store, () => folders, busy, c => { ended.Add(c.Masked); return 0; });
         var oldId = vault.Find(old)!.Id;
 
+        // [2026-12-05] a running cab can change cards: used at its next card read; the game in progress keeps its session
         busy.Running.Add(CabRunningCheck.Norm(folders[0].Path));
-        Assert.Throws<GameFolderException>(() => svc.Restore(folders[0].Id, oldId));
-        busy.Running.Clear();
+        var live = svc.Restore(folders[0].Id, oldId);
+        Assert.Contains(CabCardStore.LiveNote, live);
+        Assert.True(store.Identity(folders[0].Id)!.SameCard(old));
+        Assert.Equal(new[] { old.Masked }, ended);   // only the incoming card's stale sessions end, not the card being played
+        var curId = vault.Find(current)!.Id;
+        svc.Restore(folders[0].Id, curId);
+        busy.Running.Clear(); ended.Clear();
 
         var msg = svc.Restore(folders[0].Id, oldId);
         Assert.Contains("stats are kept", msg);
+        Assert.DoesNotContain(CabCardStore.LiveNote, msg);
         Assert.True(store.Identity(folders[0].Id)!.SameCard(old));
         Assert.Equal(CardKeys.Derive(old.AccessCode, old.ChipId).Uid, CardVault.UidOf(store.Identity(folders[0].Id)!));
         Assert.NotNull(vault.Find(current));
@@ -391,5 +398,41 @@ public class CardVaultTests : IDisposable
         Assert.Empty(FolderCardAdopt.Run(Data, folders, store, _ => throw new IOException("db"), _ => folder));
         Assert.Single(FolderCardAdopt.Run(Data, folders, store, c => c.SameCard(folder), _ => folder));
         Assert.True(store.Identity(folders[0].Id)!.SameCard(folder));
+    }
+
+    [Fact]
+    public void Handoff_hands_a_running_cab_one_next_token_at_a_time_and_a_new_start_drops_the_old_chain()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var h = new CardHandoff(() => now, TimeSpan.FromMinutes(1));
+        var first = CardHandoff.TokenOf(h.Issue("cab-a", 28080))!;
+        Assert.Equal("cab-a", h.Redeem(first));
+        var next = h.IssueNext("cab-a");
+        Assert.Matches("^[0-9a-f]{32}$", next);
+        now += TimeSpan.FromHours(2);                       // a long attract loop: the next token still works
+        Assert.Equal("cab-a", h.Redeem(next));
+        Assert.Null(h.Redeem(next));                         // one use
+        var n2 = h.IssueNext("cab-a");
+        var other = h.IssueNext("cab-b");
+        h.Issue("cab-a", 28080);                             // the cab started again
+        Assert.Null(h.Redeem(n2));
+        Assert.Equal("cab-b", h.Redeem(other));
+        var n3 = h.IssueNext("cab-a");
+        now += CardHandoff.NextLife + TimeSpan.FromMinutes(1);
+        Assert.Null(h.Redeem(n3));
+    }
+
+    [Fact]
+    public void Last_used_is_marked_by_sign_in_uid_only_for_kept_cards()
+    {
+        var vault = new CardVault(Data);
+        var a = CardIdentity.Generate();
+        vault.Remember(a, CardVault.Sources.Assigned, label: "Main");
+        Assert.Null(vault.List().Single().LastUsed);
+        Assert.True(vault.MarkUsedUid(CardVault.UidOf(a), "Cab 1"));
+        var v = vault.List().Single();
+        Assert.NotNull(v.LastUsed); Assert.Equal("Cab 1", v.LastCab);
+        Assert.False(vault.MarkUsedUid(CardVault.UidOf(CardIdentity.Generate()), "Cab 1"));
+        Assert.Single(vault.List());
     }
 }

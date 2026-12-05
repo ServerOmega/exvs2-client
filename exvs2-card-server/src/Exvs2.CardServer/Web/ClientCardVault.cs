@@ -36,13 +36,16 @@ public static class ClientCardVault
 
     /// <summary>Card handoff tokens for cabs this Client starts (one per runtime).</summary>
     public static CardHandoff Handoff { get; } = new();
+    /// <summary>What each cab's hook was last given (masked or "none"), so the log only notes changes.</summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Handed = new();
 
     /// <summary>The env value for a cab, or null when it should keep its card.ini (no Client card, folder card chosen, or
     /// the cab's card server setting points somewhere other than this Client).</summary>
     public static string? HandoffFor(ClientRuntime rt, GameFolderEntry g, int port)
     {
-        var e = rt.Games.CabCards.Get(g.Id);
-        if (e is not { UseClientCard: true } || rt.Games.CabCards.Identity(g.Id) is null || !rt.Games.HookCard.On(g.Id)) return null;
+        // [2026-12-05] live card changes: a cab whose hook card is on gets a handoff even while it has no Client card picked,
+        // so choosing one later reaches it at its next card read (until then the hook gets "none" and card.ini is used)
+        if (!rt.Games.HookCard.On(g.Id)) return null;
         string? server;
         try { server = rt.Games.State(g.Id).Server; } catch (Exception) { return null; }
         // [2026-12-05] any game port this Client listens on (the main one or a cab's own extra port), on this PC
@@ -97,7 +100,9 @@ public static class ClientCardVault
 
         app.MapGet("/cardvault.js", () => Results.Bytes(ClientWeb.Asset("cardvault.js")!, "text/javascript; charset=utf-8"));
 
-        // The hook of a cab this Client started asks for its card here, once, with its one-time token. Loopback only.
+        // The hook of a cab this Client started asks for its card here with a one-time token, at start and again at each card
+        // read. Each answer carries the next one-time token ("next"), so a card changed in the Client while the cab runs is
+        // used at its next card read. "none": the cab has no Client card now (its card.ini is used for that read). Loopback only.
         app.MapGet(CardHandoff.RoutePath, (HttpContext h, string? t) =>
         {
             h.Response.Headers["Cache-Control"] = "no-store";
@@ -105,12 +110,19 @@ public static class ClientCardVault
             var folder = Handoff.Redeem(t);
             if (folder is null) { rt.Log.Warn("cards", "A cab asked for its card with a token that is unknown, used or expired."); return Results.StatusCode(404); }
             var e = rt.Games.CabCards.Get(folder);
-            var card = e is { UseClientCard: true } ? rt.Games.CabCards.Identity(folder) : null;
+            var card = e is { UseClientCard: true } && rt.Games.HookCard.On(folder) ? rt.Games.CabCards.Identity(folder) : null;
             var name = rt.Games.List().FirstOrDefault(f => f.Id == folder)?.Name ?? "a cab";
-            if (card is null) { rt.Log.Warn("cards", $"{name} asked for its card, but it has no Client card now; it uses its card.ini."); return Results.StatusCode(404); }
-            try { rt.Games.Vault.MarkUsed(card, name); } catch (Exception) { }
-            rt.Log.Info("cards", $"{name} got its Client card ({card.Masked}) from the hook handoff.");
-            return Results.Text("{\"v\":1,\"access\":\"" + CardIdentity.Norm(card.AccessCode) + "\",\"chip\":\"" + CardIdentity.Norm(card.ChipId) + "\"}", "application/json");
+            var next = Handoff.IssueNext(folder);
+            var said = card is null ? "none" : card.Masked;
+            var before = Handed.TryGetValue(folder, out var b0) ? b0 : null;
+            Handed[folder] = said;
+            if (card is null)
+            {
+                if (before != said) rt.Log.Info("cards", $"{name} has no Client card now; it uses its card.ini until one is picked.");
+                return Results.Text("{\"v\":1,\"none\":true,\"next\":\"" + next + "\"}", "application/json");
+            }
+            if (before != said) rt.Log.Info("cards", before is null ? $"{name} got its Client card ({card.Masked}) from the hook handoff." : $"{name} gets its new Client card ({card.Masked}) at this card read.");
+            return Results.Text("{\"v\":1,\"access\":\"" + CardIdentity.Norm(card.AccessCode) + "\",\"chip\":\"" + CardIdentity.Norm(card.ChipId) + "\",\"next\":\"" + next + "\"}", "application/json");
         });
 
         object View(bool archived) => new
@@ -130,7 +142,7 @@ public static class ClientCardVault
             return Ok(G(() =>
             {
                 var f = rt.Games.List().FirstOrDefault(x => x.Id == b.Folder || x.Name == b.Folder) ?? throw new GameFolderException("Pick a cab.");
-                CabSessions.EndForFolder(rt, f.Path);
+                if (running.RunningIn(f.Path) is null) CabSessions.EndForFolder(rt, f.Path);   // a running cab keeps its game; the next card read ends it
                 var msg = svc.Restore(f.Id, b.Id ?? "");
                 try { if (svc.Vault.Identity(b.Id ?? "") is { } k && !HasProfile(ctx, k)) msg += " This card has no profile on this card server yet, so the game treats it as a new card."; } catch (Exception) { }
                 rt.Log.Info("cards", msg);

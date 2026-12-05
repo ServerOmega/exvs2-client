@@ -158,6 +158,22 @@ public sealed class CardVault
     }
 
     /// <summary>Stamp "last used" for this card (a cab started with it, or the card server saw it sign in).</summary>
+    /// <summary>[2026-12-05] A kept card signed in on a cab (by its derived uid). Unknown uids are ignored (nothing to keep).</summary>
+    public bool MarkUsedUid(string uid, string? cab)
+    {
+        if (string.IsNullOrEmpty(uid)) return false;
+        lock (_gate)
+        {
+            var list = Load();
+            var hit = list.FirstOrDefault(e => e.Uid == uid);
+            if (hit is null) return false;
+            hit.LastUsed = _now();
+            if (cab is not null) hit.LastCab = cab;
+            Save(list);
+            return true;
+        }
+    }
+
     public void MarkUsed(CardIdentity card, string? cab)
     {
         if (!card.Valid) return;

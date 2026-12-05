@@ -68,7 +68,7 @@
 <p class="hint">Remove takes a folder off this list only. It never deletes files or unlinks data or mods. Undo links is a separate step: it removes the data and mods links inside that cab folder (never the main folder's files) and puts back its own copy if it had one. If there is no own copy, the cab will not be able to start. Cards on the card server are never deleted, and no files are deleted.</p></section>
 </div>
 <div data-cabtab="cards" hidden><section class="card" id="mc-cards" role="tabpanel" aria-labelledby="cabtab-btn-cards"><h2>Cards in cabs</h2>
-<p class="muted">Pick a saved card for a cab and press Swap. Only while that cab is closed; one card can only be in one cab. Undo puts the previous card back. The card picked here is the one this Client uses for that cab. Only the last 4 characters of a card's access code are shown.</p>
+<p class="muted">Pick a saved card for a cab and press Swap. A running cab uses the new card the next time it reads a card; one card can only be in one cab. Undo puts the previous card back. The card picked here is the one this Client uses for that cab. Only the last 4 characters of a card's access code are shown.</p>
 <div class="scrollx"><table class="tbl"><thead><tr><th>Cab</th><th>Card now</th><th>Swap to</th><th>Actions</th></tr></thead><tbody id="mc-cabcards"></tbody></table></div>
 <h3>Saved cards</h3>
 <div class="scrollx"><table class="tbl"><thead><tr><th>Label</th><th>Card</th><th>In cab</th><th>Actions</th></tr></thead><tbody id="mc-saved"></tbody></table></div>
@@ -80,7 +80,8 @@
 <div class="row"><select id="mc-fromcab" aria-label="Cab"></select><button type="button" class="ghost" id="mc-addcur">Save this cab's card</button><input id="mc-newlabel" placeholder="Label for a new card (optional)" maxlength="40"><button type="button" class="ghost" id="mc-addrand">Add new random card</button></div>
 <p class="hint">Remove takes a card off this list only. Its name, stats and history stay on the card server and come back if you add the card again.</p></section>
 <section class="card" id="cv-cards" hidden><h2>Your cards</h2>
-<p class="muted">Every card your cabs have used is kept here, so a card is never lost. Use one in a closed cab to get it back with its stats.</p>
+<p class="muted">Every card your cabs have used is kept here, so a card is never lost. Use one in a cab to get it back with its stats.</p>
+<p class="hint" id="cv-live" hidden>The new card is used the next time the cab reads a card.</p>
 <div class="scrollx"><table class="tbl"><thead><tr><th>Card</th><th>Last used</th><th>Use in a cab</th><th>Actions</th></tr></thead><tbody id="cv-rows"></tbody></table></div>
 <p class="muted" id="cv-empty" hidden>No cards yet. They show up here after a cab gets its first card.</p>
 <label class="check"><input type="checkbox" id="cv-showhidden"> Show removed cards</label>

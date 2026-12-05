@@ -38,7 +38,7 @@ public sealed class CardVaultService
     {
         var f = _folders().FirstOrDefault(x => x.Id == folderIdOrName) ?? _folders().FirstOrDefault(x => x.Name == folderIdOrName)
             ?? throw new GameFolderException("No game folder with that name.");
-        if (_running.RunningIn(f.Path) is not null) throw new GameFolderException($"Close {f.Name} first. Its card can only change while it is closed.");
+        var live = _running.RunningIn(f.Path) is not null;   // [2026-12-05] allowed: used at the cab's next card read
         var entry = _vault.Get(vaultId) ?? throw new GameFolderException("That card isn't in your list.");
         var card = _vault.Identity(vaultId) ?? throw new GameFolderException("That card couldn't be read on this PC.");
         var name = string.IsNullOrWhiteSpace(entry.Label) ? card.Masked : entry.Label;
@@ -50,9 +50,9 @@ public sealed class CardVaultService
         if (current is not null && current.SameCard(card)) _store.SetUseClientCard(f.Id, true);
         else _store.Assign(f.Id, card);
         _vault.Remember(card, CardVault.Sources.Restored, cab: f.Name);
-        foreach (var c in new[] { current, card })
+        foreach (var c in live ? new[] { card } : new[] { current, card })
             if (c is not null && _endSessions is not null) { try { _endSessions(c); } catch (Exception) { } }
-        return $"{f.Name} now uses {name}. Its stats are kept. The game folder card.ini was not changed.";
+        return $"{f.Name} now uses {name}. Its stats are kept. The game folder card.ini was not changed." + (live ? " " + CabCardStore.LiveNote : "");
     }
 
     /// <summary>Cards for a backup file (every kept card, archived ones too).</summary>

@@ -58,6 +58,16 @@ public sealed class GameService
     /// </summary>
     public Func<string, ClientCardOverride?>? ClientCardForPcb { get; set; }
 
+    /// <summary>[2026-12-05] Called with (pcb, card uid) when a card signs in on a cab (an existing profile loads or a new
+    /// one is registered). Used for "Last used" in Your cards. Must not throw; failures are ignored.</summary>
+    public Action<string, string>? CardSignedIn { get; set; }
+
+    void NoteSignedIn(string pcb, string uid)
+    {
+        if (CardSignedIn is not { } cb) return;
+        try { cb(pcb, uid); } catch (Exception) { }
+    }
+
     /// <summary>[2026-11-25 class-rank] The tables class progression judges by (the same LoadClassMatch the cabs get), or
     /// null while it is off.</summary>
     private Exvs2.CardServer.Core.Cards.ClassProgression.Context? Progression()
@@ -422,6 +432,7 @@ public sealed class GameService
                 _log.LogInformation("card login refused (registration closed) {Pcb} card={Card}", pcb, keys.Hint);
                 return;
             }
+            _cards.EndSessionsByPcb(pcb);   // [2026-12-05] a card read means the cab is between players: its old card's game is over
             r.SessionId = _cards.OpenSession(null, keys.Key, pcb, SessionTtl);
             r.IsNewCard = true;
             resp.PreLoadCard = r;
@@ -441,6 +452,9 @@ public sealed class GameService
             CardNote(pcb, CardEventKind.RefusedInUse);
             return;
         }
+        // [2026-12-05] a new card read means this cab is between players (cards can change while it runs, like a real cab):
+        // the previous card on this cab is done, so its session ends here, never mid-game
+        _cards.EndSessionsByPcb(pcb);
         _cards.EndSessions(card.CardId);
         try { _cards.NoteAccessCode(card.CardId, notedAccess); }   // access-code-only web sign-in; the code itself isn't stored
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException) { _log.LogWarning("access index not updated: {Why}", ex.GetType().Name); }
@@ -455,6 +469,7 @@ public sealed class GameService
         resp.PreLoadCard = r;
         CardNote(pcb, CardEventKind.Accepted);
         _log.LogInformation("card login {Pcb} card={Card} pilot={Pilot} room={Room}", pcb, keys.Hint, card.PilotId, r.MatchingTag?.Id ?? 0);
+        NoteSignedIn(pcb, keys.Uid);
     }
 
     private void RegisterCard(Request req, Response resp, string pcb)
@@ -475,6 +490,7 @@ public sealed class GameService
             SessionId = s.SessionId, PilotId = card.PilotId, IsRegistered = true, AcidError = AcidError.AcidSuccess,
         };
         _log.LogInformation("card registered {Pcb} card={Card} pilot={Pilot} new={New}", pcb, keys.Hint, card.PilotId, created);
+        NoteSignedIn(pcb, keys.Uid);
     }
 
     /// <summary>

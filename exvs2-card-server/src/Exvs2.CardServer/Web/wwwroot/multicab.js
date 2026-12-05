@@ -124,13 +124,13 @@
         const pick = el("select", { "aria-label": `Card for ${c.name}` }, el("option", { value: "", text: "Pick a card…" }),
           ...d.cards.map(s => el("option", { value: s.id, disabled: s.inCab && s.inCab !== c.name ? true : null, text: `${s.label} (${s.masked})` + (s.inCab ? (s.inCab === c.name ? " · in this cab" : ` · in ${s.inCab}`) : "") })));
         return el("tr", {},
-          el("td", {}, el("b", { text: c.name }), c.running ? el("div", {}, el("span", { class: "pill ok", text: "Running" })) : null),
+          el("td", {}, el("b", { text: c.name }), c.running ? el("div", {}, el("span", { class: "pill ok", text: "Running" }), el("div", { class: "muted", text: "The new card is used the next time the cab reads a card." })) : null),
           el("td", {}, c.masked ? el("span", {}, el("span", { class: "mc-mask", text: c.masked }), c.savedLabel ? el("div", { class: "muted", text: c.savedLabel }) : null) : el("span", { class: "muted", text: "No card.ini" })),
           el("td", {}, pick),
           el("td", { class: "acts" }, el("span", { class: "actrow" },
-            el("button", { type: "button", text: "Swap", disabled: c.running ? true : null, title: c.running ? "Close this cab first" : "",
+            el("button", { type: "button", text: "Swap",
               onclick: e => busy(e.target, async () => { if (!pick.value) throw new Error("Pick a card first."); const r = await api("/api/op/cards/swap", { folder: c.id, id: pick.value }); banner(r.message); draw(r.view); }) }),
-            c.canUndo ? el("button", { type: "button", class: "ghost", text: `Undo (back to ${c.undoMasked || "previous"})`, disabled: c.running ? true : null,
+            c.canUndo ? el("button", { type: "button", class: "ghost", text: `Undo (back to ${c.undoMasked || "previous"})`,
               onclick: e => busy(e.target, async () => { const r = await api("/api/op/cards/undo", { folder: c.id }); banner(r.message); draw(r.view); }) }) : null)));
       }) : [el("tr", {}, el("td", { colspan: 4, class: "muted", text: "No game folders yet." }))]));
       $("#mc-saved").replaceChildren(...(d.cards.length ? d.cards.map(s => el("tr", {},

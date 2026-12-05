@@ -570,8 +570,7 @@ public sealed class GameFolderService
     public void SetUseClientCard(string name, bool on)
     {
         var e = Find(name);
-        if (_running.RunningIn(e.Path) is { } why)
-            throw new GameFolderException($"{e.Name}: {why}. The card setting can only change while this cab is closed.");
+        // [2026-12-05] allowed while the cab runs: the change is used at its next card read
         if (CabCards.Get(e.Id) is null)
         {
             var n = MintClientCard(e);

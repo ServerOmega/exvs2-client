@@ -14,6 +14,9 @@ namespace Exvs2.CardServer.Local.GameFiles;
 /// </summary>
 public sealed class CabCardStore
 {
+    /// <summary>[2026-12-05] Shown when a running cab's card changes: like a real cab, the change applies at the next card read.</summary>
+    public const string LiveNote = "The new card is used the next time the cab reads a card.";
+
     public const string MetaFile = "cab-cards.json";
     public const string SecretDir = "cab-cards";
 

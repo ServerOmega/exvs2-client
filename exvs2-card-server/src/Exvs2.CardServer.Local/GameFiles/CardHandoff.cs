@@ -18,6 +18,8 @@ public sealed class CardHandoff
     public const string EnvVar = "EXVS2_CARD_HANDOFF";
     public const string RoutePath = "/hook/card";
     public static readonly TimeSpan DefaultLife = TimeSpan.FromMinutes(10);
+    /// <summary>[2026-12-05] Life of the follow-up token a running cab's hook gets with each card (live card changes).</summary>
+    public static readonly TimeSpan NextLife = TimeSpan.FromHours(24);
 
     sealed record Ticket(string FolderId, DateTimeOffset Expires);
 
@@ -39,9 +41,33 @@ public sealed class CardHandoff
         lock (_gate)
         {
             Sweep();
+            RevokeFolderLocked(folderId);   // a new start of this cab: tokens from its last run stop working
             _tickets[Hash(token)] = new(folderId, _now() + _life);
         }
         return $"127.0.0.1:{port}/{token}";
+    }
+
+    /// <summary>
+    /// [2026-12-05] Live card changes: with each card it hands over, the Client gives the running cab's hook one new
+    /// one-time token for its next card read, bound to the same cab. Still one use per token, loopback only.
+    /// </summary>
+    public string IssueNext(string folderId)
+    {
+        var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+        lock (_gate)
+        {
+            Sweep();
+            _tickets[Hash(token)] = new(folderId, _now() + NextLife);
+        }
+        return token;
+    }
+
+    /// <summary>Drop every token for this cab.</summary>
+    public void RevokeFolder(string folderId) { lock (_gate) RevokeFolderLocked(folderId); }
+
+    void RevokeFolderLocked(string folderId)
+    {
+        foreach (var k in _tickets.Where(kv => kv.Value.FolderId == folderId).Select(kv => kv.Key).ToList()) _tickets.Remove(k);
     }
 
     /// <summary>The token from an env value made by <see cref="Issue"/>.</summary>

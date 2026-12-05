@@ -917,7 +917,15 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     {
         Games.HasLocalStats = CardTakenOnServer;
         if (Server?.Context.Game is { } g)
+        {
             g.ClientCardForPcb = pcb => Games.CabCards.OverrideForPcb(pcb, Games.List());
+            // [2026-12-05] "Last used" in Your cards = when the card last signed in on a cab (not when it was handed over)
+            g.CardSignedIn = (pcb, uid) => System.Threading.Tasks.Task.Run(() =>
+            {
+                try { var cab = Games.List().FirstOrDefault(f => GameFolderService.IsPcbOf(f.Path, pcb))?.Name; Games.Vault.MarkUsedUid(uid, cab); }
+                catch (Exception) { }
+            });
+        }
     }
 
     /// <summary>[2026-11-30] Mint a Client-owned card for listed folders that have none, while those cabs are closed. Never writes card.ini.</summary>

@@ -1,5 +1,5 @@
 "use strict";
-// [2026-12-05] Your cards: every card a cab has used, restore one to a closed cab, and a backup file to move cards.
+// [2026-12-05] Your cards: every card a cab has used, use one in any cab (a running cab takes it at its next card read), and a backup file to move cards.
 // Uses app.js helpers ($, el, api, banner, busy, csrfToken). Card ids are never shown; only a name and dates.
 (() => {
   const when = s => { if (!s) return "Never"; const d = new Date(s); return isNaN(d) ? "Never" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
@@ -18,10 +18,11 @@
       return el("label", { class: "check" }, box, " Use my Client card in " + x.name);
     }));
     $("#cv-empty").hidden = (v.cards || []).length > 0;
+    const live = $("#cv-live"); if (live) live.hidden = !cabs.some(x => x.running);
     rows.replaceChildren(...(v.cards || []).map(c => {
       const pick = el("select", { "aria-label": "Cab for " + c.label },
         el("option", { value: "", text: c.inCab ? "In " + c.inCab : "Pick a cab" }),
-        ...cabs.filter(x => x.name !== c.inCab).map(x => el("option", { value: x.id, text: x.name + (x.running ? " (close it first)" : ""), disabled: x.running })));
+        ...cabs.filter(x => x.name !== c.inCab).map(x => el("option", { value: x.id, text: x.name + (x.running ? " (running)" : "") })));
       return el("tr", {},
         el("td", {}, el("b", { text: c.label }),
           c.profile ? el("div", { class: "muted", text: "Profile: " + c.profile }) : c.profile === "" ? el("span", { class: "pill warn", text: "No profile yet (new card)" }) : null,

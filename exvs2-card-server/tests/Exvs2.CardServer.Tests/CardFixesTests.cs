@@ -385,4 +385,28 @@ public class CardFixesTests : IDisposable
         Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(dir, "card.ini")));
         Assert.DoesNotContain(Directory.GetFiles(dir).Select(Path.GetFileName), f => f!.StartsWith("card.ini.", StringComparison.OrdinalIgnoreCase));
     }
+
+    [Fact]
+    public async Task A_new_card_read_ends_the_previous_card_session_on_the_same_cab_and_reports_sign_in()
+    {
+        await using var s = await TestServer.Start();
+        var signed = new List<string>();
+        s.Ctx.Game.CardSignedIn = (p, uid) => signed.Add(uid);
+        var cab = new FakeCab("CARD-FIX-CAB-0002");
+        await s.Send(cab.RegisterPcb());
+        var a = FakeCard.Make(71); var b = FakeCard.Make(72);
+        var (ra, _) = s.Ctx.Cards.Create(CardKeys.Derive(a.AccessCode, a.ChipId), s.Ctx.Config.Config);
+        var (rb, _) = s.Ctx.Cards.Create(CardKeys.Derive(b.AccessCode, b.ChipId), s.Ctx.Config.Config);
+        Assert.Equal(AcidError.AcidSuccess, (await s.Send(cab.PreLoad(a))).PreLoadCard.AcidError);
+        Assert.Contains(s.Ctx.Cards.OpenSessions(), x => x.CardId == ra.CardId);
+        // the player changes cards between games: the next read signs in the new card, and the old one's session ends
+        Assert.Equal(AcidError.AcidSuccess, (await s.Send(cab.PreLoad(b))).PreLoadCard.AcidError);
+        Assert.DoesNotContain(s.Ctx.Cards.OpenSessions(), x => x.CardId == ra.CardId);
+        Assert.Contains(s.Ctx.Cards.OpenSessions(), x => x.CardId == rb.CardId);
+        // so card A can be used on another cab right away
+        var cab2 = new FakeCab("CARD-FIX-CAB-0003");
+        await s.Send(cab2.RegisterPcb());
+        Assert.Equal(AcidError.AcidSuccess, (await s.Send(cab2.PreLoad(a))).PreLoadCard.AcidError);
+        Assert.Equal(new[] { ra.Uid, rb.Uid, ra.Uid }, signed);
+    }
 }

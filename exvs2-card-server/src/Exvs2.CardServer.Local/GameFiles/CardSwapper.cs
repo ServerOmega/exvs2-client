@@ -246,7 +246,9 @@ public sealed class CardSwapper
     public CardSwapResult Swap(string folder, string cardId)
     {
         var f = Folder(folder);
-        if (_running.RunningIn(f.Path) is { } why) throw new GameFolderException($"{f.Name}: {why}. The card can only change while this cab is closed.");
+        // [2026-12-05] a running cab can change cards like a real cab: the game in progress keeps its card, and the new one
+        // is used at the next card read (its sessions end when the next card signs in, not now)
+        var live = _running.RunningIn(f.Path) is not null;
         var list = Load();
         var s = list.FirstOrDefault(x => x.Id == cardId) ?? throw new GameFolderException("That card isn't in the list.");
         var card = s.Card;
@@ -270,22 +272,22 @@ public sealed class CardSwapper
             Save(list);
         }
         _store.Assign(f.Id, card);
-        EndSessionsFor(current, card);
-        return new($"{f.Name} now has {s.Label} ({card.Masked}) as its Client card. The folder's card.ini was not changed." + (current is null ? "" : $" The previous Client card ({current.Masked}) is kept for Undo and in the list.") + NoProfileNote(card), null);
+        if (live) EndSessionsFor(card); else EndSessionsFor(current, card);
+        return new($"{f.Name} now has {s.Label} ({card.Masked}) as its Client card. The folder's card.ini was not changed." + (current is null ? "" : $" The previous Client card ({current.Masked}) is kept for Undo and in the list.") + NoProfileNote(card) + (live ? " " + CabCardStore.LiveNote : ""), null);
     }
 
     /// <summary>Puts back the previous Client card assignment (same checks as a swap). Does not write card.ini.</summary>
     public CardSwapResult Undo(string folder)
     {
         var f = Folder(folder);
-        if (_running.RunningIn(f.Path) is { } why) throw new GameFolderException($"{f.Name}: {why}. The card can only change while this cab is closed.");
+        var live = _running.RunningIn(f.Path) is not null;
         var incoming = _store.PreviousIdentity(f.Id) ?? throw new GameFolderException($"{f.Name} has no Client card swap to undo.");
         if (_folders().Where(o => o.Id != f.Id).FirstOrDefault(o => ActiveCard(o) is { } k && k.SameCard(incoming)) is { } other)
             throw new GameFolderException($"The previous card ({incoming.Masked}) is in {other.Name} now. Swap that cab first.");
         var leaving = _store.Identity(f.Id);
         var masked = _store.UndoAssign(f.Id);
-        EndSessionsFor(leaving, incoming);
-        return new($"{f.Name} has its previous Client card back ({masked}). The folder's card.ini was not changed." + NoProfileNote(incoming), null);
+        if (live) EndSessionsFor(incoming); else EndSessionsFor(leaving, incoming);
+        return new($"{f.Name} has its previous Client card back ({masked}). The folder's card.ini was not changed." + NoProfileNote(incoming) + (live ? " " + CabCardStore.LiveNote : ""), null);
     }
 
     public static string? LatestBackup(string folder)

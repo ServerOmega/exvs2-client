@@ -111,7 +111,9 @@ public class CardSwapperTests : IDisposable
         var (vr, _) = svc.AddRandom(null);
         _busy.Running.Add(CabRunningCheck.Norm(_folders[0].Path));
         var before = File.ReadAllText(Path.Combine(_folders[0].Path, "card.ini"));
-        Assert.Throws<GameFolderException>(() => svc.Swap("caba", vr.Id));
+        var live = svc.Swap("caba", vr.Id);   // [2026-12-05] running cab: allowed, used at its next card read
+        Assert.Contains("The new card is used the next time the cab reads a card.", live.Message);
+        Assert.Contains("The new card is used the next time the cab reads a card.", svc.Undo("caba").Message);
         Assert.Equal(before, File.ReadAllText(Path.Combine(_folders[0].Path, "card.ini")));
         Assert.Empty(Directory.EnumerateFiles(_folders[0].Path, "card.ini.bak-swap-*"));
         Assert.True(CardIdentity.ReadFolder(_folders[1].Path)!.SameCard(b));
