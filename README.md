@@ -6,17 +6,17 @@ card server, a web UI for setup and settings, and a built-in stand-in LM.
 This project is **not affiliated with** Bandai Namco or Sunrise. It does not include the game, game files or
 executables. You need your own legally obtained copy of the game.
 
-## Download and play (Windows)
+## Download and play
 
 1. Open the [Releases](https://github.com/ServerOmega/exvs2-client/releases) page.
-2. Download `exvs2-client-win-x64.zip` from the newest release.
-3. Unzip it to a new folder you can write to (for example `C:\Games\EXVS2 Client`). Don't unzip it into the game folder.
-4. Run `exvs2-client.exe`. Setup opens and walks you through adding your game folder.
+2. Download `exvs2-client-win-x64.zip` (Windows) or `exvs2-client-linux-x64.tar.gz` (Linux) from the newest release.
+3. Unpack it to a new folder you can write to (for example `C:\Games\EXVS2 Client` on Windows). Don't unpack it into the game folder.
+4. Run `exvs2-client.exe` (Windows) or `./exvs2-client` (Linux). Setup opens and walks you through adding your game folder.
 
 Updates: the Client checks this page for new releases and only installs ones that are signed by the release key
 built into it. You can change this under **Settings > Updates**.
 
-Linux builds will be added to the same Releases page later.
+Windows and Linux builds are on the same Releases page. A Linux AppImage is also available as a download-only option; it does not update itself.
 
 ## Checking a download
 
