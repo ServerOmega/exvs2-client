@@ -35,12 +35,22 @@ public static class CardExchange
         string Uid, string Key, uint PilotId, string Name, string Origin, long CreatedAt, long UpdatedAt, long? LastPlayedAt, long Revision,
         string Profile, string User, string LoadCard, uint? SelectedRoomId, long? SelectedRoomAt, List<ResultLine> Results);
 
-    public static int Export(CardStore store, string sourceServer, TextWriter w, TimeProvider? time = null)
+    /// <param name="includeUid">[2026-12-05] Only cards whose uid this returns true for (a player's card backup); null = every card.</param>
+    public static int Export(CardStore store, string sourceServer, TextWriter w, TimeProvider? time = null, Func<string, bool>? includeUid = null)
     {
         var now = (time ?? TimeProvider.System).GetUtcNow();
         using var c = store.Database.Open();
-        int count;
-        using (var cmd = c.CreateCommand()) { cmd.CommandText = "SELECT COUNT(*) FROM cards"; count = Convert.ToInt32(cmd.ExecuteScalar()); }
+        int count = 0;
+        if (includeUid is null)
+        {
+            using var cmd = c.CreateCommand(); cmd.CommandText = "SELECT COUNT(*) FROM cards"; count = Convert.ToInt32(cmd.ExecuteScalar());
+        }
+        else
+        {
+            using var cmd = c.CreateCommand(); cmd.CommandText = "SELECT card_uid FROM cards";
+            using var ur = cmd.ExecuteReader();
+            while (ur.Read()) if (includeUid(ur.GetString(0))) count++;
+        }
         w.WriteLine(JsonSerializer.Serialize(new Header(Format, Version, now, sourceServer, count), Json));
         using var cards = c.CreateCommand();
         cards.CommandText = "SELECT card_id, card_uid, card_key, pilot_id, name, origin, created_at, updated_at, last_played_at, revision, profile, user_data, load_card, selected_room_id, selected_room_at FROM cards ORDER BY card_id";
@@ -49,6 +59,7 @@ public static class CardExchange
         while (r.Read())
         {
             long id = r.GetInt64(0);
+            if (includeUid is not null && !includeUid(r.GetString(1))) continue;
             var results = new List<ResultLine>();
             using (var rc = c.CreateCommand())
             {

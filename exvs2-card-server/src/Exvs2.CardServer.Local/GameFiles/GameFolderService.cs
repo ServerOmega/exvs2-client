@@ -189,6 +189,43 @@ public sealed class GameFolderService
         _log = log;
         _now = now ?? (() => DateTime.Now);
         CabCards = new CabCardStore(dataDir);
+        Vault = new CardVault(dataDir);
+        CabCards.Vault = Vault;
+        CabCards.CabNameFor = id => { try { return List().FirstOrDefault(f => f.Id == id)?.Name; } catch (Exception) { return null; } };
+        _dataDirForCards = dataDir;
+    }
+
+    private readonly string _dataDirForCards;
+
+    /// <summary>[2026-12-05] Card history ("Your cards"). Every card a cab used is kept here; nothing in it is deleted.</summary>
+    public CardVault Vault { get; }
+
+    /// <summary>
+    /// [2026-12-05] Bring older card lists into the history and keep a read-only copy of each folder's card.ini card. Safe to
+    /// run at every start (no duplicates). Never writes, renames or re-dates card.ini, saved-cards.json or the cab cards.
+    /// Returns how many cards were added.
+    /// </summary>
+    public int KeepCardHistory()
+    {
+        var added = 0;
+        var saved = new List<(string, CardIdentity)>();
+        var file = System.IO.Path.Combine(_dataDirForCards, CardSwapper.ListFile);
+        try
+        {
+            if (File.Exists(file))
+                foreach (var s in System.Text.Json.JsonSerializer.Deserialize<List<SavedCard>>(File.ReadAllText(file), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)) ?? new())
+                    saved.Add((s.Label, s.Card));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
+        var folders = List();
+        var cabs = folders.Select(f => (f.Name, CabCards.Identity(f.Id), CabCards.PreviousIdentity(f.Id))).ToList();
+        added += Vault.Migrate(saved, cabs);
+        foreach (var f in folders)
+        {
+            try { if (Directory.Exists(f.Path) && Vault.SnapshotFolder(f.Path, f.Name)) added++; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { }
+        }
+        return added;
     }
 
     /// <summary>[2026-11-30] Client-owned cards for these folders. Never writes card.ini.</summary>

@@ -46,6 +46,10 @@ public sealed class CabLauncher
     public HookTrust Hooks { get; }
     /// <summary>When set, the shipped hook is installed or updated (existing DLL renamed) before the official-hook check, unless that cab is already running.</summary>
     public HookDllSettings? Installer { get; set; }
+    /// <summary>[2026-12-05] The card handoff value for this cab's environment (see <see cref="CardHandoff"/>), or null to
+    /// leave the cab on its card.ini. Called once per start; a start that fails gives the value to <see cref="HandoffUnused"/>.</summary>
+    public Func<GameFolderEntry, string?>? CardHandoffFor { get; set; }
+    public Action<string>? HandoffUnused { get; set; }
     /// <summary>When this returns true for a folder name, an official hook is required to start (online / matchmaking). Offline starts with a warning.</summary>
     public Func<string, bool>? OfficialHookRequiredFor { get; set; }
 
@@ -410,8 +414,12 @@ public sealed class CabLauncher
                 LinuxGlobal? global = null;
                 if (!OperatingSystem.IsWindows())
                     try { global = Global(); } catch (GameFolderException ex) { receipts.Add(new(g.Name, false, "Didn't start: " + ex.Message)); continue; }
-                var plan = CabLaunch.Compose(g.Path, ExactExeRunningCheck.CabExe, linux, global, reuseShim: shim, which: _which, tile: TileFor(g.Id, chosen.Select(c => c.Id).ToList()));
+                string? handoff = null;
+                try { handoff = CardHandoffFor?.Invoke(g); } catch (Exception) { handoff = null; }   // no handoff: the cab uses its card.ini
+                var extra = handoff is null ? null : new Dictionary<string, string> { [CardHandoff.EnvVar] = handoff };
+                var plan = CabLaunch.Compose(g.Path, ExactExeRunningCheck.CabExe, linux, global, reuseShim: shim, which: _which, tile: TileFor(g.Id, chosen.Select(c => c.Id).ToList()), extraEnv: extra);
                 var psi = plan.Psi;
+                var handoffUsed = false;
                 try
                 {
                     var wait = OperatingSystem.IsWindows() ? TimeSpan.Zero : EarlyExitWait;
@@ -421,6 +429,7 @@ public sealed class CabLauncher
                         receipts.Add(new(g.Name, false, EarlyExitMessage(started.ExitCode, started.Output)));
                         continue;
                     }
+                    handoffUsed = true;
                     lock (_recent) _recent[Norm(exe)] = _now();
                     int? pad = null;
                     try { pad = _games.State(g.Name).UseGamePad; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { }
@@ -437,6 +446,10 @@ public sealed class CabLauncher
                 catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException or GameFolderException)
                 {
                     receipts.Add(new(g.Name, false, "Didn't start: " + ex.Message));
+                }
+                finally
+                {
+                    if (handoff is not null && !handoffUsed) { try { HandoffUnused?.Invoke(handoff); } catch (Exception) { } }
                 }
             }
             return receipts;

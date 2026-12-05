@@ -61,6 +61,13 @@ public sealed class CardSwapper
     {
         lock (_gate)
         {
+            // [2026-12-05] every card that joins or leaves this list is kept in the card history first (never lost)
+            if (_store.Vault is { } vault)
+            {
+                var before = Load();
+                foreach (var s in before.Where(o => !list.Any(n => n.Card.SameCard(o.Card))).Concat(list.Where(n => !before.Any(o => o.Card.SameCard(n.Card)))))
+                    if (s.Card.Valid) vault.Remember(s.Card, CardVault.Sources.SavedList, label: s.Label);
+            }
             Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
             var tmp = _file + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(list, Json));

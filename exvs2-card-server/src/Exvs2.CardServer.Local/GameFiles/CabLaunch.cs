@@ -102,11 +102,16 @@ public static class CabLaunch
     /// <paramref name="global"/> null = no global settings (wrappers off). Windows: the exe itself, as before.
     /// <paramref name="tile"/>: [2026-11-28] the Arrange tile this cab will get; gamescope opens at that size (see <see cref="LinuxEnv.ForTile"/>).
     /// </summary>
-    public static LaunchPlan Compose(string gameFolder, string exeName, LinuxRunner? linux, LinuxGlobal? global, bool? windows = null, string? reuseShim = null, Func<string, string?>? which = null, (int W, int H)? tile = null, bool? spawnOnHost = null)
+    public static LaunchPlan Compose(string gameFolder, string exeName, LinuxRunner? linux, LinuxGlobal? global, bool? windows = null, string? reuseShim = null, Func<string, string?>? which = null, (int W, int H)? tile = null, bool? spawnOnHost = null, IReadOnlyDictionary<string, string>? extraEnv = null)
     {
         var exe = Path.Combine(gameFolder, exeName);
         var onWindows = windows ?? OperatingSystem.IsWindows();
-        if (onWindows) return new(new ProcessStartInfo(exe) { WorkingDirectory = gameFolder, UseShellExecute = false }, Array.Empty<string>());
+        if (onWindows)
+        {
+            var wpsi = new ProcessStartInfo(exe) { WorkingDirectory = gameFolder, UseShellExecute = false };
+            foreach (var (k, v) in extraEnv ?? new Dictionary<string, string>()) wpsi.Environment[k] = v;   // [2026-12-05] card handoff
+            return new(wpsi, Array.Empty<string>());
+        }
         which ??= Which;
         linux ??= new LinuxRunner();
         var prefix = linux.PrefixPath ?? Path.Combine(gameFolder, ".exvs2-prefix");
@@ -136,6 +141,7 @@ public static class CabLaunch
         psi.UseShellExecute = false;
         var env = LinuxEnv.Effective(global, linux);
         foreach (var (k, v) in env) psi.Environment[k] = v;
+        foreach (var (k, v) in extraEnv ?? new Dictionary<string, string>()) psi.Environment[k] = v;   // [2026-12-05] card handoff (Wine/Proton pass it on)
         // [2026-11-28] Proton / Wine / umu: preload the socket shim in front of anything the user already preloads.
         if (reuseShim is { Length: > 0 } && linux.ReuseShim)
             psi.Environment["LD_PRELOAD"] = ReuseShim.Merge(reuseShim, env.TryGetValue("LD_PRELOAD", out var mine) ? mine : null, psi.Environment.TryGetValue("LD_PRELOAD", out var inherited) ? inherited : null);
@@ -167,6 +173,7 @@ public static class CabLaunch
         {
             var forward = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var (k, v) in env) forward[k] = v;
+            foreach (var (k, v) in extraEnv ?? new Dictionary<string, string>()) forward[k] = v;
             foreach (var k in new[] { "STEAM_COMPAT_DATA_PATH", "STEAM_COMPAT_CLIENT_INSTALL_PATH", "WINEPREFIX", "WINEARCH", "GAMEID", "LD_PRELOAD", "WINEDLLOVERRIDES" })
                 if (psi.Environment.TryGetValue(k, out var v) && v is not null) forward[k] = v;
             psi = HostProcess.Wrap(psi, forward);

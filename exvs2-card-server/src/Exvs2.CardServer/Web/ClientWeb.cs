@@ -1236,6 +1236,7 @@ public static class ClientWeb
         CardImages.Map(app, rt);
         ClientLmIp.Map(app, rt, ctx);
         ClientMultiCab.Map(app, rt, ctx);
+        ClientCardVault.Map(app, rt, ctx);   // [2026-12-05] Your cards + hook card handoff
         ClientLanHint.Map(app, rt);
         ClientLmQuickStart.Map(app, rt);
         SetupHookStep.Map(app, rt);

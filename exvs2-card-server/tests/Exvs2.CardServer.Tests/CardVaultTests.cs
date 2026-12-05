@@ -1,0 +1,292 @@
+using System.Net;
+using Exvs2.CardServer.Core.Migration;
+using Exvs2.CardServer.Core.Security;
+using Exvs2.CardServer.Local.GameFiles;
+using Xunit;
+
+namespace Exvs2.CardServer.Tests;
+
+/// <summary>[2026-12-05] Your cards (card history, restore, backup file) and the hook card handoff. card.ini is only read.</summary>
+public class CardVaultTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "cardvault-" + Guid.NewGuid().ToString("N"));
+    public CardVaultTests() => Directory.CreateDirectory(_root);
+    public void Dispose() { try { Directory.Delete(_root, true); } catch { } }
+
+    private sealed class Busy : ICabRunningCheck { public HashSet<string> Running = new(); public string? RunningIn(string f) => Running.Contains(CabRunningCheck.Norm(f)) ? "running" : null; }
+
+    string Data => Path.Combine(_root, "data");
+
+    (List<GameFolderEntry> Folders, CabCardStore Store, CardVault Vault) Setup(int cabs = 2)
+    {
+        var folders = new List<GameFolderEntry>();
+        for (var i = 1; i <= cabs; i++)
+        {
+            var p = Path.Combine(_root, "cab" + i); Directory.CreateDirectory(p);
+            folders.Add(new GameFolderEntry { Id = $"{i:000000000000}", Name = "Cab " + i, Path = p });
+        }
+        var store = new CabCardStore(Data);
+        var vault = new CardVault(Data);
+        store.Vault = vault;
+        store.CabNameFor = id => folders.FirstOrDefault(f => f.Id == id)?.Name;
+        return (folders, store, vault);
+    }
+
+    [Fact]
+    public void Remember_dedupes_by_server_identity_and_flags_a_clash()
+    {
+        var vault = new CardVault(Data);
+        var a = CardIdentity.Generate();
+        Assert.True(vault.Remember(a, CardVault.Sources.NewRandom, label: "Main").Added);
+        Assert.False(vault.Remember(new CardIdentity(a.AccessCode.ToLowerInvariant(), a.ChipId.ToLowerInvariant()), CardVault.Sources.SwappedOut).Added);
+        var only = Assert.Single(vault.List());
+        Assert.Equal("Main", only.Label);
+        Assert.Contains(CardVault.Sources.SwappedOut, only.Sources);
+
+        // same access code, different chip: a different card that would clash on the server
+        var clash = new CardIdentity(a.AccessCode, CardIdentity.Generate().ChipId);
+        Assert.True(vault.Remember(clash, CardVault.Sources.Backup).Added);
+        Assert.All(vault.List(), v => Assert.True(v.Clash));
+
+        // the index never holds the card itself
+        var index = File.ReadAllText(Path.Combine(Data, CardVault.DirName, CardVault.IndexFile));
+        Assert.DoesNotContain(a.AccessCode, index);
+        Assert.DoesNotContain(a.ChipId, index);
+    }
+
+    [Fact]
+    public void Every_card_a_cab_used_is_kept_across_mint_swaps_and_undo()
+    {
+        var (folders, store, vault) = Setup(1);
+        var id = folders[0].Id;
+        store.EnsureMinted(id);
+        var first = store.Identity(id)!;
+        var second = CardIdentity.Generate();
+        var third = CardIdentity.Generate();
+        store.Assign(id, second);
+        store.Assign(id, third);   // the Undo slot now holds only "second"; "first" must still be kept
+        store.UndoAssign(id);
+        foreach (var c in new[] { first, second, third })
+            Assert.NotNull(vault.Find(c));
+        Assert.Equal(3, vault.List().Count);
+        Assert.Equal("Cab 1", vault.Find(first)!.LastCab);
+    }
+
+    [Fact]
+    public void Removing_a_saved_card_keeps_it_in_the_history()
+    {
+        var (folders, store, vault) = Setup(1);
+        var swapper = new CardSwapper(Data, () => folders, new Busy(), store: store);
+        var (view, card) = swapper.AddRandom("Spare");
+        swapper.Remove(view.Id);
+        Assert.Empty(swapper.Load());
+        var kept = vault.Find(card);
+        Assert.NotNull(kept);
+        Assert.Equal("Spare", kept!.Label);
+        Assert.True(vault.Identity(kept.Id)!.SameCard(card));
+    }
+
+    [Fact]
+    public void Folder_card_ini_is_copied_read_only_and_a_changed_file_is_a_new_entry()
+    {
+        var (folders, _, vault) = Setup(1);
+        var f = folders[0];
+        var ini = Path.Combine(f.Path, "card.ini");
+        var a = CardIdentity.Generate();
+        File.WriteAllText(ini, a.ToIni());
+        var stamp = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(ini, stamp);
+        var bytes = File.ReadAllBytes(ini);
+        Assert.True(vault.SnapshotFolder(f.Path, f.Name));
+        Assert.False(vault.SnapshotFolder(f.Path, f.Name));   // same card: no duplicate
+        Assert.Equal(bytes, File.ReadAllBytes(ini));
+        Assert.Equal(stamp, File.GetLastWriteTimeUtc(ini));
+        Assert.Single(Directory.GetFiles(f.Path));            // nothing written next to it
+
+        var b = CardIdentity.Generate();
+        File.WriteAllText(ini, b.ToIni());
+        Assert.True(vault.SnapshotFolder(f.Path, f.Name));
+        Assert.NotNull(vault.Find(a));
+        Assert.NotNull(vault.Find(b));
+        Assert.Contains(CardVault.Sources.GameFolder, vault.Find(b)!.Sources);
+
+        // placeholder files are skipped
+        File.WriteAllText(ini, "[card]\r\naccessCode=123\r\nchipId=314159\r\n");
+        Assert.False(vault.SnapshotFolder(f.Path, f.Name));
+    }
+
+    [Fact]
+    public void Migrate_is_safe_to_run_again()
+    {
+        var (folders, store, vault) = Setup(1);
+        store.Vault = null;   // older data, made before the history existed
+        store.EnsureMinted(folders[0].Id);
+        store.Assign(folders[0].Id, CardIdentity.Generate());
+        var saved = new[] { ("Old", CardIdentity.Generate()) };
+        var cabs = new[] { (folders[0].Name, store.Identity(folders[0].Id), store.PreviousIdentity(folders[0].Id)) };
+        Assert.Equal(3, vault.Migrate(saved, cabs));
+        Assert.Equal(0, vault.Migrate(saved, cabs));
+        Assert.Equal(3, vault.List().Count);
+    }
+
+    [Fact]
+    public void Restore_puts_a_kept_card_back_with_the_same_identity_and_keeps_the_leaving_card()
+    {
+        var (folders, store, vault) = Setup(2);
+        store.EnsureMinted(folders[0].Id);
+        store.EnsureMinted(folders[1].Id);
+        var old = store.Identity(folders[0].Id)!;
+        store.Assign(folders[0].Id, CardIdentity.Generate());
+        var current = store.Identity(folders[0].Id)!;
+        var busy = new Busy();
+        var ended = new List<string>();
+        var svc = new CardVaultService(vault, store, () => folders, busy, c => { ended.Add(c.Masked); return 0; });
+        var oldId = vault.Find(old)!.Id;
+
+        busy.Running.Add(CabRunningCheck.Norm(folders[0].Path));
+        Assert.Throws<GameFolderException>(() => svc.Restore(folders[0].Id, oldId));
+        busy.Running.Clear();
+
+        var msg = svc.Restore(folders[0].Id, oldId);
+        Assert.Contains("stats are kept", msg);
+        Assert.True(store.Identity(folders[0].Id)!.SameCard(old));
+        Assert.Equal(CardKeys.Derive(old.AccessCode, old.ChipId).Uid, CardVault.UidOf(store.Identity(folders[0].Id)!));
+        Assert.NotNull(vault.Find(current));
+        Assert.Equal(2, ended.Count);
+
+        // a card that is in another cab can't be restored here too
+        var other = vault.Find(store.Identity(folders[1].Id)!)!.Id;
+        Assert.Throws<GameFolderException>(() => svc.Restore(folders[0].Id, other));
+        Assert.False(File.Exists(Path.Combine(folders[0].Path, "card.ini")));
+    }
+
+    [Fact]
+    public void Backup_file_round_trips_with_and_without_a_password()
+    {
+        var p = new CardBackupFile.Payload { Cards = { new() { Label = "Main", AccessCode = CardIdentity.Generate().AccessCode, ChipId = CardIdentity.Generate().ChipId } }, ServerData = "x" };
+        var plain = CardBackupFile.Write(p, null);
+        var text = System.Text.Encoding.UTF8.GetString(plain);
+        Assert.Contains(CardBackupFile.PlainWarning, text);
+        Assert.Contains(p.Cards[0].AccessCode, text);
+        Assert.False(CardBackupFile.IsEncrypted(plain));
+        Assert.Equal(p.Cards[0].ChipId, CardBackupFile.Read(plain, null).Cards[0].ChipId);
+
+        var locked = CardBackupFile.Write(p, "hunter2!", iterations: 2000);
+        var ltext = System.Text.Encoding.UTF8.GetString(locked);
+        Assert.DoesNotContain(p.Cards[0].AccessCode, ltext);
+        Assert.True(CardBackupFile.IsEncrypted(locked));
+        var need = Assert.Throws<CardBackupFile.BackupException>(() => CardBackupFile.Read(locked, null));
+        Assert.True(need.NeedsPassword);
+        Assert.Throws<CardBackupFile.BackupException>(() => CardBackupFile.Read(locked, "wrong"));
+        var back = CardBackupFile.Read(locked, "hunter2!");
+        Assert.Equal(p.Cards[0].AccessCode, back.Cards[0].AccessCode);
+        Assert.Equal("x", back.ServerData);
+        Assert.Throws<CardBackupFile.BackupException>(() => CardBackupFile.Read("{\"format\":\"other\"}"u8.ToArray(), null));
+    }
+
+    [Fact]
+    public void Import_adds_new_cards_skips_ones_already_here_and_leaves_out_clashes()
+    {
+        var (folders, store, vault) = Setup(1);
+        var have = CardIdentity.Generate();
+        vault.Remember(have, CardVault.Sources.NewRandom, label: "Have");
+        var svc = new CardVaultService(vault, store, () => folders, new Busy());
+        var fresh = CardIdentity.Generate();
+        var clash = new CardIdentity(have.AccessCode, CardIdentity.Generate().ChipId);
+        var p = new CardBackupFile.Payload { Cards = {
+            new() { Label = "Have", AccessCode = have.AccessCode, ChipId = have.ChipId },
+            new() { Label = "Fresh", AccessCode = fresh.AccessCode, ChipId = fresh.ChipId, Archived = true },
+            new() { Label = "Clash", AccessCode = clash.AccessCode, ChipId = clash.ChipId } } };
+        var plan = svc.Plan(p);
+        Assert.Equal((3, 1, 1, 1), (plan.Total, plan.New, plan.AlreadyHere, plan.Clashes));
+        Assert.Equal(1, svc.Import(p));
+        Assert.Equal(0, svc.Import(p));
+        Assert.Null(vault.Find(clash));
+        Assert.True(vault.Find(fresh)!.Archived);
+    }
+
+    [Fact]
+    public async Task Backup_with_stats_moves_only_your_cards_and_keeps_pilot_and_identity()
+    {
+        await using var a = await TestServer.Start();
+        await using var b = await TestServer.Start();
+        var cab = new FakeCab();
+        var mine = CardIdentity.Generate();
+        var other = CardIdentity.Generate();
+        var (_, pilot) = await cab.Login(a, new FakeCard(mine.AccessCode, mine.ChipId));
+        await cab.Login(a, new FakeCard(other.AccessCode, other.ChipId));
+
+        var (folders, store, vault) = Setup(1);
+        vault.Remember(mine, CardVault.Sources.Assigned, label: "Mine");
+        var svc = new CardVaultService(vault, store, () => folders, new Busy());
+        var payload = svc.BackupPayload(uids =>
+        {
+            var set = uids.ToHashSet(StringComparer.Ordinal);
+            var w = new StringWriter();
+            CardExchange.Export(a.Ctx.Cards, "test", w, includeUid: set.Contains);
+            return w.ToString();
+        });
+        var file = CardBackupFile.Write(payload, "pw-123456", iterations: 2000);
+        var read = CardBackupFile.Read(file, "pw-123456");
+        var rep = CardExchange.Import(b.Ctx.Cards, new StringReader(read.ServerData!), "backup", dryRun: false);
+        Assert.Equal(1, rep.Imported);
+        var moved = b.Ctx.Cards.FindByUid(CardKeys.Derive(mine.AccessCode, mine.ChipId).Uid)!;
+        Assert.Equal(pilot, moved.PilotId);
+        Assert.Null(b.Ctx.Cards.FindByUid(CardKeys.Derive(other.AccessCode, other.ChipId).Uid));
+        var (_, pilotB) = await cab.Login(b, new FakeCard(mine.AccessCode, mine.ChipId));
+        Assert.Equal(pilot, pilotB);
+        Assert.Equal(1, b.Ctx.Cards.CardCount());   // no duplicate row after the login
+    }
+
+    [Fact]
+    public void Handoff_tokens_are_one_time_bound_to_a_cab_and_expire()
+    {
+        var now = DateTimeOffset.Parse("2026-12-05T10:00:00Z");
+        var h = new CardHandoff(() => now, TimeSpan.FromMinutes(1));
+        var env = h.Issue("cab-a", 28080);
+        Assert.StartsWith("127.0.0.1:28080/", env);
+        var token = CardHandoff.TokenOf(env)!;
+        Assert.Equal(32, token.Length);
+        Assert.Null(h.Redeem("not-a-token"));
+        Assert.Equal("cab-a", h.Redeem(token));
+        Assert.Null(h.Redeem(token));   // used once
+
+        var late = CardHandoff.TokenOf(h.Issue("cab-b", 28080))!;
+        now = now.AddMinutes(2);
+        Assert.Null(h.Redeem(late));
+
+        var revoked = h.Issue("cab-c", 28080);
+        h.Revoke(revoked);
+        Assert.Null(h.Redeem(CardHandoff.TokenOf(revoked)));
+        Assert.Equal(0, h.Pending);
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1:28080", true)]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("localhost:28080", true)]
+    [InlineData("http://127.0.0.1:28080/", true)]
+    [InlineData("192.168.50.10:28080", true)]
+    [InlineData("127.0.0.1:9999", false)]
+    [InlineData("203.0.113.7:28080", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Handoff_only_for_cabs_pointed_at_this_client(string? server, bool want)
+    {
+        var mine = new[] { IPAddress.Parse("192.168.50.10") };
+        Assert.Equal(want, CardHandoff.ServerIsThisClient(server, 28080, () => mine));
+    }
+
+    [Fact]
+    public void Launch_carries_the_handoff_on_windows_and_through_flatpak()
+    {
+        var extra = new Dictionary<string, string> { [CardHandoff.EnvVar] = "127.0.0.1:28080/" + new string('a', 32) };
+        var win = CabLaunch.Compose(_root, "vsac29_Release.exe", null, null, windows: true, extraEnv: extra).Psi;
+        Assert.Equal(extra[CardHandoff.EnvVar], win.Environment[CardHandoff.EnvVar]);
+        var linux = new LinuxRunner { Kind = RunnerKind.Wine, RunnerPath = "/usr/bin/wine", PrefixPath = Path.Combine(_root, "pfx") };
+        var lx = CabLaunch.Compose(_root, "vsac29_Release.exe", linux, null, windows: false, which: _ => null, extraEnv: extra).Psi;
+        Assert.Equal(extra[CardHandoff.EnvVar], lx.Environment[CardHandoff.EnvVar]);
+        var fp = CabLaunch.Compose(_root, "vsac29_Release.exe", linux, null, windows: false, which: _ => null, spawnOnHost: true, extraEnv: extra).Psi;
+        Assert.Contains("--env=" + CardHandoff.EnvVar + "=" + extra[CardHandoff.EnvVar], fp.ArgumentList);
+    }
+}
