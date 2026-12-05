@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Exvs2.CardServer.Core.Config;
@@ -58,11 +59,31 @@ public static class CabGamePorts
         return false;
     }
 
+    /// <summary>
+    /// [2026-12-05] True when something on this PC is already accepting connections on this port (for example another
+    /// Client instance). Used so a cab pointed at that port is left alone.
+    /// </summary>
+    public static bool SomethingListens(int port)
+    {
+        if (port is < 1 or > 65535) return false;
+        try
+        {
+            var l = new TcpListener(IPAddress.Any, port);
+            l.Start();
+            l.Stop();
+            return false;
+        }
+        catch (SocketException) { return true; }
+    }
+
     /// <summary>[2026-11-22] Server= points at this PC, but on a port that isn't one of this Client's game ports (for
     /// example one an older Client build opened, whose cardserver.json this build doesn't have). It is still ours, just
-    /// stale: the cab's saved dropdown choice can re-open a port for it. A cab pointed at another PC is never stale.</summary>
+    /// stale: the cab's saved dropdown choice can re-open a port for it. A cab pointed at another PC is never stale.
+    /// [2026-12-05] A port that already has something listening on this PC is not stale either (another Client may be
+    /// serving it); do not heal or warn.</summary>
     public static bool IsStaleOurs(ClientRuntime rt, string? server) =>
-        !string.IsNullOrWhiteSpace(server) && PortFromServer(server) is not null && !IsOurs(rt, server) && IsThisPc(server);
+        !string.IsNullOrWhiteSpace(server) && PortFromServer(server) is int p && !IsOurs(rt, server) && IsThisPc(server)
+        && !SomethingListens(p);
 
     /// <summary>ServerBook id for this config.ini Server= port, or null for the Client default / an unknown port.</summary>
     public static string? ServerIdFromFolder(ClientRuntime rt, string? server)

@@ -259,4 +259,30 @@ public class CardServerFixes1205Tests
         var again = await c.Post("api/op/cabs/fix-port", new { name = e.Id });
         Assert.False(again["fixedPort"]!.GetValue<bool>());
     }
+
+    [Fact]
+    public async Task A_this_PC_port_with_something_listening_is_not_healed_or_flagged()
+    {
+        await using var c = await TestClient.Start();
+        var busy = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        busy.Start();
+        try
+        {
+            var port = ((System.Net.IPEndPoint)busy.LocalEndpoint).Port;
+            Assert.True(CabGamePorts.SomethingListens(port));
+            var dir = ParityFixtures.GameFolder(c.Dir, "LivePortCab");
+            File.WriteAllText(Path.Combine(dir, "config.ini"), "[config]\r\nServer=127.0.0.1:" + port + "\r\n");
+            var e = c.Rt.Games.Add(dir, "LivePortCab");
+            Assert.False(c.Rt.Parity.Match.PointsAtClosedPort(c.Rt.Games.Find(e.Id)));
+            Assert.DoesNotContain(e.Id, (await c.Get("api/op/cabs"))["stalePorts"]!.AsArray().Select(x => x!.GetValue<string>()));
+            c.Rt.Parity.Match.MigrateClosed();
+            Assert.Equal("127.0.0.1:" + port, c.Rt.Games.State(e.Id).Server);
+            busy.Stop();
+            Assert.False(CabGamePorts.SomethingListens(port));
+            Assert.True(c.Rt.Parity.Match.PointsAtClosedPort(c.Rt.Games.Find(e.Id)));
+            c.Rt.Parity.Match.MigrateClosed();
+            Assert.Equal("127.0.0.1:" + c.Rt.Server!.Context.GameListen!.IPEndPoint!.Port, c.Rt.Games.State(e.Id).Server);
+        }
+        finally { try { busy.Stop(); } catch (ObjectDisposedException) { } }
+    }
 }

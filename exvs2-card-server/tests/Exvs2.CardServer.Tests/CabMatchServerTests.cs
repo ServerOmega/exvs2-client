@@ -291,7 +291,7 @@ public class CabMatchServerTests
     }
 
     [Fact]
-    public async Task A_stale_port_taken_by_something_else_gets_a_new_port()
+    public async Task A_stale_port_taken_by_something_else_is_left_alone_until_it_is_free()
     {
         var (c, fr) = await FreshClientWithServerB();
         await using var _ = c;
@@ -301,13 +301,17 @@ public class CabMatchServerTests
         {
             var taken = ((IPEndPoint)busy.LocalEndpoint).Port;
             var cab = StaleCab(c, "EXVS2IB_V29_P3", "Cab 3", "127.0.0.1:" + taken, fr);
+            // [2026-12-05] another process is already listening (for example a second Client); leave the cab on that port
+            await c.Rt.RestartCardServerAsync("(test)");
+            Assert.Equal(taken, CabGamePorts.PortFromServer(c.Rt.Games.State(cab.Id).Server)!.Value);
+            Assert.False(c.Rt.Parity.Match.PointsAtClosedPort(c.Rt.Games.Find(cab.Id)));
+            busy.Stop();
             await c.Rt.RestartCardServerAsync("(test)");
             var now = CabGamePorts.PortFromServer(c.Rt.Games.State(cab.Id).Server)!.Value;
-            Assert.NotEqual(taken, now);
             Assert.False(c.Rt.Parity.Match.PortNotBound(c.Rt.Games.Find(cab.Id)));
             Assert.Equal("http://server-b.example.invalid:28090/match", await SrvMatchAt(now));
         }
-        finally { busy.Stop(); }
+        finally { try { busy.Stop(); } catch (ObjectDisposedException) { } }
     }
 
     [Fact]
