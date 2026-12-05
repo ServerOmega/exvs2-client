@@ -6,6 +6,8 @@ card server, a web UI for setup and settings, and a built-in stand-in LM.
 This project is **not affiliated with** Bandai Namco or Sunrise. It does not include the game, game files or
 executables. You need your own legally obtained copy of the game.
 
+Join the [EXVS2 matchmaking Discord](https://discord.gg/YENXAmjkYX) for help, guides and updates.
+
 ## Download and play
 
 1. Open the [Releases](https://github.com/ServerOmega/exvs2-client/releases) page.
