@@ -26,8 +26,7 @@ public static class CabSessions
         var n = 0;
         try
         {
-            var tag = GameFolderService.RedactedSerial(folderPath);
-            if (!string.IsNullOrEmpty(tag)) n += ctx.Cards.EndSessionsByPcb(tag);
+            foreach (var tag in GameFolderService.PcbTags(folderPath)) n += ctx.Cards.EndSessionsByPcb(tag);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { }
         try
@@ -60,8 +59,7 @@ public static class CabSessions
             if (running) anyRunning = true;
             try
             {
-                var tag = GameFolderService.RedactedSerial(g.Path);
-                if (!string.IsNullOrEmpty(tag)) runningByPcb[tag] = running || (runningByPcb.TryGetValue(tag, out var was) && was);
+                foreach (var tag in GameFolderService.PcbTags(g.Path)) runningByPcb[tag] = running || (runningByPcb.TryGetValue(tag, out var was) && was);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { }
         }

@@ -332,4 +332,25 @@ public class CardVaultTests : IDisposable
         set.Apply(gone, true, null);
         Assert.True(set.On(folders[0].Id));
     }
+    [Fact]
+    public void The_game_sends_prefix_plus_serial_and_the_Client_card_override_still_finds_the_cab()
+    {
+        var (folders, store, _) = Setup(2);
+        File.WriteAllText(Path.Combine(folders[0].Path, "config.ini"), "[config]\r\nserial=ab1C\r\n");
+        File.WriteAllText(Path.Combine(folders[1].Path, "config.ini"), "[config]\r\nserial=TEST-SERIAL-LONG-0001\r\n");
+        var card = CardIdentity.Generate();
+        store.Assign(folders[0].Id, card);
+        var sent = Exvs2.CardServer.Core.Security.Redact.Serial("28951428ab1C");   // what the game puts in its requests
+        Assert.Contains(sent, GameFolderService.PcbTags(folders[0].Path));
+        Assert.True(GameFolderService.IsPcbOf(folders[0].Path, sent));
+        Assert.False(GameFolderService.IsPcbOf(folders[1].Path, sent));
+        var o = store.OverrideForPcb(sent, folders);
+        Assert.NotNull(o);
+        Assert.Equal(CardKeys.Derive(card.AccessCode, card.ChipId).Uid, o!.Value.Keys.Uid);
+        Assert.NotNull(store.OverrideForPcb(Exvs2.CardServer.Core.Security.Redact.Serial("28951128ab1C"), folders));
+        Assert.Null(store.OverrideForPcb(Exvs2.CardServer.Core.Security.Redact.Serial("28951428zz9Z"), folders));
+        Assert.True(GameFolderService.IsPcbOf(folders[1].Path, Exvs2.CardServer.Core.Security.Redact.Serial("TEST-SERIAL-LONG-0001")));
+        File.WriteAllText(Path.Combine(folders[0].Path, "config.ini"), "[config]\r\nserial=ab1C\r\nserialprefix=12345678\r\n");
+        Assert.True(GameFolderService.IsPcbOf(folders[0].Path, Exvs2.CardServer.Core.Security.Redact.Serial("12345678ab1C")));
+    }
 }

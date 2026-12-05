@@ -45,7 +45,8 @@ public static class ClientCardVault
         if (e is not { UseClientCard: true } || rt.Games.CabCards.Identity(g.Id) is null || !rt.Games.HookCard.On(g.Id)) return null;
         string? server;
         try { server = rt.Games.State(g.Id).Server; } catch (Exception) { return null; }
-        if (!CardHandoff.Wanted(true, true, true, server, port)) return null;
+        // [2026-12-05] any game port this Client listens on (the main one or a cab's own extra port), on this PC
+        if (!CabGamePorts.IsThisPc(server) || !CabGamePorts.IsOurs(rt, server)) return null;
         return Handoff.Issue(g.Id, port);
     }
 

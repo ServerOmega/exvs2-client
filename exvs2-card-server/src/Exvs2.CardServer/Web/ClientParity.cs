@@ -60,9 +60,10 @@ public sealed class ClientParity : IAsyncDisposable
     /// can't read, or "no card read yet". Read only; never a card id or serial. <paramref name="running"/> is the cab's live state.</summary>
     public string? CardLine(GameFolderEntry g, bool running)
     {
-        string? pcb = null;
-        try { pcb = GameFolderService.RedactedSerial(g.Path); } catch (Exception) { }
-        return CardReaderCheck.RowLine(CardWatch.Refusal(pcb, running), CardReaderCheck.Inspect(g.Path), CardWatch.NoCardSeen(pcb, running));
+        IReadOnlyList<string> tags = Array.Empty<string>();
+        try { tags = GameFolderService.PcbTags(g.Path); } catch (Exception) { }
+        var refusal = tags.Select(t => CardWatch.Refusal(t, running)).FirstOrDefault(x => x is not null);
+        return CardReaderCheck.RowLine(refusal, CardReaderCheck.Inspect(g.Path), tags.Any(t => CardWatch.NoCardSeen(t, running)));
     }
 
     /// <summary>[2026-12-05] Warn only: log a cab's card-reader problem when Play is pressed. Play still goes ahead.</summary>
@@ -222,11 +223,11 @@ public sealed class ClientParity : IAsyncDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { }
         try
         {
-            var tag = Local.GameFiles.GameFolderService.RedactedSerial(folder);
+            var tags = Local.GameFiles.GameFolderService.PcbTags(folder);
             var ctx = _rt.Server?.Context;
-            if (!string.IsNullOrEmpty(tag) && ctx is not null)
+            if (tags.Count > 0 && ctx is not null)
                 foreach (var s in ctx.Cards.OpenSessions())
-                    if (s.CardId is long id && string.Equals(s.Pcb, tag, StringComparison.OrdinalIgnoreCase))
+                    if (s.CardId is long id && tags.Contains(s.Pcb ?? "", StringComparer.OrdinalIgnoreCase))
                         ids.Add(id);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { }
@@ -418,10 +419,10 @@ public sealed class ClientParity : IAsyncDisposable
             try
             {
                 if (!_rt.SeatChange.IsRunning(g.Id)) continue;
-                var tag = Local.GameFiles.GameFolderService.RedactedSerial(g.Path);
-                if (string.IsNullOrEmpty(tag)) continue;
+                var tags = Local.GameFiles.GameFolderService.PcbTags(g.Path);
+                if (tags.Count == 0) continue;
                 foreach (var s in sessions)
-                    if (s.CardId is long id && string.Equals(s.Pcb, tag, StringComparison.OrdinalIgnoreCase)) Here.Seen(id);
+                    if (s.CardId is long id && tags.Contains(s.Pcb ?? "", StringComparer.OrdinalIgnoreCase)) Here.Seen(id);
             }
             catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException or FormatException or InvalidOperationException) { }
         }

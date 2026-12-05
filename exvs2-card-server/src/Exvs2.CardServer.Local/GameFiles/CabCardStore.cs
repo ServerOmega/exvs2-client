@@ -284,8 +284,7 @@ public sealed class CabCardStore
         if (string.IsNullOrEmpty(pcb) || pcb == "pcb-") return null;
         foreach (var f in folders)
         {
-            var tag = GameFolderService.RedactedSerial(f.Path);
-            if (tag is null || !string.Equals(tag, pcb, StringComparison.Ordinal)) continue;
+            if (!GameFolderService.IsPcbOf(f.Path, pcb)) continue;   // [2026-12-05] prefix + serial, as the game sends it
             lock (_gate)
             {
                 var e = LoadMeta().FirstOrDefault(x => x.FolderId == f.Id);

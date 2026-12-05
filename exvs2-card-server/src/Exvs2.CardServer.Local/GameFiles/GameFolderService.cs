@@ -362,6 +362,39 @@ public sealed class GameFolderService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { return null; }
     }
 
+    /// <summary>[2026-12-05] Game PCB id prefixes for IB client cabs (and the LM). The game's card reader file builds the
+    /// PCB id it sends as prefix + the 4-character config.ini serial, so the card server sees prefix + serial, never the
+    /// short serial alone. A 12-character serial is sent as it is.</summary>
+    public static readonly string[] GamePcbPrefixes = { "28951428", "28951128", "28951328" };
+
+    /// <summary>[2026-12-05] Every redacted tag the game may send for this folder: the serial as written, plus each known
+    /// prefix + a 4-character serial (and config.ini serialprefix + serial when set). Empty when there is no serial.</summary>
+    public static IReadOnlyList<string> PcbTags(string folder)
+    {
+        try
+        {
+            var p = System.IO.Path.Combine(folder, ConfigIni);
+            if (!File.Exists(p)) return Array.Empty<string>();
+            var ini = IniText.Parse(File.ReadAllBytes(p));
+            var s = ini.Get("config", "serial")?.Trim();
+            if (string.IsNullOrEmpty(s)) return Array.Empty<string>();
+            var tags = new List<string>();
+            var pre = ini.Get("config", "serialprefix")?.Trim();
+            if (s.Length == 4)
+            {
+                if (!string.IsNullOrEmpty(pre)) tags.Add(Redact.Serial(pre + s));
+                foreach (var x in GamePcbPrefixes) tags.Add(Redact.Serial(x + s));
+            }
+            tags.Add(Redact.Serial(s));
+            return tags.Distinct(StringComparer.Ordinal).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { return Array.Empty<string>(); }
+    }
+
+    /// <summary>[2026-12-05] This game request's PCB tag belongs to this folder.</summary>
+    public static bool IsPcbOf(string folder, string? pcb) =>
+        !string.IsNullOrEmpty(pcb) && PcbTags(folder).Contains(pcb, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>config.ini [config] IpAddress, or null when the file or key is missing. Never logs the value.</summary>
     public static string? ReadPcbIp(string folder)
     {
