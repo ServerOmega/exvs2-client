@@ -121,6 +121,8 @@ public sealed class HookDllSettings
         ("LmSingleCab", "Official LM: work with one cab", "Official LM only: the LM 21-15 two-cab check never fires, so the LM menu and replays work with only one cab running (the exe build and bytes are checked first, else nothing is changed). On by default since hook 1.3.1.", "1", "onoff"),
         // [2026-12-05] Hook clientcard1 (older hooks ignore this key). The Client gives the cab its card.
         ("ClientCard", "Card from the Client", "When the Client starts this cab, the Client gives the game its card, so the card.ini in the game folder is not needed. Started any other way, the card reader works as usual. On by default.", "1", "onoff"),
+        // [0.1.0-pre.4] Hook 1.3.2 (older hooks ignore this key). Same switch as "Tap my card automatically" on Home and Cards in cabs.
+        ("ClientCardAutoTap", "Tap my card automatically", "1 = the cab taps your Client card by itself after a short wait. 0 = you tap with the same key or button the card reader already uses. Off by default.", "0", "onoff"),
         // Hook 1.3.0 frame-timing / window / render / clean-quit (older hooks ignore these keys).
         ("FrameTiming", "Smoother frame timing", "Uses exvs2-frametiming.ini. Offline it evens out a slow GPU by skipping some presents when the cab falls behind; game logic stays at 60. Online it only skips when that is safe, and otherwise just logs. On by default since hook 1.3.1, including HalfRateDraw, VariableRate and AllowOnlineSkip. Enabled=0 in that file turns it off.", "1", "onoff"),
         ("CleanQuit", "Clean quit", "How F4 Kill exits: 0 = at once, 1 = stop hook threads and flush logs first, 2 = also wait to exit between frames. Built-in default is 0.", "0", "choice"),
@@ -175,12 +177,12 @@ public sealed class HookDllSettings
     };
 
     /// <summary>
-    /// The compiled hook this Client ships: the delay-netcode hook 1.3.1
-    /// (dly3 + lmalt1 + LmSingleCab + smo1 real-smoothing defaults). Full version string is <see cref="ShippedHookVersion"/>. The first line of
-    /// hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
+    /// The compiled hook this Client ships: the delay-netcode hook 1.3.2 (0.1.0-pre.4): 1.3.1 (dly3 + lmalt1 + LmSingleCab + smo1
+    /// real-smoothing defaults) plus the Client card handoff (ClientCard, ClientCardAutoTap). Full version string is
+    /// <see cref="ShippedHookVersion"/>. The first line of hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
     /// </summary>
-    public const string ShippedHookLabel = "1.3.1 delay netcode";
-    public const string ShippedHookVersion = "1.3.1-dly3-lmalt1-lsc1-smo1";
+    public const string ShippedHookLabel = "1.3.2 delay netcode";
+    public const string ShippedHookVersion = "1.3.2-dly3-lmalt1-lsc1-smo1-cc4";
 
     /// <summary>The first non-empty line of a hook VERSION.txt (a short label). Null when the file is missing or blank.</summary>
     public static string? ReadShippedVersion(string? text)

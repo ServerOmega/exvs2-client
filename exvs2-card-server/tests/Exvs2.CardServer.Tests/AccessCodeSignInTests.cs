@@ -124,7 +124,7 @@ public class AccessCodeSignInTests
         File.WriteAllBytes(Path.Combine(game, "vsac29_Release.exe"), new byte[64]);
         File.WriteAllText(Path.Combine(game, "config.ini"), "[config]\nServer=127.0.0.1:28080\n");
         File.WriteAllText(Path.Combine(game, "card.ini"), $"[card]\r\naccessCode={a.AccessCode}\r\nchipId={a.ChipId}\r\n");
-        c.Rt.Games.Add(game, "V29");
+        { var added = c.Rt.Games.Add(game, "V29"); c.Rt.Games.SetUseClientCard(added.Id, false); }   // this test covers the card.ini path; Client card is on by default since 0.1.0-pre.4
         Assert.True((await c.PostRaw("api/card/login", new { folder = c.Rt.Games.List().Single().Name })).IsSuccessStatusCode);
         Assert.Equal(0, c.Rt.Server!.Context.Cards.CardsWithoutAccessIndex());
         Assert.True((await c.PostRaw("api/card/login", new { accessCode = a.AccessCode })).IsSuccessStatusCode);

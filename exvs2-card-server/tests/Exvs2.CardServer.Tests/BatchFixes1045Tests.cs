@@ -29,7 +29,7 @@ public class BatchFixes1045Tests
         // [2026-12-02 item 18] the actions share one wrapping cell so every button stays visible
         // [2026-12-05] the name cell also holds the plain card line under the name
         Assert.Contains("const tr = el(\"tr\", {}, el(\"td\", {}, launch), nameCell, state, el(\"td\", { class: \"acts\" }, toggle, pick, change, undo, settings));", js);
-        Assert.Contains("const nameCell = el(\"td\", { class: \"nm\" }, name, cardLine, portLine);", js);
+        Assert.Contains("const nameCell = el(\"td\", { class: \"nm\" }, name, cardLine, portLine, autoLab);", js);
         Assert.Contains(".home .h-cabs-wrap{overflow-x:visible}", css);
         Assert.Contains("setText(r.name, c.title); r.name.title = c.title;", js);
         Assert.Contains(".home .h-cabs td.nm{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap", css);

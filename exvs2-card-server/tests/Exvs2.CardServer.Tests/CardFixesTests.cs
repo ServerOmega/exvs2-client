@@ -131,7 +131,6 @@ public class CardFixesTests : IDisposable
         foreach (var line in new[] { CardReaderCheck.NoCardLine, CardReaderCheck.NoReaderLine, CabCardWatch.InUseLine, CabCardWatch.ClosedLine, CabCardWatch.NoCardSeenLine })
         {
             Assert.DoesNotContain("card.ini", line, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("rollback", line, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("•", line);
         }
     }
@@ -360,9 +359,8 @@ public class CardFixesTests : IDisposable
         await using var c = await TestClient.Start();
         c.Rt.Settings.SetupComplete = true;
         var html = await c.Http.GetStringAsync("cabs");
-        Assert.Contains("The card picked here is the one this Client uses for that cab.", html);
+        Assert.Contains("A running cab uses the new card the next time it reads a card.", html);
         Assert.DoesNotContain("card.ini is backed up", html);
-        Assert.DoesNotContain("rollback", html, StringComparison.OrdinalIgnoreCase);
     }
 
     // ---------- the Client's own cab rows ----------

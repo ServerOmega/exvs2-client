@@ -139,6 +139,8 @@ public static class HookPlayerOptions
     {
         "Trace", "PadLog", "RenderLog", "NameProbe", "NameWatchNames", "CardTrace", "NameRestore",
         "ExceptionDumpFull", "PracticeNetTrace", "SelfSerial", "Enabled",
+        // [0.1.0-pre.4] set by the "Tap my card automatically" toggle on Home and Cards in cabs (one place to change it)
+        "ClientCardAutoTap",
         "PingStartDelay", "StartDelayFromPing", "LivePingOrdinal",
         "MaxInputDelay", "MinInputDelay", "StallTrigger", "FramePacer", "TimeSync", "TimeSyncTarget", "TimeSyncMaxUs",
         "SmartDelay", "SmartDelayMargin", "SmartDelayJitter", "SmartDelayConfirmMs", "SmartDelaySpacingMs", "SmartDelayLower", "SmartDelayLowerMs",

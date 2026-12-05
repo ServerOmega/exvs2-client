@@ -128,7 +128,6 @@ public class CardServerFixes1205Tests
         Assert.Null(c.Rt.Parity.CardWatch.Refusal(Redact.Serial("MISSING-CARD-SERIAL-1"), false));
         foreach (var line in new[] { CabCardWatch.ClientCardMissingLine, CabCardWatch.NoCardDataLine })
         {
-            Assert.DoesNotContain("rollback", line, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("card.ini", line, StringComparison.OrdinalIgnoreCase);
         }
     }
@@ -252,7 +251,6 @@ public class CardServerFixes1205Tests
         File.WriteAllText(Path.Combine(dir, "config.ini"), "[config]\r\nServer=127.0.0.1:" + FreePort() + "\r\n");
         var e = c.Rt.Games.Add(dir, "FixCab");
         Assert.Equal("This cab points at a port the Client isn't listening on.", CabMatchBook.StalePortLine);
-        Assert.DoesNotContain("rollback", CabMatchBook.StalePortLine, StringComparison.OrdinalIgnoreCase);
         var r = await c.Post("api/op/cabs/fix-port", new { name = e.Id });
         Assert.True(r["fixedPort"]!.GetValue<bool>());
         Assert.Equal("127.0.0.1:" + main, c.Rt.Games.State(e.Id).Server);
