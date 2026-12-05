@@ -310,12 +310,47 @@ public class WebUiBugHuntTests
         Assert.Contains("Never used", js);
         Assert.DoesNotContain("card-more", js);
         Assert.Contains("text: \"Rename\"", js);
-        Assert.Contains("text: \"Remove from list\"", js);
+        Assert.DoesNotContain("Remove from list", js);
+        Assert.Contains("append(\"Remove\")", js);
         Assert.Contains("cv-rowacts", js);
+        Assert.Contains("Its stats stay on the card server.", js);
+        Assert.Contains("This card is in ", js);
+        Assert.Contains("Swap it out first.", js);
         var home = Asset("home.js");
         Assert.Contains("/api/op/vault/autotap", home);
         Assert.Contains("Tap my card automatically", home);
         Assert.Contains("Tap my card automatically", js);
+    }
+
+    [Fact]
+    public void Add_a_card_is_wired_even_if_the_list_fails_to_load_and_the_three_choices_keep_their_apis()
+    {
+        var js = Asset("cardvault.js");
+        Assert.Contains("const load = async () => draw(await api(\"/api/op/vault\"", js);
+        var initAt = js.IndexOf("async function init()", StringComparison.Ordinal);
+        Assert.True(initAt >= 0);
+        var init = js[initAt..];
+        var addAt = init.IndexOf("cv-addbtn", StringComparison.Ordinal);
+        var loadAt = init.IndexOf("await load()", StringComparison.Ordinal);
+        Assert.True(addAt >= 0 && loadAt >= 0 && addAt < loadAt,
+            "Add a card must be wired before the first load, so a missing or failed load cannot leave the button dead.");
+        Assert.Contains("addBtn.addEventListener(\"click\"", init);
+        Assert.Contains("addPanel.hidden = !open", init);
+        // the three choices still use the existing APIs
+        Assert.Contains("id=\"cv-choice-save\"", Asset("cabs.html"));
+        Assert.Contains("id=\"cv-choice-new\"", Asset("cabs.html"));
+        Assert.Contains("id=\"cv-choice-import\"", Asset("cabs.html"));
+        var multi = Asset("multicab.js");
+        Assert.Contains("/api/op/cards/add-current", multi);
+        Assert.Contains("$(\"#mc-addcur\")", multi);
+        Assert.Contains("/api/op/cards/add-random", multi);
+        Assert.Contains("$(\"#mc-addrand\")", multi);
+        Assert.Contains("/api/op/vault/import-preview", js);
+        Assert.Contains("/api/op/vault/import", js);
+        Assert.Contains("$(\"#cv-import\")", js);
+        var css = Asset("app.css");
+        Assert.DoesNotContain("cv-rowacts button{flex:1 1 calc(50% - 8px);min-width:6.5rem}", css);
+        Assert.Contains("cv-rowacts button,.cv-confirm-acts button{flex:0 0 auto;width:auto;min-width:0;max-width:100%}", css);
     }
 
     [Fact]

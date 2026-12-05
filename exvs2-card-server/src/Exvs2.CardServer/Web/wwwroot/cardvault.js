@@ -6,18 +6,40 @@
   let showHidden = false, showUnused = false, lastView = null;
 
   const unused = c => !c.inCab && c.profile === "";
+  const trashIcon = () => {
+    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("width", "14"); s.setAttribute("height", "14");
+    s.setAttribute("aria-hidden", "true"); s.classList.add("cv-trash");
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p.setAttribute("fill", "currentColor");
+    p.setAttribute("d", "M6.5 2h3l.5 1H13v1.5H3V3h3l.5-1zM4 5h8l-.6 8.2A1 1 0 0 1 10.4 14H5.6a1 1 0 0 1-1-.8L4 5zm2 1.5V12h1.2V6.5H6zm2.8 0V12H10V6.5H8.8z");
+    s.append(p); return s;
+  };
   const rowActions = (c, draw) => {
+    const box = el("div", { class: "cv-rowacts" });
+    const showButtons = () => { box.replaceChildren(rename, action); };
     const rename = el("button", { type: "button", class: "ghost", text: "Rename", onclick: ev => { ev.preventDefault(); busy(ev.target, async () => {
       const n = prompt("Name", c.storedLabel || c.label); if (n == null) return; draw(await api("/api/op/vault/rename", { id: c.id, label: n }));
     }); } });
-    const remove = c.archived
+    const action = c.archived
       ? el("button", { type: "button", class: "ghost", text: "Show again", onclick: ev => { ev.preventDefault(); busy(ev.target, async () => draw(await api("/api/op/vault/archive", { id: c.id, archived: false }))); } })
-      : el("button", { type: "button", class: "ghost", text: "Remove from list", disabled: c.inCab ? true : null, title: c.inCab ? "It's in a cab; swap it out first" : "",
-          onclick: ev => { ev.preventDefault(); if (c.inCab) return; busy(ev.target, async () => {
-            if (!confirm(`Hide ${c.label}? The card is still kept and its stats stay on the card server.`)) return;
-            draw(await api("/api/op/vault/archive", { id: c.id, archived: true }));
-          }); } });
-    return [rename, remove];
+      : el("button", { type: "button", class: "ghost cv-remove", "aria-label": "Remove " + c.label, onclick: ev => { ev.preventDefault();
+          if (c.inCab) {
+            box.replaceChildren(el("p", { class: "cv-confirm-msg", text: "This card is in " + c.inCab + ". Swap it out first." }),
+              el("button", { type: "button", class: "ghost", text: "OK", onclick: showButtons }));
+            return;
+          }
+          box.replaceChildren(
+            el("p", { class: "cv-confirm-msg", text: "Remove " + c.label + "? Its stats stay on the card server." }),
+            el("div", { class: "cv-confirm-acts" },
+              el("button", { type: "button", text: "Remove", onclick: e => busy(e.target, async () => {
+                draw(await api("/api/op/vault/archive", { id: c.id, archived: true }));
+              }) }),
+              el("button", { type: "button", class: "ghost", text: "Cancel", onclick: showButtons })));
+        } });
+    if (!c.archived) { action.prepend(trashIcon(), " "); action.append("Remove"); }
+    box.append(rename, action);
+    return box;
   };
 
   function draw(v) {
@@ -71,7 +93,7 @@
             const r = await api("/api/op/vault/restore", { id: c.id, folder: pick.value }); banner(r.message); draw(r.view);
             if (window.exvs2RefreshCabs) window.exvs2RefreshCabs();
           }) })),
-          el("div", { class: "cv-rowacts" }, ...rowActions(c, draw))));
+          rowActions(c, draw)));
     }));
     const fc = $("#mc-fromcab");
     if (fc) {
@@ -117,14 +139,18 @@
     $("#cv-file").value = ""; $("#cv-ipass").value = "";
   }
 
+  const load = async () => draw(await api("/api/op/vault" + (showHidden ? "?archived=true" : "")));
+
   async function init() {
     const sec = $("#cv-cards"); if (!sec || sec.dataset.ready) return;
     sec.dataset.ready = "1";
-    try { await load(); } catch (e) { if (e.status !== 403) banner(e.message, "bad"); return; }
-    $("#cv-showhidden").addEventListener("change", e => { showHidden = e.target.checked; busy(null, load); });
+    // Wire the Add a card button and other controls first. A failed list load must not leave them dead
+    // (that happened when load() was missing and init returned before these listeners ran).
+    const showHiddenBox = $("#cv-showhidden");
+    if (showHiddenBox) showHiddenBox.addEventListener("change", e => { showHidden = e.target.checked; busy(null, load); });
     const u = $("#cv-showunused"); if (u) u.addEventListener("change", e => { showUnused = e.target.checked; if (lastView) draw(lastView); });
-    $("#cv-export").addEventListener("click", e => busy(e.target, () => exportFile(e.target)));
-    $("#cv-import").addEventListener("click", e => busy(e.target, importFile));
+    const exp = $("#cv-export"); if (exp) exp.addEventListener("click", e => busy(e.target, () => exportFile(e.target)));
+    const imp = $("#cv-import"); if (imp) imp.addEventListener("click", e => busy(e.target, importFile));
     const addBtn = $("#cv-addbtn"), addPanel = $("#cv-addpanel");
     if (addBtn && addPanel) addBtn.addEventListener("click", () => {
       const open = addPanel.hidden;
@@ -150,6 +176,7 @@
       catch { /* Import shows a one-line error if the file is not a backup. */ }
     });
     setInterval(() => { if (!document.hidden && $("#cv-cards") && !$("#cv-cards").closest("[hidden]")) load().catch(() => { }); }, 3000);
+    try { await load(); } catch (e) { if (e.status !== 403) banner(e.message, "bad"); }
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();

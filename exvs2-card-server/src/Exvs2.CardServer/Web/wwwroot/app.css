@@ -792,15 +792,25 @@ label.hookopt{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:flex-
 
 
 /* [2026-12-05] Your cards: compact rows, always-visible Rename/Remove, one Add a card panel. */
-.tbl.cv-compact td.acts{white-space:normal;min-width:11rem}
+.tbl.cv-compact{width:100%;table-layout:auto}
+.tbl.cv-compact td,.tbl.cv-compact th{overflow:visible}
+.tbl.cv-compact td:nth-child(1){min-width:8rem;overflow-wrap:anywhere}
+.tbl.cv-compact td:nth-child(2),
+.tbl.cv-compact td:nth-child(3),
+.tbl.cv-compact td:nth-child(4){white-space:nowrap}
+.tbl.cv-compact td.acts{white-space:normal;width:1%;min-width:0}
 .cv-use,.cv-rowacts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .cv-use{margin-bottom:2px}
 .cv-use select{max-width:100%;min-width:0}
-.cv-rowacts{justify-content:space-between;gap:8px}
-.cv-rowacts button{flex:1 1 calc(50% - 8px);min-width:6.5rem}
-.cv-rowacts button:disabled{opacity:.5}
+.cv-rowacts{justify-content:flex-start;gap:8px}
+.cv-rowacts button,.cv-confirm-acts button{flex:0 0 auto;width:auto;min-width:0;max-width:100%}
+.cv-remove{display:inline-flex;align-items:center;gap:4px}
+.cv-trash{display:inline-block;flex:none;vertical-align:-2px}
+.cv-confirm-msg{margin:0 0 6px;max-width:16rem;overflow-wrap:anywhere;white-space:normal}
+.cv-confirm-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #cv-addrow{margin-top:10px}
 #cv-addpanel{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;max-width:32rem}
+#cv-addpanel[hidden]{display:none!important}
 #cv-addpanel .cv-add-choices{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
 #cv-addpanel .cv-add-choices button[aria-pressed="true"]{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
 #cv-addpanel .cv-add-fields{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -808,6 +818,5 @@ label.hookopt{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:flex-
 #cv-addpanel .cv-add-fields input,#cv-addpanel .cv-add-fields select{flex:1 1 160px;min-width:0}
 @media (max-width:640px){
   .tbl.cv-compact th,.tbl.cv-compact td{padding:6px 6px}
-  .cv-rowacts{max-width:none}
   #cv-addpanel{max-width:none}
 }
