@@ -50,6 +50,16 @@ public static class ClientCardVault
         return Handoff.Issue(g.Id, port);
     }
 
+    /// <summary>True when the card server has a profile for this card (by derived uid; throws when the database can't be read).</summary>
+    public static bool HasProfile(ServerContext ctx, CardIdentity c) =>
+        ctx.Cards.FindByUid(Exvs2.CardServer.Core.Security.CardKeys.Derive(c.AccessCode, c.ChipId).Uid) is not null;
+
+    static string? ProfileName(ServerContext ctx, string uid)
+    {
+        try { return string.IsNullOrEmpty(uid) ? null : ctx.Cards.FindByUid(uid) is { } r ? (string.IsNullOrWhiteSpace(r.Name) ? "(no name)" : r.Name) : ""; }
+        catch (Exception) { return null; }
+    }
+
     static int Port(ClientRuntime rt) => Uri.TryCreate(rt.WebUrl, UriKind.Absolute, out var u) ? u.Port : 0;
 
     public static void Map(WebApplication app, ClientRuntime rt, ServerContext ctx)
@@ -77,6 +87,14 @@ public static class ClientCardVault
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException)
         { rt.Log.Warn("cards", "Couldn't update Your cards: " + ex.GetType().Name); }
 
+        // [2026-12-05] once per cab: a never-played Client card must not hide the folder card that holds the profile
+        try
+        {
+            foreach (var n in FolderCardAdopt.Run(Path.Combine(rt.Config.DataDir, "card-vault"), rt.Games.List(), rt.Games.CabCards, c => HasProfile(ctx, c)))
+                rt.Log.Info("cards", n.Message);
+        }
+        catch (Exception ex) { rt.Log.Warn("cards", "Couldn't check the cab cards against their profiles: " + ex.GetType().Name); }
+
         app.MapGet("/cardvault.js", () => Results.Bytes(ClientWeb.Asset("cardvault.js")!, "text/javascript; charset=utf-8"));
 
         // The hook of a cab this Client started asks for its card here, once, with its one-time token. Loopback only.
@@ -99,7 +117,7 @@ public static class ClientCardVault
         {
             cards = svc.Vault.List(archived).Select(v => new
             {
-                id = v.Id, label = v.Label, lastUsed = v.LastUsed, firstSeen = v.FirstSeen, lastCab = v.LastCab, inCab = svc.InCab(v.Id),
+                id = v.Id, label = v.Label, lastUsed = v.LastUsed, profile = ProfileName(ctx, v.Uid), firstSeen = v.FirstSeen, lastCab = v.LastCab, inCab = svc.InCab(v.Id),
                 archived = v.Archived, clash = v.Clash, masked = v.Masked, from = v.Sources,
             }).ToList(),
             cabs = rt.Games.List().Select(f => new { id = f.Id, name = f.Name, running = running.RunningIn(f.Path) is not null, hookCard = rt.Games.HookCard.On(f.Id) }).ToList(),
@@ -114,6 +132,7 @@ public static class ClientCardVault
                 var f = rt.Games.List().FirstOrDefault(x => x.Id == b.Folder || x.Name == b.Folder) ?? throw new GameFolderException("Pick a cab.");
                 CabSessions.EndForFolder(rt, f.Path);
                 var msg = svc.Restore(f.Id, b.Id ?? "");
+                try { if (svc.Vault.Identity(b.Id ?? "") is { } k && !HasProfile(ctx, k)) msg += " This card has no profile on this card server yet, so the game treats it as a new card."; } catch (Exception) { }
                 rt.Log.Info("cards", msg);
                 return new { message = msg, view = View(false) };
             }));

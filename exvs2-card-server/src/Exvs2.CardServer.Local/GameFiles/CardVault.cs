@@ -53,7 +53,7 @@ public sealed class CardVault
 
     /// <summary>What a page may see: no access code, no chip id, no uid.</summary>
     public sealed record View(string Id, string Label, string Masked, DateTimeOffset FirstSeen, DateTimeOffset? LastUsed, string? LastCab,
-        IReadOnlyList<string> Sources, bool Archived, bool Clash);
+        IReadOnlyList<string> Sources, bool Archived, bool Clash, string Uid = "");
 
     public sealed record Remembered(Entry Entry, bool Added);
 
@@ -182,7 +182,7 @@ public sealed class CardVault
     }
 
     static View ToView(Entry e) => new(e.Id, string.IsNullOrWhiteSpace(e.Label) ? "Card " + e.Masked.Replace("•", "").Trim() : e.Label,
-        e.Masked, e.FirstSeen, e.LastUsed, e.LastCab, e.Sources.ToList(), e.Archived, e.Clash);
+        e.Masked, e.FirstSeen, e.LastUsed, e.LastCab, e.Sources.ToList(), e.Archived, e.Clash, e.Uid);
 
     public Entry? Get(string id) { lock (_gate) return Load().FirstOrDefault(e => e.Id == id); }
 

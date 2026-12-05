@@ -353,4 +353,43 @@ public class CardVaultTests : IDisposable
         File.WriteAllText(Path.Combine(folders[0].Path, "config.ini"), "[config]\r\nserial=ab1C\r\nserialprefix=12345678\r\n");
         Assert.True(GameFolderService.IsPcbOf(folders[0].Path, Exvs2.CardServer.Core.Security.Redact.Serial("12345678ab1C")));
     }
+
+    [Fact]
+    public void A_never_played_Client_card_gives_way_to_the_folder_card_that_has_the_profile_once()
+    {
+        var (folders, store, vault) = Setup(3);
+        var minted = new[] { CardIdentity.Generate(), CardIdentity.Generate(), CardIdentity.Generate() };
+        var folderCards = new[] { CardIdentity.Generate(), CardIdentity.Generate(), CardIdentity.Generate() };
+        for (var i = 0; i < 3; i++) store.Assign(folders[i].Id, minted[i]);
+        // cab 1: classic case (folder card has the profile). cab 2: its Client card is really played. cab 3: neither has one.
+        var known = new List<CardIdentity> { folderCards[0], minted[1], folderCards[1] };
+        bool On(CardIdentity c) => known.Any(k => k.SameCard(c));
+        CardIdentity? Read(string path) => folderCards[folders.FindIndex(f => f.Path == path)];
+
+        var notes = FolderCardAdopt.Run(Data, folders, store, On, Read);
+        Assert.Single(notes);
+        Assert.True(store.Identity(folders[0].Id)!.SameCard(folderCards[0]));
+        Assert.True(store.PreviousIdentity(folders[0].Id)!.SameCard(minted[0]));
+        Assert.True(store.Identity(folders[1].Id)!.SameCard(minted[1]));
+        Assert.True(store.Identity(folders[2].Id)!.SameCard(minted[2]));
+        Assert.Contains(vault.List(), v => v.Uid == CardKeys.Derive(minted[0].AccessCode, minted[0].ChipId).Uid);
+        Assert.DoesNotContain(minted[0].AccessCode, notes[0].Message);
+
+        // once per cab: a fresh card picked on purpose later is left alone
+        var fresh = CardIdentity.Generate();
+        store.Assign(folders[0].Id, fresh);
+        Assert.Empty(FolderCardAdopt.Run(Data, folders, store, On, Read));
+        Assert.True(store.Identity(folders[0].Id)!.SameCard(fresh));
+    }
+
+    [Fact]
+    public void Folder_card_adopt_waits_when_the_card_server_cant_be_read()
+    {
+        var (folders, store, _) = Setup(1);
+        var minted = CardIdentity.Generate(); var folder = CardIdentity.Generate();
+        store.Assign(folders[0].Id, minted);
+        Assert.Empty(FolderCardAdopt.Run(Data, folders, store, _ => throw new IOException("db"), _ => folder));
+        Assert.Single(FolderCardAdopt.Run(Data, folders, store, c => c.SameCard(folder), _ => folder));
+        Assert.True(store.Identity(folders[0].Id)!.SameCard(folder));
+    }
 }

@@ -23,7 +23,9 @@
         el("option", { value: "", text: c.inCab ? "In " + c.inCab : "Pick a cab" }),
         ...cabs.filter(x => x.name !== c.inCab).map(x => el("option", { value: x.id, text: x.name + (x.running ? " (close it first)" : ""), disabled: x.running })));
       return el("tr", {},
-        el("td", {}, el("b", { text: c.label }), c.clash ? el("span", { class: "pill warn", text: "Shares an id with another card" }) : null,
+        el("td", {}, el("b", { text: c.label }),
+          c.profile ? el("div", { class: "muted", text: "Profile: " + c.profile }) : c.profile === "" ? el("span", { class: "pill warn", text: "No profile yet (new card)" }) : null,
+          c.clash ? el("span", { class: "pill warn", text: "Shares an id with another card" }) : null,
           c.archived ? el("span", { class: "pill", text: "Removed" }) : null),
         el("td", { text: when(c.lastUsed) + (c.lastCab ? " · " + c.lastCab : "") }),
         el("td", {}, pick, el("button", { type: "button", text: "Use", onclick: e => busy(e.target, async () => {

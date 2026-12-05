@@ -42,11 +42,12 @@ public sealed class CardSwapper
     private readonly CabCardStore _store;
     private readonly Func<CardIdentity, int>? _endSessions;
     private readonly object _gate = new();
+    private readonly bool _knowsServer;
 
     /// <param name="onServer">True when the card server already has this card (used only for new random cards).</param>
     public CardSwapper(string dataDir, Func<IReadOnlyList<GameFolderEntry>> folders, ICabRunningCheck running, Func<CardIdentity, bool>? onServer = null, Func<DateTime>? now = null, CabCardStore? store = null,
         Func<CardIdentity, int>? endSessions = null)
-    { _file = Path.Combine(dataDir, ListFile); _folders = folders; _running = running; _onServer = onServer ?? (_ => false); _ = now; _store = store ?? new CabCardStore(dataDir); _endSessions = endSessions; }
+    { _file = Path.Combine(dataDir, ListFile); _folders = folders; _running = running; _onServer = onServer ?? (_ => false); _knowsServer = onServer is not null; _ = now; _store = store ?? new CabCardStore(dataDir); _endSessions = endSessions; }
 
     /// <summary>[2026-12-05] After a successful swap or undo, end every open card session for the card that left and the card
     /// that arrived, so an old "already in use" lock can't refuse either one. A failure here never undoes the swap.</summary>
@@ -58,6 +59,14 @@ public sealed class CardSwapper
             if (c is null) continue;
             try { _endSessions(c); } catch (Exception) { /* the swap already succeeded; stale sessions also expire */ }
         }
+    }
+
+    /// <summary>[2026-12-05] " This card has no profile…" when the card server doesn't know this card (only when it can tell).</summary>
+    private string NoProfileNote(CardIdentity card)
+    {
+        if (!_knowsServer) return "";
+        try { return _onServer(card) ? "" : " This card has no profile on this card server yet, so the game treats it as a new card."; }
+        catch (Exception) { return ""; }
     }
 
     // ---- saved list ----
@@ -262,7 +271,7 @@ public sealed class CardSwapper
         }
         _store.Assign(f.Id, card);
         EndSessionsFor(current, card);
-        return new($"{f.Name} now has {s.Label} ({card.Masked}) as its Client card. The folder's card.ini was not changed." + (current is null ? "" : $" The previous Client card ({current.Masked}) is kept for Undo and in the list."), null);
+        return new($"{f.Name} now has {s.Label} ({card.Masked}) as its Client card. The folder's card.ini was not changed." + (current is null ? "" : $" The previous Client card ({current.Masked}) is kept for Undo and in the list.") + NoProfileNote(card), null);
     }
 
     /// <summary>Puts back the previous Client card assignment (same checks as a swap). Does not write card.ini.</summary>
@@ -276,7 +285,7 @@ public sealed class CardSwapper
         var leaving = _store.Identity(f.Id);
         var masked = _store.UndoAssign(f.Id);
         EndSessionsFor(leaving, incoming);
-        return new($"{f.Name} has its previous Client card back ({masked}). The folder's card.ini was not changed.", null);
+        return new($"{f.Name} has its previous Client card back ({masked}). The folder's card.ini was not changed." + NoProfileNote(incoming), null);
     }
 
     public static string? LatestBackup(string folder)
