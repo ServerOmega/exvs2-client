@@ -59,7 +59,6 @@ body[data-page=friends] .tabs.ft-tabs{gap:8px}
 .ft-card .ft-chip{padding:0 7px;height:20px;font-size:11px;gap:3px}
 .ft-chip.class{border-color:#1a5f73;color:#7fd4ef}
 .ft-chip.team{border-color:#2db7e5;color:#2db7e5}
-.ft-chip.level{border-color:#c9a227;color:#e6d48a}
 .ft-chip.stat{color:#c6e5f9}
 .ft-dates,.ft-stats{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:12px;color:var(--muted)}
 .ft-card .ft-dates,.ft-card .ft-stats{margin:0;font-size:11px;gap:6px;display:inline-flex;white-space:nowrap}
@@ -103,4 +102,28 @@ body[data-page=friends] .tabs.ft-tabs{gap:8px}
 @media (max-width:935px){
   .ft-card{grid-template-columns:auto auto minmax(0,1fr);padding:6px 8px}
   .ft-card .ft-acts{grid-column:3;justify-content:flex-end}
+}
+
+
+/* [2026-12-05] Team cards: keep Pilot ID, the id and Copy inside the box; no gold outline on player level. */
+.ft-team,.ft-team .ft-body,.ft-team .ft-partner,.ft-team-name{min-width:0}
+.ft-team{overflow:hidden}
+.ft-team-name{overflow-wrap:anywhere;padding-right:4px}
+.ft-id{flex-wrap:wrap;min-width:0;max-width:100%}
+.ft-id-k{white-space:nowrap;flex:none}
+.ft-id code{min-width:0;overflow-wrap:anywhere;word-break:break-all}
+.ft-id .oe-text{flex:none;padding:0 4px;line-height:1.2}
+.ft-team .ft-id{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:2px 0 4px;max-width:100%}
+.ft-team .ft-id-k{flex:1 0 100%;white-space:nowrap;position:static;width:auto;height:auto;padding:0;margin:0;overflow:visible;clip:auto;clip-path:none;font-size:11px;color:var(--muted)}
+.ft-team .ft-id code{flex:1 1 auto;min-width:0}
+.ft-team .ft-body{display:flex;flex-direction:column;align-items:flex-start;max-width:100%}
+.ft-team .ft-name{max-width:100%;overflow-wrap:anywhere}
+.ft-team .ft-meta{flex-wrap:wrap;min-width:0;max-width:100%}
+.ft-chip.level,.ft-card .ft-chip.level{border:0;background:transparent;padding:0;height:auto;border-radius:0;color:var(--ink);gap:6px}
+.ft-card .ft-id{min-width:0;flex-wrap:wrap;max-width:100%}
+.ft-card .ft-who{min-width:0;max-width:100%}
+.ft-card .ft-body{max-width:100%}
+@media (max-width:520px){
+  .ft-partner{grid-template-columns:minmax(0,1fr)}
+  .ft-faces{flex-wrap:wrap}
 }

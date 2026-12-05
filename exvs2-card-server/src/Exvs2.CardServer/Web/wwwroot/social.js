@@ -100,7 +100,7 @@
     return img;
   };
   const idRow = (id, label) => el("div", { class: "ft-id" },
-    el("span", { text: "Pilot ID" }), el("code", { text: String(id), translate: "no" }),
+    el("span", { class: "ft-id-k", text: "Pilot ID" }), el("code", { text: String(id), translate: "no" }),
     el("button", { type: "button", class: "oe-text", text: "Copy", "aria-label": "Copy " + (label || "pilot ID"), onclick: () => copy(String(id), "Pilot ID") }));
 
   const personCard = (x, kind) => {

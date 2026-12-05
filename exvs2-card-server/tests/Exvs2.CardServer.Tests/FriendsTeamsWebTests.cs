@@ -457,4 +457,18 @@ public class FriendsTeamsWebTests
         Assert.DoesNotContain("colour,", string.Join("\n", en.Values));
     }
 
+    [Fact]
+    public void Team_cards_keep_pilot_id_and_copy_inside_the_box_and_drop_the_level_outline()
+    {
+        var social = Encoding.UTF8.GetString(ClientWeb.Asset("social.js")!);
+        var css = Encoding.UTF8.GetString(ClientWeb.Asset("friends.css")!);
+        Assert.Contains("class: \"ft-id-k\", text: \"Pilot ID\"", social);
+        Assert.Contains(".ft-id-k{white-space:nowrap", css);
+        Assert.Contains(".ft-team .ft-id{display:flex;flex-wrap:wrap", css);
+        Assert.Contains(".ft-id code{min-width:0;overflow-wrap:anywhere", css);
+        Assert.Contains(".ft-chip.level,.ft-card .ft-chip.level{border:0;background:transparent", css);
+        Assert.DoesNotContain("#c9a227", css);
+        Assert.DoesNotContain("el(\"span\", { text: \"Pilot ID\" })", social);
+    }
+
 }
