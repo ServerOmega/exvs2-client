@@ -192,6 +192,7 @@ public sealed class GameFolderService
         Vault = new CardVault(dataDir);
         CabCards.Vault = Vault;
         HookCard = new HookCardSetting(dataDir);
+        AutoTap = new HookAutoTapSetting(dataDir);
         CabCards.CabNameFor = id => { try { return List().FirstOrDefault(f => f.Id == id)?.Name; } catch (Exception) { return null; } };
         _dataDirForCards = dataDir;
     }
@@ -203,6 +204,9 @@ public sealed class GameFolderService
 
     /// <summary>[2026-12-05] Per cab "Use my Client card in this cab" (on by default).</summary>
     public HookCardSetting HookCard { get; }
+
+    /// <summary>[2026-12-05] Per cab "Tap my card automatically" (off by default).</summary>
+    public HookAutoTapSetting AutoTap { get; }
 
     /// <summary>
     /// [2026-12-05] Bring older card lists into the history and keep a read-only copy of each folder's card.ini card. Safe to
@@ -224,6 +228,7 @@ public sealed class GameFolderService
         var folders = List();
         var cabs = folders.Select(f => (f.Name, CabCards.Identity(f.Id), CabCards.PreviousIdentity(f.Id))).ToList();
         added += Vault.Migrate(saved, cabs);
+        Vault.MergeSameCards();
         foreach (var f in folders)
         {
             try { if (Directory.Exists(f.Path) && Vault.SnapshotFolder(f.Path, f.Name)) added++; }

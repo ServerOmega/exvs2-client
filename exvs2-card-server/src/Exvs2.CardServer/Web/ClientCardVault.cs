@@ -119,26 +119,32 @@ public static class ClientCardVault
             var card = e is { UseClientCard: true } && rt.Games.HookCard.On(folder) ? rt.Games.CabCards.Identity(folder) : null;
             var name = rt.Games.List().FirstOrDefault(f => f.Id == folder)?.Name ?? "a cab";
             var next = Handoff.IssueNext(folder);
+            var auto = rt.Games.AutoTap.On(folder) ? "true" : "false";
             var said = card is null ? "none" : card.Masked;
             var before = Handed.TryGetValue(folder, out var b0) ? b0 : null;
             Handed[folder] = said;
             if (card is null)
             {
                 if (before != said) rt.Log.Info("cards", $"{name} has no Client card now; it uses its card.ini until one is picked.");
-                return Results.Text("{\"v\":1,\"none\":true,\"next\":\"" + next + "\"}", "application/json");
+                return Results.Text("{\"v\":1,\"none\":true,\"next\":\"" + next + "\",\"auto\":" + auto + "}", "application/json");
             }
             if (before != said) rt.Log.Info("cards", before is null ? $"{name} got its Client card ({card.Masked}) from the hook handoff." : $"{name} gets its new Client card ({card.Masked}) at this card read.");
-            return Results.Text("{\"v\":1,\"access\":\"" + CardIdentity.Norm(card.AccessCode) + "\",\"chip\":\"" + CardIdentity.Norm(card.ChipId) + "\",\"next\":\"" + next + "\"}", "application/json");
+            return Results.Text("{\"v\":1,\"access\":\"" + CardIdentity.Norm(card.AccessCode) + "\",\"chip\":\"" + CardIdentity.Norm(card.ChipId) + "\",\"next\":\"" + next + "\",\"auto\":" + auto + "}", "application/json");
         });
 
         object View(bool archived) => new
         {
             cards = svc.Vault.List(archived).Select(v => new
             {
-                id = v.Id, label = v.Label, lastUsed = v.LastUsed, created = CardVault.CreatedOf(v.Created, v.Sources, ProfileCreated(ctx, v.Uid)), profile = ProfileName(ctx, v.Uid), firstSeen = v.FirstSeen, lastCab = v.LastCab, inCab = svc.InCab(v.Id),
+                id = v.Id, label = CardVault.DisplayLabel(v.Label, ProfileName(ctx, v.Uid), v.Sources), storedLabel = v.Label, lastUsed = v.LastUsed, created = CardVault.CreatedOf(v.Created, v.Sources, ProfileCreated(ctx, v.Uid)), profile = ProfileName(ctx, v.Uid), firstSeen = v.FirstSeen, lastCab = v.LastCab, inCab = svc.InCab(v.Id),
                 archived = v.Archived, clash = v.Clash, masked = v.Masked, from = v.Sources,
             }).ToList(),
-            cabs = rt.Games.List().Select(f => new { id = f.Id, name = f.Name, running = running.RunningIn(f.Path) is not null, hookCard = rt.Games.HookCard.On(f.Id) }).ToList(),
+            cabs = rt.Games.List().Select(f => new {
+                id = f.Id, name = f.Name, running = running.RunningIn(f.Path) is not null,
+                hookCard = rt.Games.HookCard.On(f.Id), autoTap = rt.Games.AutoTap.On(f.Id),
+                masked = rt.Games.CabCards.Get(f.Id)?.Masked, canUndo = rt.Games.CabCards.CanUndo(f.Id),
+                undoMasked = rt.Games.CabCards.Get(f.Id)?.PreviousMasked,
+            }).ToList(),
         };
 
         app.MapGet("/api/op/vault", (HttpContext h, bool? archived) => { Op(h); return Ok(G(() => View(archived == true))); });
@@ -162,6 +168,17 @@ public static class ClientCardVault
             {
                 var cab = rt.Games.List().FirstOrDefault(f => f.Id == (b.Folder ?? "")) ?? throw new ApiException(404, "folder", "Pick a cab.");
                 var msg = rt.Games.HookCard.Apply(cab, b.On, rt.Hooks);
+                rt.Log.Info("cards", msg);
+                return new { message = msg, view = View(false) };
+            }));
+        });
+        app.MapPost("/api/op/vault/autotap", async (HttpContext h) =>
+        {
+            Op(h); Write(h); var b = await Body<VaultBody>(h);
+            return Ok(G(() =>
+            {
+                var cab = rt.Games.List().FirstOrDefault(f => f.Id == (b.Folder ?? "")) ?? throw new ApiException(404, "folder", "Pick a cab.");
+                var msg = rt.Games.AutoTap.Apply(cab, b.On, rt.Hooks);
                 rt.Log.Info("cards", msg);
                 return new { message = msg, view = View(false) };
             }));

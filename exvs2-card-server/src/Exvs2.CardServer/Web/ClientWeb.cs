@@ -1185,10 +1185,20 @@ public static class ClientWeb
                 // Only from this PC: read card.ini server-side; the values never go to the browser.
                 if (!WebSecurity.Loopback(h)) throw new ApiException(403, "local_only", "That sign-in only works on this PC.");
                 var f = rt.Games.List().FirstOrDefault(x => x.Id == folder) ?? rt.Games.List().FirstOrDefault(x => x.Name == folder) ?? throw new ApiException(400, "folder", "No such game folder.");
-                var ini = Path.Combine(f.Path, "card.ini");
-                if (!File.Exists(ini)) throw new ApiException(400, "card_ini", "That game folder has no card.ini.");
-                var doc = IniText.Parse(File.ReadAllBytes(ini));
-                access = doc.Get("card", "accessCode"); chip = doc.Get("card", "chipId");
+                // The card this cab actually uses (the Client card when that is on; otherwise card.ini)
+                CardIdentity? ident = null;
+                if (rt.Games.CabCards.Get(f.Id) is { UseClientCard: true }) ident = rt.Games.CabCards.Identity(f.Id);
+                if (ident is { Valid: true })
+                {
+                    access = ident.AccessCode; chip = ident.ChipId;
+                }
+                else
+                {
+                    var ini = Path.Combine(f.Path, "card.ini");
+                    if (!File.Exists(ini)) throw new ApiException(400, "card_ini", "That game folder has no card.ini.");
+                    var doc = IniText.Parse(File.ReadAllBytes(ini));
+                    access = doc.Get("card", "accessCode"); chip = doc.Get("card", "chipId");
+                }
                 fromFolder = true;
             }
             // [2026-11-19] Typed sign-in needs only the access code (like the previous card server); a chip id, if sent, is ignored.

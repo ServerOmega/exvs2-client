@@ -31,3 +31,5 @@
 .home .h-cabs button.cabtoggle{min-width:0}
 .home .h-cabs select{min-width:0;max-width:100%}
 @media (max-width:700px){.home .h-cabs thead{display:none}.home .h-cabs tr{display:flex;flex-wrap:wrap;gap:4px 10px;padding:6px 0;border-bottom:1px solid var(--line)}.home .h-cabs td{border:0;padding:2px 0}}
+.home .h-cabs td.nm{white-space:normal}
+.home .h-cabs td.nm .cab-card-opts{display:block;font-weight:400;font-size:12px;margin-top:2px;white-space:normal;color:var(--muted)}

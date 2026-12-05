@@ -68,31 +68,29 @@
 <p class="hint">Remove takes a folder off this list only. It never deletes files or unlinks data or mods. Undo links is a separate step: it removes the data and mods links inside that cab folder (never the main folder's files) and puts back its own copy if it had one. If there is no own copy, the cab will not be able to start. Cards on the card server are never deleted, and no files are deleted.</p></section>
 </div>
 <div data-cabtab="cards" hidden><section class="card" id="mc-cards" role="tabpanel" aria-labelledby="cabtab-btn-cards"><h2>Cards in cabs</h2>
-<p class="muted">Pick a saved card for a cab and press Swap. A running cab uses the new card the next time it reads a card; one card can only be in one cab. Undo puts the previous card back. The card picked here is the one this Client uses for that cab. Only the last 4 characters of a card's access code are shown.</p>
+<p class="muted">Pick a card and press Swap. A running cab uses the new card the next time it reads a card. One card can only be in one cab. Undo puts the previous card back. Only the last 4 characters of a card's access code are shown.</p>
 <div class="scrollx"><table class="tbl"><thead><tr><th>Cab</th><th>Card now</th><th>Swap to</th><th>Actions</th></tr></thead><tbody id="mc-cabcards"></tbody></table></div>
-<h3>Saved cards</h3>
-<div class="scrollx"><table class="tbl"><thead><tr><th>Label</th><th>Card</th><th>In cab</th><th>Actions</th></tr></thead><tbody id="mc-saved"></tbody></table></div>
+<h3>Card in each cab</h3>
+<div id="cv-hookcards"></div>
+<p class="hint">Turn off “Use my Client card” to let the game read card.ini instead. When “Tap my card automatically” is off, swipe with the same key or button the card reader already uses.</p>
 <div id="mc-sessions" hidden>
 <h3>Marked in use</h3>
 <p class="muted">These cards still have a cab session open. If the cab is already closed, Unlock lets you edit the card at once.</p>
 <div class="scrollx"><table class="tbl"><thead><tr><th>Card</th><th>Actions</th></tr></thead><tbody id="mc-sessionrows"></tbody></table></div>
 </div>
-<div class="row"><select id="mc-fromcab" aria-label="Cab"></select><button type="button" class="ghost" id="mc-addcur">Save this cab's card</button><input id="mc-newlabel" placeholder="Label for a new card (optional)" maxlength="40"><button type="button" class="ghost" id="mc-addrand">Add new random card</button></div>
-<p class="hint">Remove takes a card off this list only. Its name, stats and history stay on the card server and come back if you add the card again.</p></section>
-<section class="card" id="cv-cards" hidden><h2>Your cards</h2>
+<div id="cv-cards"><h2>Your cards</h2>
 <p class="muted">Every card your cabs have used is kept here, so a card is never lost. Use one in a cab to get it back with its stats.</p>
 <p class="hint" id="cv-live" hidden>The new card is used the next time the cab reads a card.</p>
-<div class="scrollx"><table class="tbl"><thead><tr><th>Card</th><th>Created</th><th>Last used</th><th>Use in a cab</th><th>Actions</th></tr></thead><tbody id="cv-rows"></tbody></table></div>
+<div class="row" id="cv-filters"><label class="check"><input type="checkbox" id="cv-showunused"> Show unused cards (<span id="cv-unusedn">0</span>)</label>
+<label class="check"><input type="checkbox" id="cv-showhidden"> Show removed cards</label></div>
+<div class="scrollx"><table class="tbl cv-compact"><thead><tr><th>Card</th><th>Created</th><th>Last used</th><th>In cab</th><th>Use in a cab</th></tr></thead><tbody id="cv-rows"></tbody></table></div>
 <p class="muted" id="cv-empty" hidden>No cards yet. They show up here after a cab gets its first card.</p>
-<label class="check"><input type="checkbox" id="cv-showhidden"> Show removed cards</label>
-<h3>Card in each cab</h3>
-<div id="cv-hookcards"></div>
-<p class="hint">Turn off to let the game read card.ini instead.</p>
+<div class="row" id="cv-addrow"><select id="mc-fromcab" aria-label="Cab"></select><button type="button" class="ghost" id="mc-addcur">Save this cab's card</button><input id="mc-newlabel" placeholder="Label for a new card (optional)" maxlength="40"><button type="button" class="ghost" id="mc-addrand">Add new random card</button> <input type="file" id="cv-file" accept=".exvs2cards,application/json" aria-label="Backup file"><input type="password" id="cv-ipass" placeholder="Password, if it has one" autocomplete="off" maxlength="200"><button type="button" class="ghost" id="cv-import">Restore from backup file</button></div>
+<p class="hint">Remove takes a card off this list only. Its name, stats and history stay on the card server and come back if you add the card again.</p>
 <h3>Backup file</h3>
 <p class="muted">Save your cards to a file to move them to another PC. Stats are included.</p>
 <div class="row"><input type="password" id="cv-pass" placeholder="Password (optional)" autocomplete="new-password" maxlength="200"><button type="button" class="ghost" id="cv-export">Save a backup file</button></div>
-<div class="row"><input type="file" id="cv-file" accept=".exvs2cards,application/json" aria-label="Backup file"><input type="password" id="cv-ipass" placeholder="Password, if it has one" autocomplete="off" maxlength="200"><button type="button" class="ghost" id="cv-import">Restore from backup file</button></div>
-<p class="hint">A backup without a password holds your cards in plain text. Anyone who has the file can play as you.</p></section></div>
+<p class="hint">A backup without a password holds your cards in plain text. Anyone who has the file can play as you.</p></div></section></div>
 <div data-cabtab="ips" hidden><section class="card" id="mc-ips" role="tabpanel" aria-labelledby="cabtab-btn-ips"><h2>Multi-cab IPs <span id="mc-ipstate" class="pill">Off</span></h2>
 <p class="muted" id="mc-ipintro-linux" hidden>Every cab on this PC binds its own IPv4 address (config.ini IpAddress), and Linux can't bind an address this PC doesn't have. Turn on adds the missing ones to your network connection in NetworkManager; Turn off removes only what Turn on added.</p>
 <p class="muted" id="mc-ipintro-win">Every cab on this PC binds its own IPv4 address (config.ini IpAddress). On adds only the missing addresses to the network adapter until the next restart, so a crash or restart always turns it back off. Off removes only what On added; addresses you made yourself are never removed. Each switch asks for Windows admin once.</p>

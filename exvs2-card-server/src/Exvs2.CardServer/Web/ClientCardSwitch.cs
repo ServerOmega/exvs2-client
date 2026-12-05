@@ -57,57 +57,98 @@ public static class ClientCardSwitch
     /// <summary>Masked cab and saved-card rows for tests and the page. Never includes secrets or raw ids.</summary>
     public static object List(ClientRuntime rt, ServerContext ctx)
     {
+        var dates = VaultDates(rt, ctx);
+        var folders = rt.Games.List();
         var cabs = new List<object>();
-        foreach (var f in rt.Games.List())
+        foreach (var f in folders)
         {
             try
             {
-                var ini = Path.Combine(f.Path, "card.ini");
-                if (!File.Exists(ini)) continue;
-                var access = IniText.Parse(File.ReadAllBytes(ini)).Get("card", "accessCode");
-                if (string.IsNullOrWhiteSpace(access)) continue;
+                // The card this cab actually uses (the Client card when that's on; otherwise card.ini)
+                CardIdentity? ident = null;
+                if (rt.Games.CabCards.Get(f.Id) is { UseClientCard: true }) ident = rt.Games.CabCards.Identity(f.Id);
+                if (ident is not { Valid: true }) ident = CardIdentity.ReadFolder(f.Path);
+                if (ident is not { Valid: true }) continue;
+                dates.TryGetValue(ident.Masked, out var cabDates);
+                var label = rt.Games.Vault.Find(ident)?.Label;
                 cabs.Add(new
                 {
                     source = "cab",
                     folderId = f.Id,
                     folderName = f.Name,
-                    name = NameOf(ctx, access),
-                    masked = CardIdentity.Mask(access),
-                    // [2026-11-22] the cab's actual matchmaking server (the folder name may say something else)
+                    name = PreferredName(NameOf(ctx, ident.AccessCode), label),
+                    masked = ident.Masked,
+                    created = cabDates?.Created,
+                    lastUsed = cabDates?.LastUsed,
                     server = ServerOf(rt, f.Id),
-                    // The folder name is the user's own text and can name an old server ("Cab 3 (Server A)" on a Server B cab).
-                    // Drop a trailing "(server)" so only the real server tag shows next to it.
                     cabLabel = CabLabel(f.Name, ServerOf(rt, f.Id), ServerWords(rt)),
                 });
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or GameFolderException) { }
         }
 
-        var folders = rt.Games.List();
         var saved = new List<object>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         try
         {
             var swap = new CardSwapper(rt.Config.DataDir, () => folders, new CabRunningCheck(), store: rt.Games.CabCards);
             foreach (var s in swap.List())
             {
-                // Look up the player name from the server copy only; List() already has the masked id, not the code.
-                string? name = null;
+                string? profile = null;
                 try
                 {
                     foreach (var raw in swap.Load())
                     {
                         if (raw.Id != s.Id) continue;
-                        name = NameOf(ctx, raw.AccessCode);
+                        profile = NameOf(ctx, raw.AccessCode);
                         break;
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-                saved.Add(new { source = "saved", label = s.Label, name, masked = s.Masked, inCab = s.InCab, fromRemovedCab = CardSwapper.IsFromRemovedCab(s.Label, s.InCab, folders) });
+                dates.TryGetValue(s.Masked, out var savedDates);
+                seen.Add(s.Masked);
+                saved.Add(new { source = "saved", label = s.Label, name = PreferredName(profile, s.Label), masked = s.Masked, inCab = s.InCab, fromRemovedCab = CardSwapper.IsFromRemovedCab(s.Label, s.InCab, folders), created = savedDates?.Created, lastUsed = savedDates?.LastUsed });
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
 
+        try
+        {
+            foreach (var v in rt.Games.Vault.List())
+            {
+                if (!seen.Add(v.Masked)) continue;
+                dates.TryGetValue(v.Masked, out var vd);
+                string? profile = null;
+                try { if (!string.IsNullOrEmpty(v.Uid)) profile = ctx.Cards.FindByUid(v.Uid)?.Name; } catch (Exception) { }
+                var label = CardVault.DisplayLabel(v.Label, PreferredName(profile, null), v.Sources);
+                saved.Add(new { source = "saved", label, name = PreferredName(profile, label), masked = v.Masked, inCab = (string?)null, fromRemovedCab = false, created = vd?.Created, lastUsed = vd?.LastUsed });
+            }
+        }
+        catch (Exception) { }
+
         return new { cabs, saved, folders = folders.Select(f => new { id = f.Id, name = f.Name }).ToList() };
+    }
+
+    /// <summary>The default in-game name "PILOT" is not a name the player chose; the list should use the card's label instead.</summary>
+    public static string? PreferredName(string? profile, string? label) =>
+        !CardVault.IsPlaceholderName(profile) ? profile!.Trim() : (string.IsNullOrWhiteSpace(label) ? (string.IsNullOrWhiteSpace(profile) ? null : profile.Trim()) : label.Trim());
+
+    sealed record VaultDate(DateTimeOffset? Created, DateTimeOffset? LastUsed);
+    static Dictionary<string, VaultDate> VaultDates(ClientRuntime rt, ServerContext ctx)
+    {
+        var d = new Dictionary<string, VaultDate>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var v in rt.Games.Vault.List(includeArchived: true))
+            {
+                DateTimeOffset? profileCreated = null;
+                try { if (!string.IsNullOrEmpty(v.Uid)) profileCreated = ctx.Cards.FindByUid(v.Uid)?.CreatedAt; }
+                catch (Exception) { }
+                d[v.Masked] = new(CardVault.CreatedOf(v.Created, v.Sources, profileCreated), v.LastUsed);
+            }
+        }
+        catch (Exception) { }
+        return d;
     }
 
     /// <summary>[2026-11-22] "Cab 3 (Server A)" -> "Cab 3" when the parenthetical names one of the user's saved matchmaking servers

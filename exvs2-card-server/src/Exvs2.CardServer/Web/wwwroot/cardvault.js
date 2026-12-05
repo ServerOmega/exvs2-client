@@ -3,53 +3,89 @@
 // Uses app.js helpers ($, el, api, banner, busy, csrfToken). Card ids are never shown; only a name and dates.
 (() => {
   const when = s => { if (!s) return "Never"; const d = new Date(s); return isNaN(d) ? "Never" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
-  let showHidden = false;
+  let showHidden = false, showUnused = false, lastView = null;
+
+  const unused = c => !c.inCab && c.profile === "";
+  const moreMenu = (c, draw) => {
+    const box = el("details", { class: "card-more" });
+    const sum = el("summary", { "aria-label": "More for " + c.label, title: "More" }); sum.textContent = "\u22ef";
+    const rename = el("button", { type: "button", text: "Rename", onclick: ev => { ev.preventDefault(); box.open = false; busy(ev.target, async () => {
+      const n = prompt("Name", c.storedLabel || c.label); if (n == null) return; draw(await api("/api/op/vault/rename", { id: c.id, label: n }));
+    }); } });
+    const remove = c.archived
+      ? el("button", { type: "button", text: "Show again", onclick: ev => { ev.preventDefault(); box.open = false; busy(ev.target, async () => draw(await api("/api/op/vault/archive", { id: c.id, archived: false }))); } })
+      : el("button", { type: "button", text: "Remove from list", disabled: c.inCab ? true : null, title: c.inCab ? "It's in a cab; swap it out first" : "",
+          onclick: ev => { ev.preventDefault(); if (c.inCab) return; box.open = false; busy(ev.target, async () => {
+            if (!confirm(`Hide ${c.label}? The card is still kept and its stats stay on the card server.`)) return;
+            draw(await api("/api/op/vault/archive", { id: c.id, archived: true }));
+          }); } });
+    box.append(sum, el("div", { class: "card-more-list" }, rename, remove));
+    return box;
+  };
 
   function draw(v) {
+    lastView = v;
     const rows = $("#cv-rows"); if (!rows) return;
     const cabs = v.cabs || [];
     const hc = $("#cv-hookcards");
     if (hc) hc.replaceChildren(...cabs.map(x => {
-      const box = el("input", { type: "checkbox" }); box.checked = x.hookCard !== false;
-      box.addEventListener("change", () => busy(null, async () => {
-        try { const r = await api("/api/op/vault/hookcard", { folder: x.id, on: box.checked }); banner(r.message); draw(r.view); }
-        catch (e) { box.checked = !box.checked; throw e; }
+      const use = el("input", { type: "checkbox" }); use.checked = x.hookCard !== false;
+      use.addEventListener("change", () => busy(null, async () => {
+        try { const r = await api("/api/op/vault/hookcard", { folder: x.id, on: use.checked }); banner(r.message); draw(r.view); }
+        catch (e) { use.checked = !use.checked; throw e; }
       }));
-      return el("label", { class: "check" }, box, " Use my Client card in " + x.name);
+      const auto = el("input", { type: "checkbox" }); auto.checked = !!x.autoTap;
+      auto.addEventListener("change", () => busy(null, async () => {
+        try { const r = await api("/api/op/vault/autotap", { folder: x.id, on: auto.checked }); banner(r.message); draw(r.view); }
+        catch (e) { auto.checked = !auto.checked; throw e; }
+      }));
+      return el("div", { class: "cab-card-opts" },
+        el("b", { text: x.name }),
+        el("label", { class: "check" }, use, " Use my Client card in " + x.name),
+        el("label", { class: "check" }, auto, " Tap my card automatically"));
     }));
-    $("#cv-empty").hidden = (v.cards || []).length > 0;
+    const all = v.cards || [];
+    const hiddenUnused = all.filter(unused);
+    const shown = all.filter(c => (showUnused || !unused(c)));
+    const n = $("#cv-unusedn"); if (n) n.textContent = String(hiddenUnused.length);
+    const unusedBox = $("#cv-showunused"); if (unusedBox) unusedBox.closest("label").hidden = hiddenUnused.length === 0 && !showUnused;
+    $("#cv-empty").hidden = shown.length > 0 || all.length === 0 ? all.length > 0 && shown.length === 0 ? false : all.length > 0 : false;
+    if ($("#cv-empty")) {
+      $("#cv-empty").hidden = shown.length > 0;
+      $("#cv-empty").textContent = all.length === 0 ? "No cards yet. They show up here after a cab gets its first card."
+        : "No cards to show. Turn on “Show unused cards” to see cards that are not in a cab and have no profile yet.";
+    }
     const live = $("#cv-live"); if (live) live.hidden = !cabs.some(x => x.running);
-    rows.replaceChildren(...(v.cards || []).map(c => {
+    rows.replaceChildren(...shown.map(c => {
       const pick = el("select", { "aria-label": "Cab for " + c.label },
         el("option", { value: "", text: c.inCab ? "In " + c.inCab : "Pick a cab" }),
         ...cabs.filter(x => x.name !== c.inCab).map(x => el("option", { value: x.id, text: x.name + (x.running ? " (running)" : "") })));
       return el("tr", {},
-        el("td", {}, el("b", { text: c.label }),
-          c.profile ? el("div", { class: "muted", text: "Profile: " + c.profile }) : c.profile === "" ? el("span", { class: "pill warn", text: "No profile yet (new card)" }) : null,
+        el("td", {}, el("b", { text: c.label }), " ", el("span", { class: "mc-mask", text: c.masked || "" }),
+          c.profile ? el("div", { class: "muted", text: c.profile }) : el("span", { class: "pill warn", text: "New card" }),
           c.clash ? el("span", { class: "pill warn", text: "Shares an id with another card" }) : null,
           c.archived ? el("span", { class: "pill", text: "Removed" }) : null),
         el("td", { text: c.created ? when(c.created) : "Unknown" }),
         el("td", { text: when(c.lastUsed) + (c.lastCab ? " · " + c.lastCab : "") }),
-        el("td", {}, pick, el("button", { type: "button", text: "Use", onclick: e => busy(e.target, async () => {
+        el("td", { text: c.inCab || "—" }),
+        el("td", { class: "acts" }, el("span", { class: "actrow" }, pick, el("button", { type: "button", text: "Use", onclick: e => busy(e.target, async () => {
           if (!pick.value) throw new Error("Pick a cab first.");
           const r = await api("/api/op/vault/restore", { id: c.id, folder: pick.value }); banner(r.message); draw(r.view);
-        }) })),
-        el("td", { class: "acts actrow" },
-          el("button", { type: "button", class: "ghost", text: "Rename", onclick: e => busy(e.target, async () => {
-            const n = prompt("Name", c.label); if (n == null) return; draw(await api("/api/op/vault/rename", { id: c.id, label: n }));
-          }) }),
-          c.archived
-            ? el("button", { type: "button", class: "ghost", text: "Show again", onclick: e => busy(e.target, async () => draw(await api("/api/op/vault/archive", { id: c.id, archived: false }))) })
-            : el("button", { type: "button", class: "ghost", text: "Remove from list", onclick: e => busy(e.target, async () => {
-              if (!confirm(`Hide ${c.label}? The card is still kept and its stats stay on the card server.`)) return;
-              draw(await api("/api/op/vault/archive", { id: c.id, archived: true }));
-            }) })));
+          if (window.exvs2RefreshCabs) window.exvs2RefreshCabs();
+        }) }), moreMenu(c, draw))));
     }));
+    const fc = $("#mc-fromcab");
+    if (fc) {
+      const keep = fc.value;
+      fc.replaceChildren(...cabs.filter(c => c.masked).map(c => el("option", { value: c.id, text: c.name })));
+      if (keep) fc.value = keep;
+    }
+    if (window.exvs2OnVaultView) window.exvs2OnVaultView(v);
   }
 
-  const load = async () => draw(await api("/api/op/vault" + (showHidden ? "?archived=true" : "")));
+  window.exvs2DrawVault = draw;
 
-  async function exportFile(btn) {
+    async function exportFile(btn) {
     const password = $("#cv-pass").value;
     if (!password && !confirm("Save without a password? Anyone who has this file can play as you.")) return;
     const r = await fetch("/api/op/vault/export", { method: "POST", credentials: "same-origin",
@@ -85,8 +121,9 @@
   async function init() {
     const sec = $("#cv-cards"); if (!sec || sec.dataset.ready) return;
     sec.dataset.ready = "1";
-    try { await load(); sec.hidden = false; } catch (e) { if (e.status !== 403) { sec.hidden = false; banner(e.message, "bad"); } return; }
+    try { await load(); } catch (e) { if (e.status !== 403) banner(e.message, "bad"); return; }
     $("#cv-showhidden").addEventListener("change", e => { showHidden = e.target.checked; busy(null, load); });
+    const u = $("#cv-showunused"); if (u) u.addEventListener("change", e => { showUnused = e.target.checked; if (lastView) draw(lastView); });
     $("#cv-export").addEventListener("click", e => busy(e.target, () => exportFile(e.target)));
     $("#cv-import").addEventListener("click", e => busy(e.target, importFile));
   }

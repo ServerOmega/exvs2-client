@@ -450,6 +450,7 @@ body[data-page=leaderboards] .lb-boards>*{min-width:0}
 /* [2026-11-22] The 64-character "Current SHA-256: …" hint on Exe patches has no break point and widened phone pages to 557px. */
 .folder .hint{overflow-wrap:anywhere}
 /* [2026-11-22] My card sign-in: one merged list with small "where it is" tags */
+.pick-dates{display:flex;flex-wrap:wrap;gap:0 12px;margin:2px 0 0;font-size:12px}
 .pick-tags{display:inline-flex;flex-wrap:wrap;gap:4px}
 .pick-tag{font-size:11px;padding:1px 7px}
 .pick-search{width:100%;max-width:22rem;margin:0 0 8px}

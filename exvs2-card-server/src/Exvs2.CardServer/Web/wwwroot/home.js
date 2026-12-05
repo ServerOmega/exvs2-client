@@ -116,15 +116,24 @@ pages.home = async () => {
     change.addEventListener("click", () => seat(c.id, +pick.value || null));
     undo.addEventListener("click", () => seat(c.id, null));
     // [2026-12-02 item 18] One actions cell that wraps, so every button stays visible without a sideways scrollbar.
-    const nameCell = el("td", { class: "nm" }, name, cardLine);
+    const autoInp = el("input", { type: "checkbox" });
+    const autoLab = el("label", { class: "cab-card-opts check" }, autoInp, " Tap my card automatically");
+    autoInp.addEventListener("change", () => busy(null, async () => {
+      const x = await api("/api/op/vault/autotap", { folder: c.id, on: autoInp.checked });
+      if (x && x.message) banner(x.message);
+    }));
+    const nameCell = el("td", { class: "nm" }, name, cardLine, autoLab);
     const tr = el("tr", {}, el("td", {}, launch), nameCell, state, el("td", { class: "acts" }, toggle, pick, change, undo, settings));
-    return { tr, launch, name, cardLine, state, toggle, pick, change, cab: c };
+    return { tr, launch, name, cardLine, autoInp, autoLab, state, toggle, pick, change, cab: c };
   };
   const updateRow = (r, c) => {
     r.cab = c;
     if (document.activeElement !== r.launch && r.launch.checked !== !!c.launchWithPlay) r.launch.checked = !!c.launchWithPlay;
     setText(r.name, c.title); r.name.title = c.title;
     setText(r.cardLine, c.cardLine || ""); r.cardLine.hidden = !c.cardLine;   // [2026-12-05] plain card line from the Client
+    r.autoLab.hidden = !c.hookCard;
+    r.autoInp.setAttribute("aria-label", "Tap my card automatically on " + c.name);
+    if (document.activeElement !== r.autoInp && r.autoInp.checked !== !!c.autoTap) r.autoInp.checked = !!c.autoTap;
     setText(r.state, c.stopping === "closing" ? "Closing…" : c.stopping === "force-closing" ? "Ending…" : c.running ? "Running" : "Stopped");
     r.state.className = "st " + (c.running ? "ok" : "off");
     if (!cabBusy.has(c.id)) {

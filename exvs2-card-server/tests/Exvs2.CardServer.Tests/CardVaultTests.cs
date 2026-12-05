@@ -2,6 +2,7 @@ using System.Net;
 using Exvs2.CardServer.Core.Migration;
 using Exvs2.CardServer.Core.Security;
 using Exvs2.CardServer.Local.GameFiles;
+using Exvs2.CardServer.Web;
 using Xunit;
 
 namespace Exvs2.CardServer.Tests;
@@ -482,5 +483,65 @@ public class CardVaultTests : IDisposable
         new CardVaultService(again, new CabCardStore(Path.Combine(_root, "again")), () => folders, new Busy()).Import(new CardBackupFile.Payload { Cards = { folderRow } });
         Assert.Null(again.List().Single().Created);
         Assert.Null(CardVault.CreatedOf(again.Get(again.List().Single().Id)!, null));
+    }
+
+    [Fact]
+    public void Preferred_name_skips_the_default_pilot_label()
+    {
+        Assert.True(CardVault.IsPlaceholderName(null));
+        Assert.True(CardVault.IsPlaceholderName(""));
+        Assert.True(CardVault.IsPlaceholderName("PILOT"));
+        Assert.True(CardVault.IsPlaceholderName("pilot"));
+        Assert.False(CardVault.IsPlaceholderName("Nice Nature"));
+        Assert.Equal("Nice Nature", ClientCardSwitch.PreferredName("PILOT", "Nice Nature"));
+        Assert.Equal("Sayla", ClientCardSwitch.PreferredName("Sayla", "Cab 3 (France) game folder card"));
+        Assert.Equal("asdfasdf", ClientCardSwitch.PreferredName(null, "asdfasdf"));
+        Assert.Equal("PILOT", ClientCardSwitch.PreferredName("PILOT", null));
+        Assert.Equal("Nice Nature", CardVault.DisplayLabel("Nice Nature", "PILOT", new[] { CardVault.Sources.NewRandom }));
+        Assert.Equal("server", CardVault.DisplayLabel("Cab 1 (LA) game folder card", "server", new[] { CardVault.Sources.GameFolder }));
+    }
+
+    [Fact]
+    public void Merge_same_cards_keeps_history_and_does_not_delete_secret_files()
+    {
+        var vault = new CardVault(Data);
+        var card = CardIdentity.Generate();
+        var older = vault.Remember(card, CardVault.Sources.GameFolder, label: "Cab 1 game folder card").Entry;
+        vault.Remember(CardIdentity.Generate(), CardVault.Sources.NewRandom, label: "Other");
+        var dir = Path.Combine(Data, CardVault.DirName);
+        var secret = Path.Combine(dir, older.Id + ".card");
+        Assert.True(File.Exists(secret));
+        var index = Path.Combine(dir, CardVault.IndexFile);
+        var list = System.Text.Json.JsonSerializer.Deserialize<List<CardVault.Entry>>(File.ReadAllText(index), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        var dup = new CardVault.Entry { Id = "dup000000001", Label = "Nice Nature", Masked = older.Masked, Uid = older.Uid, FirstSeen = older.FirstSeen.AddMinutes(1), Sources = { CardVault.Sources.SwappedOut }, Created = older.Created };
+        list.Add(dup);
+        File.WriteAllText(index, System.Text.Json.JsonSerializer.Serialize(list, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web) { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(dir, dup.Id + ".card"), File.ReadAllText(secret));
+        var later = new CardVault(Data);
+        Assert.Equal(3, later.List(includeArchived: true).Count);
+        Assert.Equal(1, later.MergeSameCards());
+        var kept = later.List();
+        Assert.Equal(2, kept.Count);
+        var merged = kept.Single(e => e.Masked == older.Masked);
+        Assert.Equal("Nice Nature", merged.Label);
+        Assert.Contains(CardVault.Sources.GameFolder, merged.Sources);
+        Assert.Contains(CardVault.Sources.SwappedOut, merged.Sources);
+        Assert.True(File.Exists(secret));
+        Assert.True(File.Exists(Path.Combine(dir, dup.Id + ".card")), "the leftover secret file is kept");
+    }
+
+    [Fact]
+    public void Auto_tap_is_off_until_turned_on_for_that_cab()
+    {
+        var s = new HookAutoTapSetting(Data);
+        Assert.False(s.On("cab-1"));
+        s.Set("cab-1", true);
+        Assert.True(s.On("cab-1"));
+        Assert.False(s.On("cab-2"));
+        s.Set("cab-1", false);
+        Assert.False(s.On("cab-1"));
+        var note = s.Apply(new GameFolderEntry { Id = "cab-1", Name = "Cab 1 (LA)", Path = Path.Combine(_root, "missing-cab") }, true, hooks: null);
+        Assert.Contains("taps your Client card automatically", note);
+        Assert.True(s.On("cab-1"));
     }
 }

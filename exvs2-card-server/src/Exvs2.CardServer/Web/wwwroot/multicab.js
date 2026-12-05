@@ -118,28 +118,29 @@
   async function cardsPage() {
     const sec = "#mc-cards"; if (!$(sec)) return;
     let d = null;
+    const reload = async () => {
+      const v = await api("/api/op/vault");
+      const s = await api("/api/op/cards/saved");
+      if (window.exvs2DrawVault) window.exvs2DrawVault(v);
+      draw({ cabs: v.cabs || [], cards: v.cards || [], sessions: s.sessions || [] });
+    };
+    window.exvs2RefreshCabs = reload;
     const draw = v => {
       d = v;
+      if (!$("#mc-cabcards")) return;
       $("#mc-cabcards").replaceChildren(...(d.cabs.length ? d.cabs.map(c => {
         const pick = el("select", { "aria-label": `Card for ${c.name}` }, el("option", { value: "", text: "Pick a card…" }),
           ...d.cards.map(s => el("option", { value: s.id, disabled: s.inCab && s.inCab !== c.name ? true : null, text: `${s.label} (${s.masked})` + (s.inCab ? (s.inCab === c.name ? " · in this cab" : ` · in ${s.inCab}`) : "") })));
         return el("tr", {},
           el("td", {}, el("b", { text: c.name }), c.running ? el("div", {}, el("span", { class: "pill ok", text: "Running" }), el("div", { class: "muted", text: "The new card is used the next time the cab reads a card." })) : null),
-          el("td", {}, c.masked ? el("span", {}, el("span", { class: "mc-mask", text: c.masked }), c.savedLabel ? el("div", { class: "muted", text: c.savedLabel }) : null) : el("span", { class: "muted", text: "No card.ini" })),
+          el("td", {}, c.masked ? el("span", {}, el("span", { class: "mc-mask", text: c.masked })) : el("span", { class: "muted", text: "No Client card" })),
           el("td", {}, pick),
           el("td", { class: "acts" }, el("span", { class: "actrow" },
             el("button", { type: "button", text: "Swap",
-              onclick: e => busy(e.target, async () => { if (!pick.value) throw new Error("Pick a card first."); const r = await api("/api/op/cards/swap", { folder: c.id, id: pick.value }); banner(r.message); draw(r.view); }) }),
+              onclick: e => busy(e.target, async () => { if (!pick.value) throw new Error("Pick a card first."); const r = await api("/api/op/vault/restore", { folder: c.id, id: pick.value }); banner(r.message); await reload(); }) }),
             c.canUndo ? el("button", { type: "button", class: "ghost", text: `Undo (back to ${c.undoMasked || "previous"})`,
-              onclick: e => busy(e.target, async () => { const r = await api("/api/op/cards/undo", { folder: c.id }); banner(r.message); draw(r.view); }) }) : null)));
+              onclick: e => busy(e.target, async () => { const r = await api("/api/op/cards/undo", { folder: c.id }); banner(r.message); await reload(); }) }) : null)));
       }) : [el("tr", {}, el("td", { colspan: 4, class: "muted", text: "No game folders yet." }))]));
-      $("#mc-saved").replaceChildren(...(d.cards.length ? d.cards.map(s => el("tr", {},
-        el("td", { text: s.label }), el("td", {}, el("span", { class: "mc-mask", text: s.masked })), el("td", { text: s.inCab || "—" }),
-        el("td", { class: "acts" }, el("span", { class: "actrow" },
-          el("button", { type: "button", class: "ghost", text: "Rename", onclick: e => busy(e.target, async () => { const n = prompt("Label", s.label); if (n == null) return; draw(await api("/api/op/cards/rename", { id: s.id, label: n })); }) }),
-          el("button", { type: "button", class: "ghost", text: "Remove from list", disabled: s.inCab ? true : null, title: s.inCab ? "It's in a cab; swap it out first" : "",
-            onclick: e => busy(e.target, async () => { if (!confirm(`Remove ${s.label} (${s.masked}) from this list? Its data on the card server is kept.`)) return; draw(await api("/api/op/cards/remove", { id: s.id })); }) }))))) :
-        [el("tr", {}, el("td", { colspan: 4, class: "muted", text: "No saved cards yet. Save a cab's card or add a new random one." }))]));
       const sessHost = $("#mc-sessions");
       if (sessHost) {
         const rows = d.sessions || [];
@@ -148,16 +149,16 @@
         if (body) body.replaceChildren(...(rows.length ? rows.map(s => el("tr", {},
           el("td", { text: s.name || ("Card " + s.cardId) }),
           el("td", { class: "acts" }, el("button", { type: "button", text: "Unlock",
-            onclick: e => busy(e.target, async () => { const r = await api("/api/op/cards/unlock", { cardId: s.cardId }); banner("Unlocked."); draw(r.view); }) })))) :
+            onclick: e => busy(e.target, async () => { const r = await api("/api/op/cards/unlock", { cardId: s.cardId }); banner("Unlocked."); await reload(); }) })))) :
           []));
       }
       const fc = $("#mc-fromcab"), keep = fc.value;
       fc.replaceChildren(...d.cabs.filter(c => c.masked).map(c => el("option", { value: c.id, text: c.name })));
       if (keep) fc.value = keep;
     };
-    $("#mc-addcur").addEventListener("click", e => busy(e.target, async () => { if (!$("#mc-fromcab").value) throw new Error("No cab with a card."); draw(await api("/api/op/cards/add-current", { folder: $("#mc-fromcab").value })); banner("Saved."); }));
-    $("#mc-addrand").addEventListener("click", e => busy(e.target, async () => { draw(await api("/api/op/cards/add-random", { label: $("#mc-newlabel").value.trim() || null })); $("#mc-newlabel").value = ""; banner("New random card saved. Swap it into a cab to use it."); }));
-    await opOnly(sec, async () => draw(await api("/api/op/cards/saved")));
+    $("#mc-addcur").addEventListener("click", e => busy(e.target, async () => { if (!$("#mc-fromcab").value) throw new Error("No cab with a card."); await api("/api/op/cards/add-current", { folder: $("#mc-fromcab").value }); banner("Saved."); await reload(); }));
+    $("#mc-addrand").addEventListener("click", e => busy(e.target, async () => { await api("/api/op/cards/add-random", { label: $("#mc-newlabel").value.trim() || null }); $("#mc-newlabel").value = ""; banner("New random card saved. Swap it into a cab to use it."); await reload(); }));
+    await opOnly(sec, reload);
   }
 
   // ---------- Cabs: multi-cab IPs ----------

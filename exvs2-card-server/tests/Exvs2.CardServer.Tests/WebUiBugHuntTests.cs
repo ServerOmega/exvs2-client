@@ -283,6 +283,25 @@ public class WebUiBugHuntTests
         foreach (var k in new[] { "app.your_cards", "app.recent", "app.forget", "app.show_all_x", "app.filter_cards", "app.show_fewer", "app.show_n_from_removed_cabs", "app.forget_cards_from_removed_cabs", "app.forget_from_this_sign_in", "app.forget_n_from_removed_cabs" })
             Assert.True(En().ContainsKey(k), k);
         Assert.Equal("Show all ({0})", En()["app.show_all_x"]);
+        Assert.Contains("whenCard(c.created) || \"Unknown\"", app);
+        Assert.Contains("whenCard(c.lastUsed) || \"Never\"", app);
+        Assert.Contains("pick-dates muted", app);
+    }
+
+    [Fact]
+    public void Cards_in_cabs_has_import_on_the_add_row_and_home_has_auto_tap()
+    {
+        var html = Asset("cabs.html");
+        var addAt = html.IndexOf("id=\"cv-addrow\"", StringComparison.Ordinal);
+        Assert.True(addAt >= 0);
+        var add = html.Substring(addAt, html.IndexOf("Remove takes a card", StringComparison.Ordinal) - addAt);
+        Assert.Contains("id=\"cv-file\"", add);
+        Assert.Contains("id=\"cv-import\"", add);
+        Assert.DoesNotContain("<h3>Saved cards</h3>", html);
+        var home = Asset("home.js");
+        Assert.Contains("/api/op/vault/autotap", home);
+        Assert.Contains("Tap my card automatically", home);
+        Assert.Contains("Tap my card automatically", Asset("cardvault.js"));
     }
 
     [Theory]

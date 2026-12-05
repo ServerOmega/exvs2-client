@@ -192,6 +192,8 @@ public static class ClientShell
                 settings = "/cabs?cab=" + Uri.EscapeDataString(g.Id),
                 // [2026-12-05] one plain line about this cab's card (refusal, a card the game can't read, or none read yet)
                 cardLine = SafeCardLine(rt, g, on),
+                hookCard = rt.Games.HookCard.On(g.Id),
+                autoTap = rt.Games.AutoTap.On(g.Id),
             });
         }
 

@@ -4135,15 +4135,21 @@ pages.card = async () => {
       if (!name && masked) { const same = [...cards.values()].filter(c => c.masked === masked); if (same.length === 1) return same[0]; }
       return null;
     };
-    const add = (masked, name, rank) => {
+    const whenCard = s => { if (!s) return ""; const d = new Date(s); return isNaN(d) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
+    const stamp = (c, created, lastUsed) => {
+      if (created && (!c.created || created < c.created)) c.created = created;
+      if (lastUsed && (!c.lastUsed || lastUsed > c.lastUsed)) c.lastUsed = lastUsed;
+    };
+    const add = (masked, name, rank, created, lastUsed) => {
       let c = find(masked, name);
       if (!c) { c = { masked: masked || "", name: name || "", cabs: [], tags: [], recent: null, rank }; cards.set(keyOf(masked, name), c); }
       if (!c.name && name) c.name = name;
       c.rank = Math.min(c.rank, rank);
+      stamp(c, created, lastUsed);
       return c;
     };
     for (const cab of choices.cabs || []) {
-      const c = add(cab.masked, cab.name, 0);
+      const c = add(cab.masked, cab.name, 0, cab.created, cab.lastUsed);
       c.cabs.push(cab);
       cab.label = cab.cabLabel || cab.folderName;
       c.tags.push(cab.server ? `${cab.label} · ${cab.server}` : cab.label);
@@ -4155,7 +4161,7 @@ pages.card = async () => {
       if (r.folder && !c.cabs.length && !c.recentFolder) c.recentFolder = r;
     }
     for (const sv of choices.saved || []) {
-      const c = add(sv.masked, sv.name || sv.label, 2);
+      const c = add(sv.masked, sv.name || sv.label, 2, sv.created, sv.lastUsed);
       if (!c.tags.includes("Saved")) c.tags.push("Saved");
       if (!c.saved) c.saved = sv;
     }
@@ -4209,6 +4215,9 @@ pages.card = async () => {
       return el("div", { class: "pick", "data-find": (title + " " + c.masked + " " + c.tags.join(" ")).toLowerCase() },
         el("b", { text: title }),
         c.masked ? el("span", { class: "mc-mask muted", text: c.masked }) : null,
+        el("div", { class: "pick-dates muted" },
+          el("span", { text: "Created " + (whenCard(c.created) || "Unknown") }),
+          el("span", { text: "Last used " + (whenCard(c.lastUsed) || "Never") })),
         el("span", { class: "pick-tags" }, ...c.tags.map(t => el("span", { class: "pill pick-tag", text: t }))),
         action,
         el("button", { type: "button", class: "ghost small pick-forget", text: "Forget", title: "Remove it from this sign-in list. The card itself stays on this Client.", onclick: () => forget(c) }));

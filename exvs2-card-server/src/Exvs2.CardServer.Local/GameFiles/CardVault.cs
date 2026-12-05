@@ -218,6 +218,60 @@ public sealed class CardVault
         return null;
     }
 
+    /// <summary>[2026-12-05] Label to show: a generic "cab card" / "before swap" / "game folder card" name gives way to
+    /// the profile name when we have one, so the card with your profile is not mistaken for an unused leftover. Custom
+    /// names (like two different cards both called Test) are left as they are.</summary>
+    public static string DisplayLabel(string? label, string? profile, IEnumerable<string>? sources)
+    {
+        var name = string.IsNullOrWhiteSpace(label) ? "" : label.Trim();
+        var p = IsPlaceholderName(profile) || profile!.Trim() == "(no name)" ? null : profile!.Trim();
+        if (p is not null && (GenericLabel(name) || (sources is not null && sources.Contains(Sources.GameFolder)))) return p;
+        return name.Length == 0 ? "Card" : name;
+    }
+
+    /// <summary>The default in-game name is not a name the player chose.</summary>
+    public static bool IsPlaceholderName(string? name) =>
+        string.IsNullOrWhiteSpace(name) || name.Trim().Equals("PILOT", StringComparison.OrdinalIgnoreCase);
+
+    public static bool GenericLabel(string? label)
+    {
+        var s = (label ?? "").Trim();
+        return s.EndsWith(" card (before swap)", StringComparison.OrdinalIgnoreCase)
+            || s.EndsWith(" game folder card", StringComparison.OrdinalIgnoreCase)
+            || (s.EndsWith(" card", StringComparison.OrdinalIgnoreCase) && s.IndexOf(' ') >= 0);
+    }
+
+    /// <summary>Merge index rows that are the same card (same server uid). History (sources, dates, labels) is kept on
+    /// the older row. Secret files are not deleted.</summary>
+    public int MergeSameCards()
+    {
+        lock (_gate)
+        {
+            var list = Load();
+            var byUid = list.Where(e => !string.IsNullOrEmpty(e.Uid)).GroupBy(e => e.Uid, StringComparer.Ordinal).Where(g => g.Count() > 1).ToList();
+            if (byUid.Count == 0) return 0;
+            var drop = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var g in byUid)
+            {
+                var keep = g.OrderBy(e => e.FirstSeen).ThenBy(e => e.Id, StringComparer.Ordinal).First();
+                foreach (var e in g.Where(x => x.Id != keep.Id))
+                {
+                    foreach (var src in e.Sources) if (!keep.Sources.Contains(src)) keep.Sources.Add(src);
+                    if (keep.Created is null) keep.Created = e.Created;
+                    else if (e.Created is { } c && c < keep.Created) keep.Created = c;
+                    if (e.LastUsed is { } u && (keep.LastUsed is null || u > keep.LastUsed)) { keep.LastUsed = u; if (e.LastCab is not null) keep.LastCab = e.LastCab; }
+                    if (GenericLabel(keep.Label) && !GenericLabel(e.Label) && !string.IsNullOrWhiteSpace(e.Label)) keep.Label = e.Label;
+                    if (e.Clash) keep.Clash = true;
+                    if (keep.FolderHash is null) keep.FolderHash = e.FolderHash;
+                    drop.Add(e.Id);
+                }
+            }
+            list.RemoveAll(e => drop.Contains(e.Id));
+            Save(list);
+            return drop.Count;
+        }
+    }
+
     public Entry? Get(string id) { lock (_gate) return Load().FirstOrDefault(e => e.Id == id); }
 
     public Entry? Find(CardIdentity card)
