@@ -25,6 +25,10 @@ Join the [EXVS2 matchmaking Discord](https://discord.gg/YENXAmjkYX) for help, gu
   - Catch-up for whoever falls behind, without visual glitches.
   - Even frame pacing keeps both cabs in step with smooth frame times.
 - **Any matchmaking server**: connect to any server you add, with region support.
+- **Cross-server matchmaking**: matchmakers that link up share their queues, so if no match turns up on your own server after a few seconds, you can match with players on linked servers.
+  - Custom rooms can be joined from linked servers too.
+  - In-store matches still work when cabs in the same shop use different servers.
+  - Friends, teams and player profiles work across servers.
 - **Rooms and lobbies**: browse rooms and see who's online.
 - **Friends, player profiles and player lookup.**
 
