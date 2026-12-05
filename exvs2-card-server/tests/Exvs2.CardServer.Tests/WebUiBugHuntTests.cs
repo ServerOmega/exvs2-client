@@ -295,13 +295,27 @@ public class WebUiBugHuntTests
         var addAt = html.IndexOf("id=\"cv-addrow\"", StringComparison.Ordinal);
         Assert.True(addAt >= 0);
         var add = html.Substring(addAt, html.IndexOf("Remove takes a card", StringComparison.Ordinal) - addAt);
+        Assert.Contains("Add a card", add);
+        Assert.Contains("Import a card", add);
+        Assert.Contains("Save a cab's card", add);
+        Assert.Contains("Make a new card", add);
+        Assert.Contains("From a card backup file", add);
         Assert.Contains("id=\"cv-file\"", add);
         Assert.Contains("id=\"cv-import\"", add);
+        Assert.Contains(">Import<", add);
+        Assert.DoesNotContain("Restore from backup file", add);
+        Assert.DoesNotContain("Add new random card", add);
         Assert.DoesNotContain("<h3>Saved cards</h3>", html);
+        var js = Asset("cardvault.js");
+        Assert.Contains("Never used", js);
+        Assert.DoesNotContain("card-more", js);
+        Assert.Contains("text: \"Rename\"", js);
+        Assert.Contains("text: \"Remove from list\"", js);
+        Assert.Contains("cv-rowacts", js);
         var home = Asset("home.js");
         Assert.Contains("/api/op/vault/autotap", home);
         Assert.Contains("Tap my card automatically", home);
-        Assert.Contains("Tap my card automatically", Asset("cardvault.js"));
+        Assert.Contains("Tap my card automatically", js);
     }
 
     [Fact]

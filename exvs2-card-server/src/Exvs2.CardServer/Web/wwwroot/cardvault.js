@@ -6,21 +6,18 @@
   let showHidden = false, showUnused = false, lastView = null;
 
   const unused = c => !c.inCab && c.profile === "";
-  const moreMenu = (c, draw) => {
-    const box = el("details", { class: "card-more" });
-    const sum = el("summary", { "aria-label": "More for " + c.label, title: "More" }); sum.textContent = "\u22ef";
-    const rename = el("button", { type: "button", text: "Rename", onclick: ev => { ev.preventDefault(); box.open = false; busy(ev.target, async () => {
+  const rowActions = (c, draw) => {
+    const rename = el("button", { type: "button", class: "ghost", text: "Rename", onclick: ev => { ev.preventDefault(); busy(ev.target, async () => {
       const n = prompt("Name", c.storedLabel || c.label); if (n == null) return; draw(await api("/api/op/vault/rename", { id: c.id, label: n }));
     }); } });
     const remove = c.archived
-      ? el("button", { type: "button", text: "Show again", onclick: ev => { ev.preventDefault(); box.open = false; busy(ev.target, async () => draw(await api("/api/op/vault/archive", { id: c.id, archived: false }))); } })
-      : el("button", { type: "button", text: "Remove from list", disabled: c.inCab ? true : null, title: c.inCab ? "It's in a cab; swap it out first" : "",
-          onclick: ev => { ev.preventDefault(); if (c.inCab) return; box.open = false; busy(ev.target, async () => {
+      ? el("button", { type: "button", class: "ghost", text: "Show again", onclick: ev => { ev.preventDefault(); busy(ev.target, async () => draw(await api("/api/op/vault/archive", { id: c.id, archived: false }))); } })
+      : el("button", { type: "button", class: "ghost", text: "Remove from list", disabled: c.inCab ? true : null, title: c.inCab ? "It's in a cab; swap it out first" : "",
+          onclick: ev => { ev.preventDefault(); if (c.inCab) return; busy(ev.target, async () => {
             if (!confirm(`Hide ${c.label}? The card is still kept and its stats stay on the card server.`)) return;
             draw(await api("/api/op/vault/archive", { id: c.id, archived: true }));
           }); } });
-    box.append(sum, el("div", { class: "card-more-list" }, rename, remove));
-    return box;
+    return [rename, remove];
   };
 
   function draw(v) {
@@ -66,13 +63,15 @@
           c.clash ? el("span", { class: "pill warn", text: "Shares an id with another card" }) : null,
           c.archived ? el("span", { class: "pill", text: "Removed" }) : null),
         el("td", { text: c.created ? when(c.created) : "Unknown" }),
-        el("td", { text: when(c.lastUsed) + (c.lastCab ? " · " + c.lastCab : "") }),
+        el("td", { text: c.lastUsed ? when(c.lastUsed) + (c.lastCab ? " · " + c.lastCab : "") : "Never used" }),
         el("td", { text: c.inCab || "—" }),
-        el("td", { class: "acts" }, el("span", { class: "actrow" }, pick, el("button", { type: "button", text: "Use", onclick: e => busy(e.target, async () => {
-          if (!pick.value) throw new Error("Pick a cab first.");
-          const r = await api("/api/op/vault/restore", { id: c.id, folder: pick.value }); banner(r.message); draw(r.view);
-          if (window.exvs2RefreshCabs) window.exvs2RefreshCabs();
-        }) }), moreMenu(c, draw))));
+        el("td", { class: "acts" },
+          el("div", { class: "cv-use" }, pick, el("button", { type: "button", text: "Use", onclick: e => busy(e.target, async () => {
+            if (!pick.value) throw new Error("Pick a cab first.");
+            const r = await api("/api/op/vault/restore", { id: c.id, folder: pick.value }); banner(r.message); draw(r.view);
+            if (window.exvs2RefreshCabs) window.exvs2RefreshCabs();
+          }) })),
+          el("div", { class: "cv-rowacts" }, ...rowActions(c, draw))));
     }));
     const fc = $("#mc-fromcab");
     if (fc) {
@@ -126,6 +125,30 @@
     const u = $("#cv-showunused"); if (u) u.addEventListener("change", e => { showUnused = e.target.checked; if (lastView) draw(lastView); });
     $("#cv-export").addEventListener("click", e => busy(e.target, () => exportFile(e.target)));
     $("#cv-import").addEventListener("click", e => busy(e.target, importFile));
+    const addBtn = $("#cv-addbtn"), addPanel = $("#cv-addpanel");
+    if (addBtn && addPanel) addBtn.addEventListener("click", () => {
+      const open = addPanel.hidden;
+      addPanel.hidden = !open;
+      addBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    const setChoice = which => {
+      for (const id of ["save", "new", "import"]) {
+        const fields = $("#cv-panel-" + id), btn = $("#cv-choice-" + id);
+        if (fields) fields.hidden = which !== id;
+        if (btn) btn.setAttribute("aria-pressed", which === id ? "true" : "false");
+      }
+    };
+    for (const id of ["save", "new", "import"]) {
+      const btn = $("#cv-choice-" + id);
+      if (btn) btn.addEventListener("click", () => setChoice(id));
+    }
+    const file = $("#cv-file"), pass = $("#cv-ipass");
+    if (file && pass) file.addEventListener("change", async () => {
+      pass.hidden = true; pass.value = "";
+      const f = file.files[0]; if (!f) return;
+      try { const env = JSON.parse(await f.text()); if (env && env.encrypted) { pass.hidden = false; pass.focus(); } }
+      catch { /* Import shows a one-line error if the file is not a backup. */ }
+    });
     setInterval(() => { if (!document.hidden && $("#cv-cards") && !$("#cv-cards").closest("[hidden]")) load().catch(() => { }); }, 3000);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();

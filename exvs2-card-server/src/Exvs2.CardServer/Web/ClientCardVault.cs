@@ -132,11 +132,14 @@ public static class ClientCardVault
             return Results.Text("{\"v\":1,\"access\":\"" + CardIdentity.Norm(card.AccessCode) + "\",\"chip\":\"" + CardIdentity.Norm(card.ChipId) + "\",\"next\":\"" + next + "\",\"auto\":" + auto + "}", "application/json");
         });
 
-        object View(bool archived) => new
+        object View(bool archived)
         {
+            try { svc.Vault.FillMissingCreated(e => CardVault.CreatedOf(e, ProfileCreated(ctx, e.Uid))); } catch (Exception) { }
+            return new
+            {
             cards = svc.Vault.List(archived).Select(v => new
             {
-                id = v.Id, label = CardVault.DisplayLabel(v.Label, ProfileName(ctx, v.Uid), v.Sources), storedLabel = v.Label, lastUsed = v.LastUsed, created = CardVault.CreatedOf(v.Created, v.Sources, ProfileCreated(ctx, v.Uid)), profile = ProfileName(ctx, v.Uid), firstSeen = v.FirstSeen, lastCab = v.LastCab, inCab = svc.InCab(v.Id),
+                id = v.Id, label = CardVault.DisplayLabel(v.Label, ProfileName(ctx, v.Uid), v.Sources), storedLabel = v.Label, lastUsed = v.LastUsed, created = CardVault.CreatedOf(v.Created, v.Sources, ProfileCreated(ctx, v.Uid), v.FirstSeen), profile = ProfileName(ctx, v.Uid), firstSeen = v.FirstSeen, lastCab = v.LastCab, inCab = svc.InCab(v.Id),
                 archived = v.Archived, clash = v.Clash, masked = v.Masked, from = v.Sources,
             }).ToList(),
             cabs = rt.Games.List().Select(f => new {
@@ -145,7 +148,8 @@ public static class ClientCardVault
                 masked = rt.Games.CabCards.Get(f.Id)?.Masked, canUndo = rt.Games.CabCards.CanUndo(f.Id),
                 undoMasked = rt.Games.CabCards.Get(f.Id)?.PreviousMasked,
             }).ToList(),
-        };
+            };
+        }
 
         app.MapGet("/api/op/vault", (HttpContext h, bool? archived) => { Op(h); return Ok(G(() => View(archived == true))); });
         app.MapPost("/api/op/vault/restore", async (HttpContext h) =>

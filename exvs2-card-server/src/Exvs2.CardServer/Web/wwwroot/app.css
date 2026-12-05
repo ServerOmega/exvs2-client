@@ -789,3 +789,25 @@ label.hookopt{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:flex-
 .linked-folders th,.linked-folders td{vertical-align:middle;padding:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #mc-pv{max-width:100%;overflow:visible}
 #mc-pv .tbl{table-layout:fixed;width:100%;min-width:0}
+
+
+/* [2026-12-05] Your cards: compact rows, always-visible Rename/Remove, one Add a card panel. */
+.tbl.cv-compact td.acts{white-space:normal;min-width:11rem}
+.cv-use,.cv-rowacts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.cv-use{margin-bottom:2px}
+.cv-use select{max-width:100%;min-width:0}
+.cv-rowacts{justify-content:space-between;gap:8px}
+.cv-rowacts button{flex:1 1 calc(50% - 8px);min-width:6.5rem}
+.cv-rowacts button:disabled{opacity:.5}
+#cv-addrow{margin-top:10px}
+#cv-addpanel{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;max-width:32rem}
+#cv-addpanel .cv-add-choices{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+#cv-addpanel .cv-add-choices button[aria-pressed="true"]{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+#cv-addpanel .cv-add-fields{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#cv-addpanel .cv-add-fields .hint{flex:1 1 100%;margin:0}
+#cv-addpanel .cv-add-fields input,#cv-addpanel .cv-add-fields select{flex:1 1 160px;min-width:0}
+@media (max-width:640px){
+  .tbl.cv-compact th,.tbl.cv-compact td{padding:6px 6px}
+  .cv-rowacts{max-width:none}
+  #cv-addpanel{max-width:none}
+}

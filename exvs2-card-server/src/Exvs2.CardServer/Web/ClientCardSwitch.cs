@@ -144,7 +144,7 @@ public static class ClientCardSwitch
                 DateTimeOffset? profileCreated = null;
                 try { if (!string.IsNullOrEmpty(v.Uid)) profileCreated = ctx.Cards.FindByUid(v.Uid)?.CreatedAt; }
                 catch (Exception) { }
-                d[v.Masked] = new(CardVault.CreatedOf(v.Created, v.Sources, profileCreated), v.LastUsed);
+                d[v.Masked] = new(CardVault.CreatedOf(v.Created, v.Sources, profileCreated, v.FirstSeen), v.LastUsed);
             }
         }
         catch (Exception) { }

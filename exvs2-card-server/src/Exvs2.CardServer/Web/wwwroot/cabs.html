@@ -85,7 +85,18 @@
 <label class="check"><input type="checkbox" id="cv-showhidden"> Show removed cards</label></div>
 <div class="scrollx"><table class="tbl cv-compact"><thead><tr><th>Card</th><th>Created</th><th>Last used</th><th>In cab</th><th>Use in a cab</th></tr></thead><tbody id="cv-rows"></tbody></table></div>
 <p class="muted" id="cv-empty" hidden>No cards yet. They show up here after a cab gets its first card.</p>
-<div class="row" id="cv-addrow"><select id="mc-fromcab" aria-label="Cab"></select><button type="button" class="ghost" id="mc-addcur">Save this cab's card</button><input id="mc-newlabel" placeholder="Label for a new card (optional)" maxlength="40"><button type="button" class="ghost" id="mc-addrand">Add new random card</button> <input type="file" id="cv-file" accept=".exvs2cards,application/json" aria-label="Backup file"><input type="password" id="cv-ipass" placeholder="Password, if it has one" autocomplete="off" maxlength="200"><button type="button" class="ghost" id="cv-import">Restore from backup file</button></div>
+<div id="cv-addrow"><button type="button" id="cv-addbtn" aria-expanded="false" aria-controls="cv-addpanel">Add a card</button>
+<div id="cv-addpanel" hidden>
+<p class="cv-add-choices"><button type="button" class="ghost" id="cv-choice-save" aria-pressed="false">Save a cab's card</button>
+<button type="button" class="ghost" id="cv-choice-new" aria-pressed="false">Make a new card</button>
+<button type="button" class="ghost" id="cv-choice-import" aria-pressed="false">Import a card</button></p>
+<div id="cv-panel-save" class="cv-add-fields" hidden><select id="mc-fromcab" aria-label="Cab"></select><button type="button" id="mc-addcur">Save</button></div>
+<div id="cv-panel-new" class="cv-add-fields" hidden><input id="mc-newlabel" placeholder="Card name (optional)" maxlength="40"><button type="button" id="mc-addrand">Create</button></div>
+<div id="cv-panel-import" class="cv-add-fields" hidden><p class="hint">From a card backup file</p>
+<input type="file" id="cv-file" accept=".exvs2cards,application/json" aria-label="Backup file">
+<input type="password" id="cv-ipass" placeholder="Password, if it has one" autocomplete="off" maxlength="200" hidden>
+<button type="button" id="cv-import">Import</button></div>
+</div></div>
 <p class="hint">Remove takes a card off this list only. Its name, stats and history stay on the card server and come back if you add the card again.</p>
 <h3>Backup file</h3>
 <p class="muted">Save your cards to a file to move them to another PC. Stats are included.</p>

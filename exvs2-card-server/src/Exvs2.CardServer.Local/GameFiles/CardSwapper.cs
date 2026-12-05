@@ -89,7 +89,7 @@ public sealed class CardSwapper
             {
                 var before = Load();
                 foreach (var s in before.Where(o => !list.Any(n => n.Card.SameCard(o.Card))).Concat(list.Where(n => !before.Any(o => o.Card.SameCard(n.Card)))))
-                    if (s.Card.Valid) vault.Remember(s.Card, CardVault.Sources.SavedList, label: s.Label);
+                    if (s.Card.Valid) vault.Remember(s.Card, CardVault.Sources.SavedList, label: s.Label, created: s.Added != default ? s.Added : null);
             }
             Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
             var tmp = _file + ".tmp";

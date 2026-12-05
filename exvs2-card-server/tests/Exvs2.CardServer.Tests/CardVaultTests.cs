@@ -438,7 +438,7 @@ public class CardVaultTests : IDisposable
     }
 
     [Fact]
-    public void Created_is_kept_when_known_filled_from_a_profile_only_for_a_folder_card_and_never_guessed()
+    public void Created_is_kept_when_known_and_filled_from_the_earliest_real_evidence()
     {
         var now = new DateTimeOffset(2026, 12, 5, 11, 0, 0, TimeSpan.FromHours(-8));
         var vault = new CardVault(Data, () => now);
@@ -451,10 +451,12 @@ public class CardVaultTests : IDisposable
         var folder = CardIdentity.Generate();
         var profile = new DateTimeOffset(2026, 11, 20, 11, 3, 0, TimeSpan.FromHours(-8));
         vault.Remember(folder, CardVault.Sources.GameFolder, label: "Folder");
-        Assert.Null(vault.Find(folder)!.Created);                                        // not invented from FirstSeen
-        Assert.Equal(profile, CardVault.CreatedOf(vault.Find(folder)!, profile));
-        Assert.Equal(now, CardVault.CreatedOf(vault.Find(made)!, profile));              // a made card keeps its own date, not a profile date
-        Assert.Null(CardVault.CreatedOf(new CardVault.Entry { Sources = { CardVault.Sources.Migrated }, FirstSeen = now }, profile)); // not a folder card: Unknown
+        Assert.Null(vault.Find(folder)!.Created);                                        // stored date stays empty until evidence is applied
+        Assert.Equal(profile, CardVault.CreatedOf(vault.Find(folder)!, profile));         // earlier registration wins over vault add time
+        Assert.Equal(now, CardVault.CreatedOf(vault.Find(made)!, profile));              // a made card keeps its own earlier date, not a later profile date
+        Assert.Equal(profile, CardVault.CreatedOf(new CardVault.Entry { Sources = { CardVault.Sources.Migrated }, FirstSeen = now }, profile));
+        Assert.Equal(now, CardVault.CreatedOf(new CardVault.Entry { Sources = { CardVault.Sources.SavedList }, FirstSeen = now }, null)); // vault add time is real evidence
+        Assert.Null(CardVault.CreatedOf(new CardVault.Entry { Sources = { CardVault.Sources.Migrated } }, null)); // no dates at all: Unknown
 
         var fromFile = new DateTimeOffset(2026, 6, 1, 9, 0, 0, TimeSpan.FromHours(-8));
         var imported = CardIdentity.Generate();
@@ -482,7 +484,10 @@ public class CardVaultTests : IDisposable
         var again = new CardVault(Path.Combine(_root, "again"));
         new CardVaultService(again, new CabCardStore(Path.Combine(_root, "again")), () => folders, new Busy()).Import(new CardBackupFile.Payload { Cards = { folderRow } });
         Assert.Null(again.List().Single().Created);
-        Assert.Null(CardVault.CreatedOf(again.Get(again.List().Single().Id)!, null));
+        var importedAgain = again.Get(again.List().Single().Id)!;
+        Assert.Equal(importedAgain.FirstSeen, CardVault.CreatedOf(importedAgain, null)); // no backup date: show when it was added to this vault
+        Assert.Equal(1, again.FillMissingCreated(e => CardVault.CreatedOf(e, null)));
+        Assert.Equal(importedAgain.FirstSeen, again.List().Single().Created);
     }
 
     [Fact]

@@ -151,7 +151,7 @@ public sealed class CardVault
             var entry = new Entry
             {
                 Id = NewId(), Label = CleanLabel(label), Masked = card.Masked, Uid = uid, FirstSeen = now,
-                Created = created is { } given && given != default ? given : source == Sources.NewRandom ? now : null,
+                Created = created is { } given && given != default ? given : source is Sources.NewRandom or Sources.SavedList ? now : null,
                 LastUsed = used ? now : null, LastCab = cab, Sources = new() { source }, Clash = clash, FolderHash = folderHash,
             };
             WriteSecret(entry.Id, card);
@@ -205,17 +205,42 @@ public sealed class CardVault
         e.Masked, e.FirstSeen, e.LastUsed, e.LastCab, e.Sources.ToList(), e.Archived, e.Clash, e.Uid, e.Created);
 
     /// <summary>
-    /// [2026-12-05] Date to show as Created: the stored one if we have it, else the card-server profile date for a card.ini
-    /// import, else null (the page shows Unknown). Never falls back to FirstSeen or now.
+    /// [2026-12-05] Date to show as Created: the earliest real evidence we have (a stored date, vault add time,
+    /// card-server registration, or first session). Unknown only when none of those exist. Never invents a date.
     /// </summary>
-    public static DateTimeOffset? CreatedOf(Entry e, DateTimeOffset? profileCreated = null) =>
-        CreatedOf(e.Created, e.Sources, profileCreated);
+    public static DateTimeOffset? CreatedOf(Entry e, DateTimeOffset? profileCreated = null, DateTimeOffset? firstSession = null) =>
+        CreatedOf(e.Created, e.Sources, profileCreated, e.FirstSeen, firstSession);
 
-    public static DateTimeOffset? CreatedOf(DateTimeOffset? stored, IEnumerable<string> sources, DateTimeOffset? profileCreated = null)
+    public static DateTimeOffset? CreatedOf(DateTimeOffset? stored, IEnumerable<string>? sources, DateTimeOffset? profileCreated = null, DateTimeOffset? firstSeen = null, DateTimeOffset? firstSession = null)
     {
-        if (stored is { } c && c != default) return c;
-        if (sources.Contains(Sources.GameFolder) && profileCreated is { } p && p != default) return p;
-        return null;
+        if (stored is { } known && known != default) return known;
+        DateTimeOffset? earliest = null;
+        void Offer(DateTimeOffset? d)
+        {
+            if (d is { } t && t != default && (earliest is null || t < earliest)) earliest = t;
+        }
+        Offer(profileCreated);
+        Offer(firstSeen);
+        Offer(firstSession);
+        return earliest;
+    }
+
+    /// <summary>Store a computed Created date when the entry has none and we have real evidence. Returns how many were filled.</summary>
+    public int FillMissingCreated(Func<Entry, DateTimeOffset?> evidence)
+    {
+        lock (_gate)
+        {
+            var list = Load();
+            var n = 0;
+            foreach (var e in list)
+            {
+                if (e.Created is { } have && have != default) continue;
+                var d = evidence(e);
+                if (d is { } t && t != default) { e.Created = t; n++; }
+            }
+            if (n > 0) Save(list);
+            return n;
+        }
     }
 
     /// <summary>[2026-12-05] Label to show: a generic "cab card" / "before swap" / "game folder card" name gives way to
