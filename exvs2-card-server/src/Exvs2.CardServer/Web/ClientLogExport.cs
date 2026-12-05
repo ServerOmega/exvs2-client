@@ -49,7 +49,8 @@ public sealed record LogExportCab(
     string? HookLabel = null,
     string? HookKind = null,
     string? GameBuild = null,
-    bool Play = true);
+    bool Play = true,
+    IReadOnlyList<string>? Settings = null);
 
 /// <summary>One file in the plan: a disk file or a generated text entry, included or skipped with a reason.</summary>
 public sealed record LogExportItem(
@@ -143,9 +144,51 @@ public static class ClientLogExport
                 }
             }
             catch { }
-            list.Add(new LogExportCab(e.Name, e.Id, e.Path, sha, runner, label, kind, build, e.LaunchWithPlay));
+            IReadOnlyList<string>? settings = null;
+            try { settings = CabSettingsLines(rt.Games.State(e.Id), server => CabGamePorts.IsOurs(rt, server)); } catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException) { }
+            list.Add(new LogExportCab(e.Name, e.Id, e.Path, sha, runner, label, kind, build, e.LaunchWithPlay, settings));
         }
         return list;
+    }
+
+    /// <summary>
+    /// [2026-12-05] A config.ini Server= value that is safe to share: loopback and localhost stay as they are; this PC's own LAN
+    /// address and any other address are replaced by a plain label (the port stays, it names no one). Never a real IP.
+    /// </summary>
+    public static string MaskServer(string? server)
+    {
+        if (string.IsNullOrWhiteSpace(server)) return "(not set)";
+        var host = CabGamePorts.HostFromServer(server) ?? "";
+        var port = CabGamePorts.PortFromServer(server);
+        var bare = host.Trim('[', ']');
+        var loop = host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || (System.Net.IPAddress.TryParse(bare, out var ip) && System.Net.IPAddress.IsLoopback(ip));
+        var shown = loop ? host : CabGamePorts.IsThisPc(server) ? "(this PC's own address)" : "(another PC)";
+        return port is { } p ? shown + ":" + p : shown;
+    }
+
+    /// <summary>
+    /// [2026-12-05] The lines the export shows per cab: config.ini Server= (masked, with whether this Client opens that port) and the
+    /// test / dev menu settings the Client can read. No card ids, serials, secrets or non-loopback addresses.
+    /// </summary>
+    public static IReadOnlyList<string> CabSettingsLines(GameFolderState st, Func<string?, bool> clientOpensServer)
+    {
+        var l = new List<string>();
+        var opens = string.IsNullOrWhiteSpace(st.Server) ? "" : clientOpensServer(st.Server) ? " (a port this Client opens)" : " (NOT a port this Client opens)";
+        l.Add("config.ini Server=" + MaskServer(st.Server) + opens);
+        l.Add("running: " + (string.IsNullOrWhiteSpace(st.Running) ? "no" : "yes") + "; Client card on: " + (st.UseClientCard ? "yes" : "no") + "; Client card file present: " + (st.HasClientCard ? "yes" : "no"));
+        string V(string? x) => string.IsNullOrWhiteSpace(x) ? "-" : x.Trim();
+        l.Add($"config.ini: Windowed={V(st.Windowed)} BorderlessWindow={V(st.BorderlessWindow)} Resolution={V(st.Resolution)} FramerateLimit={V(st.FramerateLimit)}");
+        if (!st.HasTestMode) l.Add("test menu file: " + (string.IsNullOrWhiteSpace(st.TestModeProblem) ? "not found" : st.TestModeProblem));
+        else
+        {
+            string N(int? v) => v?.ToString() ?? "-";
+            if (st.DevOptions is { } d)
+                l.Add($"dev menu: keyDelay={N(d.KeyDelay)} debug6={N(d.Debug6)} debug27={N(d.Debug27)} wanGroup={N(d.WanMatchingGroupId)} lanGroup={N(d.LanMatchingGroupId)} winstreak={N(d.InitWinstreakCount)} routeStages={N(d.RouteBattleStageNum)}");
+            if (st.UseGamePad is { } gp) l.Add("test menu: useGamePad=" + gp);
+            if (st.TestMenuValues is { Count: > 0 } tv)
+                l.Add("test menu: " + string.Join(" ", tv.Where(x => x.Value is not null).OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)));
+        }
+        return l;
     }
 
     /// <summary>Classify a hook SHA for the export. Official shipped builds show version 1.3.1 (the public label only). Other official hashes say official with no invented version. Anything else present is "custom/dev build".</summary>
@@ -233,6 +276,15 @@ public static class ClientLogExport
             sb.AppendLine("Runner / Proton:");
             if (cabs.Count == 0) sb.AppendLine("  (none)");
             else foreach (var c in cabs) sb.AppendLine("  " + SafeName(c.Name) + ": " + (c.Runner ?? (OperatingSystem.IsWindows() ? "Windows (native)" : "not set")));
+            sb.AppendLine();
+            sb.AppendLine("Cab settings:");
+            if (cabs.Count == 0) sb.AppendLine("  (none)");
+            else foreach (var c in cabs)
+            {
+                sb.AppendLine("  " + SafeName(c.Name) + ":");
+                if (c.Settings is { Count: > 0 } ss) foreach (var line in ss) sb.AppendLine("    " + line);
+                else sb.AppendLine("    (unreadable)");
+            }
             sb.AppendLine();
             sb.AppendLine("Hook:");
             if (cabs.Count == 0) sb.AppendLine("  (none)");
