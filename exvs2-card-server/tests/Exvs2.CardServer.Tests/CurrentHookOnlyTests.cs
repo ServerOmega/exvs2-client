@@ -37,8 +37,11 @@ public class CurrentHookOnlyTests
     public void The_130_hook_is_retired_and_131_is_the_one_official_hook()
     {
         const string v130 = "8da80c2b7f6f1ea63280ef354c80e93cb4aa340f9db76efc81d54fed5469b650";
-        Assert.Equal("8ddf93a2ba154aa036f1f21400c312bc77962f8498a666d0586258434abe2700", ExeFingerprints.CurrentHookDllSha256);
+        Assert.Equal("c4a4e0a47937a9251cce35cf0d0f852f4890711b3adf755c6392605317c1a641", ExeFingerprints.CurrentHookDllSha256);
         Assert.Contains(v130, ExeFingerprints.RetiredHookDllSha256);
         Assert.DoesNotContain(v130, ExeFingerprints.KnownHookDllSha256);
+        const string v131Research = "8ddf93a2ba154aa036f1f21400c312bc77962f8498a666d0586258434abe2700";   // first 1.3.1 build (pre-release testers)
+        Assert.Contains(v131Research, ExeFingerprints.RetiredHookDllSha256);
+        Assert.DoesNotContain(v131Research, ExeFingerprints.KnownHookDllSha256);
     }
 }

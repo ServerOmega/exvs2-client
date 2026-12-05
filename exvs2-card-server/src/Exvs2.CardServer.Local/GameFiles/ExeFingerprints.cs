@@ -38,13 +38,13 @@ public static class ExeFingerprints
 
     /// <summary>[2026-11-19] Our XINPUT9_1_0.dll hook (in-memory patches; the exe on disk stays original). Hash only.</summary>
     public const string HookDllName = "XINPUT9_1_0.dll";
-    /// <summary>[2026-12-04 0.1.0-pre.1] The hook this release ships (1.3.1 delay netcode: dly3 + lmalt1 + LmSingleCab + smo1 real-smoothing defaults, hook commit d34d0bc).
+    /// <summary>[2026-12-04 0.1.0-pre.1] The hook this release ships (1.3.1 delay netcode: dly3 + lmalt1 + LmSingleCab + smo1 real-smoothing defaults; release build).
     /// Only this build counts as official for online play; a newer one comes through the signed allowed-hooks list.</summary>
-    public const string CurrentHookDllSha256 = "8ddf93a2ba154aa036f1f21400c312bc77962f8498a666d0586258434abe2700";
+    public const string CurrentHookDllSha256 = "c4a4e0a47937a9251cce35cf0d0f852f4890711b3adf755c6392605317c1a641";
     public static readonly IReadOnlyList<string> KnownHookDllSha256 = new[] { CurrentHookDllSha256 };
     /// <summary>[2026-12-04] Older official hook builds. No longer trusted online; Play still replaces them with the
     /// bundled hook and calls that an update (not a foreign DLL).</summary>
-    public static readonly IReadOnlyList<string> RetiredHookDllSha256 = new[] { "8da80c2b7f6f1ea63280ef354c80e93cb4aa340f9db76efc81d54fed5469b650", "9adad7d07644a65453a01d6ffed4c3a0f8e6b1217873e27d222d7d2b331e9e7c", HookDll110Sha256 };
+    public static readonly IReadOnlyList<string> RetiredHookDllSha256 = new[] { "8ddf93a2ba154aa036f1f21400c312bc77962f8498a666d0586258434abe2700", "8da80c2b7f6f1ea63280ef354c80e93cb4aa340f9db76efc81d54fed5469b650", "9adad7d07644a65453a01d6ffed4c3a0f8e6b1217873e27d222d7d2b331e9e7c", HookDll110Sha256 };
     /// <summary>[2026-11-20] Hook 1.1.0: adds DynamicInputDelay, and a site already patched in the exe on disk counts as done,
     /// so it also works next to the patch-pack exe (the other patches still apply).</summary>
     public const string HookDll110Sha256 = "4239309ca898b2424ee127b3184264d7ea926afce3bdb84acfcfe1b3304d3414";
