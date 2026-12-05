@@ -274,14 +274,14 @@ public class CardVaultTests : IDisposable
     [InlineData("127.0.0.1", true)]
     [InlineData("localhost:28080", true)]
     [InlineData("http://127.0.0.1:28080/", true)]
-    [InlineData("192.168.50.10:28080", true)]
+    [InlineData("192.0.2.10:28080", true)]
     [InlineData("127.0.0.1:9999", false)]
     [InlineData("203.0.113.7:28080", false)]
     [InlineData("", false)]
     [InlineData(null, false)]
     public void Handoff_only_for_cabs_pointed_at_this_client(string? server, bool want)
     {
-        var mine = new[] { IPAddress.Parse("192.168.50.10") };
+        var mine = new[] { IPAddress.Parse("192.0.2.10") };
         Assert.Equal(want, CardHandoff.ServerIsThisClient(server, 28080, () => mine));
     }
 
@@ -499,11 +499,11 @@ public class CardVaultTests : IDisposable
         Assert.True(CardVault.IsPlaceholderName("pilot"));
         Assert.False(CardVault.IsPlaceholderName("Nice Nature"));
         Assert.Equal("Nice Nature", ClientCardSwitch.PreferredName("PILOT", "Nice Nature"));
-        Assert.Equal("Sayla", ClientCardSwitch.PreferredName("Sayla", "Cab 3 (France) game folder card"));
+        Assert.Equal("Sayla", ClientCardSwitch.PreferredName("Sayla", "Cab 3 game folder card"));
         Assert.Equal("asdfasdf", ClientCardSwitch.PreferredName(null, "asdfasdf"));
         Assert.Equal("PILOT", ClientCardSwitch.PreferredName("PILOT", null));
         Assert.Equal("Nice Nature", CardVault.DisplayLabel("Nice Nature", "PILOT", new[] { CardVault.Sources.NewRandom }));
-        Assert.Equal("server", CardVault.DisplayLabel("Cab 1 (LA) game folder card", "server", new[] { CardVault.Sources.GameFolder }));
+        Assert.Equal("server", CardVault.DisplayLabel("Cab 1 game folder card", "server", new[] { CardVault.Sources.GameFolder }));
     }
 
     [Fact]
@@ -545,7 +545,7 @@ public class CardVaultTests : IDisposable
         Assert.False(s.On("cab-2"));
         s.Set("cab-1", false);
         Assert.False(s.On("cab-1"));
-        var note = s.Apply(new GameFolderEntry { Id = "cab-1", Name = "Cab 1 (LA)", Path = Path.Combine(_root, "missing-cab") }, true, hooks: null);
+        var note = s.Apply(new GameFolderEntry { Id = "cab-1", Name = "Cab 1", Path = Path.Combine(_root, "missing-cab") }, true, hooks: null);
         Assert.Contains("taps your Client card automatically", note);
         Assert.True(s.On("cab-1"));
     }
