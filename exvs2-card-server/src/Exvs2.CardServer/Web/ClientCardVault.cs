@@ -63,6 +63,12 @@ public static class ClientCardVault
         catch (Exception) { return null; }
     }
 
+    static DateTimeOffset? ProfileCreated(ServerContext ctx, string uid)
+    {
+        try { return string.IsNullOrEmpty(uid) ? null : ctx.Cards.FindByUid(uid)?.CreatedAt; }
+        catch (Exception) { return null; }
+    }
+
     static int Port(ClientRuntime rt) => Uri.TryCreate(rt.WebUrl, UriKind.Absolute, out var u) ? u.Port : 0;
 
     public static void Map(WebApplication app, ClientRuntime rt, ServerContext ctx)
@@ -129,7 +135,7 @@ public static class ClientCardVault
         {
             cards = svc.Vault.List(archived).Select(v => new
             {
-                id = v.Id, label = v.Label, lastUsed = v.LastUsed, profile = ProfileName(ctx, v.Uid), firstSeen = v.FirstSeen, lastCab = v.LastCab, inCab = svc.InCab(v.Id),
+                id = v.Id, label = v.Label, lastUsed = v.LastUsed, created = CardVault.CreatedOf(v.Created, v.Sources, ProfileCreated(ctx, v.Uid)), profile = ProfileName(ctx, v.Uid), firstSeen = v.FirstSeen, lastCab = v.LastCab, inCab = svc.InCab(v.Id),
                 archived = v.Archived, clash = v.Clash, masked = v.Masked, from = v.Sources,
             }).ToList(),
             cabs = rt.Games.List().Select(f => new { id = f.Id, name = f.Name, running = running.RunningIn(f.Path) is not null, hookCard = rt.Games.HookCard.On(f.Id) }).ToList(),
@@ -175,7 +181,7 @@ public static class ClientCardVault
                     var n = CardExchange.Export(ctx.Cards, "client-backup", w, includeUid: set.Contains);
                     return n > 0 ? w.ToString() : null;
                 };
-                var payload = svc.BackupPayload(stats);
+                var payload = svc.BackupPayload(stats, uid => ProfileCreated(ctx, uid));
                 if (payload.Cards.Count == 0) throw new GameFolderException("There are no cards to back up yet.");
                 return CardBackupFile.Write(payload, string.IsNullOrEmpty(b.Password) ? null : b.Password);
             });

@@ -26,6 +26,8 @@ public static class CardBackupFile
         public string ChipId { get; set; } = "";
         public DateTimeOffset FirstSeen { get; set; }
         public DateTimeOffset? LastUsed { get; set; }
+        /// <summary>[2026-12-05] When this card was made, if known. Left out when it is not.</summary>
+        public DateTimeOffset? Created { get; set; }
         public List<string> Sources { get; set; } = new();
         public bool Archived { get; set; }
         [JsonIgnore] public CardIdentity Identity => new(AccessCode, ChipId);

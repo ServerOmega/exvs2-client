@@ -435,4 +435,52 @@ public class CardVaultTests : IDisposable
         Assert.False(vault.MarkUsedUid(CardVault.UidOf(CardIdentity.Generate()), "Cab 1"));
         Assert.Single(vault.List());
     }
+
+    [Fact]
+    public void Created_is_kept_when_known_filled_from_a_profile_only_for_a_folder_card_and_never_guessed()
+    {
+        var now = new DateTimeOffset(2026, 12, 5, 11, 0, 0, TimeSpan.FromHours(-8));
+        var vault = new CardVault(Data, () => now);
+        var made = CardIdentity.Generate();
+        Assert.Equal(now, vault.Remember(made, CardVault.Sources.NewRandom, label: "Made").Entry.Created);
+        // a later remember does not move or invent the date
+        vault.Remember(made, CardVault.Sources.Assigned, created: now.AddDays(1));
+        Assert.Equal(now, vault.Find(made)!.Created);
+
+        var folder = CardIdentity.Generate();
+        var profile = new DateTimeOffset(2026, 11, 20, 11, 3, 0, TimeSpan.FromHours(-8));
+        vault.Remember(folder, CardVault.Sources.GameFolder, label: "Folder");
+        Assert.Null(vault.Find(folder)!.Created);                                        // not invented from FirstSeen
+        Assert.Equal(profile, CardVault.CreatedOf(vault.Find(folder)!, profile));
+        Assert.Equal(now, CardVault.CreatedOf(vault.Find(made)!, profile));              // a made card keeps its own date, not a profile date
+        Assert.Null(CardVault.CreatedOf(new CardVault.Entry { Sources = { CardVault.Sources.Migrated }, FirstSeen = now }, profile)); // not a folder card: Unknown
+
+        var fromFile = new DateTimeOffset(2026, 6, 1, 9, 0, 0, TimeSpan.FromHours(-8));
+        var imported = CardIdentity.Generate();
+        vault.Remember(imported, CardVault.Sources.Backup, label: "From file", created: fromFile);
+        Assert.Equal(fromFile, vault.Find(imported)!.Created);
+
+        var store = new CabCardStore(Data) { Vault = vault };
+        var folders = new List<GameFolderEntry> { new() { Id = "000000000001", Name = "Cab 1", Path = Path.Combine(_root, "cab1") } };
+        var svc = new CardVaultService(vault, store, () => folders, new Busy());
+        var payload = svc.BackupPayload(null, uid => uid == CardVault.UidOf(folder) ? profile : null);
+        var folderRow = payload.Cards.Single(c => c.Label == "Folder");
+        var madeRow = payload.Cards.Single(c => c.Label == "Made");
+        Assert.Equal(profile, folderRow.Created);
+        Assert.Equal(now, madeRow.Created);
+        Assert.DoesNotContain(made.AccessCode, File.ReadAllText(Path.Combine(Data, CardVault.DirName, CardVault.IndexFile)));
+
+        // a backup file keeps Created, and an older file with no date stays Unknown
+        var other = new CardVault(Path.Combine(_root, "other"));
+        var otherSvc = new CardVaultService(other, new CabCardStore(Path.Combine(_root, "other")), () => folders, new Busy());
+        Assert.Equal(3, otherSvc.Import(payload));
+        Assert.Equal(fromFile, other.Find(imported)!.Created);
+        Assert.Equal(now, other.Find(made)!.Created);
+        Assert.Equal(profile, other.Find(folder)!.Created);  // the backup carried the folder card's profile date
+        folderRow.Created = null;
+        var again = new CardVault(Path.Combine(_root, "again"));
+        new CardVaultService(again, new CabCardStore(Path.Combine(_root, "again")), () => folders, new Busy()).Import(new CardBackupFile.Payload { Cards = { folderRow } });
+        Assert.Null(again.List().Single().Created);
+        Assert.Null(CardVault.CreatedOf(again.Get(again.List().Single().Id)!, null));
+    }
 }

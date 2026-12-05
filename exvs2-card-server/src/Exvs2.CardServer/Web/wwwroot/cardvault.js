@@ -28,6 +28,7 @@
           c.profile ? el("div", { class: "muted", text: "Profile: " + c.profile }) : c.profile === "" ? el("span", { class: "pill warn", text: "No profile yet (new card)" }) : null,
           c.clash ? el("span", { class: "pill warn", text: "Shares an id with another card" }) : null,
           c.archived ? el("span", { class: "pill", text: "Removed" }) : null),
+        el("td", { text: c.created ? when(c.created) : "Unknown" }),
         el("td", { text: when(c.lastUsed) + (c.lastCab ? " · " + c.lastCab : "") }),
         el("td", {}, pick, el("button", { type: "button", text: "Use", onclick: e => busy(e.target, async () => {
           if (!pick.value) throw new Error("Pick a cab first.");

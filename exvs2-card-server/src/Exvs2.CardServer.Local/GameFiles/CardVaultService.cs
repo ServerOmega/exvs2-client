@@ -56,7 +56,7 @@ public sealed class CardVaultService
     }
 
     /// <summary>Cards for a backup file (every kept card, archived ones too).</summary>
-    public CardBackupFile.Payload BackupPayload(Func<IReadOnlyCollection<string>, string?>? serverData)
+    public CardBackupFile.Payload BackupPayload(Func<IReadOnlyCollection<string>, string?>? serverData, Func<string, DateTimeOffset?>? serverCreated = null)
     {
         var all = _vault.All();
         var p = new CardBackupFile.Payload
@@ -64,7 +64,8 @@ public sealed class CardVaultService
             Cards = all.Select(x => new CardBackupFile.Card
             {
                 Label = x.Entry.Label, AccessCode = x.Card.AccessCode, ChipId = x.Card.ChipId,
-                FirstSeen = x.Entry.FirstSeen, LastUsed = x.Entry.LastUsed, Sources = x.Entry.Sources.ToList(), Archived = x.Entry.Archived,
+                FirstSeen = x.Entry.FirstSeen, LastUsed = x.Entry.LastUsed, Created = CardVault.CreatedOf(x.Entry, serverCreated?.Invoke(x.Entry.Uid)),
+                Sources = x.Entry.Sources.ToList(), Archived = x.Entry.Archived,
             }).ToList(),
         };
         if (serverData is not null) p.ServerData = serverData(all.Select(x => x.Entry.Uid).ToHashSet(StringComparer.Ordinal));
@@ -104,7 +105,7 @@ public sealed class CardVaultService
             if (!id.Valid) continue;
             var uid = CardVault.UidOf(id);
             if (mine.All(m => m.Entry.Uid != uid) && mine.Any(m => m.Card.SameCard(id))) continue;   // a different card with a shared id: not imported
-            var r = _vault.Remember(id, CardVault.Sources.Backup, label: c.Label);
+            var r = _vault.Remember(id, CardVault.Sources.Backup, label: c.Label, created: c.Created);
             if (r.Added) { added++; if (c.Archived) _vault.SetArchived(r.Entry.Id, true); mine = _vault.All(); }
         }
         return added;

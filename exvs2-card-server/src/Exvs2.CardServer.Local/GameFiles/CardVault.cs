@@ -41,6 +41,8 @@ public sealed class CardVault
         /// <summary>Server identity (derived, not the access code). Used to spot the same card.</summary>
         public string Uid { get; set; } = "";
         public DateTimeOffset FirstSeen { get; set; }
+        /// <summary>[2026-12-05] When this card was made, if we know it (a new Client card, or a date from a backup file). Never guessed.</summary>
+        public DateTimeOffset? Created { get; set; }
         public DateTimeOffset? LastUsed { get; set; }
         public string? LastCab { get; set; }
         public List<string> Sources { get; set; } = new();
@@ -53,7 +55,7 @@ public sealed class CardVault
 
     /// <summary>What a page may see: no access code, no chip id, no uid.</summary>
     public sealed record View(string Id, string Label, string Masked, DateTimeOffset FirstSeen, DateTimeOffset? LastUsed, string? LastCab,
-        IReadOnlyList<string> Sources, bool Archived, bool Clash, string Uid = "");
+        IReadOnlyList<string> Sources, bool Archived, bool Clash, string Uid = "", DateTimeOffset? Created = null);
 
     public sealed record Remembered(Entry Entry, bool Added);
 
@@ -122,7 +124,7 @@ public sealed class CardVault
     /// Keep <paramref name="card"/> in the history (call this BEFORE the card leaves a cab or a list). The same card again only
     /// adds the source and refreshes dates. Throws only when the card can't be written, so callers can stop the change.
     /// </summary>
-    public Remembered Remember(CardIdentity card, string source, string? label = null, string? cab = null, bool used = false, string? folderHash = null)
+    public Remembered Remember(CardIdentity card, string source, string? label = null, string? cab = null, bool used = false, string? folderHash = null, DateTimeOffset? created = null)
     {
         if (!card.Valid) throw new GameFolderException("That card isn't in the format the game reads.");
         var uid = UidOf(card);
@@ -138,6 +140,7 @@ public sealed class CardVault
                 if (used) { hit.LastUsed = now; hit.LastCab = cab ?? hit.LastCab; }
                 else if (cab is not null) hit.LastCab ??= cab;
                 if (folderHash is not null) hit.FolderHash = folderHash;
+                if (hit.Created is null && created is { } known && known != default) hit.Created = known;
                 if (ReadSecret(hit.Id) is null) WriteSecret(hit.Id, card);   // sealed file lost: put it back
                 Save(list);
                 return new(hit, false);
@@ -148,6 +151,7 @@ public sealed class CardVault
             var entry = new Entry
             {
                 Id = NewId(), Label = CleanLabel(label), Masked = card.Masked, Uid = uid, FirstSeen = now,
+                Created = created is { } given && given != default ? given : source == Sources.NewRandom ? now : null,
                 LastUsed = used ? now : null, LastCab = cab, Sources = new() { source }, Clash = clash, FolderHash = folderHash,
             };
             WriteSecret(entry.Id, card);
@@ -198,7 +202,21 @@ public sealed class CardVault
     }
 
     static View ToView(Entry e) => new(e.Id, string.IsNullOrWhiteSpace(e.Label) ? "Card " + e.Masked.Replace("•", "").Trim() : e.Label,
-        e.Masked, e.FirstSeen, e.LastUsed, e.LastCab, e.Sources.ToList(), e.Archived, e.Clash, e.Uid);
+        e.Masked, e.FirstSeen, e.LastUsed, e.LastCab, e.Sources.ToList(), e.Archived, e.Clash, e.Uid, e.Created);
+
+    /// <summary>
+    /// [2026-12-05] Date to show as Created: the stored one if we have it, else the card-server profile date for a card.ini
+    /// import, else null (the page shows Unknown). Never falls back to FirstSeen or now.
+    /// </summary>
+    public static DateTimeOffset? CreatedOf(Entry e, DateTimeOffset? profileCreated = null) =>
+        CreatedOf(e.Created, e.Sources, profileCreated);
+
+    public static DateTimeOffset? CreatedOf(DateTimeOffset? stored, IEnumerable<string> sources, DateTimeOffset? profileCreated = null)
+    {
+        if (stored is { } c && c != default) return c;
+        if (sources.Contains(Sources.GameFolder) && profileCreated is { } p && p != default) return p;
+        return null;
+    }
 
     public Entry? Get(string id) { lock (_gate) return Load().FirstOrDefault(e => e.Id == id); }
 
