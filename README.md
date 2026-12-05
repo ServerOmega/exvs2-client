@@ -1,6 +1,6 @@
 # EXVS2 Client
 
-An all-in-one Client for running *Mobile Suit Gundam: Extreme Vs. 2 Infinite Boost* cabs on your own PC: a local
+An all-in-one Client for running *EXVS2IB* cabs on your own PC: a local
 card server, a web UI for setup and settings, and a built-in stand-in LM.
 
 This project is **not affiliated with** Bandai Namco or Sunrise. It does not include the game, game files or
