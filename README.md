@@ -8,6 +8,47 @@ executables. You need your own legally obtained copy of the game.
 
 Join the [EXVS2 matchmaking Discord](https://discord.gg/YENXAmjkYX) for help, guides and updates.
 
+## Features
+
+### Running the game
+- **Guided setup**: add your game folder and you're ready to go. No manual IP entry.
+- **Local card server**: your cards, saves and progress stay on your PC.
+- **Built-in stand-in LM**: works with a single cab on your normal network setup.
+- **Multiple cabs on one PC**: linked cab folders, one LM per cab, and automatic window arranging.
+- **Game patches**: turn optional patches on or off from the UI.
+
+### Online play
+- **Improved netcode** (included hook, required for online play):
+  - **Smart Delay** picks input delay automatically from ping and jitter, so you never have to set it.
+  - Both players start each match on the same agreed delay.
+  - Ping profiles tune settings for different connection qualities.
+  - Catch-up for whoever falls behind, without visual glitches.
+  - Even frame pacing keeps both cabs in step with smooth frame times.
+- **Any matchmaking server**: connect to any server you add, with region support.
+- **Rooms and lobbies**: browse rooms and see who's online.
+- **Friends, player profiles and player lookup.**
+
+### Your card and progress
+- **Card editor** with a familiar Customize and Player settings layout.
+- **Arcade-style class progression.**
+- **Stats, battle history and leaderboards**, with match labels and filters.
+- **Replays.**
+- **Import** from older servers and databases without losing stats or creating duplicate leaderboard entries.
+
+### Extras
+- **Event mode** for tournaments and local events.
+- **Input binds** you can remap from the UI.
+- **Signed automatic updates**: installs only releases signed with the Client's built-in release key.
+- **Logs page** for troubleshooting.
+- **Themes and translations.**
+
+### For server operators
+- **Admin API**, with card edits always limited to each card's owner.
+
+### Platforms
+- **Windows**: zip release.
+- **Linux**: tarball and AppImage, plus AUR and Flatpak packaging.
+
 ## Download and play
 
 1. Open the [Releases](https://github.com/ServerOmega/exvs2-client/releases) page.
