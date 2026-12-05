@@ -449,12 +449,13 @@ pages.cabs = async () => {
     r.remove = el("button", { type: "button", class: "ghost", text: "Remove", title: "Remove this folder from the Client. Game files are not touched.", onclick: ev => { ev.stopPropagation(); if (r.c && r.c.running) { banner("Stop " + r.name + " first, then remove it.", "warn"); return; } busy(ev.target, async () => { if (await removeGameFolder(r.id, r.name)) await draw(); }); } });
     r.seatBox = el("div", { class: "seatbox" });
     r.title = el("b", { class: "cabname" }); r.path = el("div", { class: "muted cabpath" });
+    r.cardLine = el("div", { class: "cabcard", role: "status", hidden: true });
     r.runner = el("td", { class: "c-run" });
     r.pad = el("input", { type: "checkbox", "aria-label": "Gamepad play for " + c.name, onchange: () => previewPad(r) });
     r.padLabel = el("span");
     r.padBox = el("td", {}, el("label", { class: "check", title: "Test menu Gamepad (useGamePad). When off, pads do nothing in game." }, r.pad, r.padLabel));
     r.server = el("td", { class: "cabsrv" });
-    r.tr = el("tr", { "data-cab": c.id || c.name }, el("td", {}, r.pick), el("td", {}, r.nolm), el("td", {}, r.title, r.path), el("td", {}, el("div", { class: "cabstate" }, r.pill, r.toggle)), r.server, r.padBox, el("td", { class: "acts" }, el("span", { class: "actrow" }, r.settings, r.remove)), el("td", { class: "c-seat" }, r.seatBox), r.runner);
+    r.tr = el("tr", { "data-cab": c.id || c.name }, el("td", {}, r.pick), el("td", {}, r.nolm), el("td", {}, r.title, r.path, r.cardLine), el("td", {}, el("div", { class: "cabstate" }, r.pill, r.toggle)), r.server, r.padBox, el("td", { class: "acts" }, el("span", { class: "actrow" }, r.settings, r.remove)), el("td", { class: "c-seat" }, r.seatBox), r.runner);
     return r;
   };
   const drawRows = () => {
@@ -469,6 +470,8 @@ pages.cabs = async () => {
       r.id = key(c); r.name = c.name; r.c = c;
       if (r.title.textContent !== c.name) { r.title.textContent = c.name; r.title.title = c.name; }
       if (r.path.textContent !== c.path) { r.path.textContent = c.path; r.path.title = c.path; }   // [2026-11-22] one line, full path on hover
+      const cardLine = (data.cardLines && data.cardLines[key(c)]) || "";   // [2026-12-05] plain card line from the Client
+      setText(r.cardLine, cardLine); r.cardLine.hidden = !cardLine;
       const runnerSig = data.windows ? "windows" : [c.runner, c.runnerLabel, c.runnerPath].join("\0");
       if (r.runnerSig !== runnerSig) {
         r.runnerSig = runnerSig;

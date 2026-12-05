@@ -52,6 +52,32 @@ public sealed class ClientParity : IAsyncDisposable
     /// <summary>[2026-11-19] Seat map: the last card loaded from each cab address (in memory only; addresses never leave
     /// this process).</summary>
     public System.Collections.Concurrent.ConcurrentDictionary<string, (long CardId, DateTimeOffset At)> CabCards { get; } = new();
+    /// <summary>[2026-12-05] Per cab: when it came up, whether the game has sent any card request, and the last refusal.
+    /// Feeds <see cref="CardLine"/>. In memory only; keyed by the redacted PCB tag, never a card id.</summary>
+    public Core.Game.CabCardWatch CardWatch { get; } = new();
+
+    /// <summary>[2026-12-05] The one plain line a cab row shows about its card, or null: a card-server refusal, a card the game
+    /// can't read, or "no card read yet". Read only; never a card id or serial. <paramref name="running"/> is the cab's live state.</summary>
+    public string? CardLine(GameFolderEntry g, bool running)
+    {
+        string? pcb = null;
+        try { pcb = GameFolderService.RedactedSerial(g.Path); } catch (Exception) { }
+        return CardReaderCheck.RowLine(CardWatch.Refusal(pcb, running), CardReaderCheck.Inspect(g.Path), CardWatch.NoCardSeen(pcb, running));
+    }
+
+    /// <summary>[2026-12-05] Warn only: log a cab's card-reader problem when Play is pressed. Play still goes ahead.</summary>
+    internal void WarnCardReader(IEnumerable<string> ids)
+    {
+        foreach (var id in ids)
+        {
+            try
+            {
+                var g = _rt.Games.Find(id);
+                if (CardReaderCheck.Line(CardReaderCheck.Inspect(g.Path)) is { } line) _rt.Log.Warn("cabs", $"{_rt.CabName(g.Id)}: {line}");
+            }
+            catch (GameFolderException) { }
+        }
+    }
     public PlayerListClient Remote { get; internal set; }
     public CabLauncher Cabs { get; internal set; }
     /// <summary>[2026-11-28] Linux: Steam / Proton / Wine builds and gamemoderun / gamescope found on this PC (cached, Refresh rescans).</summary>
@@ -257,6 +283,7 @@ public sealed class ClientParity : IAsyncDisposable
                 StunHost = mm.StunHost, StunPort = mm.StunPort, SendMatchingTag = mm.SendMatchingTag, TimeoutMs = mm.TimeoutMs,
             };
         };
+        ctx.Game.CardEvent += (pcb, kind) => CardWatch.Note(pcb, kind);
         ctx.Game.CabinetRegistered += ip =>
         {
             Match.OnRegistered(ip);
@@ -784,6 +811,7 @@ public sealed class ClientParity : IAsyncDisposable
         var names = all.Where(g => g.LaunchWithPlay).Select(g => g.Id).ToList();
         if (names.Count == 0) { await ReadyAsync(Settings.ExternalLm, ct, warnLmOff: false); return Array.Empty<CabLaunchReceipt>(); }
         ResetLmOffLaunchWarning();
+        WarnCardReader(names);
         await ReadyCabRoutesAsync(names, ct);
         var skipLm = SkipLm(names);
         if (!skipLm) await HealNetworkAsync(ct);
@@ -878,6 +906,7 @@ public sealed class ClientParity : IAsyncDisposable
     {
         var g = _rt.Games.Find(idOrName);
         ResetLmOffLaunchWarning();
+        WarnCardReader(new[] { g.Id });
         await ReadyCabRoutesAsync(new[] { g.Id }, ct);
         var skipLm = SkipLm(new[] { g.Id });
         if (!skipLm) await HealNetworkAsync(ct);
@@ -1202,8 +1231,24 @@ public sealed class ClientParity : IAsyncDisposable
                 // [2026-11-21] per-cab matchmaking server (Client default or a saved server)
                 match = p.Match.FolderViews(), matchDefault = p.Match.DefaultChoice(), matchServers = p.Match.ServerChoices(),
                 matchSplitWarning = p.Match.SplitWarning(),
+                // [2026-12-05] one plain line per cab about its card (refusal, a card the game can't read, or none read yet)
+                cardLines = CardLines(),
             });
         });
+        Dictionary<string, string> CardLines()
+        {
+            var d = new Dictionary<string, string>();
+            foreach (var g in rt.Games.List())
+            {
+                try
+                {
+                    var running = rt.SeatChange.IsRunning(g.Id);
+                    if (p.CardLine(g, running) is { } line) d[g.Id] = line;
+                }
+                catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException) { }
+            }
+            return d;
+        }
         app.MapPost("/api/op/cabs/play", async (HttpContext h) =>
         {
             Op(h); Write(h);
@@ -1303,6 +1348,7 @@ public sealed class ClientParity : IAsyncDisposable
                 var names = b.Names ?? new();
                 var skipLm = p.SkipLm(names, b.WithoutLm);
                 p.ResetLmOffLaunchWarning();
+                p.WarnCardReader(names);
                 var r = await p.Cabs.StartAsync(names, ct => p.ReadyAsync(b.ExternalLm, ct, delayForCabs: true, withoutLm: skipLm), TimeSpan.FromSeconds(p.Settings.CabDelaySeconds), h.RequestAborted);
                 foreach (var x in r) rt.Log.Info("cabs", $"{rt.CabName(x.Name)}: {x.Message}");
                 return Ok(new { results = r });

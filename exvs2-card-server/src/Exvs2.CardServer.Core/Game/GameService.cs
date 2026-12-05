@@ -41,6 +41,10 @@ public sealed class GameService
     /// <summary>[2026-11-19] Same as <see cref="CardSeen"/>, with the cab's address (seat map: which card is on which seat).
     /// The address stays in this process; it is never logged or sent to a page.</summary>
     public event Action<long, System.Net.IPAddress?>? CardSeenAt;
+    /// <summary>[2026-12-05] A cab booted, loaded game data, or had a card request answered (redacted PCB tag, no card values).
+    /// Feeds the Cabs page's card line. Observers cannot break game requests.</summary>
+    public event Action<string, CardEventKind>? CardEvent;
+    private void CardNote(string pcb, CardEventKind kind) { try { CardEvent?.Invoke(pcb, kind); } catch { /* a listener must never break the game */ } }
     private static readonly AsyncLocal<System.Net.IPAddress?> RemoteAddress = new();
     private static readonly AsyncLocal<string?> UploadHost = new();
     /// <summary>[2026-11-19] Cab replay / screenshot uploads (null or turned off: the game hears "not saved").</summary>
@@ -230,7 +234,7 @@ public sealed class GameService
                 case MethodType.MthdRegisterPcb: RegisterPcb(req, resp, pcb); break;
                 case MethodType.MthdRegisterPcbAck: resp.RegisterPcbAck = new(); break;
                 case MethodType.MthdSaveInsideData: resp.SaveInsideData = new(); _cards.TouchCabinet(pcb, (int)(req.SaveInsideData?.PcbType ?? PcbType.PcbCabinet), false); break;
-                case MethodType.MthdLoadGameData: resp.LoadGameData = LoadGameData(); break;
+                case MethodType.MthdLoadGameData: resp.LoadGameData = LoadGameData(); CardNote(pcb, CardEventKind.Loaded); break;
                 case MethodType.MthdLoadClassMatch: resp.LoadClassMatch = GameTables.ClassMatch(Cfg, Now, Zone, _log); break;
                 case MethodType.MthdLoadRankMatch: resp.LoadRankMatch = GameTables.RankMatch(Now, Zone, Cfg.GameData.TablesPath, _log); break;
                 case MethodType.MthdPreLoadCard: await PreLoadCard(req, resp, pcb, ct); break;
@@ -291,6 +295,7 @@ public sealed class GameService
     {
         var type = req.RegisterPcb?.PcbType ?? PcbType.PcbCabinet;
         _cards.TouchCabinet(pcb, (int)type, boot: true);
+        CardNote(pcb, CardEventKind.Registered);
         try { CabinetRegistered?.Invoke(RemoteAddress.Value); } catch { /* a listener must never break the game */ }
         // [2026-11-24] boot flags as the previous card server sent them (docs/CONFIG.md gameData.sramClear ...)
         var boot = Cfg.GameData;
@@ -402,6 +407,7 @@ public sealed class GameService
     private async Task PreLoadCard(Request req, Response resp, string pcb, CancellationToken ct)
     {
         var p = req.PreLoadCard ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        CardNote(pcb, CardEventKind.Requested);
         var keys = KeysFor(pcb, p.IsCard, p.AccessCode, p.ChipId, out var notedAccess);
         var card = _cards.FindByUid(keys.Uid);
         var r = new Rsp.PreLoadCard { AcidError = AcidError.AcidSuccess };
@@ -412,12 +418,14 @@ public sealed class GameService
                 r.SessionId = "";
                 r.AcidError = AcidError.AcidForbidden;
                 resp.PreLoadCard = r;
+                CardNote(pcb, CardEventKind.RefusedClosed);
                 _log.LogInformation("card login refused (registration closed) {Pcb} card={Card}", pcb, keys.Hint);
                 return;
             }
             r.SessionId = _cards.OpenSession(null, keys.Key, pcb, SessionTtl);
             r.IsNewCard = true;
             resp.PreLoadCard = r;
+            CardNote(pcb, CardEventKind.Accepted);
             _log.LogInformation("new card seen {Pcb} card={Card}", pcb, keys.Hint);
             return;
         }
@@ -430,6 +438,7 @@ public sealed class GameService
             _log.LogWarning("card {Card} refused on {Pcb}; already in use on {Other}", keys.Hint, pcb, holder);
             r.AcidError = AcidError.AcidForbidden;
             resp.PreLoadCard = r;
+            CardNote(pcb, CardEventKind.RefusedInUse);
             return;
         }
         _cards.EndSessions(card.CardId);
@@ -444,6 +453,7 @@ public sealed class GameService
         if (AttachMatchingTag && await SelectedRoom(card, ct) is { } room)
             r.MatchingTag = MatchingTag(room);
         resp.PreLoadCard = r;
+        CardNote(pcb, CardEventKind.Accepted);
         _log.LogInformation("card login {Pcb} card={Card} pilot={Pilot} room={Room}", pcb, keys.Hint, card.PilotId, r.MatchingTag?.Id ?? 0);
     }
 

@@ -18,6 +18,11 @@ namespace Exvs2.CardServer.Web;
 /// </summary>
 public static class ClientShell
 {
+    private static string? SafeCardLine(ClientRuntime rt, GameFolderEntry g, bool running)
+    {
+        try { return rt.Parity.CardLine(g, running); } catch (Exception) { return null; }
+    }
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
     private static IResult Ok(object o) => Results.Json(o, Json);
     private static async Task<T> Body<T>(HttpContext h) where T : new()
@@ -185,6 +190,8 @@ public static class ClientShell
                 stopping = stop is not null && DateTimeOffset.Now - stop.Since < TimeSpan.FromSeconds(30) ? stop.Phase : null,
                 seat = k?.CurrentSeat, taken = k?.TakenSeats ?? Array.Empty<int>(), error = err,
                 settings = "/cabs?cab=" + Uri.EscapeDataString(g.Id),
+                // [2026-12-05] one plain line about this cab's card (refusal, a card the game can't read, or none read yet)
+                cardLine = SafeCardLine(rt, g, on),
             });
         }
 

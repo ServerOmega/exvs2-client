@@ -104,7 +104,8 @@ pages.home = async () => {
   const makeRow = c => {
     const launch = el("input", { type: "checkbox", "aria-label": `Start ${c.name} with Play` });
     launch.addEventListener("change", () => busy(null, async () => { await api("/api/op/cabs/launch-with-play", { name: c.id, on: launch.checked }); }));
-    const name = el("td", { class: "nm", translate: "no" });
+    const name = el("div", { class: "nmt", translate: "no" });
+    const cardLine = el("div", { class: "cabcard", role: "status", hidden: true });
     const state = el("td", { class: "st" });
     const toggle = el("button", { type: "button", class: "cabtoggle", "aria-label": "Play or stop " + c.name });
     const pick = el("select", { "aria-label": "New seat for " + c.name, "data-nodirty": "" });
@@ -115,13 +116,15 @@ pages.home = async () => {
     change.addEventListener("click", () => seat(c.id, +pick.value || null));
     undo.addEventListener("click", () => seat(c.id, null));
     // [2026-12-02 item 18] One actions cell that wraps, so every button stays visible without a sideways scrollbar.
-    const tr = el("tr", {}, el("td", {}, launch), name, state, el("td", { class: "acts" }, toggle, pick, change, undo, settings));
-    return { tr, launch, name, state, toggle, pick, change, cab: c };
+    const nameCell = el("td", { class: "nm" }, name, cardLine);
+    const tr = el("tr", {}, el("td", {}, launch), nameCell, state, el("td", { class: "acts" }, toggle, pick, change, undo, settings));
+    return { tr, launch, name, cardLine, state, toggle, pick, change, cab: c };
   };
   const updateRow = (r, c) => {
     r.cab = c;
     if (document.activeElement !== r.launch && r.launch.checked !== !!c.launchWithPlay) r.launch.checked = !!c.launchWithPlay;
     setText(r.name, c.title); r.name.title = c.title;
+    setText(r.cardLine, c.cardLine || ""); r.cardLine.hidden = !c.cardLine;   // [2026-12-05] plain card line from the Client
     setText(r.state, c.stopping === "closing" ? "Closing…" : c.stopping === "force-closing" ? "Ending…" : c.running ? "Running" : "Stopped");
     r.state.className = "st " + (c.running ? "ok" : "off");
     if (!cabBusy.has(c.id)) {

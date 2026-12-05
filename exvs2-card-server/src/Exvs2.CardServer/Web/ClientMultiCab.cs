@@ -44,6 +44,18 @@ public static class ClientMultiCab
         catch (Exception ex) when (ex is IOException or InvalidOperationException) { return true; }   // can't tell: treat as taken
     }
 
+    /// <summary>[2026-12-05] Ends every open card session for this card on the card server (a swap or undo just moved it).
+    /// Returns how many ended; a card the server doesn't have yet has none.</summary>
+    public static int EndSessionsOf(ServerContext ctx, CardIdentity c)
+    {
+        try
+        {
+            var rec = ctx.Cards.FindByUid(CardKeys.Derive(c.AccessCode, c.ChipId).Uid);
+            return rec is null ? 0 : ctx.Cards.EndSessions(rec.CardId);
+        }
+        catch (ArgumentException) { return 0; }
+    }
+
     public static void Map(WebApplication app, ClientRuntime rt, ServerContext ctx)
     {
         var sec = rt.Security;
@@ -51,7 +63,7 @@ public static class ClientMultiCab
         void Write(HttpContext h) { if (!WebSecurity.SameOrigin(h)) throw new ApiException(403, "cross_site", "Blocked: the request didn't come from this web UI."); }
         var running = new CabRunningCheck();
         var linked = new LinkedCabFolders(running: running);
-        var cards = new CardSwapper(rt.Config.DataDir, () => rt.Games.List(), running, c => OnServer(ctx, c), store: rt.Games.CabCards);
+        var cards = new CardSwapper(rt.Config.DataDir, () => rt.Games.List(), running, c => OnServer(ctx, c), store: rt.Games.CabCards, endSessions: c => EndSessionsOf(ctx, c));
         var ips = new MultiCabIps(rt.Config.DataDir);
         app.MapGet("/multicab.js", () => Results.Bytes(ClientWeb.Asset("multicab.js")!, "text/javascript; charset=utf-8"));
 

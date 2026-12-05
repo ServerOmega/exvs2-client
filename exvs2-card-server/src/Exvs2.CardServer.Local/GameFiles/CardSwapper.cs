@@ -40,11 +40,25 @@ public sealed class CardSwapper
     private readonly ICabRunningCheck _running;
     private readonly Func<CardIdentity, bool> _onServer;
     private readonly CabCardStore _store;
+    private readonly Func<CardIdentity, int>? _endSessions;
     private readonly object _gate = new();
 
     /// <param name="onServer">True when the card server already has this card (used only for new random cards).</param>
-    public CardSwapper(string dataDir, Func<IReadOnlyList<GameFolderEntry>> folders, ICabRunningCheck running, Func<CardIdentity, bool>? onServer = null, Func<DateTime>? now = null, CabCardStore? store = null)
-    { _file = Path.Combine(dataDir, ListFile); _folders = folders; _running = running; _onServer = onServer ?? (_ => false); _ = now; _store = store ?? new CabCardStore(dataDir); }
+    public CardSwapper(string dataDir, Func<IReadOnlyList<GameFolderEntry>> folders, ICabRunningCheck running, Func<CardIdentity, bool>? onServer = null, Func<DateTime>? now = null, CabCardStore? store = null,
+        Func<CardIdentity, int>? endSessions = null)
+    { _file = Path.Combine(dataDir, ListFile); _folders = folders; _running = running; _onServer = onServer ?? (_ => false); _ = now; _store = store ?? new CabCardStore(dataDir); _endSessions = endSessions; }
+
+    /// <summary>[2026-12-05] After a successful swap or undo, end every open card session for the card that left and the card
+    /// that arrived, so an old "already in use" lock can't refuse either one. A failure here never undoes the swap.</summary>
+    private void EndSessionsFor(params CardIdentity?[] cards)
+    {
+        if (_endSessions is null) return;
+        foreach (var c in cards)
+        {
+            if (c is null) continue;
+            try { _endSessions(c); } catch (Exception) { /* the swap already succeeded; stale sessions also expire */ }
+        }
+    }
 
     // ---- saved list ----
     public List<SavedCard> Load()
@@ -240,6 +254,7 @@ public sealed class CardSwapper
             Save(list);
         }
         _store.Assign(f.Id, card);
+        EndSessionsFor(current, card);
         return new($"{f.Name} now has {s.Label} ({card.Masked}) as its Client card. The folder's card.ini was not changed." + (current is null ? "" : $" The previous Client card ({current.Masked}) is kept for Undo and in the list."), null);
     }
 
@@ -251,7 +266,9 @@ public sealed class CardSwapper
         var incoming = _store.PreviousIdentity(f.Id) ?? throw new GameFolderException($"{f.Name} has no Client card swap to undo.");
         if (_folders().Where(o => o.Id != f.Id).FirstOrDefault(o => ActiveCard(o) is { } k && k.SameCard(incoming)) is { } other)
             throw new GameFolderException($"The previous card ({incoming.Masked}) is in {other.Name} now. Swap that cab first.");
+        var leaving = _store.Identity(f.Id);
         var masked = _store.UndoAssign(f.Id);
+        EndSessionsFor(leaving, incoming);
         return new($"{f.Name} has its previous Client card back ({masked}). The folder's card.ini was not changed.", null);
     }
 
