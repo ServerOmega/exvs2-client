@@ -917,7 +917,10 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     {
         Games.HasLocalStats = CardTakenOnServer;
         if (Server?.Context.Game is { } g)
+        {
             g.ClientCardForPcb = pcb => Games.CabCards.OverrideForPcb(pcb, Games.List());
+            g.ClientCardMissingForPcb = pcb => Games.CabCards.ClientCardMissingForPcb(pcb, Games.List());
+        }
     }
 
     /// <summary>[2026-11-30] Mint a Client-owned card for listed folders that have none, while those cabs are closed. Never writes card.ini.</summary>

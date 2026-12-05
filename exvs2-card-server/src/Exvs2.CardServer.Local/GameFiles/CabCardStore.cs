@@ -277,6 +277,28 @@ public sealed class CabCardStore
         return null;
     }
 
+    /// <summary>
+    /// [2026-12-05] True when "use Client card" is on for this redacted PCB tag but the cab's Client card file is missing or can't
+    /// be used. Feeds only a cab-row warning and a log line; the game request itself is never refused for it.
+    /// </summary>
+    public bool ClientCardMissingForPcb(string pcb, IEnumerable<GameFolderEntry> folders)
+    {
+        if (string.IsNullOrEmpty(pcb) || pcb == "pcb-") return false;
+        foreach (var f in folders)
+        {
+            var tag = GameFolderService.RedactedSerial(f.Path);
+            if (tag is null || !string.Equals(tag, pcb, StringComparison.Ordinal)) continue;
+            lock (_gate)
+            {
+                var e = LoadMeta().FirstOrDefault(x => x.FolderId == f.Id);
+                if (e is null || !e.UseClientCard) return false;
+                var card = ReadSecret(SecretPath(f.Id));
+                return card is null || !card.Valid;
+            }
+        }
+        return false;
+    }
+
     static bool OkId(string? id) =>
         !string.IsNullOrWhiteSpace(id) && id.Length <= 64 && id.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_');
 }
