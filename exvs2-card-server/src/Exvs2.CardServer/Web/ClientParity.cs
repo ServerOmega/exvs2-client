@@ -182,6 +182,8 @@ public sealed class ClientParity : IAsyncDisposable
             KeptKeys = () => _ctx?.Cards.BoardKeys(),
             KeptHidden = () => _ctx?.Cards.BoardHidden(),
         };
+        // [2026-11-25 server package] inside the EXVS2 Server package: the per-board top suit, as the old card server sent
+        if (rt.ServerProfile) Boards.TopSuits = id => _ctx is { } cx ? new Core.Play.CombatStats(cx.Db).TopSuitsByBoard(id) : default;
         Match = new CabMatchBook(rt, this);
         Cabs.Installer ??= rt.Hooks;
         Cabs.OfficialHookRequiredFor ??= name => Match.FolderGoesOnline(name);

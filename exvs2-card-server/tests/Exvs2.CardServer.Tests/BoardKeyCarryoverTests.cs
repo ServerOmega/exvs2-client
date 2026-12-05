@@ -160,3 +160,34 @@ public class LegacyImportBoardKeyTests
         Assert.NotNull(s.Ctx.Cards.BoardKeyOf(card.CardId));     // the key itself stays
     }
 }
+
+/// <summary>[2026-11-25 server package] Board snapshots carry the most played suit per board, like the old card server, when the
+/// card server runs inside the EXVS2 Server package.</summary>
+public class SnapshotTopSuitTests
+{
+    [Fact]
+    public void Top_suit_is_sent_per_board()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "topsuit-" + Guid.NewGuid().ToString("n")[..12]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var db = new Database(Path.Combine(dir, Database.FileName));
+            db.Migrate();
+            var store = new CardStore(db);
+            var fc = FakeCard.Make(4331);
+            var (card, _) = store.Create(CardKeys.Derive(fc.AccessCode, fc.ChipId), TestServer.BaseConfig());
+            card = store.Update(card.CardId, r => { r.Profile.ClassSoloWin = 2; r.Profile.ClassIdSolo = 1; r.Profile.FreeWin = 1; return true; });
+            var entries = LeaderboardSnapshotSubmitter.Build(1, new[] { card }, topSuits: _ => (77u, 0u, 313u));
+            var json = JsonSerializer.Serialize(entries);
+            using var doc = JsonDocument.Parse(json);
+            var e = doc.RootElement[0];
+            Assert.Equal(77u, e.GetProperty("classSolo").GetProperty("topSuitId").GetUInt32());
+            Assert.Equal(313u, e.GetProperty("mix").GetProperty("topSuitId").GetUInt32());
+            Assert.Equal(JsonValueKind.Null, e.GetProperty("classTeam").ValueKind);
+            // no history: 0 on every board
+            Assert.Equal((0u, 0u, 0u), new Exvs2.CardServer.Core.Play.CombatStats(db).TopSuitsByBoard(card.CardId));
+        }
+        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
+}

@@ -49,6 +49,20 @@ public sealed class CombatStats(Database db)
     public sealed record Report(Totals Totals, IReadOnlyList<ModeLine> Modes, IReadOnlyList<SuitLine> Suits, IReadOnlyList<HistoryRow> History, int HistoryTotal);
 
     /// <param name="allHistory">When true, return every history row so a later filter can search the full list (the 200-row cap still applies to the page the API sends back).</param>
+    /// <summary>[2026-11-25 server package] The most played suit per leaderboard board (class solo, class team, mix =
+    /// free + shuffle), over all of the card's battles: most battles first, then the lowest suit id (the same rule the
+    /// old card server's board snapshot used). 0 = none.</summary>
+    public (uint ClassSolo, uint ClassTeam, uint Mix) TopSuitsByBoard(long cardId)
+    {
+        var rows = ForCard(cardId, allHistory: true).History;
+        uint Top(Func<string, bool> board) => rows
+            .Where(h => h.SuitId is > 0 and <= 100_000_000 && board(h.Mode))
+            .GroupBy(h => h.SuitId)
+            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
+            .Select(g => g.Key).FirstOrDefault();
+        return (Top(m => m == "class-solo"), Top(m => m == "class-team"), Top(m => m is "free" or "shuffle"));
+    }
+
     public Report ForCard(long cardId, int historyLimit = 50, bool allHistory = false)
     {
         historyLimit = allHistory ? int.MaxValue : Math.Clamp(historyLimit, 1, HistoryLimit);
