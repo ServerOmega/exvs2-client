@@ -1,0 +1,891 @@
+using Exvs2.CardServer.Core.Cards;
+using Exvs2.CardServer.Core.Play;
+using Exvs2.CardServer.Core.Config;
+using Exvs2.CardServer.Core.Matchmaking;
+using Exvs2.CardServer.Core.Security;
+using Exvs2.CardServer.Protocol;
+using Exvs2.CardServer.Protocol.Game;
+using Google.Protobuf;
+using Google.Protobuf.Reflection;
+using Microsoft.Extensions.Logging;
+using Rsp = Exvs2.CardServer.Protocol.Game.Response.Types;
+
+namespace Exvs2.CardServer.Core.Game;
+
+/// <summary>How completely this build answers each game request (docs/spec/GAME-PROTOCOL.md §3).</summary>
+public enum Coverage { Implemented, Partial, Stub, Unsupported }
+
+/// <summary>A Client-owned card used in place of the access and chip a cab sent.</summary>
+public readonly record struct ClientCardOverride(CardKeys Keys, string AccessCode);
+
+/// <summary>
+/// The game-facing card protocol: one protobuf Request in, one Response out (docs/spec/GAME-PROTOCOL.md).
+/// Written from the game's own schema, our own captures and behaviour notes, and the licensed matchmaker docs.
+/// </summary>
+public sealed class GameService
+{
+    private readonly CardStore _cards;
+    private readonly LoadedConfig _lc;
+    private readonly IRoomRegistry _rooms;
+    private readonly ILogger _log;
+    private readonly TimeProvider _time;
+    private readonly PartialWarning _partial = new();
+
+    /// <summary>Coarse, private-free activity for the Client's Discord presence and notifications: "card_in", "online_result", "local_result".</summary>
+    public event Action<string>? Activity;
+    /// <summary>Internal presence signal, never serialized; observers cannot break game requests.</summary>
+    public event Action<long>? CardSeen;
+    /// <summary>[2026-11-20 status] An online match result was saved for this card (the match is over): presence tells
+    /// the matchmaker at once so /status stops counting the cab as in a match.</summary>
+    public event Action<long>? OnlineResultSaved;
+    /// <summary>[2026-11-19] Same as <see cref="CardSeen"/>, with the cab's address (seat map: which card is on which seat).
+    /// The address stays in this process; it is never logged or sent to a page.</summary>
+    public event Action<long, System.Net.IPAddress?>? CardSeenAt;
+    private static readonly AsyncLocal<System.Net.IPAddress?> RemoteAddress = new();
+    private static readonly AsyncLocal<string?> UploadHost = new();
+    /// <summary>[2026-11-19] Cab replay / screenshot uploads (null or turned off: the game hears "not saved").</summary>
+    public CabUploads? Uploads { get; set; }
+    /// <summary>[2026-11-25 class-rank] The Client's "Class promotion and demotion" switch; null = <c>cards.classProgression</c>.</summary>
+    public Func<bool>? ClassProgressionOn { get; set; }
+    /// <summary>
+    /// [2026-11-30] When a cab has a Client-owned card in use, this returns that card for the redacted PCB tag.
+    /// Null means use the access and chip the cab sent. The callback must not throw: a failure is logged and the
+    /// wire values are used.
+    /// </summary>
+    public Func<string, ClientCardOverride?>? ClientCardForPcb { get; set; }
+
+    /// <summary>[2026-11-25 class-rank] The tables class progression judges by (the same LoadClassMatch the cabs get), or
+    /// null while it is off.</summary>
+    private Exvs2.CardServer.Core.Cards.ClassProgression.Context? Progression()
+    {
+        bool on;
+        try { on = ClassProgressionOn?.Invoke() ?? Cfg.Cards.ClassProgression; } catch { on = false; }
+        if (!on) return null;
+        var t = GameTables.ClassTables(Cfg.GameData.TablesPath);
+        var initial = Cfg.GameData.InitialClassRate > 0 ? Cfg.GameData.InitialClassRate : t.InitialRate;
+        return new(t.GradeThresholds, t.ClassChangeInitialRate, initial, Zone);
+    }
+    /// <summary>[2026-11-22 drops] The game reported an online match that failed (a player disconnected or a load
+    /// failed): the Client ends the room view and tells the matchmaker who dropped. Display only: nothing is saved and
+    /// no stats change. Observers cannot break game requests.</summary>
+    public event Action<FailedBattle>? FailedBattle;
+    /// <summary>[2026-11-23 confirmed leaderboard] A card here finished an online match (result saved) or dropped out of
+    /// one (SaveFailedBattleLogOn: "abandon"): the Client tells that match's matchmaker (POST /tag/result-claim), so the
+    /// leaderboards count the match once every cab in it confirmed. Carries no card id, name or serial. Observers cannot
+    /// break game requests.</summary>
+    public event Action<ResultClaim>? ResultClaimed;
+    /// <summary>[2026-11-22] Pre-battle reports (picked suit, peers' suits and RTT) for the Current room page.</summary>
+    public PreBattleStore PreBattle { get; } = new();
+
+    /// <summary>Same, plus the Host header the cab used, so an upload URL points back at the address it already reaches.</summary>
+    public async Task<Response> HandleAsync(Request req, System.Net.IPAddress? remote, string? host, CancellationToken ct) =>
+        await HandleAsync(req, remote, host, null, ct);
+
+    /// <summary>Same, for a cab on the game port with this route (null = the main port).</summary>
+    public async Task<Response> HandleAsync(Request req, System.Net.IPAddress? remote, string? host, string? route, CancellationToken ct)
+    {
+        Route.Value = string.IsNullOrWhiteSpace(route) ? null : route;
+        UploadHost.Value = host is { Length: > 0 and <= 80 } && host.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or ':' or '-' or '[' or ']') ? host : null;
+        return await HandleAsync(req, remote, ct);
+    }
+
+    /// <summary>Handles a request from the cab at <paramref name="remote"/> (used only for <see cref="CardSeenAt"/>).</summary>
+    public async Task<Response> HandleAsync(Request req, System.Net.IPAddress? remote, CancellationToken ct)
+    {
+        RemoteAddress.Value = remote;
+        return await HandleAsync(req, ct);
+    }
+    private void Raise(string kind) { try { Activity?.Invoke(kind); } catch { /* a listener must never break the game */ } }
+
+    /// <summary>Public mode name for Discord / UI (class-solo, free, fes, …). Null when the result has no mode.</summary>
+    private static string? OnlineModeKind(Request req)
+    {
+        if (req.SaveVsmOnResult is not { } s) return null;
+        return s.Result?.OnlineMatchingMode switch
+        {
+            OnlineMatchingMode.OmmClass => Exvs2.CardServer.Core.Cards.ClassRank.IsTeam(s) ? "class-team" : "class-solo",
+            OnlineMatchingMode.OmmFes => "fes",
+            OnlineMatchingMode.OmmFree => s.ShuffleFlag ? "shuffle" : "free",
+            OnlineMatchingMode.OmmPrivate => "private",
+            _ => null,
+        };
+    }
+
+    public GameService(CardStore cards, LoadedConfig lc, IRoomRegistry rooms, ILogger log, TimeProvider? time = null, CardPlayData? play = null)
+    {
+        _cards = cards; _lc = lc; _rooms = rooms; _log = log; _time = time ?? TimeProvider.System; _play = play;
+        GameTables.Ensure(Cfg, _log);
+    }
+
+    private readonly CardPlayData? _play;
+
+    private ServerConfig Cfg => _lc.Config;
+    /// <summary>Matchmaking in use now: switched live by the Client (<see cref="LiveMatchmaking"/>), else the config.</summary>
+    private MatchmakingConfig Mm
+    {
+        get
+        {
+            var raw = RoutedMm() ?? (_rooms as LiveMatchmaking)?.Settings ?? Cfg.Matchmaking;
+            if (GateMatchmaking is null) return raw;
+            try { return GateMatchmaking(raw) ?? raw; } catch { return raw; }
+        }
+    }
+
+    /// <summary>
+    /// Optional filter on the matchmaking settings a cab gets at RegisterPcb (SRV_MATCH). Used to withhold the
+    /// matchmaker URL when the server is invite-only and this Client has no key yet. Must not throw; a failure
+    /// leaves the settings as they were.
+    /// </summary>
+    public Func<MatchmakingConfig, MatchmakingConfig?>? GateMatchmaking { get; set; }
+
+    /// <summary>
+    /// Whether PreLoadCard attaches the card's selected custom room. This follows the Client's
+    /// active matchmaking setting, not a cab's routed server. Extra game ports keep results and
+    /// presence on their saved server, but custom rooms are looked up on the Client's active
+    /// registry (<see cref="_rooms"/>).
+    /// </summary>
+    private bool AttachMatchingTag =>
+        (_rooms as LiveMatchmaking)?.Settings.SendMatchingTag ?? Cfg.Matchmaking.SendMatchingTag;
+
+    /// <summary>[2026-11-20 split cabs] The matchmaking server of this request's game port (null = the Client's active one).
+    /// Set by the Client: route = an extra game port's saved server (label or id).</summary>
+    public Func<string, MatchmakingConfig?>? RouteMatchmaking { get; set; }
+    /// <summary>[2026-11-21] Per-cab matchmaking from the cab's LAN / PCB IP, used when this request is not on an extra
+    /// game port. Null = the Client's active server.</summary>
+    public Func<System.Net.IPAddress?, MatchmakingConfig?>? CabMatchmaking { get; set; }
+    /// <summary>A cab at this address just sent RegisterPcb, so a per-cab server choice can be pinned until the next boot.</summary>
+    public event Action<System.Net.IPAddress?>? CabinetRegistered;
+    private static readonly AsyncLocal<string?> Route = new();
+    private MatchmakingConfig? RoutedMm()
+    {
+        if (Route.Value is { Length: > 0 } r && RouteMatchmaking is not null)
+        {
+            try { var m = RouteMatchmaking(r); if (m is not null) return m; } catch { }
+        }
+        if (CabMatchmaking is null) return null;
+        try { return CabMatchmaking(RemoteAddress.Value); } catch { return null; }
+    }
+    /// <summary>[2026-11-20 split cabs] A card was put in at a cab on an extra game port (route), or on the main one (null).</summary>
+    public event Action<long, string?>? CardSeenRoute;
+    private DateTimeOffset Now => _time.GetUtcNow();
+    private TimeSpan SessionTtl => TimeSpan.FromMinutes(Math.Max(1, Cfg.Cards.SessionMinutes));
+
+    /// <summary>Coverage table. Anything not listed is <see cref="Coverage.Unsupported"/> and answered with ERR_REQUEST.</summary>
+    public static readonly IReadOnlyDictionary<MethodType, Coverage> Table = new Dictionary<MethodType, Coverage>
+    {
+        [MethodType.MthdRegisterPcb] = Coverage.Implemented,
+        [MethodType.MthdRegisterPcbAck] = Coverage.Implemented,
+        [MethodType.MthdSaveInsideData] = Coverage.Implemented,
+        [MethodType.MthdLoadGameData] = Coverage.Implemented,
+        [MethodType.MthdLoadClassMatch] = Coverage.Implemented,
+        [MethodType.MthdLoadRankMatch] = Coverage.Implemented,
+        [MethodType.MthdPreLoadCard] = Coverage.Implemented,
+        [MethodType.MthdRegisterCard] = Coverage.Implemented,
+        [MethodType.MthdLoadCard] = Coverage.Implemented,
+        [MethodType.MthdSaveVsmResult] = Coverage.Implemented,
+        [MethodType.MthdSaveVsmOnResult] = Coverage.Implemented,
+        [MethodType.MthdSaveVscResult] = Coverage.Implemented,
+        [MethodType.MthdSaveVstResult] = Coverage.Implemented,
+        [MethodType.MthdSaveVsmToResult] = Coverage.Implemented,
+        [MethodType.MthdSavePracticeResult] = Coverage.Implemented,
+        [MethodType.MthdSaveStageResult] = Coverage.Implemented,
+        [MethodType.MthdSaveCharge] = Coverage.Implemented,
+        [MethodType.MthdSaveMedal] = Coverage.Stub,
+        [MethodType.MthdSaveBattleLog] = Coverage.Stub,
+        [MethodType.MthdSaveBattleLogOn] = Coverage.Stub,
+        [MethodType.MthdSaveUserPlayResearchData] = Coverage.Stub,
+        [MethodType.MthdSaveResultCapture] = Coverage.Implemented,
+        [MethodType.MthdSaveFailedBattleLogOn] = Coverage.Partial,
+        [MethodType.MthdCheckCommunication] = Coverage.Implemented,
+        [MethodType.MthdUsePCoinTicket] = Coverage.Stub,
+        [MethodType.MthdRegisterOption] = Coverage.Implemented,
+        [MethodType.MthdLoadSpotInfo] = Coverage.Implemented,
+        [MethodType.MthdLoadRanking] = Coverage.Stub,
+        [MethodType.MthdCheckTelop] = Coverage.Implemented,
+        [MethodType.MthdLoadTelop] = Coverage.Implemented,
+        [MethodType.MthdCheckMovieRelease] = Coverage.Stub,
+        [MethodType.MthdLoadSpotUrl] = Coverage.Stub,
+        [MethodType.MthdLoadReplayCard] = Coverage.Stub,
+        [MethodType.MthdPreSaveReplay] = Coverage.Implemented,
+        [MethodType.MthdLoadMeetingCard] = Coverage.Stub,
+        [MethodType.MthdSaveTournamentResult] = Coverage.Stub,
+        [MethodType.MthdLoadBlackList] = Coverage.Implemented,
+        [MethodType.MthdStartTournament] = Coverage.Stub,
+        [MethodType.MthdLoadRoom] = Coverage.Implemented,
+        [MethodType.MthdRegisterRoom] = Coverage.Implemented,
+        [MethodType.MthdPing] = Coverage.Implemented,
+        [MethodType.MthdCheckTime] = Coverage.Implemented,
+        [MethodType.MthdSaveLog] = Coverage.Implemented,
+        [MethodType.MthdCheckResourceData] = Coverage.Implemented,
+    };
+
+    public async Task<Response> HandleAsync(Request req, CancellationToken ct)
+    {
+        var resp = new Response { Type = req.Type, RequestId = req.HasRequestId ? req.RequestId : "", Error = Error.Success };
+        var pcb = Redact.Serial(req.PcbSerial);
+        try
+        {
+            switch (req.Type)
+            {
+                case MethodType.MthdRegisterPcb: RegisterPcb(req, resp, pcb); break;
+                case MethodType.MthdRegisterPcbAck: resp.RegisterPcbAck = new(); break;
+                case MethodType.MthdSaveInsideData: resp.SaveInsideData = new(); _cards.TouchCabinet(pcb, (int)(req.SaveInsideData?.PcbType ?? PcbType.PcbCabinet), false); break;
+                case MethodType.MthdLoadGameData: resp.LoadGameData = LoadGameData(); break;
+                case MethodType.MthdLoadClassMatch: resp.LoadClassMatch = GameTables.ClassMatch(Cfg, Now, Zone, _log); break;
+                case MethodType.MthdLoadRankMatch: resp.LoadRankMatch = GameTables.RankMatch(Now, Zone, Cfg.GameData.TablesPath, _log); break;
+                case MethodType.MthdPreLoadCard: await PreLoadCard(req, resp, pcb, ct); break;
+                case MethodType.MthdRegisterCard: RegisterCard(req, resp, pcb); break;
+                case MethodType.MthdLoadCard: LoadCard(req, resp); Raise("card_in"); break;
+                case MethodType.MthdSaveVsmResult: SaveVsm(req, resp); Raise("local_result"); break;
+                case MethodType.MthdSaveVsmOnResult: SaveVsmOn(req, resp); Raise("online_result"); if (OnlineModeKind(req) is { } om) Raise("mode:" + om); break;
+                case MethodType.MthdSaveVscResult: SaveVsc(req, resp); Raise("cpu_result"); break;
+                case MethodType.MthdSaveVstResult: SaveVst(req, resp); Raise("training_result"); break;
+                case MethodType.MthdSaveVsmToResult: SaveVsmTo(req, resp); Raise("tournament_result"); break;
+                case MethodType.MthdSavePracticeResult: SavePractice(req, resp); Raise("practice_result"); break;
+                case MethodType.MthdSaveStageResult: SaveStage(req, resp); Raise("stage_result"); break;
+                case MethodType.MthdSaveTournamentResult: Ledger(req.SaveTournamentResult, "tournament"); resp.SaveTournamentResult = new(); break;
+                case MethodType.MthdSaveCharge: SaveCharge(req, resp, pcb); break;
+                case MethodType.MthdSaveMedal: resp.SaveMedal = new(); break;
+                case MethodType.MthdSaveBattleLog: resp.SaveBattleLog = new(); break;
+                case MethodType.MthdSaveBattleLogOn: resp.SaveBattleLogOn = new(); break;
+                case MethodType.MthdSaveUserPlayResearchData: resp.SaveUserPlayResearchData = new(); break;
+                case MethodType.MthdSaveResultCapture: SaveResultCapture(req, resp); break;
+                case MethodType.MthdSaveFailedBattleLogOn: NoteFailedBattle(req); resp.SaveFailedBattleLogOn = new(); break;
+                case MethodType.MthdCheckCommunication: NotePreBattle(req); resp.CheckCommunication = new(); break;
+                case MethodType.MthdUsePCoinTicket: resp.UsePCoinTicket = new(); break;
+                case MethodType.MthdRegisterOption: RegisterOption(req, resp); break;
+                case MethodType.MthdLoadSpotInfo: resp.LoadSpotInfo = SpotInfo(); break;
+                case MethodType.MthdLoadRanking: resp.LoadRanking = new(); break;
+                case MethodType.MthdCheckTelop: resp.CheckTelop = new(); break;
+                case MethodType.MthdLoadTelop: resp.LoadTelop = new Rsp.LoadTelop { TelopData = "" }; break;
+                case MethodType.MthdCheckMovieRelease: resp.CheckMovieRelease = new(); break;
+                case MethodType.MthdLoadSpotUrl: resp.LoadSpotUrl = new(); break;
+                case MethodType.MthdLoadReplayCard: resp.LoadReplayCard = new(); break;
+                case MethodType.MthdPreSaveReplay: PreSaveReplay(req, resp); break;
+                case MethodType.MthdLoadMeetingCard: resp.LoadMeetingCard = new(); break;
+                case MethodType.MthdLoadBlackList: resp.LoadBlackList = GameTables.BlackList(Cfg.GameData, _log); break;
+                case MethodType.MthdStartTournament: resp.StartTournament = new(); break;
+                case MethodType.MthdLoadRoom: await LoadRoom(req, resp, pcb, ct); break;
+                case MethodType.MthdRegisterRoom: await RegisterRoom(req, resp, ct); break;
+                case MethodType.MthdPing: Ping(req, resp); break;
+                case MethodType.MthdCheckTime: resp.CheckTime = new Rsp.CheckTime { At = (ulong)Now.ToUnixTimeSeconds() }; break;
+                case MethodType.MthdSaveLog: resp.SaveLog = new Rsp.SaveLog { LoadGameDataVer = GameTables.Version(Cfg.GameData) }; break;
+                case MethodType.MthdCheckResourceData: resp.CheckResourceData = new(); break;
+                default:
+                    resp.Error = Error.ErrRequest;
+                    resp.ErrorMsg = "unsupported request";
+                    break;
+            }
+        }
+        catch (GameRequestException ex)
+        {
+            resp = new Response { Type = req.Type, RequestId = resp.RequestId, Error = ex.Error, ErrorMsg = ex.Message };
+        }
+        _partial.Once(req.Type, _log);
+        return ProtoRequired.Fill(resp);
+    }
+
+    // ------------------------------------------------------------------ boot
+
+    private void RegisterPcb(Request req, Response resp, string pcb)
+    {
+        var type = req.RegisterPcb?.PcbType ?? PcbType.PcbCabinet;
+        _cards.TouchCabinet(pcb, (int)type, boot: true);
+        try { CabinetRegistered?.Invoke(RemoteAddress.Value); } catch { /* a listener must never break the game */ }
+        // [2026-11-24] boot flags as the previous card server sent them (docs/CONFIG.md gameData.sramClear ...)
+        var boot = Cfg.GameData;
+        var r = new Rsp.RegisterPcb
+        {
+            SramClear = boot.SramClear, NextMaintenanceStartAt = boot.NextMaintenanceStartAt, NextMaintenanceEndAt = boot.NextMaintenanceEndAt,
+            Ipv4Flag = boot.Ipv4Flag,
+        };
+        var mm = Mm;
+        if (!string.IsNullOrWhiteSpace(mm.MatchUrl))
+        {
+            // The cab uses this URI verbatim as the MMS URL; the port field is informational.
+            var port = Uri.TryCreate(mm.MatchUrl, UriKind.Absolute, out var u) ? (uint)u.Port : 0;
+            r.ServerInfo.Add(new Rsp.RegisterPcb.Types.ServerInfo { ServerType = ServerType.SrvMatch, Uri = mm.MatchUrl, Port = port });
+        }
+        // SRV_STUN is required for online play: without it the cab never runs its NAT check and never sends EntryMatching.
+        if (mm.EffectiveStunHost() is { Length: > 0 } stun)
+            r.ServerInfo.Add(new Rsp.RegisterPcb.Types.ServerInfo { ServerType = ServerType.SrvStun, Uri = stun, Port = (uint)(mm.StunPort is > 0 and <= 65535 ? mm.StunPort : 3478) });
+        resp.RegisterPcb = r;
+        _log.LogInformation("cabinet registered {Pcb} type={Type} matchmaker={Label}", pcb, type.ToString(), mm.Label);
+    }
+
+    private void NoteFailedBattle(Request req)
+    {
+        if (req.SaveFailedBattleLogOn is not { } f || f.PilotId == 0 || f.RoomId == 0 || f.RoomId > uint.MaxValue) return;
+        var blamed = f.Pilots.Where(p => p.MyFaultFlag && p.PilotId != 0).Select(p => p.PilotId).Distinct().ToList();
+        _log.LogInformation("online match failed: the game reported a drop (own fault={Own}, others at fault={Others})", f.MyFaultFlag, blamed.Count(p => p != f.PilotId));
+        try { FailedBattle?.Invoke(new FailedBattle(f.PilotId, (uint)f.RoomId, f.MyFaultFlag, blamed, Now)); } catch { /* a listener must never break the game */ }
+        // the game saved no win or loss for this card: it confirms the match as "abandon" (agrees with any result)
+        Claim(f.PilotId, (uint)f.RoomId, ResultClaim.Abandon, null, Array.Empty<uint>());
+    }
+
+    /// <summary>[2026-11-23 confirmed leaderboard] Hand a result claim to the Client (see <see cref="ResultClaimed"/>).</summary>
+    private void Claim(uint pilotId, uint roomId, string outcome, string? hash, IReadOnlyList<uint> seen, string? lbKey = null, string? board = null, uint? partner = null)
+    {
+        if (pilotId == 0 || roomId == 0 || ResultClaimed is null) return;
+        try { ResultClaimed.Invoke(new ResultClaim(Mm.MatchUrl, pilotId, roomId, outcome, hash, seen, Now, board is null ? null : lbKey, lbKey is null ? null : board, partner)); }
+        catch { /* a listener must never break the game */ }
+    }
+
+    // [2026-11-22] The picked suit and the game's pre-battle RTT per peer, before the result arrives (Current room).
+    private void NotePreBattle(Request req)
+    {
+        if (req.CheckCommunication is not { } c) return;
+        try
+        {
+            PreBattle.Note(new PreBattleStore.Report(Now, c.PilotId, c.SkillPointMobileSuitId, c.ClassId, c.LevelId,
+                c.Players.Select(p => new PreBattleStore.Peer(p.PilotId, p.PcbSerial ?? "", p.SkillPointMobileSuitId, p.Rtt, p.ClassId, p.LevelId)).ToList()));
+        }
+        catch (Exception) { }
+    }
+
+    private Rsp.LoadGameData LoadGameData() => GameTables.GameData(Cfg, Now, Zone, _log);
+
+    private (string Id, TimeZoneInfo Tz)? _zone;
+    private TimeZoneInfo Zone
+    {
+        get
+        {
+            var id = Cfg.TimeZone;
+            if (_zone is { } z && z.Id == id) return z.Tz;
+            var tz = EventSchedule.Zone(id);
+            _zone = (id, tz);
+            return tz;
+        }
+    }
+
+    private Rsp.LoadSpotInfo SpotInfo()
+    {
+        var s = new Rsp.LoadSpotInfo();
+        if (Cfg.GameData.SpotTitle.Length > 0) s.SinfoTitle = Cfg.GameData.SpotTitle;
+        if (Cfg.GameData.SpotText.Length > 0) s.SinfoText = Cfg.GameData.SpotText;
+        return s;
+    }
+
+    private void Ping(Request req, Response resp)
+    {
+        var now = Now;
+        // Answer in the same unit the cab used (seconds or milliseconds).
+        ulong at = req.Ping is { RequestAt: > 100_000_000_000UL } ? (ulong)now.ToUnixTimeMilliseconds() : (ulong)now.ToUnixTimeSeconds();
+        resp.Ping = new Rsp.Ping { ResponseAt = at, GameServer = true, AcidServer = true, MatchmakingServer = !string.IsNullOrEmpty(Mm.MatchUrl) };
+    }
+
+    // ------------------------------------------------------------------ cards
+
+    private static CardKeys KeysFrom(bool isCard, string? accessCode, string? chipId)
+    {
+        if (!isCard || string.IsNullOrWhiteSpace(accessCode) || string.IsNullOrWhiteSpace(chipId))
+            throw new GameRequestException(Error.ErrRequest, "card required");
+        return CardKeys.Derive(accessCode, chipId);
+    }
+
+    /// <summary>Client-owned card when override is on for this PCB; otherwise the values the cab sent.</summary>
+    private CardKeys KeysFor(string pcb, bool isCard, string? accessCode, string? chipId, out string? notedAccess)
+    {
+        try
+        {
+            if (ClientCardForPcb?.Invoke(pcb) is { } o)
+            {
+                notedAccess = o.AccessCode;
+                return o.Keys;
+            }
+        }
+        catch (Exception ex) { _log.LogWarning("client card override failed {Pcb}: {Why}", pcb, ex.GetType().Name); }
+        notedAccess = accessCode;
+        return KeysFrom(isCard, accessCode, chipId);
+    }
+
+    private async Task PreLoadCard(Request req, Response resp, string pcb, CancellationToken ct)
+    {
+        var p = req.PreLoadCard ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        var keys = KeysFor(pcb, p.IsCard, p.AccessCode, p.ChipId, out var notedAccess);
+        var card = _cards.FindByUid(keys.Uid);
+        var r = new Rsp.PreLoadCard { AcidError = AcidError.AcidSuccess };
+        if (card is null)
+        {
+            if (!Cfg.Cards.AllowRegistration)
+            {
+                r.SessionId = "";
+                r.AcidError = AcidError.AcidForbidden;
+                resp.PreLoadCard = r;
+                _log.LogInformation("card login refused (registration closed) {Pcb} card={Card}", pcb, keys.Hint);
+                return;
+            }
+            r.SessionId = _cards.OpenSession(null, keys.Key, pcb, SessionTtl);
+            r.IsNewCard = true;
+            resp.PreLoadCard = r;
+            _log.LogInformation("new card seen {Pcb} card={Card}", pcb, keys.Hint);
+            return;
+        }
+
+        var holder = _cards.ActiveCabinet(card.CardId);
+        if (holder is not null && holder != pcb)
+        {
+            // Two running cabs must not load the same card. If the holder is gone, its session should already
+            // have been ended (cab exit / Client start / Unlock).
+            _log.LogWarning("card {Card} refused on {Pcb}; already in use on {Other}", keys.Hint, pcb, holder);
+            r.AcidError = AcidError.AcidForbidden;
+            resp.PreLoadCard = r;
+            return;
+        }
+        _cards.EndSessions(card.CardId);
+        try { _cards.NoteAccessCode(card.CardId, notedAccess); }   // access-code-only web sign-in; the code itself isn't stored
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException) { _log.LogWarning("access index not updated: {Why}", ex.GetType().Name); }
+        r.SessionId = _cards.OpenSession(card.CardId, null, pcb, SessionTtl);
+        r.IsNewCard = false;
+        r.AmId = card.PilotId;
+        r.LoadPlayer = card.Profile.Clone();
+        r.User = card.User.Clone();
+        CardDefaults.Normalize(r.LoadPlayer, r.User, null);
+        if (AttachMatchingTag && await SelectedRoom(card, ct) is { } room)
+            r.MatchingTag = MatchingTag(room);
+        resp.PreLoadCard = r;
+        _log.LogInformation("card login {Pcb} card={Card} pilot={Pilot} room={Room}", pcb, keys.Hint, card.PilotId, r.MatchingTag?.Id ?? 0);
+    }
+
+    private void RegisterCard(Request req, Response resp, string pcb)
+    {
+        var p = req.RegisterCard ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        var keys = KeysFor(pcb, p.IsCard, p.AccessCode, p.ChipId, out var notedAccess);
+        var s = _cards.GetSession(p.SessionId);
+        if (s is null || (s.PendingKey is { } pk && !pk.AsSpan().SequenceEqual(keys.Key)))
+            throw new GameRequestException(Error.ErrRequest, "unknown session");
+        if (!Cfg.Cards.AllowRegistration) throw new GameRequestException(Error.ErrServiceSuspend, "registration closed");
+        var (card, created) = _cards.Create(keys, Cfg);
+        _cards.BindSession(s.SessionId, card.CardId, SessionTtl);
+        try { _cards.NoteAccessCode(card.CardId, notedAccess); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException) { _log.LogWarning("access index not updated: {Why}", ex.GetType().Name); }
+        if (created) _cards.Audit("cab:" + pcb, "card.register", card.CardId, "registered on a cabinet");
+        resp.RegisterCard = new Rsp.RegisterCard
+        {
+            SessionId = s.SessionId, PilotId = card.PilotId, IsRegistered = true, AcidError = AcidError.AcidSuccess,
+        };
+        _log.LogInformation("card registered {Pcb} card={Card} pilot={Pilot} new={New}", pcb, keys.Hint, card.PilotId, created);
+    }
+
+    /// <summary>
+    /// [2026-11-19] The game asks before uploading a replay. Status 1 = upload to the URL, 2 = rejected (already stored),
+    /// 0 = not saved (uploads off, no address, unknown pilot). The URL holds a one-time token, never ids.
+    /// </summary>
+    private void PreSaveReplay(Request req, Response resp)
+    {
+        var p = req.PreSaveReplay ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        resp.PreSaveReplay = new Rsp.PreSaveReplay { Url = "", Status = 0 };
+        if (Uploads is not { Enabled: true } up || UploadHost.Value is not { } host) return;
+        if (p.ReplaySize > CabUploads.MaxReplay) return;
+        long cardId = 0;
+        if (p.MobileUserId != 0)
+        {
+            if (_cards.FindByPilot(p.MobileUserId) is not { } card) return;
+            cardId = card.CardId;
+        }
+        if (up.HasReplay(cardId, p.PlayedAt)) { resp.PreSaveReplay.Status = 2; return; }
+        var meta = new { stageId = p.StageId, matchingMode = p.MatchingMode, teamType = p.TeamType, size = p.ReplaySize,
+            pilots = p.Pilots.Select(x => new { name = x.PlayerName, suitId = x.MstMobileSuitId }).ToList() };
+        if (up.Grant(CabUploads.Replays, cardId, p.PlayedAt, 0, meta) is not { } token) return;
+        resp.PreSaveReplay.Url = $"http://{host}/upload/{CabUploads.Replays}/{token}";
+        resp.PreSaveReplay.Status = 1;
+        _log.LogInformation("replay upload offered card={Card} bytes={Bytes}", cardId == 0 ? "lm" : "card", p.ReplaySize);
+    }
+
+    /// <summary>[2026-11-19] Result screenshot: one upload URL for the signed-in card (session and pilot must match).</summary>
+    /// <summary>
+    /// [2026-11-25] End-of-play charge: acknowledge each item and close this cab's card session so a later swipe
+    /// (including on another cab) is not blocked as "card in use". Same-cab re-swipe already cleared the lock in
+    /// PreLoadCard; this covers ending the play. Sessions also expire after the configured session minutes (default 30).
+    /// The game can still show "card in use" from its own local lock after an abnormal end; a test reset or relaunch clears that.
+    /// </summary>
+    private void SaveCharge(Request req, Response resp, string pcb)
+    {
+        var p = req.SaveCharge ?? new();
+        resp.SaveCharge = new();
+        foreach (var _ in p.ChargeData)
+            resp.SaveCharge.SaveChargeResult.Add(new Rsp.SaveCharge.Types.SaveChargeResult { Hc2Error = Rsp.SaveCharge.Types.SaveChargeResult.Types.Hc2Error.Hc2Success });
+        var n = _cards.EndSessionsByPcb(pcb);
+        _log.LogInformation("charge saved sessionsEnded={N} items={Items}", n, p.ChargeData.Count);
+    }
+
+    private void SaveResultCapture(Request req, Response resp)
+    {
+        var r = req.SaveResultCapture ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        resp.SaveResultCapture = new();
+        if (Uploads is not { Enabled: true } up || UploadHost.Value is not { } host) return;
+        var s = _cards.GetSession(r.SessionId);
+        if (s?.CardId is not { } id || _cards.FindById(id) is not { } card || card.PilotId != r.PilotId) return;
+        if (up.Grant(CabUploads.Captures, card.CardId, r.PlayedAt) is { } token)
+            resp.SaveResultCapture.Url.Add($"http://{host}/upload/{CabUploads.Captures}/{token}");
+    }
+
+    private CardRecord SessionCard(string? sessionId)
+    {
+        var s = _cards.GetSession(sessionId);
+        if (s?.CardId is not { } id) throw new GameRequestException(Error.ErrTokenExpire, "session expired");
+        return _cards.FindById(id) ?? throw new GameRequestException(Error.ErrTokenExpire, "session expired");
+    }
+
+    private void LoadCard(Request req, Response resp)
+    {
+        var p = req.LoadCard ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        var card = SessionCard(p.SessionId);
+        if (p.PilotId != 0 && p.PilotId != card.PilotId) throw new GameRequestException(Error.ErrRequest, "pilot mismatch");
+        _cards.BindSession(p.SessionId, card.CardId, SessionTtl);
+        resp.LoadCard = card.LoadCard.Clone();
+        // the stored card may still hold teams made with tag_status 0, which the game hides (Online Tag greyed out)
+        if (resp.LoadCard.MobileUserGroup is { } mu && TagTeamIds.MarkListed(mu.TagTeams) is > 0 and var listed)
+            _log.LogDebug("tag teams listed for the cab: {Count}", listed);
+        if (CardDefaults.Normalize(null, null, resp.LoadCard) is { Count: > 0 } filled)
+            _log.LogDebug("card data gaps filled for the cab: {Filled}", string.Join(",", filled));
+        try { CardSeen?.Invoke(card.CardId); } catch { }
+        try { CardSeenRoute?.Invoke(card.CardId, Route.Value); } catch { }
+        try { CardSeenAt?.Invoke(card.CardId, RemoteAddress.Value); } catch { }
+        _log.LogInformation("card loaded card={Card} pilot={Pilot}", card.Uid[..6], card.PilotId);
+    }
+
+    // ------------------------------------------------------------------ results
+
+    private void SaveVsm(Request req, Response resp)
+    {
+        var s = req.SaveVsmResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        var card = SessionCard(s.SessionId);
+        var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        var outcome = _cards.RecordResult(card.CardId, card.Uid, "vsm", Canonical(s), at, null, s.Result?.WinFlag, Mm.Label,
+            c => ResultApplier.ApplyOffline(c, s, at));
+        resp.SaveVsmResult = new();
+        _log.LogInformation("result saved kind=vsm card={Card} outcome={Outcome}", card.Uid[..6], outcome.ToString());
+    }
+
+    private void SaveVsmOn(Request req, Response resp)
+    {
+        var s = req.SaveVsmOnResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        var card = SessionCard(s.SessionId);
+        var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        string? classNote = null;
+        var outcome = _cards.RecordResult(card.CardId, card.Uid, "vsm-on", Canonical(s), at, (int?)s.Result?.OnlineMatchingMode, s.Result?.WinFlag,
+            Mm.Label, c =>
+            {
+                var applied = ResultApplier.ApplyOnline(c, s, at, s.Result?.OnlineMatchingMode == OnlineMatchingMode.OmmClass ? Progression() : null);
+                classNote = c.ClassChangeNote;
+                return applied;
+            });
+        resp.SaveVsmOnResult = new();
+        _log.LogInformation("result saved kind=vsm-on mode={Mode} card={Card} outcome={Outcome}", s.Result?.OnlineMatchingMode.ToString() ?? "-", card.Uid[..6], outcome.ToString());
+        if (outcome == ResultOutcome.Applied && classNote is { } note)
+            _log.LogInformation("class change card={Card} {Note}", card.Uid[..6], note);
+        try { OnlineResultSaved?.Invoke(card.CardId); } catch { }
+        // [2026-11-23 confirmed leaderboard] every save (a retried one too: the claim is idempotent per pilot + room)
+        if (s.Result is { RoomId: > 0 } r)
+            Claim(s.PilotId, r.RoomId, r.WinFlag ? ResultClaim.Win : ResultClaim.Loss,
+                ResultClaim.Hash(r.RoomId, r.PlayedAt, r.MstMobileSuitId, r.WinFlag, (int)r.OnlineMatchingMode), ResultClaim.HumansSeen(r),
+                ResultClaim.LbKeyOf(card.Key), ResultClaim.BoardOf(s), ResultClaim.HumanPartner(r));   // [fed-release] which leaderboard row
+    }
+
+    private void SaveVsc(Request req, Response resp)
+    {
+        var s = req.SaveVscResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        var card = SessionCard(s.SessionId);
+        var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        var outcome = _cards.RecordResult(card.CardId, card.Uid, "vsc", Canonical(s), at, null, s.Result?.WinFlag, Mm.Label,
+            c => ResultApplier.ApplyVsc(c, s, at));
+        if (outcome == ResultOutcome.Applied) _play?.ApplyVsc(card.CardId, s);
+        resp.SaveVscResult = new();
+        _log.LogInformation("result saved kind=vsc card={Card} outcome={Outcome}", card.Uid[..6], outcome.ToString());
+    }
+
+    private void SaveVst(Request req, Response resp)
+    {
+        var s = req.SaveVstResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        var card = SessionCard(s.SessionId);
+        var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        var outcome = _cards.RecordResult(card.CardId, card.Uid, "vst", Canonical(s), at, null, null, Mm.Label,
+            c => ResultApplier.ApplyVst(c, s, at));
+        resp.SaveVstResult = new();
+        _log.LogInformation("result saved kind=vst card={Card} outcome={Outcome}", card.Uid[..6], outcome.ToString());
+    }
+
+    private void SaveVsmTo(Request req, Response resp)
+    {
+        var s = req.SaveVsmToResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        var card = SessionCard(s.SessionId);
+        var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        var outcome = _cards.RecordResult(card.CardId, card.Uid, "vsm-to", Canonical(s), at, null, s.Result?.WinFlag, Mm.Label,
+            c => ResultApplier.ApplyVsmTo(c, s, at));
+        resp.SaveVsmToResult = new();
+        _log.LogInformation("result saved kind=vsm-to card={Card} outcome={Outcome}", card.Uid[..6], outcome.ToString());
+    }
+
+    private void SavePractice(Request req, Response resp)
+    {
+        var s = req.SavePracticeResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        var card = SessionCard(s.SessionId);
+        var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        var outcome = _cards.RecordResult(card.CardId, card.Uid, "practice", Canonical(s), at, null, s.Result?.WinFlag, Mm.Label,
+            c => ResultApplier.ApplyPractice(c, s, at));
+        resp.SavePracticeResult = new();
+        _log.LogInformation("result saved kind=practice card={Card} outcome={Outcome}", card.Uid[..6], outcome.ToString());
+    }
+
+    private void SaveStage(Request req, Response resp)
+    {
+        var s = req.SaveStageResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        var card = SessionCard(s.SessionId);
+        var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        var outcome = _cards.RecordResult(card.CardId, card.Uid, "stage", Canonical(s), at, null, s.Result?.StageClearFlag, Mm.Label,
+            c => ResultApplier.ApplyStage(c, s, at));
+        resp.SaveStageResult = new();
+        _log.LogInformation("result saved kind=stage card={Card} outcome={Outcome}", card.Uid[..6], outcome.ToString());
+    }
+
+    /// <summary>Applies previously ledger-only CPU/offline results once (idempotent).</summary>
+    public int ApplyPendingResults()
+    {
+        var vsc = new List<(long CardId, byte[] Payload)>();
+        int n = _cards.ReplayUnapplied((card, kind, payload, at) =>
+        {
+            try
+            {
+                return kind switch
+                {
+                    "vsc" => ApplyParsed(payload, Request.Types.SaveVscResult.Parser, (c, s) =>
+                    {
+                        var ok = ResultApplier.ApplyVsc(c, s, at);
+                        if (ok) vsc.Add((c.CardId, payload));
+                        return ok;
+                    }, card),
+                    "vst" => ApplyParsed(payload, Request.Types.SaveVstResult.Parser, (c, s) => ResultApplier.ApplyVst(c, s, at), card),
+                    "vsm-to" => ApplyParsed(payload, Request.Types.SaveVsmToResult.Parser, (c, s) => ResultApplier.ApplyVsmTo(c, s, at), card),
+                    "practice" => ApplyParsed(payload, Request.Types.SavePracticeResult.Parser, (c, s) => ResultApplier.ApplyPractice(c, s, at), card),
+                    "stage" => ApplyParsed(payload, Request.Types.SaveStageResult.Parser, (c, s) => ResultApplier.ApplyStage(c, s, at), card),
+                    _ => false,
+                };
+            }
+            catch (Google.Protobuf.InvalidProtocolBufferException) { return false; }
+        });
+        foreach (var (id, payload) in vsc)
+        {
+            try { _play?.ApplyVsc(id, Request.Types.SaveVscResult.Parser.ParseFrom(payload)); }
+            catch (Google.Protobuf.InvalidProtocolBufferException) { }
+        }
+        return n;
+    }
+
+    private static bool ApplyParsed<T>(byte[] payload, Google.Protobuf.MessageParser<T> parser, Func<CardRecord, T, bool> apply, CardRecord card) where T : Google.Protobuf.IMessage<T> =>
+        apply(card, parser.ParseFrom(payload));
+
+    /// <summary>
+    /// The bytes a result is stored and de-duplicated by: the game's own result body with the server-issued session id
+    /// cleared. The session id differs per card server, so leaving it in would let the same match count twice after a
+    /// card moves servers (docs/spec/IDENTITY.md §results).
+    /// </summary>
+    internal static byte[] Canonical(IMessage body)
+    {
+        var copy = body.Descriptor.Parser.ParseFrom(body.ToByteString());
+        var f = copy.Descriptor.FindFieldByName("session_id");
+        if (f?.FieldType == FieldType.String) f.Accessor.Clear(copy);
+        return copy.ToByteArray();
+    }
+
+    /// <summary>Results we don't apply yet are still kept (idempotently) so a later build can apply them without data loss.</summary>
+    private void Ledger(IMessage? body, string kind)
+    {
+        if (body is null) return;
+        var sessionField = body.Descriptor.FindFieldByName("session_id");
+        if (sessionField?.FieldType != FieldType.String) return;
+        var s = _cards.GetSession((string)sessionField.Accessor.GetValue(body));
+        if (s?.CardId is not { } id || _cards.FindById(id) is not { } card) return;
+        var outcome = _cards.RecordResult(id, card.Uid, kind, Canonical(body), Now, null, null, Mm.Label, apply: null);
+        _log.LogInformation("result stored kind={Kind} card={Card} outcome={Outcome}", kind, card.Uid[..6], outcome.ToString());
+    }
+
+    // ------------------------------------------------------------------ custom rooms (docs/spec/CUSTOM-MATCH-ROOMS.md)
+
+    private async Task<RoomInfo?> SelectedRoom(CardRecord card, CancellationToken ct)
+    {
+        if (!_rooms.Configured) return null;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(Math.Clamp(Mm.TimeoutMs, 200, 10_000));
+        try
+        {
+            var room = await _rooms.SelectedFor(card.PilotId, cts.Token);
+            var now = Now;
+            return room is not null && room.Start <= now && now < room.End ? room : null;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+    }
+
+    internal static Rsp.PreLoadCard.Types.MatchingTag MatchingTag(RoomInfo room)
+    {
+        var t = new Rsp.PreLoadCard.Types.MatchingTag
+        {
+            Id = room.RoomId, TagName = room.Name, TagType = room.TagType == 1 ? 2 : room.TagType, MatchingType = room.MatchingType,
+            EndDate = (ulong)room.End.ToUnixTimeSeconds(), MatchingAttribute = 0, OncompeMatchingFlag = false,
+        };
+        if (room.RuleType is { } rt) t.RuleType = rt;
+        if (room.FesRuleType is { } fr) t.FesRuleType = fr;
+        if (room.WorldId is { } w) t.WorldId = w;
+        if (room.Timer is { } tm) t.Timer = tm;
+        if (room.RevengeFlag is { } rv) t.RevengeFlag = rv;
+        if (room.RandomStageOnly is { } rs) t.RandomstageOnlyFlag = rs;
+        return t;
+    }
+
+    /// <summary>Background friend / block calls from RegisterOption (tests wait on it).</summary>
+    public Task LastFriendCall { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// [2026-11-19] Results screen → hold Start → friend request or NG (block). Answered at once with the empty reply the
+    /// game expects; the request goes to the matchmaker's friend registry in the background. An NG is also added to the
+    /// card's own block list right away (LoadCard partner_recruit_am_id_nglist, newest first), so the next insert has
+    /// it even if the matchmaker is down.
+    /// </summary>
+    private void RegisterOption(Request req, Response resp)
+    {
+        resp.RegisterOption = new();
+        var p = req.RegisterOption;
+        if (p is null) return;
+        var card = _cards.FindByPilot(p.MobileUserId);
+        if (card is null) return;
+        uint friend = p.HasFriendPilotId ? p.FriendPilotId : 0, ng = p.HasNgPilotId ? p.NgPilotId : 0;
+        if (ng != 0 && ng != card.PilotId)
+        {
+            _cards.Update(card.CardId, c => Cards.CardNgList.Add(c, ng));
+            _log.LogInformation("NG from the results screen pilot={Pilot} ng={Ng}", card.PilotId, ng);
+        }
+        if (_rooms is not IFriendsRegistry reg || !_rooms.Configured) return;
+        var name = card.Name;
+        LastFriendCall = Task.Run(async () =>
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            try
+            {
+                if (friend != 0 && friend != card.PilotId)
+                {
+                    var r = await reg.Request(card.PilotId, name, friend, "game", cts.Token);
+                    _log.LogInformation("friend request from the results screen pilot={Pilot} to={To} result={Result}", card.PilotId, friend, r.Result);
+                    // the request only carries the sender's name; if the target is a card on this Client, tell the matchmaker
+                    if (r.Ok && _cards.FindByPilot(friend) is { } other && !string.IsNullOrWhiteSpace(other.Name))
+                        await reg.UpdateName(friend, other.Name, cts.Token);
+                }
+                if (ng != 0 && ng != card.PilotId) await reg.Act("block", card.PilotId, name, new[] { ng }, false, "game", cts.Token);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException) { _log.LogWarning("friend registry call failed: {Why}", ex.GetType().Name); }
+        });
+    }
+
+    private async Task LoadRoom(Request req, Response resp, string pcb, CancellationToken ct)
+    {
+        var p = req.LoadRoom ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        var keys = KeysFor(pcb, p.IsCard, p.AccessCode, p.ChipId, out _);
+        var card = _cards.FindByUid(keys.Uid);
+        // Status must be 1 for the LM to read the reply at all; is_new_card=true makes it show "card cannot be used".
+        var r = new Rsp.LoadRoom { Status = 1, AcidError = AcidError.AcidSuccess };
+        if (card is null) { r.IsNewCard = true; resp.LoadRoom = r; return; }
+        r.PilotId = card.PilotId;
+        r.IsNewCard = false;
+        IReadOnlyList<RoomInfo>? rooms = null;
+        if (_rooms.Configured)
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(Math.Clamp(Mm.TimeoutMs, 200, 10_000));
+            try { rooms = await _rooms.RoomsFor(card.PilotId, cts.Token); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { rooms = null; }
+        }
+        foreach (var room in rooms ?? Array.Empty<RoomInfo>())
+        {
+            var g = new Rsp.LoadRoom.Types.RoomGroup
+            {
+                TagId = room.RoomId, RegistrationCode = room.Code, TagType = room.TagType == 1 ? 2 : room.TagType, MatchingType = room.MatchingType,
+                StartDate = (ulong)room.Start.ToUnixTimeSeconds(), EndDate = (ulong)room.End.ToUnixTimeSeconds(),
+                ClassIdMin = room.ClassIdMin, ClassIdMax = room.ClassIdMax,
+            };
+            if (room.MemberCount is { } mc) g.CurrentNum = mc;
+            if (room.MemberLimit is { } ml) g.MemberLimit = ml;
+            if (room.WinRateMin is { } wmin) g.WinRateMin = wmin;
+            if (room.WinRateMax is { } wmax) g.WinRateMax = wmax;
+            if (room.GradeIdMin is { } gmin) g.GradeIdMin = gmin;
+            if (room.GradeIdMax is { } gmax) g.GradeIdMax = gmax;
+            if (room.RuleType is { } rt) g.RuleType = rt;
+            if (room.FesRuleType is { } fr) g.FesRuleType = fr;
+            r.Rooms.Add(g);
+        }
+        resp.LoadRoom = r;
+        _log.LogInformation("LM room list card={Card} rooms={Count} registry={Registry}", keys.Hint, r.Rooms.Count, rooms is null ? "down" : "ok");
+    }
+
+    private async Task RegisterRoom(Request req, Response resp, CancellationToken ct)
+    {
+        var p = req.RegisterRoom ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        var card = _cards.FindByPilot(p.PilotId);
+        bool ok = false;
+        if (card is not null && _rooms.Configured)
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(Math.Clamp(Mm.TimeoutMs, 200, 10_000));
+            try { ok = await _rooms.Register(card.PilotId, p.RoomId, cts.Token); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { ok = false; }
+            if (ok)
+                _cards.Update(card.CardId, c => { c.SelectedRoomId = p.RoomId; c.SelectedRoomAt = Now; return true; });
+        }
+        resp.RegisterRoom = new Rsp.RegisterRoom { Status = ok ? 0u : 1u };
+        _log.LogInformation("LM room pick pilot={Pilot} room={Room} ok={Ok}", p.PilotId, p.RoomId, ok);
+    }
+}
+
+public sealed class GameRequestException(Error error, string message) : Exception(message)
+{
+    public Error Error { get; } = error;
+}
+
+/// <summary>[2026-11-22 drops] A failed online match as the game reported it (SaveFailedBattleLogOn): the reporting
+/// card's pilot, the matchmaker room, whether the game blamed this cab, and the pilots it blamed.</summary>
+/// <summary>[2026-11-23 confirmed leaderboard] One cab's word on how an online match ended for its own card: outcome
+/// win / loss / abandon, a hash of the saved result fields (no ids or names), and the human pilot ids its game reported
+/// (partner and foes, CPU seats left out). <see cref="MatchUrl"/> is the matchmaker this cab played the match on.</summary>
+/// [2026-11-23 fed-release] <see cref="LbKey"/> + <see cref="Board"/>: the card's opaque leaderboard key (CardKeys
+/// LeaderboardKey, the same salted hash a leaderboard snapshot would use) and the board this result counts on, so the
+/// matchmaker moves the right row once every cab confirmed. Null when unknown (abandon, no card key, a mode no board
+/// counts); the matchmaker then finds the row from the pilot id itself.
+public sealed record ResultClaim(string? MatchUrl, uint PilotId, uint RoomId, string Outcome, string? ResultHash, IReadOnlyList<uint> Seen, DateTimeOffset At,
+    string? LbKey = null, string? Board = null, uint? Partner = null)
+{
+    public const string Win = "win", Loss = "loss", Abandon = "abandon";
+    public const string ClassSolo = "class-solo", ClassTeam = "class-team", Mix = "mix";
+
+    /// <summary>The matchmaker board this saved result counts on (as this card's own counters: Class solo / team, Free = mix).</summary>
+    public static string? BoardOf(Request.Types.SaveVsmOnResult s) => s.Result is not { } r ? null : r.OnlineMatchingMode switch
+    {
+        OnlineMatchingMode.OmmClass => Exvs2.CardServer.Core.Cards.ClassRank.IsTeam(s) ? ClassTeam : ClassSolo,   // [2026-11-25] shuffle_flag, as the matchmaker
+        OnlineMatchingMode.OmmFree => Mix,
+        _ => null,
+    };
+
+    /// <summary>The card's leaderboard key, or null when the card has no 32-byte key.</summary>
+    public static string? LbKeyOf(byte[]? cardKey) =>
+        cardKey is { Length: 32 } ? Exvs2.CardServer.Core.Security.CardKeys.FromKey(cardKey).LeaderboardKey : null;
+
+    /// <summary>Same formula as the matchmaker's own card server (FedResultWatch.ResultHash): sha256 of the fields joined
+    /// with "|", first 32 hex digits.</summary>
+    public static string Hash(params object[] fields) =>
+        "sha256:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            string.Join("|", fields.Select(f => Convert.ToString(f, System.Globalization.CultureInfo.InvariantCulture)))))).ToLowerInvariant()[..32];
+
+    /// <summary>[2026-11-23 partner verdict] In-game partner, not the server's planned team: 0 = CPU / no human partner.
+    /// Partner is optional on the report so an older Client's claims remain readable. Abandon reports leave it null.</summary>
+    public static uint HumanPartner(Request.Types.SaveVsmOnResult.Types.PlayResultGroup r) =>
+        r.Partner is { CpuFlag: 0, PilotId: > 0 } p ? p.PilotId : 0;
+
+    /// <summary>The human pilots the game listed in this result (partner + foes), CPU seats and zeros left out.</summary>
+    public static IReadOnlyList<uint> HumansSeen(Request.Types.SaveVsmOnResult.Types.PlayResultGroup r)
+    {
+        var seen = r.Foes.Where(f => f.CpuFlag == 0 && f.PilotId != 0).Select(f => f.PilotId).ToList();
+        if (r.Partner is { CpuFlag: 0, PilotId: > 0 } p) seen.Add(p.PilotId);
+        return seen.Distinct().Take(8).ToList();
+    }
+}
+
+/// <summary>The game's SaveFailedBattleLogOn names blamed pilots with my_fault_flag only: it has no per-seat disconnect
+/// time, frame or order, so "who dropped first" has to come from report order (this Client, or the matchmaker).</summary>
+public sealed record FailedBattle(uint PilotId, uint RoomId, bool OwnFault, IReadOnlyList<uint> Blamed, DateTimeOffset At);

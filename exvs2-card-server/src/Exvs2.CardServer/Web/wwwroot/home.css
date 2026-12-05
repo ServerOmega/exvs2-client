@@ -1,0 +1,33 @@
+/* [2026-12-01 web-UI-only Client] Home: the old Client window's layout in the page's own look (Default / VS Mobile and
+   the other looks come from app.css and skins.css). Flat: no tilt, shine or 3D. */
+.home .h-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;margin-bottom:6px}
+.home .h-head h1{margin:0}
+.home .h-head p{margin:0}
+.home .h-note{position:static;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px}
+.home .h-note[hidden]{display:none}
+.home .h-buttons{margin:0 0 6px}
+.home .h-buttons button.play{min-width:6rem}
+.home .h-mlrows li{display:flex;align-items:center;gap:8px;padding:2px 0;font-size:13px}
+.home .h-mlrows li .dot{width:10px;height:10px;margin-top:0}
+.home .h-mlrows li .nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home .h-mlrows li .nm.cur{font-weight:600}
+.home .h-mlrows li .ct{flex:none;color:var(--muted)}
+.home .h-options label.check{display:block;margin:4px 0}
+.home .h-cabs-wrap{overflow-x:visible}
+.home .h-cabs td{vertical-align:middle;white-space:normal}
+.home .h-cabs td.nm{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.home .h-cabs td.st.ok{color:var(--ok)}.home .h-cabs td.st.off{color:var(--muted)}
+.home .h-cabs button.cabtoggle{min-width:5.5rem}
+.home .h-cabs select{min-width:8rem}
+.home .h-logbox{height:320px;min-height:160px;max-height:none;resize:vertical}
+.home .h-log.folded .h-logbox,.home .h-log.folded .h-logtools{display:none}
+.home .h-log .row.spread{align-items:center}
+.home .h-logtools input{flex:0 1 220px}
+
+/* [2026-12-02 item 18] Home Cabs: every button visible at the Home width; actions wrap instead of a sideways scrollbar. */
+.home .h-cabs{width:100%;table-layout:auto}
+.home .h-cabs td.acts{white-space:normal}
+.home .h-cabs td .h-acts,.home .h-cabs td.acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.home .h-cabs button.cabtoggle{min-width:0}
+.home .h-cabs select{min-width:0;max-width:100%}
+@media (max-width:700px){.home .h-cabs thead{display:none}.home .h-cabs tr{display:flex;flex-wrap:wrap;gap:4px 10px;padding:6px 0;border-bottom:1px solid var(--line)}.home .h-cabs td{border:0;padding:2px 0}}

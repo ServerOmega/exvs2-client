@@ -1,0 +1,16 @@
+#!/bin/sh
+# Launch the EXVS2 Client from an AppImage. The squashfs is read-only: config and
+# data go to XDG paths (~/.config/exvs2-client, ~/.local/share/exvs2-client/data).
+# The Client copies older ~/.config/EXVS2 Client data if needed; nothing is deleted.
+set -e
+SELF=$(readlink -f "$0")
+HERE=$(dirname "$SELF")
+export EXVS2_PACKAGE=appimage
+# The AppImage runtime also sets APPIMAGE and APPDIR.
+export DOTNET_BUNDLE_EXTRACT_BASE_DIR="${XDG_CACHE_HOME:-${HOME}/.cache}/exvs2-client/dotnet"
+mkdir -p "$DOTNET_BUNDLE_EXTRACT_BASE_DIR"
+# WebKitGTK (usr/lib/exvs2-webkit) is not put on LD_LIBRARY_PATH on purpose: the Client loads it by path when the PC has
+# none, so Proton, gamescope, Steam and browsers it starts never see these libraries. EXVS2_WEBKIT=bundled|system overrides.
+# Do not use $HERE as a working data directory.
+cd "${HOME:-/}" || true
+exec "$HERE/usr/bin/exvs2-client" "$@"

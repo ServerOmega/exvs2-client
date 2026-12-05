@@ -1,0 +1,278 @@
+"use strict";
+// [2026-11-21 live ping] The Current room page: polls /api/room/current every 1 s in a live match, else every 3 s.
+(() => {
+  let last = "", gap = 3000;
+  // [2026-11-22] Connection = bars + the wired / Wi-Fi icon only. No link-quality word (that was the
+  // LM relay's hub-ping verdict, "Unknown" for everyone without a relay, and read as "wired/Wi-Fi unknown").
+  const age = s => { s = Math.max(0, Math.round(s || 0)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`; };
+  const delayLabel = n => n ? (n.delayLabel || (n.delayMin != null && n.delayMax != null
+    ? ((r => n.delaySource === "adaptive" ? `Adaptive (${r})` : r)(`${n.delayMin}–${n.delayMax}f${n.delayAvg != null ? ", avg " + (Math.round(n.delayAvg * 10) / 10) : ""}`))
+    : `${n.inputDelay}f`)) : "—";
+  const modeWord = m => ({ class: "Ranked", ranked: "Ranked", free: "Casual", casual: "Casual", fes: "Fes", shuffle: "Shuffle", private: "Private", team: "Team" })[String(m || "").toLowerCase()] || (m || "Online");
+
+  // [2026-11-22] Polls change ageSeconds / live ping / hook stats every 1–3 s. Those must update in place so
+  // suit and pilot <img> nodes are not recreated (a missing no-pilot file would 404 and flicker the placeholder).
+  function stableKey(r) {
+    const c = JSON.parse(JSON.stringify(r));
+    for (const room of c.rooms || []) {
+      delete room.ageSeconds;
+      for (const s of room.seats || []) {
+        delete s.pingMs; delete s.pingMaxMs; delete s.pingSource; delete s.liveNet; delete s.preRttMs; delete s.serverRttMs;
+      }
+    }
+    return JSON.stringify(c);
+  }
+  function roomMetaText(r, live) {
+    return `${live ? "Room formed" : "Room from"} ${age(r.ageSeconds)} ago · cards here: ${(r.cards || []).join(", ") || "—"}`;
+  }
+  function swapCol(tr, col, td) {
+    const old = tr.querySelector("[data-col='" + col + "']");
+    if (old) old.replaceWith(td);
+  }
+
+  function seatRow(s, live) {
+    const nameCell = el("td", {});
+    if (s.cpu) nameCell.append(el("span", { class: "muted", text: "CPU" }));
+    else {
+      nameCell.append(el("span", { class: s.hidden ? "muted" : s.you ? "me-name" : "", text: s.hidden ? "Hidden player" : (s.name || "Player"), "data-profile": !s.hidden && s.name ? s.name : null, "data-pkey": !s.hidden && s.profileKey ? s.profileKey : null }));
+      if (s.you) nameCell.append(" ", el("span", { class: "pill", text: "you" }));
+      else if (s.here) nameCell.append(" ", el("span", { class: "pill", title: "A cab at this Client", text: "here" }));
+      const rc = window.exvs2RegionChip(s.region); if (rc) nameCell.append(" ", rc);
+      // [2026-11-22 drops] this player disconnected (or failed to load) and the match ended early
+      if (s.dropped) nameCell.append(" ", el("span", { class: "pill bad", title: "Disconnected or failed to load, so the match ended early.", text: "Dropped out" }));
+    }
+    const conn = el("td", {}, s.cpu ? "—" : window.exvs2QIcon(s.bars, s.connection, s.serverRttMs));
+    const suit = el("td", { class: "suitcell" });
+    const pics = window.exvs2SuitPics;
+    if (s.suitId || s.suitName) {
+      if (pics) suit.append(pics(s.suitId, s.suitName, s.suitLive ? { title: "Picked suit, from the cab's pre-battle report" } : undefined));
+      else suit.append(el("b", { text: window.exvs2SuitLabel ? window.exvs2SuitLabel(s) : s.suitName }));
+      if (s.suitLive) suit.append(el("span", { class: "pill", title: "Sent by a cab here right after matching, before the battle", text: "picked" }));
+    } else if (s.favMsId) {
+      const favTitle = "Their favorite suit from their card. Chosen suit: after the match (the favorite is not their selection).";
+      if (pics) suit.append(pics(s.favMsId, s.favName, { fav: true, title: favTitle }));
+      else suit.append(el("span", { class: "muted", title: favTitle, text: "Fav: " + (window.exvs2SuitDisplay ? window.exvs2SuitDisplay(s.favMsId, s.favName) : (s.favName || "MS #" + s.favMsId)) }));
+    } else suit.append(el("span", { class: "muted", text: live ? "After the match" : "Not reported" }));
+    const n = s.net;
+    const livePingBad = live && s.pingMs != null && s.pingMs >= 150;
+    const bad = livePingBad || (s.worstMaxRtt ?? 0) >= 150 || (s.worstLossPercent ?? 0) > 0 || (n?.stallFrames ?? 0) >= 60;
+    const tr = el("tr", { class: (s.you ? "me " : "") + (bad ? "laggy " : "") + (s.dropped ? "dropped" : "") + (s.firstDrop ? " first-drop" : ""), title: s.firstDrop ? "Disconnected first" : null },
+      nameCell,
+      el("td", { text: s.cpu ? "—" : (s.server || (s.home === "self" ? "This server" : "—")) }),
+      conn, suit,
+      el("td", { text: s.classId ? `${window.exvs2ClassName(s.classId)}${s.grade ? " " + s.grade : ""}` : "—", translate: "no" }),   // like Players: "Extreme 2"
+      delayCell(s, live),
+      stallsCell(s, live),
+      pingCell(s, live),
+      gamePingCell(s, live),
+      lossCell(s, live));
+    tr.dataset.seat = String(s.team) + ":" + (s.name || "") + (s.you ? ":you" : s.here ? ":here" : "");
+    return tr;
+  }
+  function delayCell(s, live) {
+    const n = s.net;
+    return el("td", { "data-col": "delay", text: live && s.liveNet?.delay != null ? `${s.liveNet.delay}f (live)` : (live && !n ? "After the match" : delayLabel(n)), title: n ? (n.delayLabel && n.delayLabel !== `${n.inputDelay}f` ? `Reported ${n.inputDelay}f at save, start delay ${n.startDelay}f` : `Start delay ${n.startDelay}f`) : "" });
+  }
+  function stallsCell(s, live) {
+    const n = s.net;
+    return el("td", { "data-col": "stalls", text: live && s.liveNet?.stallFrames != null ? `${s.liveNet.stallEvents}× · ${s.liveNet.stallFrames}f (live)` : n ? `${n.stalls}× · ${n.stallFrames}f` : (live ? "After the match" : "Not reported") });
+  }
+  function lossCell(s, live) {
+    return el("td", { "data-col": "loss", text: live && s.liveNet?.lossPercent != null ? `${s.liveNet.lossPercent}% (live)` : s.worstLossPercent == null ? (live ? "After the match" : "Not reported") : `${Math.round(s.worstLossPercent * 100) / 100}%` });
+  }
+
+  // [2026-11-22] The game's own cab-to-cab ping: its pre-battle probe (CheckCommunication) while live, its worst in-battle
+  // ping from the end report after the match. Separate from the live column, which may be the Client's link to the matchmaker.
+  function gamePingCell(s, live) {
+    const col = { "data-col": "gameping" };
+    if (s.cpu) return el("td", { ...col, text: "—" });
+    if (s.worstRtt != null) return el("td", { ...col, text: `${s.worstRtt} ms (max ${s.worstMaxRtt} ms)`, title: "Worst game ping in the battle, from the game's end report." });
+    if (live && s.liveNet?.rttMs != null) return el("td", { ...col, text: `${s.liveNet.rttMs} ms (live)`, title: "Measured by the hook on the game's packets." });
+    if (live && s.preRttMs != null) return el("td", { ...col, text: `${s.preRttMs} ms (pre-battle)`, title: "The game's own probe right after matching, as reported by a cab here. The in-battle worst follows after the match." });
+    return el("td", { ...col, class: "muted", text: live ? "After the match" : "Not reported" });
+  }
+  function pingCell(s, live) {
+    const col = { "data-col": "liveping" };
+    if (s.cpu) return el("td", { ...col, text: "—" });
+    if (live) {
+      // [2026-11-22] 0 ms "game" was an older Client's placeholder for a cab no hook measures: unknown, not 0
+      if (s.pingMs == null || (s.pingMs === 0 && s.pingSource !== "server")) return el("td", { ...col, class: "ping-na", text: "—", title: "Not measured by a cab here yet." });
+      const cls = s.pingMs < 80 ? "ping-ok" : s.pingMs < 150 ? "ping-mid" : "ping-bad";
+      const src = s.pingSource === "server"
+        ? "Ping to the matchmaking server, not to other players."
+        : s.pingSource === "game"
+          ? (s.pingMaxMs != null ? `P2P ping from the game (peak ${s.pingMaxMs} ms).` : "P2P ping from the game.")
+          : "";
+      return el("td", { ...col, class: cls, text: `${s.pingMs} ms · ${s.pingSource === "server" ? "to matchmaker" : "game"}`, title: src });
+    }
+    return el("td", { ...col, class: "muted", text: "Live only", title: "The game's measured ping is in the Game ping column." });
+  }
+  function patchSeatRow(tr, s, live) {
+    const n = s.net;
+    const livePingBad = live && s.pingMs != null && s.pingMs >= 150;
+    const bad = livePingBad || (s.worstMaxRtt ?? 0) >= 150 || (s.worstLossPercent ?? 0) > 0 || (n?.stallFrames ?? 0) >= 60;
+    tr.classList.toggle("me", !!s.you);
+    tr.classList.toggle("laggy", !!bad);
+    tr.classList.toggle("dropped", !!s.dropped);
+    tr.classList.toggle("first-drop", !!s.firstDrop);
+    if (s.firstDrop) tr.title = "Disconnected first";
+    else if (tr.title === "Disconnected first") tr.removeAttribute("title");
+    const icon = tr.querySelector(".qicon");
+    if (icon && !s.cpu && window.exvs2BarsText) {
+      const text = window.exvs2BarsText(s.bars, s.connection, s.serverRttMs);
+      icon.setAttribute("aria-label", text);
+      icon.title = text;
+      const tip = icon.querySelector(".qtip");
+      if (tip) tip.textContent = text;
+    }
+    swapCol(tr, "delay", delayCell(s, live));
+    swapCol(tr, "stalls", stallsCell(s, live));
+    swapCol(tr, "liveping", pingCell(s, live));
+    swapCol(tr, "gameping", gamePingCell(s, live));
+    swapCol(tr, "loss", lossCell(s, live));
+  }
+
+  // [2026-11-22 netcode panel] live per-seat netcode numbers from this Client's hook 1.3 files (xinput-hook-live.json)
+  const dash = "—";
+  const tone = (v, ok, mid) => v == null ? "" : v < ok ? "ping-ok" : v < mid ? "ping-mid" : "ping-bad";
+  const onoff = (v, word) => v == null ? null : el("span", { class: "pill " + (v ? "ok" : "off"), text: `${word} ${v ? "on" : "off"}` });
+  function netRow(s) {
+    const n = s.liveNet;
+    const who = el("td", {}, el("span", { class: s.hidden ? "muted" : "", text: s.hidden ? "Hidden player" : (s.name || "Player"), "data-profile": !s.hidden && s.name ? s.name : null, "data-pkey": !s.hidden && s.profileKey ? s.profileKey : null }),
+      n.local ? " " : null, n.local ? el("span", { class: "pill", title: "A cab at this Client: delay, stalls and frame time are its own", text: "here" }) : null);
+    const delay = n.local && n.delay != null ? `${n.delay}f${n.startDelay != null ? ` (start ${n.startDelay}f)` : ""}` : dash;
+    const stalls = n.local
+      ? (n.stallFrames != null ? `${n.stallFrames}f · ${n.stallEvents}× (${n.stallsPerMin}/min)` : (n.stalls180 != null ? `${n.stalls180}f in last 3 s` : dash))
+      : dash;
+    const ping = n.rttMs == null ? el("td", { class: "ping-na", text: dash }) :
+      el("td", { class: tone(n.rttMs, 80, 150), text: `${n.rttMs} ms`, title: n.maxRttMs != null ? `Peak ${n.maxRttMs} ms in the last 3 s` : "" });
+    const jit = el("td", { class: tone(n.jitterMs, 15, 40), text: n.jitterMs == null ? dash : `${n.jitterMs} ms` });
+    // packet loss needs the peer's ping counters; input loss alone is shown on its own (not "— · inputs …")
+    const lossTxt = [n.lossPercent != null ? `${n.lossPercent}%` : null, n.inputLossPercent != null ? `inputs ${n.inputLossPercent}%` : null]
+      .filter(x => x != null).join(" · ") || dash;
+    const loss = el("td", { class: tone(Math.max(n.lossPercent ?? 0, n.inputLossPercent ?? 0), 0.3, 1.5), text: lossTxt,
+      title: (n.rescued ? `${n.rescued} lost input packets arrived early as redundant copies. ` : "") + (n.resendMs != null ? `The game re-sent lost inputs after ${n.resendMs} ms on average.` : "") });
+    const frame = n.local && n.frameMs != null ? `${n.frameMs} ms (worst ${n.frameMaxMs ?? dash})` : dash;
+    const fps = el("td", { class: n.local && n.fps != null ? (n.fps >= 59 ? "ping-ok" : n.fps >= 55 ? "ping-mid" : "ping-bad") : "", text: n.local && n.fps != null ? `${n.fps}` : dash });
+    const sw = el("td", { class: "netsw" });
+    // [2026-11-22] Element.append() writes a null as the text "null" (the "nullnull" after the pills): drop empty parts first
+    if (n.local && n.pacer != null) sw.append(...[onoff(n.pacer, "Pacer"), onoff(n.timeSync, "Sync"), onoff(n.smartDelay, "Smart"),
+      n.agreedStart != null ? el("span", { class: "pill ok", title: "AgreedStartDelay", text: `Start ${n.agreedStart || "?"}` }) : null,
+      n.redundancy ? el("span", { class: "pill ok", title: "InputRedundancy: extra copies of recent inputs", text: `Copies ×${n.redundancy}` }) : null]
+      .filter(x => x != null).flatMap((x, i) => i ? [" ", x] : [x]));
+    else sw.append(dash);
+    const tr = el("tr", {}, who, el("td", { text: delay }), el("td", { text: stalls }), ping, jit, loss, el("td", { text: frame }), fps, sw);
+    tr.dataset.seat = String(s.team) + ":" + (s.name || "") + (s.you ? ":you" : s.here ? ":here" : "");
+    return tr;
+  }
+  function netPanel(r) {
+    const seats = (r.seats || []).filter(s => s.liveNet);
+    if (!seats.length) return null;
+    const box = el("div", { class: "netpanel" });
+    box.append(el("h3", { text: "Netcode (live)" }),
+      el("div", { class: "scrollx" },
+        el("table", { class: "tbl roomtbl nettbl" },
+          el("thead", {}, el("tr", {}, ["Player", "Delay", "Stalls this match", "Ping", "Jitter", "Loss", "Frame time", "FPS", "Netcode"].map(h => el("th", { text: h, "data-i18n": h === "Loss" ? "extra.packet_loss" : null })))),
+          el("tbody", {}, seats.map(netRow)))),
+      el("p", { class: "hint", text: "From the cabs at this Client (hook 1.3). Delay, stalls, frame time and the netcode switches are shown for cabs here; ping, jitter (peak minus typical ping) and loss are what the cabs here measure to each player. \"inputs\" is how many of that player's input packets were lost on the first try. Updates about once a second." }));
+    return box;
+  }
+
+  function roomBlock(r) {
+    const live = r.state === "live";
+    const box = el("section", { class: "card room " + (live ? "live" : "done") });
+    const where = r.crossServer ? `Cross-server${r.hostServer ? " · hosted by " + r.hostServer : ""}` : (r.hostServer ? r.hostServer : "This server");
+    // [2026-11-22 drops] a player dropped out: the post-match view at once, with who dropped
+    const drop = !live && r.ended === "drop";
+    box.append(el("h2", {}, el("span", { class: "pill " + (live ? "ok" : drop ? "bad" : ""), text: live ? "In match" : drop ? "Match cancelled" : "Finished" }), " ", `${modeWord(r.mode)} · ${where}`),
+      el("p", { class: "muted", "data-room-meta": "", text: roomMetaText(r, live) }));
+    if (drop) {
+      const first = (r.seats || []).find(s => s.firstDrop && !s.cpu);
+      const firstName = first ? (first.hidden ? "Hidden player" : (first.name || "Player")) : null;
+      box.append(el("p", { class: "banner bad", text: firstName ? `Match cancelled: ${firstName} disconnected.` : "Match cancelled: a player dropped out." }));
+      if (!r.summary) box.append(el("p", { class: "hint", text: "The game saved no result for this match. If one arrives, its numbers show up here." }));
+    }
+    // [2026-12-04 EXV-144] plain one-line notes: teams before the result, suit names without an image folder
+    if (live && r.teamsMayChange) box.append(el("p", { class: "hint", "data-room-teams-note": "", text: "Teams show as the matchmaker paired them. The game may set them differently; the result shows the real teams." }));
+    if (r.suitNamesMissing) box.append(el("p", { class: "hint", "data-room-images-note": "", text: "Suit names need the game's image folder. Set it in Settings > Images." }));
+    const teams = [...new Set((r.seats || []).map(s => s.team))].sort();
+    for (const t of teams) {
+      const seats = r.seats.filter(s => s.team === t);
+      const mine = seats.some(s => s.you) ? " (your team)" : "";
+      box.append(el("h3", { text: `Team ${t}${mine}` }),
+        el("div", { class: "scrollx" },
+          el("table", { class: "tbl roomtbl" },
+            el("thead", {}, el("tr", {}, ["Player", "Server", "Connection", "Suit", "Class", "Delay", "Stalls", "Live ping", "Game ping", "Loss"].map(h => el("th", { text: h, "data-i18n": h === "Loss" ? "extra.packet_loss" : null })))),
+            el("tbody", {}, seats.map(s => seatRow(s, live))))));
+    }
+    const np = live ? netPanel(r) : null;
+    if (np) box.append(np);
+    if (r.summary) {
+      box.append(el("h3", { text: "Post-match summary" }), window.exvs2NetSummary(r.summary));
+    }
+    if (live) {
+      box.append(el("p", { class: "hint", text: "Live ping refreshes about once a second. “to matchmaker” is the Client link probe, not the cab-to-cab battle path; it may bypass cab-specific lag filters. “game” requires hook peer telemetry. Live delay, stalls and loss appear when the hook supplies them; otherwise the game reports these after the match." }));
+    }
+    return box;
+  }
+
+  async function draw() {
+    let r;
+    try { r = await api("/api/room/current"); }
+    catch (e) {
+      $("#roommsg").replaceChildren(el("p", { class: "banner warn", text: e.status === 401 ? "Sign in with your card on My card (or open this page on the Client PC) to see your room." : e.message }));
+      $("#roomlist").replaceChildren(); last = ""; return;
+    }
+    const auto = $("#roomauto");
+    if (document.activeElement !== auto) auto.checked = !!r.autoOpen;
+    auto.disabled = !r.operatorView;
+    $("#roomautohint").textContent = r.operatorView ? "On by default. Saved for this Client." : `The operator's setting (${r.autoOpen ? "on" : "off"}).`;
+    const rooms = r.rooms || [];
+    gap = rooms.some(x => x.state === "live") ? 1000 : 3000;
+    const key = stableKey(r);
+    if (key === last && patchVolatile(r)) return;
+    last = key;
+    const msg = [];
+    if (r.unsupported) msg.push(el("p", { class: "banner warn", text: "The matchmaking server is too old to share the room's players. Update it to see this page fill in." }));
+    for (const label of (r.noKeyServers || [])) msg.push(el("p", { class: "banner warn", "data-room-nokey": "", text: `No key for ${label} yet, so its rooms can't show players. Open Servers to enter an invite.` }));
+    if (!r.presence) msg.push(el("p", { class: "hint", text: "The player list is off for this Client (Players page), so the server may not know your cards are in. Cards with a connection filter still report." }));
+    $("#roommsg").replaceChildren(...msg);
+    $("#roomlist").replaceChildren(...(rooms.length ? rooms.map(roomBlock) : [el("section", { class: "card" }, el("p", { class: "muted", text: "None of the cabs here is in a room right now. This page fills in when a match is found." }))]));
+  }
+
+  function patchVolatile(r) {
+    const rooms = r.rooms || [];
+    const blocks = $$("#roomlist .room");
+    if (blocks.length !== rooms.length) return false;
+    for (let i = 0; i < rooms.length; i++) {
+      const box = blocks[i], room = rooms[i], live = room.state === "live";
+      const meta = box.querySelector("[data-room-meta]");
+      if (!meta) return false;
+      meta.textContent = roomMetaText(room, live);
+      const seats = room.seats || [];
+      const seatRows = [...box.querySelectorAll("table.roomtbl:not(.nettbl) tbody tr")];
+      if (seatRows.length !== seats.length) return false;
+      seats.forEach((s, j) => patchSeatRow(seatRows[j], s, live));
+      const panel = box.querySelector(".netpanel");
+      const netSeats = seats.filter(s => s.liveNet);
+      if (live && netSeats.length) {
+        const next = netPanel(room);
+        if (panel && next) panel.replaceWith(next);
+        else return false;   // hook data just appeared: rebuild once so the panel has a place
+      } else if (panel) return false;
+    }
+    return true;
+  }
+
+  window.exvs2RoomStableKey = stableKey;
+
+  document.addEventListener("DOMContentLoaded", () => {
+    $("#roomauto").addEventListener("change", e => busy(e.target, async () => {
+      await api("/api/op/parity", { roomAutoOpen: e.target.checked });
+      banner(e.target.checked ? "Current room will open when a match starts." : "Current room will stay closed when a match starts.");
+    }));
+    let timer = 0;
+    const tick = () => { timer = setTimeout(() => draw().then(() => tick()).catch(() => tick()), gap); };
+    window.exvs2LoadSuitNames?.().finally(() => { draw().finally(() => tick()); });
+  });
+})();

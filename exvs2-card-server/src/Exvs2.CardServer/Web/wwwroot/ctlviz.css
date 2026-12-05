@@ -1,0 +1,125 @@
+/* [2026-11-23] Controls > Test input: the live controller picture (ctlviz.js). Our own SVG. Arcade is a matte
+   Noir / Vewlix-style 8-button layout with no cabinet plate: flat plungers in arcade dark blue (#3b5bb5 / #2f4ea3),
+   matte black bezels and balltop, unused ones slightly dimmer, pressed ones a brighter flat blue (no sheen).
+   Parts sit on the page's own background and use --ink / --line / --muted so they read on every look.
+   Motion follows <html data-motion>: press and tilt animate under Full only (transform / opacity), Reduced and Off just switch. */
+.ctlviz{--cv-lit:var(--mo-glow,var(--accent));margin:0 0 12px}
+.cv-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.cv-head h3{margin:0}
+.cv-pick{display:inline-flex;gap:4px}.cv-pick button{padding:3px 10px;font-size:12px}.cv-pick button.on{background:var(--cv-lit);color:var(--accent-ink,#fff);border-color:var(--cv-lit)}
+.cv-stage{margin:8px 0 4px}
+.cv-svg{display:block;width:100%;max-width:520px;height:auto;margin:0 auto}
+@media (min-width:1280px){.cv-svg{max-width:640px}}
+@media (min-width:1920px){.cv-svg{max-width:760px}}
+@media (min-width:2560px){.cv-svg{max-width:900px}}
+.cv-view[hidden]{display:none}
+.cv-now{min-height:1.4em;margin:2px 0 0;text-align:center}
+.cv-now[hidden]{display:none!important;min-height:0;margin:0}
+.cv-svg text{font:700 13px var(--disp-font,system-ui);text-anchor:middle;fill:#d8d8dc;pointer-events:none}
+.cv-svg .cv-sub{font-size:10.5px;font-weight:600;fill:#8a8a92;letter-spacing:.06em}
+.cv-svg .cv-lampt{font-size:8.5px;font-weight:700;fill:#9a9aa2;letter-spacing:.04em}
+.cv-svg .cv-role{font-size:6.5px;font-weight:700;fill:#c5cbe0;letter-spacing:.05em}
+.cv-svg .cv-num{font-size:8px;font-weight:700;fill:#c5cbe0;letter-spacing:.03em}
+/* gamepad shell and generic parts */
+.cv-panel{fill:#0c0c0f;stroke:#2c2c33;stroke-width:2}
+.cv-lampbox{fill:#15151a;stroke:#33333b}
+.cv-gate{fill:#08080a;stroke:#2c2c33;stroke-width:2}
+.cv-oct{fill:none;stroke:#222228;stroke-width:1.5}
+.cv-hole{fill:#000}
+.cv-shaft{stroke:#5a5a62;stroke-width:6;stroke-linecap:round}
+.cv-ball{fill:#1d1d23;stroke:#4a4a52;stroke-width:2}
+.cv-ballshine{fill:#ffffff1c}
+.cv-dir{fill:#2a2a31}
+.cv-ring{fill:#050507;stroke:#2c2c33;stroke-width:1.5}
+.cv-cap{fill:#1b1b21;stroke:#4a4a52;stroke-width:2}
+.cv-shine{fill:#ffffff10}
+.cv-press,.cv-stick{transform-box:fill-box;transform-origin:center}
+/* matte arcade: no plate, no sheen; stick + buttons sit on the page */
+.cv-arcade .cv-gate{fill:none;stroke:var(--line,#7a8a90);stroke-width:2}
+.cv-arcade .cv-hole{fill:var(--ink,#222);fill-opacity:.35}
+.cv-arcade .cv-shaft{stroke:var(--ink,#222);stroke-width:6}
+.cv-arcade .cv-ball{fill:#1a1a1a;stroke:var(--line,#7a8a90);stroke-width:1.5}
+.cv-arcade .cv-dir{fill:var(--muted,#6a6a72)}
+.cv-arcade .cv-ring{fill:#1a1a1a;stroke:var(--line,#7a8a90);stroke-width:1.2}
+.cv-arcade .cv-cap{fill:#3b5bb5;stroke:#2f4ea3;stroke-width:1}
+.cv-arcade .cv-shine,.cv-arcade .cv-ballshine{display:none}
+.cv-arcade .cv-key{font-size:12px;fill:#f4f6fb}
+.cv-arcade .cv-key.cv-long{font-size:7.5px}
+.cv-arcade .cv-role{fill:#e8ecf8}
+.cv-arcade .cv-btn.cv-unused .cv-cap{fill:#2f4ea3;stroke:#243678}
+.cv-arcade .cv-btn.on .cv-cap{fill:#5b7ee8;stroke:#3b5bb5}
+.cv-arcade .cv-btn.on .cv-key,.cv-arcade .cv-btn.on .cv-role,.cv-arcade .cv-btn.on .cv-num{fill:#fff}
+.cv-arcade .cv-btn.on .cv-ring{stroke:var(--line,#7a8a90);filter:none}
+.cv-arcade .cv-num{fill:#e8ecf8}
+.cv-arcade .cv-btn.cv-unused .cv-num{fill:#c5cbe0}
+.cv-arcade .cv-lampbox{fill:color-mix(in srgb,var(--ink,#222) 10%,var(--panel,#fff));stroke:var(--line,#7a8a90)}
+.cv-arcade .cv-lampt,.cv-arcade .cv-lamp .cv-num{fill:var(--ink,#222)}
+.cv-arcade .cv-lamp.on .cv-num{fill:#050507}
+/* lit (gamepad and utilities; arcade face buttons use the flat blues above) */
+.cv-btn.on .cv-cap{fill:var(--cv-lit);stroke:color-mix(in srgb,var(--cv-lit) 60%,#fff)}
+.cv-btn.on .cv-key,.cv-btn.on .cv-lampt{fill:#050507}
+.cv-btn.on .cv-ring{stroke:var(--cv-lit);filter:drop-shadow(0 0 6px var(--cv-lit))}
+.cv-btn.on .cv-sub,.cv-btn.on .cv-role{fill:var(--cv-lit)}
+.cv-lamp.on .cv-lampbox{fill:var(--cv-lit);stroke:var(--cv-lit)}.cv-lamp.on .cv-lampt{fill:#050507}
+.cv-dir.on{fill:var(--cv-lit)}
+.cv-stick.on .cv-ball{stroke:var(--cv-lit)}
+.cv-stick.on .cv-shaft{stroke:color-mix(in srgb,var(--cv-lit) 55%,var(--ink,#5a5a62))}
+.cv-shoulder{fill:#1b1b21;stroke:#4a4a52;stroke-width:1.5}.cv-shoulder.on{fill:var(--cv-lit)}
+.cv-shoulder.cv-unused{fill:#141418}
+.cv-dpadbg{fill:#101014;stroke:#2c2c33}
+/* matte gamepad: theme colours, no black slab; four face buttons use the same arcade blues */
+.cv-gamepad .cv-shell{fill:color-mix(in srgb,var(--ink,#222) 14%,var(--panel,#fff));stroke:var(--line,#7a8a90);stroke-width:2}
+.cv-gamepad .cv-deck{fill:color-mix(in srgb,var(--ink,#222) 8%,var(--panel,#fff));stroke:var(--line,#7a8a90);stroke-width:1.2}
+.cv-gamepad .cv-gate{fill:color-mix(in srgb,var(--ink,#222) 18%,var(--panel,#fff));stroke:var(--line,#7a8a90);stroke-width:1.6}
+.cv-gamepad .cv-rstick .cv-gate{fill:color-mix(in srgb,var(--ink,#222) 22%,var(--panel,#fff));stroke:var(--line,#7a8a90);stroke-width:2}
+.cv-gamepad .cv-ball{fill:#1a1a1a;stroke:var(--line,#7a8a90);stroke-width:1.5}
+.cv-gamepad .cv-dir{fill:var(--muted,#6a6a72)}
+.cv-gamepad .cv-dpadbg{fill:color-mix(in srgb,var(--ink,#222) 16%,var(--panel,#fff));stroke:var(--line,#7a8a90)}
+.cv-gamepad .cv-ring{fill:#1a1a1a;stroke:var(--line,#7a8a90);stroke-width:1.2}
+.cv-gamepad .cv-cap{fill:#3b5bb5;stroke:#2f4ea3;stroke-width:1}
+.cv-gamepad .cv-btn.cv-unused .cv-cap{fill:#2f4ea3;stroke:#243678}
+.cv-gamepad .cv-bar .cv-cap,.cv-gamepad .cv-small .cv-cap{fill:color-mix(in srgb,var(--ink,#222) 12%,var(--panel,#fff));stroke:var(--line,#7a8a90)}
+.cv-gamepad .cv-key{font-size:10px;fill:#f4f6fb}
+.cv-gamepad .cv-key.cv-long{font-size:7px}
+.cv-gamepad .cv-role{fill:#e8ecf8;font-size:6px}
+.cv-gamepad .cv-num{fill:#e8ecf8}
+.cv-gamepad .cv-btn.on .cv-cap{fill:#5b7ee8;stroke:#3b5bb5}
+.cv-gamepad .cv-btn.on .cv-key,.cv-gamepad .cv-btn.on .cv-role,.cv-gamepad .cv-btn.on .cv-num,.cv-gamepad .cv-btn.on .cv-lampt{fill:#fff}
+.cv-gamepad .cv-btn.on .cv-ring{stroke:var(--line,#7a8a90);filter:none}
+.cv-gamepad .cv-lampbox{fill:color-mix(in srgb,var(--ink,#222) 10%,var(--panel,#fff));stroke:var(--line,#7a8a90)}
+.cv-gamepad .cv-lampt,.cv-gamepad .cv-lamp .cv-num,.cv-gamepad .cv-bar .cv-lampt,.cv-gamepad .cv-small .cv-lampt,.cv-gamepad .cv-small .cv-num{fill:var(--ink,#222)}
+.cv-gamepad .cv-shine,.cv-gamepad .cv-ballshine{display:none}
+/* motion: Full only */
+:root[data-motion=full] .cv-press{transition:transform .07s ease-out}
+:root[data-motion=full] .cv-btn.on .cv-press{transform:scale(.92) translateY(1px)}
+:root[data-motion=full] .cv-stick{transition:transform .06s linear}
+:root[data-motion=full] .cv-btn.on .cv-ring{animation:cv-glow .9s ease-out}
+:root[data-motion=full] .cv-arcade .cv-btn.on .cv-ring,:root[data-motion=full] .cv-gamepad .cv-btn.on .cv-ring{animation:none;filter:none}
+@keyframes cv-glow{from{opacity:.4}to{opacity:1}}
+:root[data-motion=full] .ctlviz .cv-view:not([hidden]){animation:cv-in .25s ease-out}
+@keyframes cv-in{from{opacity:0;transform:translateY(6px)}}
+/* [2026-11-23] dual Xbox / PlayStation names next to every button; the PS face names are plain shapes (no glyphs) */
+.cv-svg .cv-dual{font-size:9px;font-weight:700;fill:var(--ink,#222);letter-spacing:.02em}
+.cv-svg .cv-sym{fill:none;stroke:var(--ink,#222);stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+.cv-btn.on .cv-dual,.cv-btn.on + .cv-dualg .cv-dual{fill:var(--ink,#222)}
+.cv-svg .cv-small .cv-cap{fill:color-mix(in srgb,var(--ink,#222) 12%,var(--panel,#fff));stroke:var(--line,#7a8a90);stroke-width:1.2}
+.cv-svg .cv-small .cv-ring{fill:none;stroke:var(--line,#7a8a90);stroke-width:1}
+.cv-svg .cv-small .cv-key{font-size:7.5px;fill:var(--ink,#222)}
+.cv-svg .cv-small .cv-num,.cv-svg .cv-stickbtn .cv-num,.cv-svg .cv-bar .cv-num{fill:var(--muted,#6a6a72);font-size:8px}
+.cv-svg .cv-small.cv-unused .cv-cap{fill:color-mix(in srgb,var(--ink,#222) 6%,var(--panel,#fff))}
+.cv-svg .cv-small.on .cv-cap{fill:var(--cv-lit);stroke:var(--cv-lit)}
+.cv-svg .cv-stickbtn .cv-key,.cv-svg .cv-bar .cv-key{font-size:8px;fill:var(--ink,#222)}
+.cv-gamepad .cv-bar .cv-dual{font-size:9.5px}
+.cv-btn.cv-unused>.cv-press>.cv-num{opacity:.75}
+.cv-arcade .cv-btn .cv-dual{fill:#f4f6fb;font-size:8.5px}
+.cv-arcade .cv-btn .cv-sym{stroke:#f4f6fb;stroke-width:1.4}
+.cv-arcade .cv-small .cv-dual{fill:var(--ink,#222);font-size:8px}
+.cv-arcade .cv-badge circle{fill:var(--panel,#111);stroke:var(--line,#7a8a90);stroke-width:1}
+.cv-arcade .cv-badge .cv-num{fill:var(--ink,#222);font-size:8.5px}
+.cv-arcade .cv-btn:not(.cv-small).cv-unused .cv-dual{fill:#c5cbe0}.cv-arcade .cv-btn:not(.cv-small).cv-unused .cv-sym{stroke:#c5cbe0}
+.cv-arcade .cv-small.cv-unused .cv-dual{fill:var(--muted,#6a6a72)}
+.cv-gamepad .cv-bar .cv-cap,.cv-gamepad .cv-bar.cv-unused .cv-cap{fill:color-mix(in srgb,var(--ink,#222) 12%,var(--panel,#fff));stroke:var(--line,#7a8a90)}
+.cv-gamepad .cv-bar:not(.cv-unused) .cv-cap{stroke:#3b5bb5;stroke-width:1.6}
+.cv-gamepad .cv-bar.on .cv-cap{fill:#5b7ee8;stroke:#3b5bb5}
+.cv-gamepad .cv-small:not(.cv-unused) .cv-cap{stroke:#3b5bb5;stroke-width:1.6}
+.cv-gamepad .cv-small.on .cv-cap{fill:#5b7ee8}

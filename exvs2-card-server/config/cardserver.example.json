@@ -1,0 +1,55 @@
+{
+  // exvs2-card-server sample config. Loopback and placeholder values only.
+  // The game port defaults to 28080, the same as the previous card server (drop-in: close the old one first).
+  // To run side by side with it instead, use another game port such as 28100.
+  "listen": {
+    "game": "http://0.0.0.0:28080",     // the cab's Server= points at this host:port
+    "admin": "http://127.0.0.1:28105",  // operator API (launcher / CLI), loopback only
+    "owner": "http://127.0.0.1:28106",  // card-owner API (signed requests)
+    "ownerEnabled": true
+  },
+  "dataDir": "data",
+  "timeZone": "",                     // empty = this PC's local zone. IANA (America/Los_Angeles) or Windows (Pacific Standard Time) both work.
+  "matchmaking": {
+    "label": "local",
+    "matchUrl": "",                     // e.g. "http://127.0.0.1:28090/match"; sent to cabs in RegisterPcb
+    "tagUrl": "",                       // empty: derived from matchUrl (/match -> /tag)
+    "tagSecretFile": "tag.secret",      // in the data dir; or set EXVS2_TAG_SECRET. Never put the secret here.
+    "stunHost": "",
+    "stunPort": 3478,
+    "sendMatchingTag": true,
+    "timeoutMs": 2500
+  },
+  "gameData": {
+    "loadGameDataVersion": 1,
+    "trainingTimeLimitMinutes": 60,
+    "releaseMobileSuitIds": [],
+    "newMobileSuitIds": [],
+    "updatedMobileSuitIds": [],
+    "mobileSuitBlocklist": [],
+    "initialClassRate": 1500,
+    "spotTitle": "",
+    "spotText": "",
+    "blacklistThresholdRtt": 0,
+    "blacklistMax": 0,
+    "tablesPath": "",                // empty = data/gamedata-defaults.json next to the program (not in the repo; docs/EVENT-MODE.md)
+    // RegisterPcb at cab boot, as the previous card server sent it (2026-11-24). sramClear false keeps the cab's SRAM.
+    "sramClear": true,
+    "nextMaintenanceStartAt": 2005364002,
+    "nextMaintenanceEndAt": 2005364004,
+    "ipv4Flag": true
+  },
+  // EVENT mode on the cab (docs/EVENT-MODE.md). Also editable on the web UI page "Event mode".
+  "event": { "enabled": true, "mode": "weekly", "fixedRule": "attackScoreBattle", "timerSeconds": 210 },
+  "cards": {
+    "defaultPlayerName": "PILOT",
+    "pilotIdMin": 2000000000,
+    "pilotIdMax": 2147483647,
+    "sessionMinutes": 30,
+    "allowRegistration": true,
+    // [2026-11-25] Class promotion and demotion judged by this server from class match results (docs/CLASS-PROGRESSION.md).
+    // Off by default: classes stay as the cabs report them. The Client's Settings switch overrides this.
+    "classProgression": false
+  },
+  "logging": { "level": "information", "dir": "logs", "retainDays": 14 }
+}

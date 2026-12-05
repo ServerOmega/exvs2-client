@@ -1,0 +1,91 @@
+using System.Text.Json;
+
+namespace Exvs2.CardServer.Local.GameFiles;
+
+/// <summary>A known unmodified game exe: only its SHA-256 and size (never any exe or patch bytes).</summary>
+public sealed record KnownExe(string Target, string Sha256, long Size, string Label, string Source);
+
+/// <summary>
+/// Fingerprints of ORIGINAL game exes, so the Exe patches page can say "Original" without any patch file.
+/// Built-in entries are hashes only. Operators can add the exe in front of them as original (with a warning),
+/// kept in exe-originals.json in the data directory.
+/// </summary>
+public static class ExeFingerprints
+{
+    /// <summary>
+    /// IB 1.13 (GIB113-1-ST-MPRO-A30, build 106547) vsac29_Release.exe. Hash read 2026-11-19 (read-only) from four
+    /// independent copies on the operator's PC that agree: two pre-patch backups made before the first patch, an
+    /// untouched install, and an earlier original-exe backup.
+    /// </summary>
+    public static readonly IReadOnlyList<KnownExe> BuiltIn = new[]
+    {
+        new KnownExe("vsac29_Release.exe", "e4509672c9e61d91c7c3cc6f3390197264dcce40e39a9bb67f1b7f32676ed91c", 41_198_080, "IB 1.13 (build 106547)", "built-in"),
+    };
+
+    /// <summary>
+    /// [2026-11-19] Known PATCHED exes (hash only): the operator's patch-pack build of IB 1.13 with "pair keep searching"
+    /// and "free play never ends". Read-only from three cab folders that agree. No patch bytes are kept here.
+    /// </summary>
+    public static readonly IReadOnlyList<KnownPatchedExe> KnownPatched = new[]
+    {
+        new KnownPatchedExe("vsac29_Release.exe", "85b35bcdefc4328481a980715985e00d8bde89ee00298c9edef285fe58c8b5c9", 41_198_080,
+            new[] { "Pair keep searching", "Free play never ends" }, "patch pack (IB 1.13)"),
+    };
+
+    public static KnownPatchedExe? FindPatched(string target, string sha, long size) =>
+        KnownPatched.FirstOrDefault(k => k.Sha256.Equals(sha, StringComparison.OrdinalIgnoreCase) && k.Size == size
+            && Path.GetFileName(k.Target).Equals(Path.GetFileName(target), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>[2026-11-19] Our XINPUT9_1_0.dll hook (in-memory patches; the exe on disk stays original). Hash only.</summary>
+    public const string HookDllName = "XINPUT9_1_0.dll";
+    /// <summary>[2026-12-04 0.1.0-pre.1] The hook this release ships (1.3.1 delay netcode: dly3 + lmalt1 + LmSingleCab + smo1 real-smoothing defaults, hook commit d34d0bc).
+    /// Only this build counts as official for online play; a newer one comes through the signed allowed-hooks list.</summary>
+    public const string CurrentHookDllSha256 = "8ddf93a2ba154aa036f1f21400c312bc77962f8498a666d0586258434abe2700";
+    public static readonly IReadOnlyList<string> KnownHookDllSha256 = new[] { CurrentHookDllSha256 };
+    /// <summary>[2026-12-04] Older official hook builds. No longer trusted online; Play still replaces them with the
+    /// bundled hook and calls that an update (not a foreign DLL).</summary>
+    public static readonly IReadOnlyList<string> RetiredHookDllSha256 = new[] { "8da80c2b7f6f1ea63280ef354c80e93cb4aa340f9db76efc81d54fed5469b650", "9adad7d07644a65453a01d6ffed4c3a0f8e6b1217873e27d222d7d2b331e9e7c", HookDll110Sha256 };
+    /// <summary>[2026-11-20] Hook 1.1.0: adds DynamicInputDelay, and a site already patched in the exe on disk counts as done,
+    /// so it also works next to the patch-pack exe (the other patches still apply).</summary>
+    public const string HookDll110Sha256 = "4239309ca898b2424ee127b3184264d7ea926afce3bdb84acfcfe1b3304d3414";
+
+    public static KnownExe? Find(IEnumerable<KnownExe> list, string target, string sha, long size) =>
+        list.FirstOrDefault(k => k.Sha256.Equals(sha, StringComparison.OrdinalIgnoreCase) && k.Size == size
+            && Path.GetFileName(k.Target).Equals(Path.GetFileName(target), StringComparison.OrdinalIgnoreCase));
+}
+
+/// <summary>A known patched exe: hash, size and the names of the patches it carries (never any bytes).</summary>
+public sealed record KnownPatchedExe(string Target, string Sha256, long Size, IReadOnlyList<string> Patches, string Source);
+
+/// <summary>[2026-11-19] The hook DLL next to the exe: whether it is ours, and the last result line of xinput-hook.log.</summary>
+public sealed record HookDllStatus(bool Present, bool Known, string? LastResult, string? Warning);
+
+/// <summary>One patch the Client applied: names and hashes only, so names still show after the patch file is removed.</summary>
+public sealed record ExePatchLedgerEntry(string Folder, string Target, string PatchName, string PatchId, string PatchIntegrity,
+    string BeforeSha256, string AfterSha256, DateTime AppliedAt);
+
+/// <summary>Small JSON stores in the data directory: the patch ledger and operator-marked originals.</summary>
+internal sealed class ExeStores(string dataDir)
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    private string LedgerPath => Path.Combine(dataDir, "exe-patch-ledger.json");
+    private string OriginalsPath => Path.Combine(dataDir, "exe-originals.json");
+
+    public List<ExePatchLedgerEntry> Ledger() => Read<List<ExePatchLedgerEntry>>(LedgerPath) ?? new();
+    public void SaveLedger(List<ExePatchLedgerEntry> l) => Write(LedgerPath, l);
+    public List<KnownExe> Marked() => Read<List<KnownExe>>(OriginalsPath) ?? new();
+    public void SaveMarked(List<KnownExe> l) => Write(OriginalsPath, l);
+
+    private static T? Read<T>(string path)
+    {
+        try { return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json) : default; }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return default; }
+    }
+
+    private static void Write<T>(string path, T value)
+    {
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(value, Json));
+        File.Move(tmp, path, true);
+    }
+}

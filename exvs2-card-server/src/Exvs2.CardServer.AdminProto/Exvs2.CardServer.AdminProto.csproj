@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Exvs2.CardServer.AdminProto</RootNamespace>
+    <AssemblyName>exvs2-admin-proto</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Exvs2.CardServer.AdminProto.Tests" />
+  </ItemGroup>
+</Project>

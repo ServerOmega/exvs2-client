@@ -1,0 +1,680 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Exvs2.CardServer.Core.Play;
+using Exvs2.CardServer.Hosting;
+using Exvs2.CardServer.Http;
+using Exvs2.CardServer.Local.GameFiles;
+using Exvs2.CardServer.Local.Parity;
+
+namespace Exvs2.CardServer.Web;
+
+/// <summary>
+/// [2026-11-20 current room] Polls the matchmaker's room view (GET /tag/room/{pilotId}) for each card in at this Client's
+/// cabs, every <see cref="Interval"/>, and remembers each room (RoomSnapshotStore) for the card's match history. A room
+/// stays here as "finished" for <see cref="KeepFinished"/> after the matchmaker drops it, so the post-match numbers can
+/// be read on the Current room page.
+/// </summary>
+public sealed class CurrentRoomWatch : IAsyncDisposable
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan KeepFinished = TimeSpan.FromMinutes(30);
+    public static readonly TimeSpan UnsupportedBackoff = TimeSpan.FromMinutes(2);
+    /// <summary>At most this many cards are asked about per round (the /tag rate limit is per address).</summary>
+    public const int MaxCards = 8;
+
+    private readonly ClientRuntime _rt;
+    private readonly ClientParity _p;
+    private readonly CancellationTokenSource _cts = new();
+    private readonly SemaphoreSlim _kick = new(0, 1);
+    private Task? _loop;
+    private RoomSnapshotStore? _snaps;
+    private readonly ConcurrentDictionary<long, CardRoom> _cards = new();
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _unsupported = new(StringComparer.Ordinal);
+
+    public CurrentRoomClient Client { get; }
+    /// <summary>Tests: answer instead of the matchmaker (card id, pilot id).</summary>
+    public Func<long, uint, CancellationToken, Task<(RoomAnswer, RoomSnap?)>>? FetchOverride { get; set; }
+    /// <summary>Tests: live hook pings for a room (seat key → ping). Null = read xinput-hook-live.json from game folders.</summary>
+    public Func<uint, IReadOnlyDictionary<string, LivePing>>? HookPingsOverride { get; set; }
+    /// <summary>Tests: live netcode numbers per seat key (hook 1.3.0-dev2 "net" block). Null = read the game folders.</summary>
+    public Func<uint, IReadOnlyDictionary<string, SeatNetLive>>? HookNetOverride { get; set; }
+    /// <summary>Input-delay samples taken from xinput-hook-live.json while a match is in phases 2..4.</summary>
+    public HookDelaySampler Delays { get; } = new();
+    public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
+    private readonly ConcurrentDictionary<uint, DateTimeOffset> _lastPingReport = new();
+    /// <summary>Tests: called instead of posting pings to a matchmaker (url, room id, seat count).</summary>
+    public Action<string, uint, int>? PingReportOverride { get; set; }
+
+    public sealed class CardRoom
+    {
+        public RoomSnap? Room { get; set; }
+        public DateTimeOffset FirstSeen { get; set; }
+        public DateTimeOffset LastSeen { get; set; }
+        public bool Live { get; set; }
+        public DateTimeOffset? EndedAt { get; set; }
+    }
+
+    public CurrentRoomWatch(ClientRuntime rt, ClientParity p, HttpMessageHandler? matchmaker = null)
+    {
+        _rt = rt; _p = p;
+        Client = new CurrentRoomClient(matchmaker);
+    }
+
+    public RoomSnapshotStore Snapshots => _snaps ??= new RoomSnapshotStore(_rt.Config.DataDir);
+
+    /// <summary>The matchmaker gave no answer worth showing for any card because it is too old to have the room view.</summary>
+    public bool Unsupported => !_unsupported.IsEmpty && _unsupported.Values.Any(t => t > Now());
+
+    public void Start() => _loop ??= LoopAsync();
+
+    /// <summary>A card's online result was saved: look again soon (the room usually ends when the cab searches again).</summary>
+    public void ResultSaved(long cardId) { if (_kick.CurrentCount == 0) try { _kick.Release(); } catch (SemaphoreFullException) { } }
+
+    private async Task LoopAsync()
+    {
+        while (!_cts.IsCancellationRequested)
+        {
+            try { await _kick.WaitAsync(Interval, _cts.Token); } catch (OperationCanceledException) { break; }
+            try { await PollOnceAsync(_cts.Token); } catch (Exception ex) when (ex is not OperationCanceledException) { }
+        }
+    }
+
+    /// <summary>One round over the cards in here.</summary>
+    public async Task PollOnceAsync(CancellationToken ct)
+    {
+        var ctx = _rt.Server?.Context;
+        var now = Now();
+        var active = _p.Here.Active().Take(MaxCards).ToList();
+        foreach (var id in active)
+        {
+            var card = ctx?.Cards.FindById(id);
+            if (card is null || card.PilotId == 0) continue;
+            (RoomAnswer Answer, RoomSnap? Room) got;
+            if (FetchOverride is { } f) got = await f(id, card.PilotId, ct);
+            else
+            {
+                if (_p.PresenceTarget(id) is not { } t) continue;
+                if (_unsupported.TryGetValue(t.Url, out var until) && until > now) continue;
+                got = await Client.FetchAsync(t.Url, t.Secret, card.PilotId, ct);
+                if (got.Answer == RoomAnswer.Refused) _rt.TagKeys.NoteTagRefused(t.Url);
+                if (got.Answer == RoomAnswer.Unsupported) _unsupported[t.Url] = now + UnsupportedBackoff;
+                else if (got.Answer != RoomAnswer.Refused) _unsupported.TryRemove(t.Url, out _);
+            }
+            Apply(id, got.Answer, got.Room, now);
+        }
+        // cards that went out, and finished rooms past their time
+        foreach (var kv in _cards)
+            if ((!kv.Value.Live && kv.Value.EndedAt is { } e && now - e > KeepFinished) || (kv.Value.Live && !active.Contains(kv.Key) && now - kv.Value.LastSeen > KeepFinished))
+                _cards.TryRemove(kv.Key, out _);
+        try { UpdateOverlayFeeds(now); } catch (Exception) { }
+    }
+
+    /// <summary>
+    /// [2026-11-27 ping overlay] For every cab whose xinput-hook.ini has PingOverlay=1 and that sits in a live room here, leave
+    /// xinput-hook-overlay.ini (teammate / opponent labels and the matchmaker's ping) for the hook's in-game overlay. Cabs with
+    /// the overlay off get nothing written. Returns how many files were written.
+    /// </summary>
+    internal int UpdateOverlayFeeds(DateTimeOffset now)
+    {
+        var rooms = new List<RoomSnap>();
+        foreach (var kv in _cards) lock (kv.Value) if (kv.Value.Live && kv.Value.Room is { } r) rooms.Add(r);
+        if (rooms.Count == 0) return 0;
+        var n = 0;
+        foreach (var g in _rt.Games.List()) if (HookOverlayFeed.Update(g.Path, rooms, now)) n++;
+        return n;
+    }
+
+    internal void Apply(long cardId, RoomAnswer answer, RoomSnap? room, DateTimeOffset now)
+    {
+        var st = _cards.GetOrAdd(cardId, _ => new CardRoom());
+        lock (st)
+        {
+            switch (answer)
+            {
+                case RoomAnswer.InRoom when room is not null:
+                    // [2026-11-22 drops] a room that ended because a player dropped out: the finished (post-match) view
+                    room = WithLocalDrops(room);
+                    if (room.Ended is not null)
+                    {
+                        var seen = st.Room is not null && st.Room.RoomId == room.RoomId;
+                        if (!seen) st.FirstSeen = now - TimeSpan.FromSeconds(Math.Min(room.AgeSeconds, 600));
+                        if (st.Live || !seen || st.EndedAt is null) { st.Live = false; st.EndedAt = now - TimeSpan.FromSeconds(Math.Min(room.EndedAgoSeconds ?? 0, 600)); }
+                        st.Room = seen ? KeepDrops(st.Room!, room) : room; st.LastSeen = now;
+                        try { Snapshots.Note(st.Room, now); } catch (Exception) { }
+                        break;
+                    }
+                    if (st.Room is null || st.Room.RoomId != room.RoomId || !st.Live)
+                    {
+                        st.FirstSeen = now - TimeSpan.FromSeconds(Math.Min(room.AgeSeconds, 600)); st.EndedAt = null;
+                        NewGame(room.RoomId, now);
+                    }
+                    st.Room = room; st.Live = true; st.LastSeen = now;
+                    try { Snapshots.Note(room, now); } catch (Exception) { }
+                    break;
+                case RoomAnswer.NotInRoom:
+                    if (st.Live) { st.Live = false; st.EndedAt = now; }
+                    break;
+            }
+        }
+    }
+
+    // [2026-11-22 drops] rooms a cab here reported as failed (room id → dropped seat keys + first named, if any), kept an hour
+    private readonly ConcurrentDictionary<uint, DropMemo> _drops = new();
+    private readonly object _dropLock = new();
+    /// <summary>A cab here's failed-battle reports for one room: every blamed seat and, when knowable, who was first.</summary>
+    internal readonly record struct DropMemo(HashSet<string> Pks, DateTimeOffset At, string? FirstPk);
+    /// <summary>Tests: called instead of POST /tag/room/drop (card id, room id, reporter key, dropped keys).</summary>
+    public Func<long, uint, string, IReadOnlyList<string>, Task<bool>>? DropReportOverride { get; set; }
+
+    /// <summary>
+    /// [2026-11-22 drops] The game on a cab here reported a failed online match (SaveFailedBattleLogOn: a player
+    /// disconnected or a load failed). The room view ends at once and shows the post-match screen with the blamed seats
+    /// marked "Dropped out", and the matchmaker is told (so the other players' Clients see it too). A normal end (a
+    /// result saved, losers re-carding, winners carrying on) never comes through here. Nothing is saved; stats are untouched.
+    /// </summary>
+    public void FailedBattle(Exvs2.CardServer.Core.Game.FailedBattle f)
+    {
+        if (f.RoomId == 0 || f.PilotId == 0) return;
+        var now = Now();
+        var reporter = SeatKeys.Pilot(f.RoomId, f.PilotId);
+        var dropped = f.Blamed.Select(p => SeatKeys.Pilot(f.RoomId, p)).ToList();
+        if (f.OwnFault) dropped.Add(reporter);
+        dropped = dropped.Distinct().ToList();
+        // The game's SaveFailedBattleLogOn has no per-seat disconnect time, frame or order: only my_fault_flag.
+        // First = the only seat named in this Client's earliest report; a first report that names two or more stays unknown.
+        lock (_dropLock)
+        {
+            _drops.AddOrUpdate(f.RoomId,
+                _ => new DropMemo(dropped.ToHashSet(), now, dropped.Count == 1 ? dropped[0] : null),
+                (_, old) => new DropMemo(old.Pks.Union(dropped).ToHashSet(), old.At, old.FirstPk));
+            foreach (var kv in _drops) if (now - kv.Value.At > TimeSpan.FromHours(1)) _drops.TryRemove(kv.Key, out _);
+        }
+        long? reporterCard = null;
+        var ctx = _rt.Server?.Context;
+        foreach (var kv in _cards)
+            lock (kv.Value)
+            {
+                if (kv.Value.Room is not { } r || r.RoomId != f.RoomId) continue;
+                kv.Value.Room = WithLocalDrops(r);
+                if (kv.Value.Live || kv.Value.EndedAt is null) { kv.Value.Live = false; kv.Value.EndedAt = now; }
+                try { Snapshots.Note(kv.Value.Room, now); } catch (Exception) { }
+            }
+        foreach (var id in _p.Here.Active())
+            if ((ctx?.Cards.FindById(id))?.PilotId == f.PilotId) { reporterCard = id; break; }
+        if (reporterCard is not long cardId) return;
+        if (DropReportOverride is { } o) { _ = o(cardId, f.RoomId, reporter, dropped); return; }
+        if (_p.PresenceTarget(cardId) is not { } t) return;
+        _ = Task.Run(async () =>
+        {
+            try { await Client.ReportDropAsync(t.Url, t.Secret, f.RoomId, reporter, dropped, _cts.Token); }
+            catch (Exception) { }
+        });
+    }
+
+    /// <summary>The room with the drops a cab here reported (ended "drop", blamed seats marked); unchanged otherwise.
+    /// A firstDrop the matchmaker already sent wins; otherwise the earliest local one-seat report, or the only dropped seat.</summary>
+    internal RoomSnap WithLocalDrops(RoomSnap room)
+    {
+        _drops.TryGetValue(room.RoomId, out var d);
+        if (d.Pks is null && !room.Seats.Any(s => s.Dropped || s.FirstDrop)) return room;
+        var local = d.Pks ?? new HashSet<string>();
+        var seats = room.Seats.Select(s =>
+            !s.Cpu && s.Pk is not null && local.Contains(s.Pk) && !s.Dropped ? s with { Dropped = true } : s).ToList();
+        return room with { Ended = room.Ended ?? (local.Count > 0 ? "drop" : room.Ended), Seats = MarkFirst(seats, d.FirstPk) };
+    }
+
+    /// <summary>A later view of an ended room keeps the seats already marked as dropped, and who dropped first.</summary>
+    private static RoomSnap KeepDrops(RoomSnap old, RoomSnap room)
+    {
+        var seats = room.Seats.Select(s =>
+        {
+            if (s.Pk is null) return s;
+            var was = old.Seats.FirstOrDefault(o => o.Pk == s.Pk);
+            if (was is null) return s;
+            var dropped = s.Dropped || was.Dropped;
+            var first = s.FirstDrop || was.FirstDrop;
+            return dropped || first ? s with { Dropped = dropped, FirstDrop = first } : s;
+        }).ToList();
+        var known = old.Seats.FirstOrDefault(s => s.FirstDrop)?.Pk ?? room.Seats.FirstOrDefault(s => s.FirstDrop)?.Pk;
+        return room with { Seats = MarkFirst(seats, known) };
+    }
+
+    /// <summary>The first-drop key a cab here reported for this room, if the earliest report named exactly one seat.</summary>
+    internal string? LocalFirstDrop(uint roomId) => _drops.TryGetValue(roomId, out var d) ? d.FirstPk : null;
+
+    /// <summary>Matchmaker firstDrop wins; else a known first pk; else the only dropped human seat.</summary>
+    internal static List<RoomSeat> MarkFirst(IReadOnlyList<RoomSeat> seats, string? firstPk)
+    {
+        var list = seats.ToList();
+        var fromMm = list.FirstOrDefault(s => s.FirstDrop && s.Dropped && !s.Cpu)?.Pk;
+        var pick = fromMm ?? firstPk;
+        if (pick is null && list.Count(s => s.Dropped && !s.Cpu) == 1)
+            pick = list.First(s => s.Dropped && !s.Cpu).Pk;
+        return list.Select(s =>
+        {
+            var first = !s.Cpu && s.Dropped && s.Pk is not null && s.Pk == pick;
+            return s.FirstDrop == first ? s : s with { FirstDrop = first };
+        }).ToList();
+    }
+
+    private uint _pushedRoom;
+    private DateTimeOffset _pushedAt;
+    /// <summary>[2026-11-22] Tests: called instead of the tab hub when a new game starts.</summary>
+    public Action<uint>? NewGameOverride { get; set; }
+
+    /// <summary>[2026-11-22] A new game started on a cab here: open Current room tabs reload and come forward (once per
+    /// room, however many cards here are in it).</summary>
+    private void NewGame(uint roomId, DateTimeOffset now)
+    {
+        lock (_cards)
+        {
+            if (roomId == _pushedRoom && now - _pushedAt < TimeSpan.FromMinutes(10)) return;
+            _pushedRoom = roomId; _pushedAt = now;
+        }
+        try { if (NewGameOverride is { } f) f(roomId); else _rt?.Tabs.NewRoom(); } catch (Exception) { }
+    }
+
+    /// <summary>Per-card state (copies), for the page.</summary>
+    public IReadOnlyList<(long CardId, CardRoom Room)> Cards()
+    {
+        var list = new List<(long, CardRoom)>();
+        foreach (var kv in _cards)
+            lock (kv.Value)
+                if (kv.Value.Room is not null)
+                    list.Add((kv.Key, new CardRoom { Room = kv.Value.Room, FirstSeen = kv.Value.FirstSeen, LastSeen = kv.Value.LastSeen, Live = kv.Value.Live, EndedAt = kv.Value.EndedAt }));
+        return list;
+    }
+
+    /// <summary>An opaque key per room sighting (the page opens itself once per key). Not the room id.</summary>
+    public static string RoomKey(uint roomId, DateTimeOffset firstSeen) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"exvs2-room-view|{roomId}|{firstSeen.ToUnixTimeSeconds() / 600}")))[..12].ToLowerInvariant();
+
+    /// <summary>[2026-11-21 live ping] P2P readings from local hook files (or a test override).</summary>
+    public IReadOnlyDictionary<string, LivePing> HookPings(uint roomId)
+    {
+        SampleDelays(roomId);
+        if (HookPingsOverride is { } f) return f(roomId);
+        try { return HookLiveStats.Collect(roomId, _rt.Games.List(), Now()); }
+        catch (Exception) { return new Dictionary<string, LivePing>(); }
+    }
+
+    /// <summary>[2026-11-22 netcode panel] Live per-seat netcode numbers from local hook files (or a test override).</summary>
+    public IReadOnlyDictionary<string, SeatNetLive> HookNet(uint roomId)
+    {
+        if (HookNetOverride is { } f) return f(roomId);
+        try { return HookLiveStats.CollectNet(roomId, _rt.Games.List(), Now()); }
+        catch (Exception) { return new Dictionary<string, SeatNetLive>(); }
+    }
+
+    /// <summary>The page shape of one seat's live netcode numbers (no serials, keys or addresses).</summary>
+    public static object? LiveNetJson(SeatNetLive? x)
+    {
+        if (x is null) return null;
+        static double? R1(float? v) => v is float f ? Math.Round(f, 1) : null;
+        var n = x.Net;
+        return new
+        {
+            local = x.Local,
+            delay = x.Local ? x.Delay : null, startDelay = n?.Start, stalls180 = x.Local ? x.Stalls180 : null,
+            stallFrames = n?.StallFrames, stallEvents = n?.StallEvents, stallsPerMin = R1(n?.StallsPerMin),
+            fps = R1(n?.Fps), frameMs = R1(n?.FrameMs), frameMaxMs = R1(n?.FrameMaxMs), buffered = n?.Buffered,
+            pacer = n?.Pacer, timeSync = n?.TimeSync, smartDelay = n?.SmartDelay, agreedStart = n?.Asd, redundancy = n?.Redundancy,
+            rttMs = x.Rtt, maxRttMs = x.MaxRtt, jitterMs = x.Jitter,
+            lossPercent = x.Loss is float l ? Math.Round(l, 2) : (double?)null, inputLossPercent = x.InputLoss is float il ? Math.Round(il, 2) : (double?)null,
+            rescued = x.Rescued, resendMs = x.GameResendMs, reporters = x.Reporters,
+        };
+    }
+
+    /// <summary>Records each local cab's current hook delay while a battle is running, for the post-match Adaptive label.</summary>
+    public void SampleDelays(uint roomId)
+    {
+        var now = Now();
+        Delays.ForgetOlderThan(now, KeepFinished);
+        if (roomId == 0) return;
+        IReadOnlyList<GameFolderEntry> folders;
+        try { folders = _rt.Games.List(); } catch (Exception) { return; }
+        foreach (var f in folders)
+        {
+            if (string.IsNullOrEmpty(f.Path)) continue;
+            try
+            {
+                var snap = HookLiveStats.Read(f.Path, now);
+                if (snap?.Delay is int d && HookLiveStats.InBattle(snap.Phase))
+                    Delays.Sample(roomId, f.Path, d, now);
+            }
+            catch (Exception) { }
+        }
+    }
+
+    /// <summary>
+    /// Posts fresh game pings at most once a second per room, to every matchmaker a card of this room is on
+    /// ([2026-12-04] a cross-server room has seats on more than one server; each one shows the pings to its own Clients).
+    /// </summary>
+    public void MaybeReportPings(uint roomId, IReadOnlyDictionary<string, LivePing> hook)
+    {
+        var now = Now();
+        if (roomId == 0) return;
+        if (_lastPingReport.TryGetValue(roomId, out var last) && now - last < TimeSpan.FromSeconds(1)) return;
+        var seats = hook.Where(kv => kv.Value.Source == LivePingSource.Game && kv.Value.Ms is int)
+            .Select(kv => (kv.Key, kv.Value.Ms!.Value, kv.Value.MaxMs)).ToList();
+        if (seats.Count == 0) return;
+        var targets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in _cards)
+        {
+            if (kv.Value.Room?.RoomId is uint rid && rid != roomId) continue;
+            if (_p.PresenceTarget(kv.Key) is { } t) targets.TryAdd(t.Url, t.Secret);
+        }
+        if (targets.Count == 0) return;
+        _lastPingReport[roomId] = now;
+        foreach (var old in _lastPingReport.Where(x => now - x.Value > KeepFinished).Select(x => x.Key).ToList()) _lastPingReport.TryRemove(old, out _);
+        foreach (var (url, secret) in targets)
+        {
+            if (PingReportOverride is { } o) { o(url, roomId, seats.Count); continue; }
+            _ = Task.Run(async () =>
+            {
+                try { await Client.ReportPingsAsync(url, secret, roomId, seats, CancellationToken.None); }
+                catch (Exception) { }
+            });
+        }
+    }
+
+    /// <summary>
+    /// [2026-12-04] Labels of the saved servers that cards at this Client are on but can't ask about rooms (invite-only with no
+    /// key yet, or no key saved). Their rooms show no players until a key is added.
+    /// </summary>
+    public IReadOnlyList<string> NoKeyServers()
+    {
+        var labels = new List<string>();
+        foreach (var id in _p.Here.Active().Take(MaxCards))
+            if (_p.PresenceBlockedLabel(id) is { } l && !labels.Contains(l, StringComparer.Ordinal)) labels.Add(l);
+        return labels;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _cts.Cancel();
+        if (_loop is not null) try { await _loop; } catch (OperationCanceledException) { }
+        _cts.Dispose();
+    }
+}
+
+/// <summary>
+/// [2026-11-20 current room] The Current room page (/room), its JSON (/api/room/current) and the post-match summary of a
+/// match-history row (/api/card/match/{id}/net). The operator sees every room a card in here is in; a signed-in card
+/// owner sees only their own. No ids, serials or addresses: names (hidden players stay hidden), servers, regions,
+/// connection bars and words, suits and the game's own network numbers.
+/// </summary>
+public static class ClientCurrentRoom
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public static void Map(WebApplication app, ClientRuntime rt, ServerContext ctx)
+    {
+        var sec = rt.Security;
+        var p = rt.Parity;
+        var store = new MatchNetStore(ctx.Db);
+
+        app.MapGet("/room", (HttpContext h) =>
+        {
+            if (!rt.Settings.SetupComplete && WebSecurity.Loopback(h)) return Results.Redirect("/setup");
+            return Results.Bytes(ClientWeb.Asset("room.html")!, "text/html; charset=utf-8");
+        });
+        app.MapGet("/room.js", () => Results.Bytes(ClientWeb.Asset("room.js")!, "text/javascript; charset=utf-8"));
+
+        app.MapGet("/api/room/current", (HttpContext h, int? lite) =>
+        {
+            var op = sec.Operator(h);
+            var me = op ? null : sec.OwnerSession(h);
+            if (!op && me is null) throw new ApiException(401, "signed_out", "Sign in with your card first (or use this PC).");
+            var labels = FlairLabels.Load(rt.Config.DataDir);
+            var rooms = Build(rt, ctx, store, me?.CardId, lite == 1, labels);
+            return Results.Json(new { autoOpen = p.Settings.RoomAutoOpen, operatorView = op, presence = p.Settings.PlayerList, unsupported = p.Room.Unsupported, noKeyServers = op ? p.Room.NoKeyServers() : Array.Empty<string>(), rooms, labels = lite == 1 ? null : labels }, Json);
+        });
+
+        // the signed-in owner's match-history row → that match's post-match summary (operator: any card's row)
+        app.MapGet("/api/card/match/{resultId:long}/net", (HttpContext h, long resultId) =>
+        {
+            var op = sec.Operator(h);
+            var me = sec.OwnerSession(h);
+            if (me is null && !op) throw new ApiException(401, "signed_out", "Sign in with your card first.");
+            var row = store.Get(resultId, me?.CardId);
+            if (row is null) throw new ApiException(404, "not_found", "That match isn't in your history, or it wasn't an online match.");
+            var labels = FlairLabels.Load(rt.Config.DataDir);
+            var sum = Summary(ctx, store, rt, row, rt.Parity.Hidden.IsHidden, op && me is null);
+            return Results.Json(new { resultId, summary = SummaryJson(sum, labels) }, Json);
+        });
+    }
+
+    /// <summary>The summary of a ledger row, with the room view remembered for its match (if any). A card at this Client
+    /// that hides from the player list shows as "Hidden player" to everyone but itself (and the operator).</summary>
+    internal static MatchNet.Summary Summary(ServerContext ctx, MatchNetStore store, ClientRuntime rt, MatchNetStore.Row row, Func<long, bool> hidden, bool operatorView)
+    {
+        var sib = store.Siblings(row).Where(r => r.ResultId != row.ResultId).Select(r => r.Report).ToList();
+        var snap = rt.Parity.Room.Snapshots.Find(row.Report.RoomId, row.PlayedAtUnix);
+        var seats = snap?.Seats.Select(s => s.Info()).ToList() ?? new List<MatchNet.SeatInfo>();
+        var names = new Dictionary<uint, string?>();
+        string? NameOf(uint pilot)
+        {
+            if (pilot == 0) return null;
+            if (names.TryGetValue(pilot, out var n)) return n;
+            var c = ctx.Cards.FindByPilot(pilot);
+            if (c is null) return names[pilot] = null;
+            if (!operatorView && c.CardId != row.CardId && hidden(c.CardId)) return names[pilot] = "Hidden player";
+            return names[pilot] = PlayerListClient.CleanName(c.Name) ?? "Card here";
+        }
+        var all = new List<MatchNet.Report> { row.Report }; all.AddRange(sib);
+        return MatchNet.WithHookDelay(MatchNet.Summarize(row.Report, sib, NameOf, seats), HookOverlays(rt, row.Report.RoomId, seats, all));
+    }
+
+    /// <summary>Hook / keyDelay delay labels for local cabs, keyed by the matchmaker's per-room pilot key.</summary>
+    internal static Dictionary<string, MatchNet.HookDelayOverlay> HookOverlays(ClientRuntime rt, uint roomId, IReadOnlyList<MatchNet.SeatInfo> seats, IReadOnlyList<MatchNet.Report> reports)
+    {
+        var byPk = new Dictionary<string, MatchNet.HookDelayOverlay>(StringComparer.Ordinal);
+        IReadOnlyList<GameFolderEntry> folders;
+        try { folders = rt.Games.List(); } catch (Exception) { return byPk; }
+        foreach (var f in folders)
+        {
+            if (string.IsNullOrWhiteSpace(f.Path)) continue;
+            int? keyDelay = null;
+            try { keyDelay = rt.Games.State(f.Id).DevOptions?.KeyDelay; } catch (GameFolderException) { }
+            string? pk = null;
+            var serial = HookLiveStats.FolderFullSerial(f.Path);   // config.ini may hold only the short serial
+            if (serial is not null)
+            {
+                var sk = SeatKeys.Serial(roomId, serial);
+                pk = seats.FirstOrDefault(s => s.SerialKey == sk)?.PilotKey;
+            }
+            if (pk is null) continue;
+            int? reported = null, stalls = null, stallFrames = null;
+            var mine = reports.FirstOrDefault(r => r.PilotId != 0 && SeatKeys.Pilot(roomId, r.PilotId) == pk);
+            if (mine?.Net is { } vn)
+            { reported = (int)vn.InputDelay; stalls = (int)vn.Stalls; stallFrames = (int)vn.StallFrames; }
+            var live = rt.Parity.Room.Delays.ForFolder(roomId, f.Path);
+            var d = HookDelayStats.ForMatch(f.Path, reported, stalls, stallFrames, live, keyDelay);
+            byPk[pk] = HookDelayStats.Overlay(d);
+        }
+        return byPk;
+    }
+
+    internal static object SummaryJson(MatchNet.Summary s, FlairLabels.Labels labels) => new
+    {
+        hasNetwork = s.HasNetwork,
+        note = s.Note,
+        playedAt = (long)s.PlayedAt,
+        s.Win,
+        s.Mode,
+        s.Reporters,
+        players = s.Players.Select(x => new
+        {
+            x.Key, x.Team, x.You, x.Here, x.Cpu, x.Name, x.Hidden, x.SuitId, suitName = Suit(labels, x.SuitId), x.Server, x.Region, x.Bars, x.Connection,
+            net = x.Net, x.WorstRtt, x.WorstMaxRtt, x.WorstLossPercent, battle = x.Battle,
+        }),
+        elapsedSeconds = s.ElapsedSeconds,
+        hasBattle = s.HasBattle,
+        links = s.Links,
+        flags = s.Flags,
+    };
+
+    private static string Suit(FlairLabels.Labels l, uint id) => id == 0 ? "" : l.Suits.GetValueOrDefault(id.ToString(CultureInfo.InvariantCulture)) ?? $"MS #{id}";
+
+    /// <summary>A seat's key for <see cref="GameTeams"/>: its pilot key, or "cpu:" and its place in the room (by reference).</summary>
+    private static string SeatId(IReadOnlyList<RoomSeat> seats, RoomSeat s)
+    {
+        if (s.Pk is not null) return s.Pk;
+        for (var i = 0; i < seats.Count; i++) if (ReferenceEquals(seats[i], s)) return "cpu:" + i.ToString(CultureInfo.InvariantCulture);
+        return "cpu:?";
+    }
+
+    /// <summary>
+    /// [2026-12-04 EXV-144] Team 1 / 2 per seat from the saved game result ("yours" = team 1), or null when any human seat can't be
+    /// matched to the result. CPU seats fill the team that still has room.
+    /// </summary>
+    internal static Dictionary<string, int>? GameTeams(IReadOnlyList<RoomSeat> seats, MatchNet.Summary? sum)
+    {
+        if (sum is null || seats.Count == 0) return null;
+        var byPk = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var p in sum.Players)
+            if (p.Pk is { } pk && (p.Team == "yours" || p.Team == "theirs")) byPk[pk] = p.Team == "yours" ? 1 : 2;
+        var humans = seats.Where(x => !x.Cpu).ToList();
+        if (humans.Count == 0 || humans.Any(x => x.Pk is null || !byPk.ContainsKey(x.Pk))) return null;
+        var map = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var h in humans) map[h.Pk!] = byPk[h.Pk!];
+        var half = Math.Max(1, (seats.Count + 1) / 2);
+        foreach (var c in seats.Where(x => x.Cpu))
+        {
+            var t = map.Values.Count(v => v == 1) < half ? 1 : 2;
+            map[SeatId(seats, c)] = t;
+        }
+        if (map.Values.Count(v => v == 1) > half || map.Values.Count(v => v == 2) > half) return null;
+        return map;
+    }
+
+    /// <summary>The rooms for the page: one entry per room (cards in the same room share it), live first, newest first.</summary>
+    internal static List<object> Build(ClientRuntime rt, ServerContext ctx, MatchNetStore store, long? onlyCard, bool lite, FlairLabels.Labels labels)
+    {
+        var watch = rt.Parity.Room;
+        var states = watch.Cards().Where(x => onlyCard is null || x.CardId == onlyCard).ToList();
+        var groups = states.GroupBy(x => (x.Room.Room!.RoomId, Key: CurrentRoomWatch.RoomKey(x.Room.Room!.RoomId, x.Room.FirstSeen)));
+        var output = new List<(bool Live, DateTimeOffset At, object View)>();
+        foreach (var g in groups)
+        {
+            var newest = g.OrderByDescending(x => x.Room.LastSeen).First();
+            var snap = newest.Room.Room!;
+            var live = g.Any(x => x.Room.Live);
+            // [2026-11-22 drops] the match ended because a player dropped out (any card's view says so): marked seats from all views
+            var ended = g.Select(x => x.Room.Room!.Ended).FirstOrDefault(e => e is not null);
+            var droppedPks = g.SelectMany(x => x.Room.Room!.Seats).Where(x => x.Dropped && x.Pk is not null).Select(x => x.Pk!).ToHashSet();
+            var firstFromViews = g.SelectMany(x => x.Room.Room!.Seats).Where(x => x.FirstDrop && x.Pk is not null).Select(x => x.Pk!).Distinct().ToList();
+            string? firstPk = firstFromViews.Count == 1 ? firstFromViews[0] : null;
+            if (firstPk is null && watch.LocalFirstDrop(snap.RoomId) is { } localFirst) firstPk = localFirst;
+            if (firstPk is null && droppedPks.Count == 1) firstPk = droppedPks.First();
+            var first = g.Min(x => x.Room.FirstSeen);
+            if (lite)
+            {
+                output.Add((live, first, new { key = g.Key.Key, state = live ? "live" : "finished", ageSeconds = Math.Round((watch.Now() - first).TotalSeconds) }));
+                continue;
+            }
+            var cards = g.Select(x => (x.CardId, Card: ctx.Cards.FindById(x.CardId))).Where(x => x.Card is not null).ToList();
+            var localPk = cards.Where(x => x.Card!.PilotId != 0).ToDictionary(x => SeatKeys.Pilot(snap.RoomId, x.Card!.PilotId), x => x);
+            // [2026-11-22 partner names] A card in at a cab here can sit in this room without its own server reporting the
+            // room: in a cross-server pair the room is held by the LEADER's server, so the partner's server answers "not in
+            // a room" and the leader's server has no presence (name, class, connection) for the partner. Its seat then came
+            // through with no name and showed as "Player". Match such seats to the cards in here by pilot key.
+            foreach (var id in rt.Parity.Here.Active())
+            {
+                if (onlyCard is not null && id != onlyCard) continue;
+                if (cards.Any(x => x.CardId == id)) continue;
+                var card = ctx.Cards.FindById(id);
+                if (card is null || card.PilotId == 0) continue;
+                var k = SeatKeys.Pilot(snap.RoomId, card.PilotId);
+                if (snap.Seats.Any(s => s.Pk == k)) localPk.TryAdd(k, (id, card));
+            }
+
+            // the newest saved result of this room from any card in it → the post-match numbers
+            MatchNet.Summary? sum = null; long? resultId = null;
+            var rows = cards.Select(x => store.Latest(x.CardId, first.ToUnixTimeSeconds() - 120)).Where(r => r is not null && r.Report.RoomId == snap.RoomId).ToList();
+            if (rows.Count > 0)
+            {
+                var pick = rows.OrderByDescending(r => r!.ResultId).First()!;
+                sum = Summary(ctx, store, rt, pick, rt.Parity.Hidden.IsHidden, onlyCard is null);
+                resultId = pick.ResultId;
+            }
+            var sides = snap.Seats.Select(s => s.Side).Distinct().OrderBy(x => x).ToList();
+            // [2026-12-04 EXV-144] Once a result is saved, teams come from the game: in a class solo room the game doesn't keep
+            // the matchmaker's groups as teams. Before that (or when a seat can't be matched) the matchmaker's groups are shown.
+            var gameTeam = GameTeams(snap.Seats, sum);
+            var hook = live ? watch.HookPings(snap.RoomId) : (IReadOnlyDictionary<string, LivePing>)new Dictionary<string, LivePing>();
+            if (live && hook.Count > 0) watch.MaybeReportPings(snap.RoomId, hook);
+            var hookNet = live ? watch.HookNet(snap.RoomId) : (IReadOnlyDictionary<string, SeatNetLive>)new Dictionary<string, SeatNetLive>();
+            // [2026-11-22] before the result: picked suits and the game's own pre-battle RTT from the cabs here (CheckCommunication)
+            var pre = live ? ctx.Game.PreBattle.ForRoom(snap.RoomId, cards.Where(x => x.Card!.PilotId != 0).Select(x => x.Card!.PilotId), first - TimeSpan.FromMinutes(3))
+                : (Suits: new Dictionary<string, uint>(), Rtt: new Dictionary<string, uint>());
+            uint PreOf(Dictionary<string, uint> d, RoomSeat s) => (s.Pk is not null && d.TryGetValue(s.Pk, out var a) ? a : 0) is var v && v != 0 ? v : (s.Sk is not null && d.TryGetValue(s.Sk, out var b) ? b : 0);
+            var seats = snap.Seats.Select(s =>
+            {
+                var here = s.Pk is not null && localPk.ContainsKey(s.Pk);
+                var you = onlyCard is not null && here && localPk[s.Pk!].CardId == onlyCard;
+                var pl = s.Pk is null ? null : sum?.Players.FirstOrDefault(x => x.Pk == s.Pk);
+                // a local card's own name: shown to the operator (this PC) and to the card's owner; hidden stays hidden otherwise
+                string? name = s.Name;
+                if (here && (onlyCard is null || you) && (s.Name is null || s.Hidden)) name = PlayerListClient.CleanName(localPk[s.Pk!].Card!.Name);
+                // [2026-11-22 partner names] a local card whose server sent no profile for its seat: fill flair and
+                // connection from this Client (what its own server would have said), never for a card hidden here
+                var bare = here && s.Name is null && !s.Hidden && s.ClassId == 0 && s.Bars == 0 && !rt.Parity.Hidden.IsHidden(localPk[s.Pk!].CardId);
+                var flair = bare ? CardFlair.From(localPk[s.Pk!].Card) : null;
+                var cs = bare && rt.Parity.ConnStatus.TryGetValue(localPk[s.Pk!].CardId, out var csr) && csr.Enabled ? csr : null;
+                var region = bare ? (rt.Parity.ShownRegion(localPk[s.Pk!].CardId) is { Length: > 0 } rg ? rg : s.Region) : s.Region;
+                var bars = cs is not null ? Math.Clamp(cs.Bars, 0, 5) : s.Bars;
+                var connection = cs is not null && s.Connection == "unknown" ? ClientParity.Shown(cs, "unknown") : s.Connection;
+                var ping = LivePing.Unknown;
+                if (live && !s.Cpu)
+                {
+                    var game = s.Sk is not null && hook.TryGetValue(s.Sk, out var h) ? h : LivePing.Unknown;
+                    if (game.Ms is null && s.PingMs is int gm && gm > 0 && LivePing.ParseSource(s.PingSource) == LivePingSource.Game)   // 0 = an older Client's "self" placeholder, not a ping
+                        game = new LivePing(gm, s.PingMaxMs, LivePingSource.Game);
+                    var server = s.ServerRttMs is int sr ? new LivePing(sr, null, LivePingSource.Server) : LivePing.Unknown;
+                    ping = LivePing.Prefer(game, server);
+                }
+                return new
+                {
+                    team = gameTeam is not null && gameTeam.TryGetValue(SeatId(snap.Seats, s), out var gt) ? gt : sides.IndexOf(s.Side) + 1,
+                    you, here, s.Cpu, home = s.Home, s.Server, name, hidden = s.Hidden && name is null, region, bars, connection, s.Quality,
+                    // [2026-11-22 profiles] opens the read-only profile (a local card: its own key; else what its server shared)
+                    profileKey = s.Cpu || (s.Hidden && name is null) ? null
+                        : here && localPk[s.Pk!].Card!.Key.Length == 32 ? Core.Security.CardKeys.FromKey(localPk[s.Pk!].Card!.Key).ProfileKey : s.ProfileKey,
+                    favMsId = flair?.FavMsId ?? s.FavMsId, favName = Suit(labels, flair?.FavMsId ?? s.FavMsId), classId = flair?.ClassId ?? s.ClassId, grade = flair?.Grade ?? s.Grade,
+                    suitId = pl?.SuitId ?? (s.Cpu ? 0 : PreOf(pre.Suits, s)), suitName = pl is not null ? Suit(labels, pl.SuitId) : s.Cpu ? "" : Suit(labels, PreOf(pre.Suits, s)),
+                    suitLive = pl is null && !s.Cpu && PreOf(pre.Suits, s) != 0,
+                    preRttMs = s.Cpu ? (uint?)null : PreOf(pre.Rtt, s) is var pr && pr != 0 ? pr : null,
+                    net = pl?.Net, worstRtt = pl?.WorstRtt, worstMaxRtt = pl?.WorstMaxRtt, worstLossPercent = pl?.WorstLossPercent,
+                    battle = pl?.Battle,
+                    pingMs = ping.Ms, pingMaxMs = ping.MaxMs, pingSource = LivePing.Word(ping.Source) is { Length: > 0 } src ? src : null,
+                    liveNet = live && !s.Cpu && s.Sk is not null && hookNet.TryGetValue(s.Sk, out var ln) ? CurrentRoomWatch.LiveNetJson(ln) : null,
+                    // [2026-11-22 ping] the matchmaker's last probe round trip for the bars tooltip ("42 ms to server")
+                    serverRttMs = live && !s.Cpu ? s.ServerRttMs ?? ClientParity.RttOf(cs) : null,
+                    dropped = !s.Cpu && (s.Dropped || (s.Pk is not null && droppedPks.Contains(s.Pk))),
+                    firstDrop = !s.Cpu && (s.Pk is not null && s.Pk == firstPk) && (s.Dropped || droppedPks.Contains(s.Pk) || s.FirstDrop),
+                };
+            }).ToList();
+            output.Add((live, first, new
+            {
+                key = g.Key.Key,
+                state = live ? "live" : "finished",
+                mode = snap.Mode, crossServer = snap.CrossServer, hostServer = snap.HostServer,
+                teamsFromGame = gameTeam is not null,
+                teamsMayChange = gameTeam is null && !snap.Mode.Contains("team", StringComparison.OrdinalIgnoreCase),
+                suitNamesMissing = seats.Any(x => x.suitName is { Length: > 0 } n && n.StartsWith("MS #", StringComparison.Ordinal)) && CardImages.Root(rt).Root is null,
+                ageSeconds = Math.Round((watch.Now() - first).TotalSeconds),
+                cards = cards.Select(x => PlayerListClient.CleanName(x.Card!.Name) ?? "Card"),
+                seats,
+                summary = sum is null ? null : SummaryJson(sum, labels),
+                resultId,
+                ended,
+            }));
+        }
+        return output.OrderByDescending(x => x.Live).ThenByDescending(x => x.At).Select(x => x.View).ToList();
+    }
+}

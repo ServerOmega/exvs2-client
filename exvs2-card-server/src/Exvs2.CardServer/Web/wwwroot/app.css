@@ -1,0 +1,788 @@
+/* [2026-11-19] item 31: Light / Dark / System. theme.js sets <html data-theme> before first paint; no attribute = follow the device. Dark (and System when the OS is dark) follows the official Gundam VS. Mobile palette from https://web.vsmobile.jp/exvs2ib/ ; Light is a high-contrast cyan cousin. Primary actions use a dark-teal fill; --input is the mid-teal field color. Seat-map colors stay in parity.css. */
+:root{color-scheme:light;--bg:#e8f4f8;--panel:#fff;--ink:#06181c;--muted:#3a5a66;--line:#b3d7e4;--brand:#0a3040;--brand-ink:#f4fbff;--input:#2b738c;--input-ink:#f4fbff;--ok:#1a8247;--warn:#9a6700;--bad:#c63b3b;--off:#7a8a90;--accent:#0a6e96;--nav-on:#d4eef6;--nav-on-ink:#06181c;--info-bg:#d8f0f8;--info-ink:#0a5a78;--info-line:#8ecde0;--warn-bg:#f4f6d8;--warn-ink:#4a5200;--warn-line:#c5d070;--bad-bg:#fde8e8;--bad-ink:#7a1f1f;--bad-line:#f3c0c0;--con-bg:#f3fafc;--con-ink:#06181c;--con-line:#b3d7e4;--con-w:#6b6400;--con-e:#b42318;--con-d:#3a5a66;--backdrop:#0006;--radius:10px}
+:root[data-theme=dark]{color-scheme:dark;--bg:#01040b;--panel:#06181c;--ink:#f4fbff;--muted:#9ab0b6;--line:#1a5f73;--brand:#0a3040;--brand-ink:#f4fbff;--input:#2b738c;--input-ink:#f4fbff;--ok:#1a8247;--warn:#d0e070;--bad:#d04545;--off:#7f888c;--accent:#2db7e5;--nav-on:#0a3a48;--nav-on-ink:#f4fbff;--info-bg:#002633;--info-ink:#c6e5f9;--info-line:#0e89cc;--warn-bg:#2a2e10;--warn-ink:#e0f870;--warn-line:#d0e070;--bad-bg:#341617;--bad-ink:#ffc9c9;--bad-line:#6a2a2b;--con-bg:#00050b;--con-ink:#c6e5f9;--con-line:#1a5f73;--con-w:#d0e070;--con-e:#f64e62;--con-d:#7f888c;--backdrop:#000a}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#01040b;--panel:#06181c;--ink:#f4fbff;--muted:#9ab0b6;--line:#1a5f73;--brand:#0a3040;--brand-ink:#f4fbff;--input:#2b738c;--input-ink:#f4fbff;--ok:#1a8247;--warn:#d0e070;--bad:#d04545;--off:#7f888c;--accent:#2db7e5;--nav-on:#0a3a48;--nav-on-ink:#f4fbff;--info-bg:#002633;--info-ink:#c6e5f9;--info-line:#0e89cc;--warn-bg:#2a2e10;--warn-ink:#e0f870;--warn-line:#d0e070;--bad-bg:#341617;--bad-ink:#ffc9c9;--bad-line:#6a2a2b;--con-bg:#00050b;--con-ink:#c6e5f9;--con-line:#1a5f73;--con-w:#d0e070;--con-e:#f64e62;--con-d:#7f888c;--backdrop:#000a}}
+.themepick{margin-left:8px;padding:4px 8px;font-size:13px;background:var(--panel)}
+/* [2026-11-19] M PLUS 1p (SIL OFL 1.1) bundled locally for Latin + Japanese. Served from /fonts, not a CDN. */
+@font-face{font-family:"M PLUS 1p";src:url("/fonts/MPLUS1p-Regular.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"M PLUS 1p";src:url("/fonts/MPLUS1p-Medium.woff2") format("woff2");font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:"M PLUS 1p";src:url("/fonts/MPLUS1p-Bold.woff2") format("woff2");font-weight:700;font-style:normal;font-display:swap}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 "M PLUS 1p",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+nav{display:flex;gap:4px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:8px;color:var(--muted);text-decoration:none}nav a:hover,nav a.on{background:var(--nav-on);color:var(--nav-on-ink)}
+/* [2026-11-23] Looks: one shared layout for every look. A tall header (--top-h) and a wide sidebar (--side-w) with big
+   line icons and a short line under each sidebar page name; under 800px the sidebar is a scrollable row of big icon
+   tiles. Each look (skins.css, <html data-skin>) only sets the variables below and adds its own decoration; these
+   defaults are VS Mobile's navy/teal chrome. --cjk-ui is what display fonts fall back to for Japanese, Chinese and Korean. */
+:root{--cjk-ui:"M PLUS 1p",system-ui,sans-serif;--disp-font:"M PLUS 1p",system-ui,sans-serif;--top-h:94px;--side-w:272px;
+ --top-bg:linear-gradient(180deg,#0a3040 0%,#06181c 100%);--top-ink:#f4fbff;--top-muted:#9ab0b6;--top-line:#1a5f73;--top-on-bg:linear-gradient(180deg,#2db7e533,#2db7e510);--top-on-ink:#c6e5f9;
+ --brand-gap-w:72px;
+ --play-bg:linear-gradient(180deg,#2b738c,#0a3040);--play-ink:#f4fbff;--pick-bg:#0a3040;
+ --side-bg:linear-gradient(180deg,#0a3040 0%,#06181c 50%,#01040b 100%);--side-ink:#f4fbff;--side-muted:#9ab0b6;--side-ico:#2db7e5;--side-on-bg:linear-gradient(90deg,#2db7e538,#2db7e50a);--side-on-ink:#f4fbff;--side-on-ico:#c6e5f9}
+html:lang(zh-Hant){--cjk-ui:"EXVS2 Noto TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif}
+html:lang(zh-Hans){--cjk-ui:"EXVS2 Noto SC","Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+html:lang(ko){--cjk-ui:"EXVS2 Noto KR","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif}
+svg.i{width:var(--ico,26px);height:var(--ico,26px);flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.top{position:relative;display:flex;align-items:center;gap:18px;min-height:var(--top-h);padding:0 28px;background:var(--top-bg);color:var(--top-ink);border-bottom:1px solid var(--top-line);z-index:5}
+.skin-deco{display:contents}
+.brand{display:flex;align-items:center;gap:14px;position:relative;z-index:2;color:inherit;text-decoration:none;min-width:0;flex:0 1 auto}
+.logo{display:grid;place-items:center;width:52px;height:52px;flex:none;position:relative;border-radius:0;background:none;color:inherit;font-weight:700}
+.logo svg,.logo img{width:100%;height:100%;display:block;object-fit:contain}
+.bt{min-width:0}
+.bt b{display:block;font:var(--brand-w,800) 21px/1.05 var(--disp-font);letter-spacing:var(--brand-ls,.06em);text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:20rem}
+/* [2026-11-29] Shared in every look: keep Play and the tabs off the title. The ::after is an invisible spacer, not a line. */
+.bt small{display:flex;align-items:center;gap:12px;font:600 11px/1.3 var(--disp-font);letter-spacing:.14em;text-transform:uppercase;color:var(--top-muted);margin-top:4px;white-space:nowrap}
+.bt small::after{content:"";flex:none;width:var(--brand-gap-w);height:0;background:none;border:0}
+.top button.play{position:relative;z-index:2;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:10px;height:50px;padding:0 26px;border:0;border-radius:0;font:800 17px var(--disp-font);letter-spacing:.14em;text-transform:uppercase;background:var(--play-bg);color:var(--play-ink)}
+.top button.play.danger{background:var(--bad);color:#fff}
+.top .topnav{display:flex;flex-wrap:nowrap;gap:4px;position:relative;z-index:2;min-width:0}
+.top .topnav a{display:flex;flex:none;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:74px;height:62px;padding:0 8px;border-radius:0;background:none;color:var(--top-muted);font:700 12.5px var(--disp-font);letter-spacing:.08em;text-transform:uppercase;position:relative;white-space:nowrap}
+.top .topnav a svg.i{--ico:24px}
+.top .topnav a:hover{color:var(--top-ink);background:none}
+.top .topnav a.on{color:var(--top-on-ink);background:var(--top-on-bg)}
+.hud{position:relative;z-index:2;margin-left:auto;display:flex;align-items:center;gap:12px;flex:none}
+.who{margin-left:auto;color:var(--muted);font-size:13px}
+.top .who{margin:0;color:var(--top-muted);font:600 12px/1.3 var(--disp-font);letter-spacing:.06em;text-align:right;max-width:14rem}
+.top select.themepick{margin:0;font:600 12px var(--disp-font);padding:6px 10px;border-radius:0;background-color:var(--pick-bg);background-image:none;color:var(--top-ink);border:1px solid var(--top-line)}
+.top select.themepick option,.top select.themepick optgroup{background:var(--panel);color:var(--ink)}
+main{max-width:980px;margin:0 auto;padding:24px}main a:not(.btn){color:var(--accent)}footer{text-align:center;color:var(--muted);font-size:12px;padding:24px}
+/* [2026-11-19] Player pages in a left sidebar (My card, Custom rooms, Friends, Teams, Replays, Stats). Same link style as the top bar. Stacks under ~800px. */
+.shell{display:flex;align-items:stretch;min-height:calc(100vh - var(--top-h))}
+/* [2026-11-22] Sticky whole sidebar, not just its nav: the account footer is in the same flex column (normal flow),
+   never under/over the links. At small heights the sidebar scrolls internally, and at page scroll it stays together. */
+/* [2026-11-23] The sidebar column runs the page's full height (each look's background and trim reach the bottom);
+   its contents (.side-in: heading, links, account) are the sticky part, scrolling on their own when the window is short. */
+.side{flex:none;width:var(--side-w);align-self:stretch;position:relative;background:var(--side-bg);color:var(--side-ink);border-right:1px solid var(--top-line)}
+.side-in{position:sticky;top:0;max-height:100vh;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:22px 16px}
+.side-h{font:700 11px var(--disp-font);letter-spacing:.24em;text-transform:uppercase;color:var(--side-muted);padding:0 12px 6px;position:relative}
+.sidenav{flex:none;display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:6px;position:relative}
+.sidenav a{display:flex;align-items:center;gap:14px;padding:10px 14px;min-height:54px;position:relative;border-radius:0;color:var(--side-ink);text-decoration:none}
+.sidenav a:hover{background:var(--side-on-bg);color:var(--side-on-ink)}
+.sidenav a svg.i{--ico:28px;color:var(--side-ico)}
+.sidenav a span{min-width:0}
+.sidenav a span b{display:block;font:700 15.5px/1.15 var(--disp-font);letter-spacing:.05em;text-transform:var(--nav-case,uppercase)}
+.sidenav a span small{display:block;font:500 11.5px/1.25 "M PLUS 1p",var(--cjk-ui);color:var(--side-muted);margin-top:2px}
+.sidenav a.on{background:var(--side-on-bg);color:var(--side-on-ink)}
+.sidenav a.on svg.i{color:var(--side-on-ico,currentColor)}
+.sidenav .sw{display:none}
+.page{flex:1;min-width:0;position:relative}
+main h1{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-family:var(--disp-font);letter-spacing:var(--h1-ls,.04em);color:var(--h1-ink,var(--ink))}
+main h2{font-family:var(--disp-font);color:var(--h2-ink,var(--ink))}
+/* narrower windows: smaller top-bar labels, then the top bar wraps (links on their own row) */
+@media (max-width:1439px){.hud .skin-hud{display:none}.top .who{max-width:9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.top .topnav a{min-width:66px}.top{gap:14px;padding:0 20px}}
+@media (max-width:1359px){.top .who{display:none}}
+@media (max-width:1279px){.bt small{display:none}.top .topnav a{min-width:60px;font-size:11.5px;padding:0 6px}.top{gap:10px;padding:0 16px}.top button.play{padding:0 18px}.bt b{max-width:12rem}}
+@media (max-width:1100px){
+  .top{flex-wrap:wrap;padding:12px 18px 0;row-gap:16px}
+  .top .topnav{order:5;width:100%;overflow-x:auto;padding:6px 0 16px}
+  .hud{margin-left:auto}
+}
+@media (max-width:799px){
+  .top{flex-wrap:wrap;gap:10px 12px;row-gap:14px;padding:12px 14px 0;min-height:0}
+  .bt small{display:none}.bt b{font-size:17px;max-width:11rem}.logo{width:42px;height:42px}
+  .top button.play{height:42px;padding:0 16px;font-size:14px}
+  .hud{margin-left:auto;gap:8px}.top .who{display:none}.hud .skin-hud{display:none}
+  .top .topnav{order:5;width:calc(100% + 28px);margin:0 -14px;overflow-x:auto;padding:6px 8px 16px;gap:8px}
+  .top .topnav a{min-width:72px;height:56px;font-size:11px;padding:0 12px}
+  .shell{flex-direction:column;min-height:0}
+  .side{width:auto;border-right:0;border-bottom:1px solid var(--top-line)}
+  .side-in{position:static;max-height:none;overflow:visible;padding:10px 10px 12px;gap:0}
+  .side-h,.side-in .side-account{display:none}
+  .sidenav{flex-direction:row;overflow-x:auto;gap:6px}
+  .sidenav a{flex:none;flex-direction:column;gap:4px;min-height:0;width:84px;padding:9px 4px;text-align:center}
+  .sidenav a svg.i{--ico:24px}
+  .sidenav a span b{font-size:11.5px}.sidenav a span small{display:none}
+  main h1{font-size:22px}
+}
+h1{font-size:24px;margin:0 0 16px}h2{font-size:17px;margin:0 0 8px}h3{font-size:15px;margin:16px 0 8px}
+.card,.step{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin:0 0 16px}
+.muted{color:var(--muted)}.hint{color:var(--muted);font-size:13px;margin:8px 0 0}
+input,select{font:inherit;color:var(--input-ink,#f4fbff);background:var(--input,#2b738c);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0;background-image:linear-gradient(45deg,transparent 50%,#019ccc 50%),linear-gradient(135deg,#019ccc 50%,transparent 50%);background-position:calc(100% - 18px) calc(50% - 3px),calc(100% - 12px) calc(50% - 3px);background-size:6px 6px,6px 6px;background-repeat:no-repeat;appearance:none;-webkit-appearance:none;padding-right:32px}
+input{background-image:none;padding-right:10px;appearance:auto;-webkit-appearance:auto}
+select{color:var(--input-ink,#f4fbff)}
+.themepick{background:var(--panel);color:var(--ink);background-image:none;padding-right:8px;appearance:auto;-webkit-appearance:auto}
+input:focus,select:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+label{display:flex;flex-direction:column;gap:4px;margin:8px 0;font-size:14px}label.check{flex-direction:row;align-items:center;gap:8px}
+button,.btn{font:inherit;cursor:pointer;border:1px solid var(--brand);background:var(--brand);color:var(--brand-ink);border-radius:8px;padding:8px 14px;text-decoration:none;display:inline-block}
+[hidden]{display:none!important}
+button.ghost,.btn.ghost{background:transparent;color:var(--accent);border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}button.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}.row input{flex:1 1 200px}.row.end{justify-content:flex-end}
+/* [2026-11-23] .row input also matched checkboxes, stretching the box and wrapping its label far to the right. */
+.row input[type=checkbox],.row input[type=radio],label.check input{flex:none;width:auto;min-width:0;padding-right:0}
+label.check{flex-wrap:nowrap;width:auto;max-width:100%}
+.banner{padding:10px 14px;border-radius:8px;margin:0 auto 16px;max-width:980px;background:var(--info-bg);color:var(--info-ink);border:1px solid var(--info-line)}
+.lan-dismiss{float:right;margin:0 0 4px 10px}
+.banner.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-line)}.banner.bad{background:var(--bad-bg);color:var(--bad-ink);border-color:var(--bad-line)}
+body>.banner{margin-top:16px}
+.lights{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:16px}
+.lmmode-line{margin:-4px 0 16px;font-size:14px;font-weight:600}.lmmode-line.bad{color:var(--bad)}.lmmode-line.muted{color:var(--muted)}
+.light{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px;display:flex;gap:12px;align-items:flex-start}
+.dot{width:14px;height:14px;border-radius:50%;margin-top:4px;flex:none;background:var(--off)}.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
+.light b{display:block}.light span{color:var(--muted);font-size:13px}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}.tbl th,.tbl td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}.tbl th{color:var(--muted);font-weight:600}
+.steps{list-style:none;padding:0;margin:0}.step.done{opacity:.65}.step.done h2::after{content:"  ✓";color:var(--ok)}
+.choices label{flex-direction:row;gap:8px;align-items:center}
+/* [2026-11-19] Relay fields in stacked rows with a 12px gap so a focused Hub host box never sits under Relay token. */
+.relayonly{display:none}.relay .relayonly{display:flex;flex-direction:column;gap:12px}.relayonly .row{margin-top:0}
+.officialonly,.liteonly,.customonly{display:none}.official .officialonly,.lite .liteonly,.custom .customonly{display:flex;flex-direction:column;gap:12px}.officialonly .row,.liteonly .row,.customonly .row{margin-top:0}
+.standinonly{display:none}.standin .standinonly{display:flex;flex-direction:column;gap:12px}.standinonly .row{margin-top:0}
+#lmsec h3{margin:16px 0 4px;font-size:15px;color:var(--ink)}
+.secstat{display:inline-block;font-size:12px;font-weight:700;margin-left:6px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);background:var(--bg);color:var(--muted);vertical-align:middle}
+.secstat.saved{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,var(--line))}
+.secstat.unset{color:var(--muted)}
+.secretrow label{gap:6px}
+#advlm{margin:12px 0}#advlm summary{cursor:pointer}
+/* [2026-12-02] LM change preview: a centered pop-up over the page, both buttons inside it. */
+#lmpreview.lmpv-back{position:fixed;inset:0;z-index:80;display:grid;place-items:center;padding:16px;background:var(--backdrop,#000a)}
+#lmpreview.lmpv-back[hidden]{display:none}
+.lmpv-dlg{width:min(860px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;gap:10px;padding:20px 22px 18px;box-sizing:border-box;
+  background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius,8px);box-shadow:0 18px 48px #000a}
+.lmpv-dlg>h2{margin:0}
+.lmpv-dlg .lmpv-lead{margin:0}
+.lmpv-dlg>.banner{margin:0}
+.lmpv-body{overflow:auto;min-height:0;flex:1 1 auto}
+.lmpv-body .tbl{width:100%}
+.lmpv-body .tbl td{word-break:break-word}
+.lmpv-body ul{margin:8px 0 0}
+.lmpv-msg{margin:0}.lmpv-msg:empty{display:none}
+.lmpv-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--line)}
+.lmpv-actions button{min-width:8.5rem;text-align:center}
+:root.lmpv-open,:root.lmpv-open body{overflow:hidden}
+@media (max-width:520px){.lmpv-actions button{flex:1 1 100%}}
+.plain{list-style:none;padding:0;margin:8px 0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.stat{background:var(--bg);border-radius:8px;padding:10px}.stat b{display:block;font-size:20px}
+.out,.log{background:var(--con-bg);color:var(--con-ink);border:1px solid var(--con-line);border-radius:8px;padding:12px;overflow:auto;font:12.5px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap}
+.log{height:calc(100vh - 230px);min-height:240px;max-height:calc(100vh - 120px)}.log .w{color:var(--con-w)}.log .e{color:var(--con-e)}.log .d{color:var(--con-d)}
+dialog{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);color:var(--ink);max-width:860px;width:92vw}dialog::backdrop{background:var(--backdrop)}
+.folder header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.folder .path{font-size:12px;color:var(--muted);word-break:break-all}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 16px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}.tab{background:var(--panel);color:var(--ink);border-color:var(--line)}.tab.on{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+/* [2026-11-22] Player level gets the full width (10 columns); Class rate solo / team side by side under it. Columns are
+   minmax(0,1fr) and every table sits in a scroll box, so a wide table can never spill over its neighbour. */
+body[data-page=leaderboards] .lb-boards{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 24px;align-items:start}
+body[data-page=leaderboards] .lb-boards>.lb-wide{grid-column:1/-1}
+@media (max-width:799px){body[data-page=leaderboards] .lb-boards{grid-template-columns:1fr}}
+body[data-page=leaderboards] tr.lb-prov td{opacity:.72}   /* [2026-11-24 leaderboard-fix] provisional community rows */
+/* [2026-11-28] Community board: flat game-style rows (no tilt, no shine). Top 3 gold / silver / bronze, 4-10 large, 11+ compact. */
+body[data-page=leaderboards] .lb-badge{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:34px;height:34px;margin-right:8px;vertical-align:middle}
+body[data-page=leaderboards] .lb-badge img{max-height:34px;max-width:96px;width:auto;height:auto;object-fit:contain}
+body[data-page=leaderboards] .lb-badge .ms-pic-ph{font-size:12px;color:var(--muted);white-space:nowrap}
+body[data-page=leaderboards] .lb-pilot{white-space:nowrap}
+.lbx-bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;margin:0 0 10px}
+.lbx-field{display:flex;flex-direction:column;gap:3px;min-width:160px;flex:1 1 180px;max-width:280px}
+.lbx-field>span{font-size:12px;color:var(--muted)}
+.lbx-actions{display:flex;gap:8px;align-items:center;margin-left:auto}
+.lbx-count{margin:2px 0 8px;font-size:13px}
+.lbx-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.lbx-row{display:grid;grid-template-columns:54px minmax(0,2.4fr) minmax(86px,1fr) 62px 46px 46px 66px minmax(130px,1.2fr);gap:8px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-left-width:4px;border-radius:6px;background:var(--panel,transparent);font-size:14px;scroll-margin:90px 0}
+.lbx-head{background:transparent;border-color:transparent;font-size:12px;color:var(--muted);padding-top:0;padding-bottom:0;margin-bottom:2px}
+.lbx-rank{font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
+.lbx-who{display:flex;align-items:center;min-width:0}
+.lbx-name{overflow-wrap:anywhere;min-width:0;font-weight:600}
+.lbx-n{text-align:right;font-variant-numeric:tabular-nums}
+.lbx-fav{min-width:0;overflow:hidden}
+.lbx-none{padding:14px 8px}
+.lbx-row.lbx-big{padding:12px 14px;font-size:17px;border-left-width:6px;border-color:var(--accent,#2db7e5)}
+.lbx-big .lbx-rank{font-size:30px;line-height:1}
+.lbx-big .lbx-name{font-size:22px;font-weight:700}
+.lbx-big .lb-badge{height:44px;min-width:44px}
+.lbx-big .lb-badge img{max-height:44px}
+.lbx-m1{border-color:#d4a72c;background:rgba(212,167,44,.14)}
+.lbx-m1 .lbx-rank{color:#d4a72c;font-size:38px}
+.lbx-m2{border-color:#aab4bd;background:rgba(170,180,189,.14)}
+.lbx-m2 .lbx-rank{color:#aab4bd;font-size:34px}
+.lbx-m3{border-color:#c07a3a;background:rgba(192,122,58,.14)}
+.lbx-m3 .lbx-rank{color:#c07a3a;font-size:32px}
+.lbx-row.lb-me{border-color:var(--accent,#2db7e5);box-shadow:inset 0 0 0 1px var(--accent,#2db7e5)}
+.lbx-row.lb-found{outline:3px solid var(--accent,#2db7e5);outline-offset:2px}
+@media (max-width:799px){.lbx-head{display:none}.lbx-row{grid-template-columns:44px minmax(0,1fr) repeat(4,auto);row-gap:2px}.lbx-who{grid-column:2/-1}.lbx-cls{grid-column:1/3}.lbx-fav{grid-column:1/-1}.lbx-actions{margin-left:0}.lbx-n::before{content:attr(title) " ";font-size:11px;color:var(--muted)}}
+body[data-page=leaderboards] #commhint.warn{color:var(--warn,#e0a030)}
+.pill{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--bg);border:1px solid var(--line)}.pill.bad{color:var(--bad)}.pill.ok{color:var(--ok)}
+.conn{display:inline-flex;vertical-align:middle;color:var(--muted)}.conn svg{width:18px;height:18px}
+/* [2026-11-20 region] Each region has its own chip color. Letters stay on the chip (colorblind-safe). --rc is the text color; border and fill keep the same color-mix pattern as the default chip. Light theme uses a darker shade of the same hue so contrast holds on the pale background. */
+/* [2026-11-20 player region] region picker (My card, Player settings > Region, Setup) */
+.rp{display:grid;gap:6px;margin:6px 0}
+.rp-select{max-width:360px}
+.rp-prev{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--line,#334);border-radius:6px;width:fit-content;max-width:100%}
+.rp-name{font-weight:700}
+.rp-wait{color:var(--muted,#889);font-size:13px;font-style:italic}
+.rchip{display:inline-block;vertical-align:middle;font:700 10px/1.5 inherit;letter-spacing:.04em;padding:0 5px;border-radius:4px;border:1px solid color-mix(in srgb,var(--rc,var(--accent,#4ea1ff)) 55%,transparent);color:var(--rc,var(--accent,#4ea1ff));background:color-mix(in srgb,var(--rc,var(--accent,#4ea1ff)) 12%,transparent);white-space:nowrap;cursor:default}
+.rchip.r-na{--rc:#0f63b8}.rchip.r-cam{--rc:#aa3d0e}.rchip.r-sa{--rc:#137232}.rchip.r-eu{--rc:#7a10c6}.rchip.r-ru{--rc:#bd0f4f}.rchip.r-me{--rc:#89551a}.rchip.r-af{--rc:#3b6d17}.rchip.r-in{--rc:#89570b}.rchip.r-cn{--rc:#76600a}.rchip.r-hk{--rc:#b30f92}.rchip.r-twn{--rc:#0d6d77}.rchip.r-kr{--rc:#0c6e61}.rchip.r-jp{--rc:#c11019}.rchip.r-sea{--rc:#0e714a}.rchip.r-aus{--rc:#4a6e10}.rchip.r-oce{--rc:#3a4ab8}
+:root[data-theme=dark] .rchip.r-na{--rc:#4ea3ff}:root[data-theme=dark] .rchip.r-cam{--rc:#ff7a3d}:root[data-theme=dark] .rchip.r-sa{--rc:#2eda62}:root[data-theme=dark] .rchip.r-eu{--rc:#c784fa}:root[data-theme=dark] .rchip.r-ru{--rc:#ff70a5}:root[data-theme=dark] .rchip.r-me{--rc:#de9e54}:root[data-theme=dark] .rchip.r-af{--rc:#7ad437}:root[data-theme=dark] .rchip.r-in{--rc:#ffa114}:root[data-theme=dark] .rchip.r-cn{--rc:#ffd633}:root[data-theme=dark] .rchip.r-hk{--rc:#ff70e2}:root[data-theme=dark] .rchip.r-twn{--rc:#3ed8ea}:root[data-theme=dark] .rchip.r-kr{--rc:#1ad3ba}:root[data-theme=dark] .rchip.r-jp{--rc:#ff575f}:root[data-theme=dark] .rchip.r-sea{--rc:#1ce393}:root[data-theme=dark] .rchip.r-aus{--rc:#c8e060}:root[data-theme=dark] .rchip.r-oce{--rc:#c8d4ff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .rchip.r-na{--rc:#4ea3ff}:root:not([data-theme=light]) .rchip.r-cam{--rc:#ff7a3d}:root:not([data-theme=light]) .rchip.r-sa{--rc:#2eda62}:root:not([data-theme=light]) .rchip.r-eu{--rc:#c784fa}:root:not([data-theme=light]) .rchip.r-ru{--rc:#ff70a5}:root:not([data-theme=light]) .rchip.r-me{--rc:#de9e54}:root:not([data-theme=light]) .rchip.r-af{--rc:#7ad437}:root:not([data-theme=light]) .rchip.r-in{--rc:#ffa114}:root:not([data-theme=light]) .rchip.r-cn{--rc:#ffd633}:root:not([data-theme=light]) .rchip.r-hk{--rc:#ff70e2}:root:not([data-theme=light]) .rchip.r-twn{--rc:#3ed8ea}:root:not([data-theme=light]) .rchip.r-kr{--rc:#1ad3ba}:root:not([data-theme=light]) .rchip.r-jp{--rc:#ff575f}:root:not([data-theme=light]) .rchip.r-sea{--rc:#1ce393}:root:not([data-theme=light]) .rchip.r-aus{--rc:#c8e060}:root:not([data-theme=light]) .rchip.r-oce{--rc:#c8d4ff}}
+/* [2026-11-20 quality] connection bars */
+.qicon{position:relative;display:inline-flex;align-items:center;gap:3px;vertical-align:middle;cursor:help;border-radius:4px;padding:1px 3px;outline-offset:2px}
+.qicon .qbars svg{width:22px;height:16px;display:block}
+.qicon rect.off{fill:color-mix(in srgb,var(--muted) 35%,transparent)}
+.qicon.q-good rect.on{fill:#2fbf71}.qicon.q-ok rect.on{fill:#e6b422}.qicon.q-poor rect.on{fill:#e5484d}
+.qicon .conn svg{width:15px;height:15px}
+/* [2026-11-24] Current room players table: bars and the wired / Wi-Fi icon a step bigger (bars 22x16 -> 28x20, icon 15 -> 19 px). */
+.roomtbl .qicon{gap:4px}.roomtbl .qicon .qbars svg{width:28px;height:20px}.roomtbl .qicon .conn svg{width:19px;height:19px}
+.qicon .qtip{display:none;position:absolute;z-index:30;left:0;top:calc(100% + 4px);width:max-content;max-width:260px;background:var(--panel,#10151d);color:var(--fg,#e8eef6);border:1px solid var(--line,#2a3442);border-radius:6px;padding:6px 8px;font:500 12px/1.4 "M PLUS 1p",sans-serif;white-space:normal;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.qicon:hover .qtip,.qicon:focus-visible .qtip,.qicon.open .qtip{display:block}.qicon.qr .qtip{left:auto;right:0}
+.qlegend{margin:.5rem 0;font-size:13px}.qlegend summary{cursor:pointer;color:var(--muted)}
+.qlegend ul{list-style:none;padding:0;margin:.4rem 0;display:grid;gap:4px}.qlegend li{display:flex;align-items:center;gap:8px}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px 12px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.card.update { border-color: var(--ok); }
+.notes { white-space: pre-wrap; max-height: 16rem; overflow: auto; font-size: .85rem; background: rgba(127,127,127,.08); padding: .6rem; border-radius: 6px; }
+.mono,p.path{font-size:12px;color:var(--muted);word-break:break-all}
+
+button.play{font-weight:700;min-width:6.5rem;background:var(--ok,#1f9d55);border-color:var(--ok,#1f9d55);color:#fff}
+button.play.on{box-shadow:0 0 0 2px rgba(31,157,85,.35)}
+/* [2026-11-24] Immediate pressed / starting feedback on the first Play click, before the start returns. */
+button.play:active,button.play[data-busy],button.play:disabled{filter:brightness(.88)}
+:root:not(.mo-hidden) button.play:active{transform:translateY(1px)}
+.imp details{margin:6px 0}.impout table{border-collapse:collapse;width:100%;margin:8px 0;font-size:13.5px}.impout th,.impout td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line)}
+.impout .st-imported{color:var(--ok)}.impout .st-missing{color:var(--warn)}.impout ul{margin:4px 0 8px;padding-left:20px}.impout .nums{display:flex;flex-wrap:wrap;gap:6px 18px;margin:6px 0}
+/* 2026-11-19: one-click card sign-in buttons on My card */
+.localcards{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 12px}
+button.big{font-size:1.05rem;font-weight:700;padding:12px 18px}
+/* display:flex (not inline-flex): a label outside a .row is a block, so its input cannot baseline-overlap the row above. */
+label.inline{display:flex;flex-direction:row;align-items:center;gap:6px;white-space:nowrap;flex:0 0 auto;margin:0}label.inline input,.row label.inline input{width:7rem;flex:0 0 auto;height:auto;min-height:0;align-self:center;margin:0}
+.stepmsg{margin:8px 0 0;font-weight:600}.stepmsg.ok{color:var(--ok,#2e9d5b)}.stepmsg.bad{color:var(--bad,#d9534f)}
+.pathdlg{width:min(640px,94vw);max-height:80vh}.pathdlg .pathlist{list-style:none;padding:0;margin:8px 0;max-height:50vh;overflow:auto}.pathdlg .pathlist button{width:100%;text-align:left;margin:1px 0}
+
+/* Servers page (2026-11-24): full-width game-style server browser; players live on their own tab. */
+.row.spread{justify-content:space-between;align-items:flex-start;gap:12px}
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+#srvrows tr.srvrow{cursor:pointer}
+#srvrows tr.srvrow:focus-visible{outline:2px solid var(--accent,#5af);outline-offset:-2px}
+#srvrows tr.sel{background:color-mix(in srgb,var(--accent,#5af) 16%,transparent)}
+
+/* Game folders: inline rename */
+.namerow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.namerow h2{margin:0}.namerow input{min-width:12em}
+button.icon{padding:2px 8px;line-height:1.2}
+
+/* [2026-11-19] Game folders list (item 26) and per-cab Play/Stop toggle (item 27: Stop is red) */
+.folderlist .folderrow{cursor:pointer}.folderlist .folderrow.sel{background:rgba(127,127,127,.12)}
+.folderlist .namerow h2{font-size:1rem;margin:0}.path.trunc{display:inline-block;max-width:22rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+button.cabtoggle{min-width:4.5rem}button.cabtoggle.danger{color:#fff}
+button.play.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+input.wide{width:100%}
+label.inline.grow{flex:1 1 260px}label.inline.grow input,.row label.inline.grow input{flex:1 1 auto;width:auto;min-width:8rem}
+#banner:not([hidden]){position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;width:min(720px,calc(100vw - 24px));max-width:none;margin:0;box-shadow:0 6px 24px rgba(0,0,0,.28);cursor:pointer}
+#banner .bannerbtn{margin-left:12px;cursor:pointer}
+#s-folders .cabrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}#s-folders .cabrow .stepmsg{margin:0}
+/* [2026-11-19] Wide-table pages use the window's width; short cells and headers don't wrap; long addresses truncate (full text on hover). */
+body[data-page=servers] main{max-width:min(1800px,100%)}
+body[data-page=players] main,body[data-page=stats] main,body[data-page=cabs] main,body[data-page=replays] main,body[data-page=leaderboards] main,body[data-page=history] main{max-width:min(1600px,100%)}
+/* [2026-11-22] Current room post-match Battle table: 1680px uses the space beside the sidebar at 1920 (same cap as Cabs). */
+body[data-page=room] main{max-width:min(1680px,100%);width:100%}
+/* Controls and Setup > Controller: use the screen on wide and ultrawide displays, capped so the bind table stays readable. */
+body[data-page=binds] main{max-width:min(96vw,2400px);width:100%;padding-left:16px;padding-right:16px}
+body[data-page=setup]:has([data-step=controller]:not([hidden])) main{max-width:min(96vw,2400px);width:100%}
+body[data-page=setup]:has([data-step=controller]:not([hidden])) [data-step=controller] .banner{max-width:none;margin-left:0;margin-right:0}
+body[data-page=cabs] main,body[data-page=games] main{max-width:min(2194px,100%)}
+.testmenu{margin:8px 0 16px}.testmenu h4{margin:14px 0 8px;font-size:14px;color:var(--muted);font-weight:700}.testmenu .tmgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px 16px}.testmenu details{margin-top:8px}
+
+.tbl th{white-space:nowrap}.tbl .pill,.tbl button,.tbl .badges{white-space:nowrap}.tbl td.acts,.tbl tr.acts td{white-space:normal}
+.srvlist .tbl tr.srvrow td{white-space:nowrap;vertical-align:middle}
+.srvlist .tbl td.srvname{max-width:22rem;white-space:normal}
+.srvaddr{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:22rem}
+/* [2026-11-19] Players: short columns stay on one line, long names/suits/badges may wrap so the table fits without a scrollbar. */
+.srvplayers .tbl td{white-space:nowrap}.srvplayers .tbl td:nth-child(1),.srvplayers .tbl td:nth-child(2),.srvplayers .tbl td:nth-child(4),.srvplayers .tbl td:nth-child(5){white-space:normal;overflow-wrap:anywhere;min-width:6rem}
+body[data-page=servers] .row.spread{align-items:center;gap:16px}
+.pending-acts{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+#srvaddbtn{flex:none;margin:8px 0}
+/* [2026-11-19] Game folders list: full width, one line per cell, Play/Stop + Settings together inside the table. */
+body[data-page=games] main{max-width:min(1600px,100%)}
+/* [2026-11-19] Top action rows (Add folder, Add a server) need space above the list card. Not .card > .row. */
+body[data-page=games] main>.row,body[data-page=servers] main>.row{margin-bottom:14px}
+#cabfolders .addfolder-row{margin:0 0 14px}
+#cabfolders #addform.card{margin:0 0 14px}
+#mc-empty{margin:0 0 12px}
+#mc-create{align-items:center;flex-wrap:wrap}
+#mc-create label{white-space:nowrap;flex:none}
+.folderlist td{white-space:nowrap;vertical-align:middle}
+.folderlist .path.trunc{max-width:16rem}
+.folderlist td.acts{white-space:nowrap}.folderlist .actrow{display:inline-flex;gap:6px;align-items:center}
+.exepills{display:inline-flex;gap:4px;flex-wrap:nowrap;align-items:center}
+.pill.warn{color:var(--warn)}
+.lmline{margin:.25rem 0 .5rem}.lmline.bad{color:var(--bad)}.lmline.ok b{color:var(--ok)}
+/* [2026-11-20 F1] master list: per-master state and the offline (cached) note */
+.mlmasters{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
+#mlmsg.warn{color:var(--warn-ink);background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:6px;padding:4px 8px}
+#mlform textarea#ml-url{display:block;width:100%;min-width:18em;min-height:3.4em;resize:vertical;font:inherit;font-size:13px}
+
+/* [2026-11-20] Import requirements: live checklist + how-to, VS Mobile look (panel bars, bold status chips) */
+.impreq{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:10px 0 14px}@media (max-width:760px){.impreq{grid-template-columns:1fr}}
+.impreq-col{border:1px solid var(--line);border-radius:var(--radius);padding:10px 14px;background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 9%,var(--panel)),var(--panel) 46px)}
+.impreq h3{margin:0 0 8px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);border-left:4px solid var(--accent);padding-left:8px}
+.impchecks{list-style:none;margin:0;padding:0}.impchecks .chk{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px dashed var(--line)}.impchecks .chk:last-child{border-bottom:0}
+.impchecks .mark{flex:none;min-width:58px;text-align:center;font:800 11px/20px inherit;letter-spacing:.06em;border-radius:4px;color:#fff;background:var(--off);transform:skewX(-12deg)}
+.impchecks .ok .mark{background:var(--ok)}.impchecks .ok .mark::after{content:"OK"}.impchecks .bad .mark{background:var(--bad)}.impchecks .bad .mark::after{content:"BLOCKED"}.impchecks .wait .mark::after{content:"…"}
+.impchecks .bad .mark.time{background:var(--warn)}.impchecks .bad .mark.time::after{content:attr(data-s)}
+.impchecks small{display:block;color:var(--muted)}
+.imphow{margin:0 0 8px;counter-reset:imp}.imphow p{margin:4px 0;padding-left:30px;position:relative;counter-increment:imp}.imphow p::before{content:counter(imp);position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;background:var(--accent);color:#fff;font:800 12px/20px inherit;text-align:center}
+.impwarn p{margin:4px 0;padding-left:16px;position:relative}.impwarn p::before{content:"▸";position:absolute;left:2px;color:var(--accent)}.impwarn p.bad{color:var(--bad-ink);background:var(--bad-bg);border:1px solid var(--bad-line);border-radius:6px;padding:5px 8px 5px 24px}.impwarn p.bad::before{content:"!";left:9px;color:var(--bad);font-weight:800}
+.impgo-why{font-weight:600;color:var(--bad)}.impgo-why.ok{color:var(--ok)}
+.impcards td.code,.impcabs td.code{font-family:ui-monospace,Consolas,monospace}.impcabs .found{color:var(--ok);font-weight:700}.impcabs .missing{color:var(--bad);font-weight:700}
+.setupml{margin:.5em 0 1em;padding:.6em .8em;border:1px solid var(--line);border-radius:8px}.setupml h3{margin:.1em 0 .3em}
+.hookpick{display:flex;flex-wrap:wrap;gap:4px 18px}.hooksw{margin:0 0 4px 26px}.hooksw[hidden]{display:none}
+/* [2026-11-21] Setup wizard: one step at a time, progress bar + step list, Back / Skip / Next. Phone width: the step list scrolls sideways. */
+.wizprog{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px 16px;margin:0 0 16px}
+.wizcount{margin:0 0 8px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}.wizcount b{color:var(--accent)}
+.wizbar{height:6px;border-radius:3px;background:var(--line);overflow:hidden}.wizbar span{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+.wizlist{list-style:none;display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:10px 0 0}
+.wizdot{display:inline-block;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted);text-decoration:none;font-size:13px;white-space:nowrap}
+main a.wizdot{color:var(--muted)}main a.wizdot.done{color:var(--ok);border-color:var(--ok)}main a.wizdot.done::after{content:" ✓"}main a.wizdot.skipped{border-style:dashed}
+main a.wizdot.on{background:var(--brand);border-color:var(--accent);color:var(--brand-ink)}
+.wiz .step.done{opacity:1}.wiz .step{min-height:12rem}
+.wiznav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 0}.wiznav .grow{flex:1 1 auto}.wiznav #wiznext,.wiznav #finish{min-width:9rem;font-weight:700}
+.fielderr{color:var(--bad);font-weight:600;font-size:13.5px;margin:4px 0 0}
+[aria-invalid=true]{border-color:var(--bad)!important;box-shadow:0 0 0 1px var(--bad)}
+/* [2026-12-04] Custom IP… under a cab or LM address dropdown */
+.ippick{display:flex;flex-direction:column;gap:6px;align-items:stretch;min-width:0}
+.ippick select,.ippick .ipcustom{width:100%}
+.ippick .ipcustom{max-width:16rem}
+.ippick .ippick-err{margin:0}
+.wizreview{display:grid;grid-template-columns:minmax(10rem,auto) 1fr;gap:8px 16px;margin:12px 0 0}.wizreview dt{font-weight:600}.wizreview dd{margin:0;word-break:break-word}
+.wizout{text-align:right}button.linkish{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline}
+/* [2026-11-21] Setup steps 8–9: compact Cabs settings panel and reused Controls UI */
+.wizcompact .folder.compact{padding:12px 14px;margin:10px 0 0}
+.wizcompact .folder.compact h3{margin:12px 0 6px;font-size:15px}
+.wizcompact .folder.compact .hint,.wizcompact .folder.compact small.muted{font-size:12px}
+.wizcompact .folder.compact .grid2{gap:8px 12px}
+#s-cabset-allhint{margin:6px 0 8px}
+[data-step=cabsettings] label.check:has(#s-cabset-all){white-space:nowrap;flex:0 0 auto}
+.wizbinds{margin:10px 0 0}
+.wizbinds .topbar{margin-bottom:8px}
+.wizbinds .bindlayout{margin-top:8px}
+.wizbinds .sticky{position:static;margin-top:10px}
+body[data-page=setup] .wizbinds #testcard{/* Test input stays in the step; on wide screens it sits in its own column */}
+/* Setup Controller: cab picker | bind table | Test input (visualizer + pads) from 1920. 1600–1919 is binds | test. */
+@media (min-width:1600px){
+  body[data-page=setup] .wizbinds .bindlayout.withtest{grid-template-columns:minmax(0,1fr) minmax(360px,520px)}
+}
+@media (min-width:1920px){
+  body[data-page=setup] .wizbinds{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr) minmax(480px,720px);gap:16px;align-items:start}
+  body[data-page=setup] .wizbinds .topbar,body[data-page=setup] .wizbinds #padconflicts,body[data-page=setup] .wizbinds #srvcard{grid-column:1;margin-bottom:0}
+  body[data-page=setup] .wizbinds .bindlayout{grid-column:2 / 4;grid-row:1 / span 8;margin-top:0}
+  body[data-page=setup] .wizbinds .bindlayout.withtest{grid-template-columns:minmax(0,1fr) minmax(480px,720px);gap:16px}
+  body[data-page=setup] .wizbinds .sticky{grid-column:1 / -1}
+}
+@media (min-width:2560px){
+  body[data-page=setup] .wizbinds{grid-template-columns:minmax(280px,380px) minmax(0,1fr) minmax(560px,880px);gap:20px}
+  body[data-page=setup] .wizbinds .bindlayout.withtest{grid-template-columns:minmax(0,1fr) minmax(560px,880px);gap:20px}
+}
+
+@media (max-width:599px){.wiz label.inline.grow{flex-direction:column;align-items:stretch;flex-basis:100%}.wiz label.inline.grow input,.wiz label.inline.grow select{width:100%;flex:1 1 auto}.wiz .row>input{flex-basis:100%}.wizlist{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.wizreview{grid-template-columns:1fr}.wizreview dd{margin-bottom:6px}.wiznav .grow{flex-basis:100%;order:3;height:0}.wiznav #wiznext,.wiznav #finish{flex:1 1 auto}}
+/* [2026-11-21] Setup step 6: each patch with its name, what it does, its kind and default; exe patches listed apart. */
+.patchlist{display:flex;flex-direction:column;gap:8px;margin:8px 0}
+label.check.patchrow{align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0}
+.patchrow input{margin-top:5px;flex:none}.patchrow input:disabled{opacity:1}
+.patchtext{display:flex;flex-direction:column;gap:2px;min-width:0}.patchhead{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center}
+.patchmode{font-weight:600;margin:10px 0 4px}.patchmode.none{color:var(--warn)}
+.patchexe{border-top:1px solid var(--line);margin-top:14px;padding-top:4px}.patchexe h3{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.patchoff .patchtext{opacity:.6}
+/* [2026-11-21] multi-cab: linked folders, card swapper, multi-cab IPs */
+.scrollx{overflow-x:auto}
+.mc-sum{display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0}.mc-sum b{color:var(--accent)}
+.mc-cab{border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;margin:10px 0;background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 7%,var(--panel)),var(--panel) 40px)}
+.mc-cab h4{margin:0 0 4px}.mc-cab details{margin-top:6px}.mc-cab summary{cursor:pointer;color:var(--accent)}
+.mc-refuse{color:var(--bad-ink);background:var(--bad-bg);border:1px solid var(--bad-line);border-radius:6px;padding:5px 8px;margin:4px 0}
+.mc-note{color:var(--warn-ink);background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:6px;padding:5px 8px;margin:4px 0}
+.mc-mask{font-family:ui-monospace,Consolas,monospace;letter-spacing:.04em}
+#mc-ipstate.ok{border-color:var(--ok)}
+#mc-ips .mc-ipadmin,#mc-ipdlg .mc-ipadmin,#s-cabmap .mc-ipadmin{margin:12px 0 8px;max-width:none}
+#s-ipadmin .btn{margin-top:10px}
+#mc-count{width:5em;flex:0 0 5em}.row label{display:flex;gap:6px;align-items:center}
+
+/* [2026-11-21] Sidebar account: card name / Sign out on every player page ([2026-11-22] Change card is only on My card). */
+/* [2026-12-02] Name on top, centered; Sign out centered under it, with room below it so it doesn't touch the box's edge. */
+.side-account{flex:none;margin:auto 8px 0;padding:12px 10px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+.side-account[hidden]{display:none}
+.side-account-name{font-weight:600;font-size:13px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
+.side .side-account{border-top-color:var(--top-line)}.side .side-account .ghost{color:var(--side-ico);border-color:var(--side-ico);background:transparent}
+.side-account .mine-actions,body[data-page] .side-account .mine-actions{display:flex;flex-direction:column;align-items:center;gap:6px;margin:0;width:100%}
+.side-account .mine-actions .ghost, .side-account .mine-actions button, .side-account .mine-actions a{width:auto;min-width:8.5rem;max-width:100%;box-sizing:border-box;text-align:center;justify-content:center;margin:0 auto}
+@media (max-width:800px){
+  .side-account{margin:8px 0 0;padding:8px 0 10px}
+}
+
+/* [2026-11-21] Current room auto-open toast: on every page, not only those that load parity.css. */
+.roomtoast { position: fixed; right: 16px; bottom: 64px; z-index: 60; display: flex; gap: .6em; align-items: center; }
+.roomtoast .linkish { background: none; border: 0; cursor: pointer; font-size: 1.2em; color: inherit; }
+
+/* [2026-11-21] Picture import progress (Settings and Setup). */
+.imgprog{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin:.6rem 0}
+.imgprog>span{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+.picimp .row{flex-wrap:wrap;gap:.5rem;align-items:center}
+.picimp .piccands{min-width:12rem}
+.picimp .picpath{flex:1;min-width:12rem}
+.picstate.ok{color:var(--ok,#3ecf8e)}
+#imgsrc h3{margin:1.1rem 0 .4rem}
+
+/* [2026-11-21] Setup Game folders: per-cab seat, LAN IP and matchmaking server. */
+#s-cabmap{margin:1rem 0 0}
+#s-cabmap h3{margin:1rem 0 .4rem}
+#s-cabmap .cabtbl{width:100%;border-collapse:collapse;font-size:14px}
+#s-cabmap .cabtbl th{text-align:left;font-weight:600;padding:6px 8px;color:var(--muted,#8aa);border-bottom:1px solid var(--line)}
+#s-cabmap .cabtbl td{padding:8px;vertical-align:top;border-bottom:1px solid var(--line)}
+#s-cabmap .cabtbl input,#s-cabmap .cabtbl select{width:100%;min-width:7rem}
+#s-cabmap .cabtbl .foldername{font-size:12px;word-break:break-all}
+#s-cabmap .ipwarn{display:block;margin-top:4px;font-size:12px}
+#s-cabmake{margin:1rem 0}
+#s-cabprev{margin:.8rem 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel,#06181c)}
+#s-cabprev ul{margin:.4rem 0 .8rem;padding-left:1.2rem}
+@media (max-width:799px){#s-cabmap .cabtbl, #s-cabmap .cabtbl tbody, #s-cabmap .cabtbl tr, #s-cabmap .cabtbl td, #s-cabmap .cabtbl th{display:block;width:100%}
+#s-cabmap .cabtbl thead{display:none}
+#s-cabmap .cabtbl td{border-bottom:none;padding:4px 0}
+#s-cabmap .cabtbl tr{border-bottom:1px solid var(--line);padding:8px 0}}
+
+/* [2026-11-22 netcode panel] */
+.nettbl td{white-space:nowrap}.nettbl td.netsw{white-space:normal}.nettbl .pill{font-size:12px;margin:1px 2px 1px 0}
+.nettbl .pill.off{opacity:.55}
+/* [2026-11-22] was an inline style, which the page CSP (style-src 'self') blocks */
+.tables-import{margin:.75rem 0}
+.tables-warn{border-color:var(--bad-line);background:var(--bad-bg);color:var(--bad-ink)}.tables-warn h2{margin-top:0}.tables-warn .tables-actions{align-items:center;gap:.5rem;flex-wrap:wrap}.tables-warn .tables-where code{overflow-wrap:anywhere}
+/* [2026-11-22] Phones: a wide table scrolls sideways inside its card instead of making the whole page scroll sideways
+   (players, leaderboards, stats, friends, My card's course table at 390 px). Labels with a growing box wrap their text. */
+@media (max-width:699px){
+  main table:not(.cabtbl){display:block;max-width:100%;overflow-x:auto}
+  label.inline.grow{flex-direction:column;align-items:stretch;flex-basis:100%;white-space:normal}
+  label.inline.grow input,label.inline.grow select,label.inline.grow textarea,#mlform textarea#ml-url{width:100%;min-width:0}
+}
+/* [2026-11-22] A long path in a toast ("gamedata-defaults.json is missing (C:\…)") wraps instead of widening the page,
+   and the leaderboard columns may shrink below their table's width (the table scrolls inside). */
+#banner{overflow-wrap:anywhere}
+body[data-page=leaderboards] .lb-boards>*{min-width:0}
+/* [2026-11-22] The 64-character "Current SHA-256: …" hint on Exe patches has no break point and widened phone pages to 557px. */
+.folder .hint{overflow-wrap:anywhere}
+/* [2026-11-22] My card sign-in: one merged list with small "where it is" tags */
+.pick-tags{display:inline-flex;flex-wrap:wrap;gap:4px}
+.pick-tag{font-size:11px;padding:1px 7px}
+.pick-search{width:100%;max-width:22rem;margin:0 0 8px}
+.pick-more{margin-top:6px}
+.pick-forget{font-size:12px}
+.pick-removed{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:8px 0 0}
+.pick-removed-toggle{font-size:13px;color:var(--muted, #666);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+/* [2026-11-22] Settings sub-tabs: a list on the left on wide screens, a dropdown on phones */
+.stabs-layout{display:grid;grid-template-columns:200px minmax(0,1fr);gap:18px;align-items:start}
+.stabs{display:flex;flex-direction:column;gap:2px;flex-wrap:nowrap;position:sticky;top:12px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:8px}
+.stabs-group{display:flex;flex-direction:column;gap:2px}
+.stabs-group+.stabs-group{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.stabs h3{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:2px 8px 4px}
+.stabs a{display:block;padding:6px 10px}
+.stabpanel{min-width:0}
+.stabpanel>section.card{margin-top:0}
+.stabframe{display:block;width:100%;min-height:420px;border:0;background:transparent}
+.stabs-pick{display:none;width:100%;margin:0 0 12px}
+body[data-page=settings] main{max-width:min(1600px,100%)}
+@media (max-width:799px){
+  .stabs-layout{grid-template-columns:minmax(0,1fr)}
+  .stabs{display:none}
+  .stabs-pick{display:block}
+}
+html.embed header.top,html.embed aside.side,html.embed footer{display:none}
+html.embed .shell{min-height:0}
+html.embed main{padding:0 2px 8px;max-width:none}
+html.embed body{background:transparent}
+tr.cab-focus>td{background:var(--nav-on)}
+/* [2026-11-22] Cab settings sub-tabs; a dot marks a tab with unsaved edits */
+.folder .folder-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 12px}
+.folder .folder-tabs .tab.dirty::after{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--warn,#e0a400);margin-left:6px;vertical-align:middle}
+.folder .folder-foot{position:sticky;bottom:0;background:var(--panel);padding:8px 0;border-top:1px solid var(--line);margin-top:12px}
+@media (max-width:599px){.folder .folder-tabs{flex-wrap:nowrap;overflow-x:auto}.folder .folder-tabs .tab{flex:none}}
+/* [2026-11-22] Server browser totals above the tabs */
+.srvsum{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0 14px}
+.srvsum:empty{display:none}
+.srvsum-tile{display:flex;flex-direction:column;min-width:120px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.srvsum-tile b{font-size:1.5rem;line-height:1.2}
+.srvsum-tile span{font-size:.85rem;opacity:.85}
+.srvsum-tile.muted b{opacity:.75}
+.srvsum-note{flex-basis:100%;font-size:.85rem}
+@media (max-width:799px){.srvsum-tile{min-width:0;flex:1 1 40%}}
+.srvsum-tile b{font-variant-numeric:tabular-nums}
+
+/* [2026-11-24] Classic dense server browser (VS Mobile teal), full width. */
+.srvbrowser{padding:0;overflow:hidden}
+.srvbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--accent) 7%,var(--panel))}
+.srvfilter{flex:1 1 16rem;margin:0}
+.srvfilter input{width:100%;margin:0}
+.srvupdated{flex:none;font-size:12px}
+.srvtbl{font-size:13px}
+.srvtbl thead th{position:sticky;top:0;background:var(--panel);cursor:pointer;user-select:none;letter-spacing:.04em;text-transform:uppercase;font-size:11px}
+.srvtbl thead th.sort-asc::after{content:" ▲";font-size:9px;color:var(--accent)}
+.srvtbl thead th.sort-desc::after{content:" ▼";font-size:9px;color:var(--accent)}
+.srvtbl tbody tr.srvrow:nth-child(even):not(.sel){background:color-mix(in srgb,var(--ink) 4%,transparent)}
+.srvtbl tbody tr.srvrow:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.srvcol-ico{width:2.4rem;text-align:center}
+.srvico{display:inline-flex;align-items:center;justify-content:center;width:1.6rem;height:1.6rem;padding:0;border:0;background:transparent;color:var(--muted);cursor:pointer;line-height:1}
+.srvico.fav{color:var(--accent)}
+.srvico.lock{cursor:default}
+.srvname-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.srvdot{width:8px;height:8px;border-radius:50%;background:var(--off);flex:none}
+.srvdot.ok{background:var(--ok)}.srvdot.warn{background:var(--warn)}.srvdot.bad{background:var(--bad)}
+.srvtag{display:inline-block;padding:1px 7px;border:1px solid var(--line);border-radius:4px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.srvplayers-cell{font-variant-numeric:tabular-nums}
+.srvping{font-variant-numeric:tabular-nums;font-weight:700}
+.srvping.ok{color:var(--ok)}.srvping.mid{color:var(--warn)}.srvping.bad{color:var(--bad)}
+.srvkebab{padding:2px 8px;line-height:1;min-width:0}
+.srvfoot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--accent) 6%,var(--panel))}
+.srvfoot[hidden]{display:none}
+.srvmenu{position:fixed;z-index:80;min-width:12rem;padding:6px 0;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.35)}
+.srvmenu button{display:block;width:100%;text-align:left;background:transparent;border:0;border-radius:0;padding:8px 14px;color:var(--ink)}
+.srvmenu button:hover{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.dangerzone{margin:16px 0 8px;padding:12px 14px;border:1px solid var(--bad-line);border-radius:var(--radius);background:var(--bad-bg);color:var(--bad-ink)}
+.dangerzone h3{margin:0 0 8px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--bad)}
+.dangerzone .warn-copy,.dangerdlg .warn-copy{color:var(--bad-ink)}
+dialog.dangerdlg{border-color:var(--bad-line)}
+/* [2026-12-04] Cabs > Game folders: fit every cab on screen like Home, with no sideways scroll from ~1024px up.
+   Tight columns, a truncated folder path (full path on hover), smaller controls; rows stack when the pane is narrow. */
+body[data-page=cabs] main{max-width:min(1680px,100%);width:100%;min-width:0;box-sizing:border-box}
+.cabfolders-wrap{overflow:visible;max-width:100%}
+.tbl.cabfolders{table-layout:fixed;width:100%;min-width:0}
+.cabfolders col.c-pick{width:52px}.cabfolders col.c-nolm{width:52px}.cabfolders col.c-cab{width:18%}.cabfolders col.c-state{width:148px}.cabfolders col.c-srv{width:14%}.cabfolders col.c-pad{width:64px}
+.cabfolders col.c-acts{width:88px}.cabfolders col.c-seat{width:200px}.cabfolders col.c-run{width:108px}
+.cabfolders th,.cabfolders td{vertical-align:middle;padding:6px 6px}
+.cabfolders th{white-space:normal;line-height:1.2;font-size:12px}
+.cabfolders td.c-seat,.cabfolders td.c-run,.cabfolders td.cabsrv{overflow:hidden}
+.cabfolders .cabname,.cabfolders .cabpath,.cabfolders td.cabsrv{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cabfolders td.cabsrv{display:table-cell}
+.cabfolders .cabpath{font-size:11px;margin-top:2px}
+.cabfolders .cabstate,.cabfolders .seatbox{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0;max-width:100%}
+.cabfolders .cabstate .pill{flex:none;white-space:nowrap}
+.cabfolders td button,.cabfolders td select{padding:3px 8px;font-size:12px;line-height:18px;height:28px;box-sizing:border-box;white-space:nowrap;margin:0}
+.cabfolders td select{flex:none;width:auto;min-width:0}
+.cabfolders .seatbox select{flex:1 1 6rem;min-width:0;max-width:100%}
+.cabfolders .seatbox button{flex:none}
+.cabfolders button.runpick{display:block;width:100%;max-width:100%;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.cabfolders button.cabtoggle{min-width:0}
+.cabfolders .pad-lbl{font-size:11px}
+@media (max-width:1279px){
+  .tbl.cabfolders{table-layout:auto}
+  .tbl.cabfolders thead{display:none}
+  .tbl.cabfolders tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 0;border-bottom:1px solid var(--line)}
+  .tbl.cabfolders td{border:0;padding:2px 0;width:auto;max-width:100%}
+  .tbl.cabfolders td:nth-child(1),
+  .tbl.cabfolders td:nth-child(2){flex:none}
+  .tbl.cabfolders td:nth-child(3){flex:1 1 12rem;min-width:8rem}
+  .tbl.cabfolders td:nth-child(4),
+  .tbl.cabfolders td:nth-child(7){flex:none}
+  .tbl.cabfolders td.cabsrv{flex:1 1 10rem;display:block}
+  .tbl.cabfolders td:nth-child(6){flex:none}
+  .tbl.cabfolders td.c-seat{flex:1 1 14rem}
+  .tbl.cabfolders td.c-run{flex:0 1 8rem}
+}
+/* [2026-11-22 profiles] read-only player profile panel (VS Mobile style) and clickable names */
+.pf-link{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}.pf-link:hover,.pf-link:focus-visible{color:var(--accent)}
+dialog.pf{max-width:640px;padding:0}dialog.pf .pf-body{padding:16px 18px 4px;max-height:75vh;overflow:auto}dialog.pf .pf-foot{padding:8px 18px 14px}
+.pf-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border-bottom:2px solid var(--accent);padding-bottom:8px;margin-bottom:6px}.pf-name{margin:0;font-size:22px}.pf-titletext{flex-basis:100%;color:var(--muted);font-size:14px}
+.pf-sec{margin:10px 0}.pf-title{color:var(--accent);text-align:center;font-size:16px;font-weight:700;margin:4px 0 6px}.pf-content{border-top:1px solid var(--line);padding-top:8px}
+.pf-stats{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.pf-big{font-size:20px;font-weight:700}.pf-tbl th{text-align:left;color:var(--muted)}
+.pf-suits{display:flex;flex-wrap:wrap;gap:10px}.pf .ms-pair{display:flex;align-items:center;gap:6px}.pf .ms-pic{display:inline-flex;width:56px;height:36px;overflow:hidden;border-radius:4px;border:1px solid var(--line)}.pf .ms-pic img{width:100%;height:100%;object-fit:cover}.pf .ms-pic-ph{font-size:10px;padding:2px;overflow:hidden}.pf .ms-pic-pilot{width:36px}.pf .pf-uses{font-size:12px}
+.pf-recent{list-style:none;margin:0;padding:0}.pf-recent li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0;border-bottom:1px solid var(--line)}.pf .pill.ok{background:var(--ok);color:#fff}.pf .pill.bad{background:var(--bad);color:#fff}
+.pf-gauge img{height:40px;border-radius:4px}
+/* [2026-11-23] profile header badge: picture when the image folder has one, else just the label chip */
+.pf-badge{display:inline-flex;align-items:center;gap:6px;padding:2px 10px 2px 4px;border:1px solid var(--accent);border-radius:99px;font-size:12px;font-weight:700;color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}.pf-badge img{height:28px;width:auto;max-width:56px;object-fit:contain}.pf-badge:not(:has(img)){padding-left:10px}.pf-badge-name{overflow-wrap:anywhere}.pf-notes p{margin:4px 0;font-size:13px}
+
+/* [2026-11-22 tag keys] "Advanced: paste a shared secret" */
+details.adv { margin: .5em 0; }
+details.adv > summary { cursor: pointer; color: var(--muted, inherit); }
+
+.hookdll .hookset{display:flex;align-items:center;gap:8px;margin:.35em 0;flex-wrap:wrap}
+.hookdll .hookval{width:8em;max-width:100%}
+
+/* [2026-11-23] Settings > Language & look: the Client's default look, one tile per look with a three-color swatch. */
+.skin-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:8px 0}
+.skin-tile{position:relative;display:flex;flex-direction:column;gap:8px;margin:0;padding:10px;border:1px solid var(--line);border-radius:var(--radius);cursor:pointer;background:var(--panel);color:var(--ink)}
+.skin-tile input{position:absolute;opacity:0;pointer-events:none}
+.skin-tile:has(input:checked){outline:2px solid var(--accent);outline-offset:1px}
+.skin-tile:has(input:checked) b::after{content:"  ✓";color:var(--accent)}
+.skin-tile:has(input:focus-visible){outline:2px dashed var(--accent);outline-offset:2px}
+.skin-sw{display:flex;height:34px;border:1px solid var(--line);overflow:hidden}
+.skin-sw i{flex:1}
+[data-skin-tile=vsm] .skin-sw i:nth-child(1){background:#0a3040}[data-skin-tile=vsm] .skin-sw i:nth-child(2){background:#2db7e5}[data-skin-tile=vsm] .skin-sw i:nth-child(3){background:#f4fbff}
+[data-skin-tile=fed] .skin-sw i:nth-child(1){background:#f8f9fb}[data-skin-tile=fed] .skin-sw i:nth-child(2){background:#1d4fc4}[data-skin-tile=fed] .skin-sw i:nth-child(3){background:#c81e2c}
+[data-skin-tile=zeon] .skin-sw i:nth-child(1){background:#2a3029}[data-skin-tile=zeon] .skin-sw i:nth-child(2){background:#46523b}[data-skin-tile=zeon] .skin-sw i:nth-child(3){background:#ff4a3a}
+[data-skin-tile=hud] .skin-sw i:nth-child(1){background:#040806}[data-skin-tile=hud] .skin-sw i:nth-child(2){background:#ffb000}[data-skin-tile=hud] .skin-sw i:nth-child(3){background:#4dff9e}
+[data-skin-tile=frame] .skin-sw i:nth-child(1){background:#f1f2f5}[data-skin-tile=frame] .skin-sw i:nth-child(2){background:#171920}[data-skin-tile=frame] .skin-sw i:nth-child(3){background:#ff1e3c}
+[data-skin-tile=neo] .skin-sw i:nth-child(1){background:#4a0710}[data-skin-tile=neo] .skin-sw i:nth-child(2){background:#e2b552}[data-skin-tile=neo] .skin-sw i:nth-child(3){background:#150a0c}
+/* Operator password: input + show/hide on one row, in Setup and Settings. */
+.pwbox{display:flex;align-items:center;gap:6px;min-width:0}.pwbox input{flex:1 1 auto;min-width:0;margin:0}.pwbox .pw-reveal{flex:none}
+/* [2026-11-24] Battle stage chip (Replays, Match history): the game's stage picture from the image folder + its name.
+   VS Mobile look: small rounded thumbnail with the panel line color, name in bold beside it; a dashed name tile when the
+   picture isn't in the image folder. */
+.stage-chip{display:inline-flex;align-items:center;gap:6px;min-width:0;vertical-align:middle}
+.stage-pic{flex:none;display:inline-flex;align-items:center;justify-content:center;width:52px;height:30px;overflow:hidden;border-radius:4px;border:1px solid var(--line);background:color-mix(in srgb,var(--panel) 80%,#0e89cc)}
+.stage-pic img{width:100%;height:100%;object-fit:cover;display:block}
+.stage-pic .ms-pic-ph{font-size:9px;line-height:1.1;padding:1px 2px;text-align:center;overflow:hidden;color:var(--muted);border:0}
+.stage-pic:has(.ms-pic-ph){border-style:dashed}
+.stage-name{font-weight:700;font-size:13px;overflow-wrap:anywhere}
+.stage-chip.lg .stage-pic{width:148px;height:101px;border-radius:6px}
+.stage-chip.lg .stage-name{font-size:15px}
+.stage-chip.lg .stage-pic .ms-pic-ph{font-size:12px}
+@media (max-width:640px){.stage-chip.lg .stage-pic{width:111px;height:76px}}
+.rstage-filter{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;margin:8px 0;text-align:left}.rstage-filter select{width:auto;min-width:220px;max-width:100%}
+/* [2026-11-24] Stage in the middle of the opened replay, between the two team boxes: picture over name. */
+.stage-chip.mid{flex-direction:column;gap:3px;text-align:center;max-width:150px}
+.stage-chip.mid .stage-name{font-size:12px;line-height:1.2}
+.stage-chip.mid.lg .stage-pic{width:148px;height:101px}
+.stage-chip.mid.lg .stage-name{font-size:14px}
+.replay .teams.with-stage{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:start}
+.rstage-mid{align-self:center;display:flex;justify-content:center;padding:0 4px}
+/* Replays list: the same fixed columns in every row (date + badges | stage picture | stage name), left-aligned, so the
+   stages line up down the list instead of floating around a variable-width date / cab badge. */
+.replay summary .rrow-head{flex-basis:100%;display:grid;grid-template-columns:minmax(230px,330px) 64px minmax(0,1fr);column-gap:12px;row-gap:6px;align-items:center}
+.rrow-tags{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;min-width:0}
+.rrow-stage{display:contents}
+.rrow-stage .stage-chip{display:contents}
+.rrow-stage .stage-pic{width:64px;height:40px;justify-self:start}
+.rrow-stage .stage-name{justify-self:start;text-align:left}
+.replay summary .rrow-players{flex-basis:100%}
+/* Match history: stage under the VS like the game's VS loading screen: framed wide picture, name caption inside the frame. */
+.hm-stagebar{display:flex;justify-content:center;padding:0 0 6px}
+.stage-chip.banner{flex-direction:column;gap:0;width:150px;max-width:100%;padding:2px;border-radius:5px;
+  background:linear-gradient(180deg,#e8f6fc,#9fd3ea);border:1px solid var(--accent,#2db7e5);box-shadow:0 0 0 1px rgba(0,0,0,.2),0 1px 3px rgba(0,0,0,.2)}
+.stage-chip.banner .stage-pic{width:100%;height:auto;aspect-ratio:12/5;border:0;border-radius:3px}
+.stage-chip.banner .stage-pic .ms-pic-ph{font-size:9px}
+.stage-chip.banner .stage-name{display:block;width:100%;text-align:center;font-size:11px;line-height:1.2;padding:2px 3px 0;color:#0b3a52;letter-spacing:.02em}
+@media (max-width:640px){
+  .replay .teams.with-stage{grid-template-columns:1fr}
+  .stage-chip.mid.lg .stage-pic{width:120px;height:82px}
+  .replay summary .rrow-head{grid-template-columns:52px minmax(0,1fr)}
+  .rrow-tags{grid-column:1 / -1}
+  .rrow-pad{display:none}
+  .rrow-stage .stage-name{overflow-wrap:normal}
+  .rrow-stage .stage-pic{width:52px;height:32px}
+  .stage-chip.banner{width:120px}
+}
+
+/* [2026-11-28] Cab settings window (a modal over Cabs / Game folders). Flat: no tilt, shine or 3D. */
+dialog.cabdlg{width:min(1180px,96vw);max-width:96vw;max-height:94vh;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);overflow:hidden}
+dialog.cabdlg::backdrop{background:rgba(0,0,0,.55)}
+.cabdlg .cabdlg-body{max-height:94vh;overflow:auto;padding:12px 16px 14px}
+.cabdlg .cabdlg-x{position:absolute;top:8px;right:10px;z-index:3;padding:4px 10px;line-height:1.2}
+.cabdlg .cabdlg-body>section.card{margin:0;border:0;padding:0;box-shadow:none;background:transparent}
+.cabdlg .cabdlg-body>section.card>header{padding-right:44px}
+.cab-ctl-frame{display:block;width:100%;height:calc(94vh - 250px);min-height:380px;border:1px solid var(--line);border-radius:8px;background:transparent}
+html.embed-cab #cabrail,html.embed-cab main>h1{display:none}
+html.embed-cab .bindworkspace{grid-template-columns:minmax(0,1fr)}
+/* [2026-11-25] One LM per cab */
+.percab{border:1px solid var(--line,#ccc);border-radius:8px;padding:8px 12px;margin:10px 0}
+body:not(.standin) .percab{display:none}.percab-hub{display:none}.relay .percab-hub{display:table-cell}
+.percab-table{width:100%;border-collapse:collapse}.percab-table td,.percab-table th{padding:4px 6px;text-align:left}.percab-table input{width:100%;min-width:9em}
+.percab-line{font-size:.92em}.percab-line.ok b{color:var(--ok,#2a7)}.percab-line.bad{color:var(--bad,#c33)}
+
+/* [2026-11-29] Settings / Status log export preview */
+.export-preview{max-height:20rem;overflow:auto;margin:8px 0}
+.export-preview .skip{color:var(--muted)}
+
+
+/* [2026-11-30] Quick start and stand-in LM health checklist */
+.qs-folders{display:flex;flex-direction:column;gap:6px;margin:8px 0 12px}
+.qs-folders .qs-folder{display:flex;gap:8px;align-items:flex-start}
+.qs-preview{margin:12px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card-bg,transparent)}
+#qs-admin{margin:0 0 12px;max-width:none}
+.qs-preview table{width:100%;border-collapse:collapse}
+.qs-preview th,.qs-preview td{text-align:left;padding:4px 8px 4px 0;vertical-align:top}
+.qs-mode{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:12px 0}
+.health-item{margin:0 0 8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line)}
+.health-item.ok{border-color:var(--ok-line,var(--line))}
+.health-item.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-line)}
+.health-item.bad{background:var(--bad-bg);color:var(--bad-ink);border-color:var(--bad-line)}
+/* [2026-12-01 web-UI-only Client] Back / Reload / Open in browser at the foot of the sidebar, only in the Client's own window. */
+/* [2026-12-02] Back / Reload / Open in browser: plain buttons, no framed box around them (not .side-foot any more). */
+.shellbar{flex:none;margin:auto 8px 0;padding:10px 6px 4px;border:0;background:none;box-shadow:none;clip-path:none;display:flex;gap:8px;justify-content:center}
+.side-account:not([hidden])~.shellbar{margin-top:8px}
+.shellbar .shellbtn{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;background:transparent;border:1px solid var(--side-ico);color:var(--side-ico);border-radius:6px}
+.shellbar .shellbtn:hover{background:var(--side-on-bg);color:var(--side-on-ink)}
+.shellbar .shellbtn svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.shellbar .shellbtn[hidden]{display:none}
+
+/* [2026-12-02 new-player batch 1] Layout fixes from the PDF triage. Flat VS Mobile look: no shine, tilt or 3D. */
+/* item 8: radios and checkboxes inside label.inline keep their normal size (the 7rem width is only for text fields). */
+label.inline input[type=radio],label.inline input[type=checkbox]{width:auto;flex:none;padding:0;margin:0}
+/* item 5: one-line path field next to Browse, not a tall empty box. */
+label.inline.grow{flex:1 1 260px;min-width:12rem;white-space:normal}
+label.inline.grow input{flex:1 1 auto;width:auto;min-width:0}
+/* item 9: anything code-like in the Quick start preview stays inside the card. */
+.qs-preview pre,.qs-preview code{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;max-width:100%}
+/* item 10: readable field text and hints in both themes. Light mode uses a light field with dark ink. */
+input::placeholder,textarea::placeholder{color:var(--input-ph,#cfe6ee);opacity:1}
+:root[data-theme=light]{--input-ph:#4f6f7a;--field:#f4fbff;--field-ink:#06181c}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]){--input-ph:#4f6f7a;--field:#f4fbff;--field-ink:#06181c}}
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select:not(.themepick),textarea{background-color:var(--field,var(--input));color:var(--field-ink,var(--input-ink))}
+/* items 4 and 24: the top bar never lets tabs run under the theme or language pickers. app.js adds .top.tight when the
+   tabs don't fit at the current width and zoom; then the tabs move to their own row and can scroll sideways. */
+.top .topnav{flex:0 1 auto;overflow:hidden}
+.top.tight{flex-wrap:wrap;padding-top:12px;padding-bottom:0;min-height:0;row-gap:16px}
+.top.tight .topnav{order:5;flex:1 1 100%;width:100%;overflow-x:auto;scrollbar-width:thin;padding:6px 0 16px}
+.top.tight .hud{margin-left:auto}
+/* item 25: small zoom percent shown briefly while zooming. */
+.zoompct{position:fixed;right:14px;bottom:14px;z-index:50;padding:4px 10px;border-radius:8px;background:var(--brand);color:var(--brand-ink);border:1px solid var(--top-line);font:600 13px var(--disp-font);pointer-events:none}
+.zoompct[hidden]{display:none}
+/* items 12/13: Setup step 5 server rows: name and counts on the left, Use on the right, with wrapping. */
+.ml-rows li.cabrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 0;border-bottom:1px solid var(--line)}
+.ml-rows li.cabrow .ml-name{flex:1 1 14rem;min-width:0;overflow-wrap:anywhere}
+.ml-rows li.cabrow .ml-acts{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+.ml-invite{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:6px 0 0;flex:1 1 100%}
+.ml-invite input{flex:1 1 12rem}
+/* one-line problem with a Fix button (items 2 and 27). */
+.oneline{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.oneline .fixbtn{flex:none}
+details.adv{margin:10px 0 0}details.adv>summary{cursor:pointer;color:var(--muted);font-size:13px}
+
+/* [2026-12-02] Update notification bar (slim, under the top bar) and the update card's shared parts. Uses the look's variables only. Flat: no shine or tilt. */
+.updatebar{position:relative;display:flex;flex-direction:column;gap:6px;margin:0 0 16px;padding:10px 14px 10px 22px;border-radius:8px;background:var(--info-bg);color:var(--info-ink);border:1px solid var(--info-line);font-size:14px;overflow:hidden}
+.updatebar::before{content:"";position:absolute;left:8px;top:0;bottom:0;width:4px;background:var(--accent)}
+.updatebar[hidden]{display:none}
+.uprow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.uprow .upacts{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.uprow button{padding:4px 12px}
+.uphint{margin:0;color:var(--muted);font-size:13px}.updatebar .uphint{color:inherit;opacity:.85}
+.upblock{margin:0 0 0 1.2rem;padding:0;font-size:13px}
+.upcompat{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:6px 10px;border-radius:6px;background:var(--warn-bg);color:var(--warn-ink);border:1px solid var(--warn-line)}
+.upcompat button{margin-left:auto;padding:2px 10px}
+.upnotes summary{cursor:pointer}
+/* [2026-12-03] Six-step Setup: card choice, ready list, hook rows. Flat VS Mobile look: no shine, no tilt. */
+.cardpick{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:10px 0 12px}
+.cardpick .choice{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel,transparent);cursor:pointer}
+.cardpick .choice>span{display:flex;flex-direction:column;gap:4px}
+.cardpick .choice:has(input:checked){border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.qs-ready{margin:8px 0 0;display:flex;flex-direction:column;gap:6px}
+.qs-ready li,.hookrows li,#s-cardlist li{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.hookrows{display:flex;flex-direction:column;gap:6px;margin:8px 0 12px}
+.hooksum{font-weight:600;margin:10px 0 4px}
+.hooksum.ok{color:var(--ok)}.hooksum.warn{color:var(--warn)}
+.cardpick label.choice{flex-direction:row}
+.picbox{margin:16px 0 8px;padding:12px 14px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel,transparent)}
+.picbox h3{margin:0 0 6px;font-size:1rem;font-weight:650}
+.picbox>.muted{margin:0 0 10px}
+
+.qs-ready li,.hookrows li,#s-cardlist li{flex-wrap:nowrap}.hookrows li>.muted,.qs-ready li>.muted{flex:1 1 auto;min-width:0}
+
+/* [2026-12-03] Hook options on Setup step 6 and Settings › Hook. Flat VS Mobile rows, no shine or tilt. */
+.hookopts,.hookopts-wrap{margin:16px 0}
+.hookgrp{margin:14px 0 0;padding:12px 0 0;border-top:1px solid var(--line)}
+.hookgrp:first-child{border-top:0;padding-top:0;margin-top:0}
+.hookgrp h3{margin:0 0 4px;font-size:1.05rem}
+label.hookopt{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:flex-start;justify-content:space-between;gap:12px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0;background:var(--panel)}
+.hookopt-text{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.hookopt-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.hookopt-desc{color:var(--muted);font-size:.95em}
+.hookopt .hookval{width:10em;max-width:40%;flex:none;margin-top:2px}
+.hookopt input[type=checkbox]{margin-top:5px;flex:none}
+.hookopt-locked{opacity:1}
+.hookopt-locked input:disabled,.hookopt-locked select:disabled{opacity:.9}
+.hookopt-kids{margin:0 0 8px 16px;padding:0;border-left:2px solid var(--line)}
+.hookopt-child{margin-left:0;border-radius:6px}
+@media (max-width:640px){
+  .hookopt{flex-direction:column}
+  .hookopt .hookval{max-width:100%;width:100%}
+}
+
+/* [2026-12-04] Hook settings: one restore row per cab */
+.restore-exe{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:8px 0;border-bottom:1px solid var(--line)}
+.restore-exe .cabpath{max-width:28rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Linked folders: same no-sideways-scroll rule as the cab list. */
+.linked-wrap{overflow:visible;max-width:100%}
+.tbl.linked-folders{table-layout:fixed;width:100%;min-width:0}
+.linked-folders th:nth-child(1),.linked-folders td:nth-child(1){width:40%}
+.linked-folders th:nth-child(2),.linked-folders td:nth-child(2){width:30%}
+.linked-folders th:nth-child(3),.linked-folders td:nth-child(3){width:30%}
+.linked-folders th,.linked-folders td{vertical-align:middle;padding:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mc-pv{max-width:100%;overflow:visible}
+#mc-pv .tbl{table-layout:fixed;width:100%;min-width:0}

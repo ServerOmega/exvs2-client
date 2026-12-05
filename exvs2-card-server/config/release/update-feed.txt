@@ -1,0 +1,4 @@
+# EXVS2 Client update feed: one https address, read at build time (docs/RELEASE-KEY-WALKTHROUGH.md, step 5).
+# Either the GitHub "releases" API address of the public Client repository
+#   https://api.github.com/repos/OWNER/REPO/releases
+# or a signed manifest.json address. Lines starting with # are ignored. Blank = no built-in feed (updates off).

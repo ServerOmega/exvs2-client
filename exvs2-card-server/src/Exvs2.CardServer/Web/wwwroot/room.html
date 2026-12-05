@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Current room · EXVS2 Client</title><script src="/theme.js"></script><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/skins.css"><link rel="stylesheet" href="/parity.css"><script src="/app.js" defer></script><script src="/room.js" defer></script></head>
+<body data-page="room"><header class="top"><a class="brand" href="/"><span class="logo">EX</span><span id="srvname">EXVS2 Client</span></a>
+<button type="button" id="play" class="play" data-op hidden>Play</button>
+<nav><a href="/home">Home</a><a href="/room">Current room</a><a href="/servers" data-op>Servers</a><a href="/players">Players</a><a href="/cabs" data-op>Cabs</a><a href="/settings" data-op>Settings</a></nav>
+<span id="who" class="who"></span></header>
+<div id="banner" class="banner" hidden></div>
+<aside class="side" aria-label="Player pages"><nav class="sidenav"><a href="/card">My card</a><a href="/history">Match history</a><a href="/friends">Friends</a><a href="/friends#teams">Teams</a><a href="/rooms">Custom rooms</a><a href="/replays" data-op>Replays</a><a href="/leaderboards">Leaderboards</a><a href="/stats">Stats</a></nav></aside>
+<main>
+<h1>Current room</h1>
+<p class="muted">The players in the match your cabs are in right now: name, region, server, connection bars and wired / Wi-Fi, plus each player's mobile suit and pilot pictures (from your image folder, the same source as the Gauge UI picker). The suit they picked and the game's network numbers (input delay, stalls, ping, packet loss) show when the match ends; until then the pictures are their favorite suit. A name tile stands in when a picture is missing. Never IPs, card ids or serials.</p>
+<div id="roommsg"></div>
+<div id="roomlist"></div>
+<section class="card" data-nodirty><h2>Open this page automatically</h2>
+<label class="check"><input type="checkbox" id="roomauto"> Open Current room when a match starts (once per room; if you're in the middle of an unsaved edit, a notice with Open shows instead)</label>
+<p class="hint" id="roomautohint"></p></section>
+</main>
+<footer>EXVS2 Client · card server, web UI and stand-in LM in one program</footer></body></html>

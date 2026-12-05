@@ -1,0 +1,106 @@
+# EXVS2 Client Flatpak manifest (org.freedesktop.Platform + .NET 8 SDK extension).
+# Primary distribution: a self-hosted signed ostree repo (see packaging/README.md).
+# Flathub is later, once a release and app-id listing are ready.
+#
+# Offline NuGet: generate a nuget-sources.json with flatpak-builder-tools'
+#   python3 flatpak-dotnet-generator.py --runtime=linux-x64 nuget-sources.json ../../src/Exvs2.Client/Exvs2.Client.csproj
+# then list it under this module's sources and drop build-args: --share=network.
+# Until that file is committed, the module is allowed to restore packages at build time.
+#
+# Bundles the official compiled hook via packaging/bundle-hook.sh (stage it in packaging/hook-input/).
+# Never bundle hook source, the game, AMD fix DLLs, arcade keys, secrets, or server addresses.
+
+app-id: org.serveromega.Exvs2Client
+runtime: org.freedesktop.Platform
+runtime-version: "24.08"
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.dotnet8
+command: org.serveromega.Exvs2Client
+finish-args:
+  # Network: card protocol, matchmaker, web UI, update metadata.
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --socket=session-bus
+  - --device=dri
+  # Game folders typically live under the home directory (the laptop's Downloads tree, for example).
+  - --filesystem=home
+  # Extra disks / USB (Steam Deck SD, /mnt). Add more with flatpak override --filesystem=… if needed.
+  - --filesystem=/mnt
+  - --filesystem=/run/media
+  # Secret Service for tag secrets at rest.
+  - --talk-name=org.freedesktop.secrets
+  # TRADEOFF: talk-name=org.freedesktop.Flatpak lets this app run host commands via
+  #   flatpak-spawn --host
+  # which is required to start Steam/Proton, gamescope and gamemoderun that live on the host,
+  # not in this sandbox. That is a sandbox escape by design. The AppImage and AUR packages do
+  # not need it. Remove this line only if you will not launch cabs from the Flatpak.
+  - --talk-name=org.freedesktop.Flatpak
+
+cleanup:
+  - /include
+  - "*.pdb"
+
+modules:
+  - name: exvs2-client
+    buildsystem: simple
+    build-options:
+      build-args:
+        - --share=network
+      env:
+        DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+        DOTNET_NOLOGO: "1"
+        DOTNET_ROOT: /usr/lib/sdk/dotnet8
+        PATH: /usr/lib/sdk/dotnet8/bin:/usr/bin
+    build-commands:
+      - |
+        set -e
+        . /usr/lib/sdk/dotnet8/enable.sh
+        VERSION="${FLATPAK_BUILDER_BUILD_VERSION:-0.0.1-proto}"
+        mkdir -p pub
+        for P in src/Exvs2.Client src/Exvs2.CardServer; do
+          dotnet publish "$P" -c Release -r linux-x64 --self-contained \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:EnableCompressionInSingleFile=true \
+            -p:Version="${VERSION%%+*}" -p:DebugType=embedded \
+            -o pub
+        done
+        if [ -x tools/linux/build-shim.sh ]; then
+          tools/linux/build-shim.sh linux-x64 pub/native/libexvs2reuse.so || true
+        fi
+        install -d /app/bin/native /app/share/icons/hicolor/256x256/apps \
+          /app/share/applications /app/share/metainfo \
+          /app/share/licenses/org.serveromega.Exvs2Client \
+          /app/share/exvs2-client/fonts
+        install -m 0755 pub/exvs2-client /app/bin/exvs2-client
+        [ -f pub/exvs2-card-server ] && install -m 0755 pub/exvs2-card-server /app/bin/exvs2-card-server
+        [ -f pub/native/libexvs2reuse.so ] && install -m 0644 pub/native/libexvs2reuse.so /app/bin/native/libexvs2reuse.so
+        # Wrapper: FLATPAK_ID is already set by Flatpak. Keep a stable command name.
+        printf '%s\n' '#!/bin/sh' 'export EXVS2_PACKAGE=flatpak' \
+          'export DOTNET_BUNDLE_EXTRACT_BASE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/exvs2-client/dotnet"' \
+          'mkdir -p "$DOTNET_BUNDLE_EXTRACT_BASE_DIR"' \
+          'exec /app/bin/exvs2-client "$@"' \
+          > /app/bin/org.serveromega.Exvs2Client
+        chmod 0755 /app/bin/org.serveromega.Exvs2Client
+        echo flatpak > /app/bin/package-kind
+        install -m 0644 packaging/shared/org.serveromega.Exvs2Client.desktop /app/share/applications/org.serveromega.Exvs2Client.desktop
+        install -m 0644 packaging/shared/exvs2-client.png /app/share/icons/hicolor/256x256/apps/org.serveromega.Exvs2Client.png
+        install -m 0644 packaging/flatpak/org.serveromega.Exvs2Client.metainfo.xml /app/share/metainfo/org.serveromega.Exvs2Client.metainfo.xml
+        install -m 0644 LICENSE /app/share/licenses/org.serveromega.Exvs2Client/LICENSE
+        install -m 0644 src/Exvs2.CardServer/Web/wwwroot/fonts/OFL.txt /app/share/licenses/org.serveromega.Exvs2Client/OFL-MPLUS1p.txt
+        install -m 0644 src/Exvs2.CardServer/Web/wwwroot/fonts/MPLUS1p-*.woff2 /app/share/exvs2-client/fonts/
+        install -m 0644 src/Exvs2.CardServer/Web/wwwroot/fonts/OFL.txt /app/share/exvs2-client/fonts/OFL.txt
+        packaging/bundle-hook.sh /app/bin
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - artifacts
+          - hook
+          - data
+          - bin
+          - obj

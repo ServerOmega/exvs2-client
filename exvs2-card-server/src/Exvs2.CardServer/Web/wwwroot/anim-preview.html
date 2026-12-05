@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Animation preview · EXVS2 Client</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/anim.css">
+<script src="/anim.js" defer></script>
+</head>
+<body>
+<!-- [2026-11-22] UI animation preview. Original CSS/JS/SVG only: no game art, logos, fonts or sounds from the game.
+     All names and numbers are invented sample data. Nothing here talks to the API. -->
+<div id="fit">
+<div id="app" class="app">
+  <div class="bg" aria-hidden="true">
+    <div class="bg-grid"></div>
+    <div class="bg-beam b1"></div><div class="bg-beam b2"></div><div class="bg-beam b3"></div>
+    <div class="bg-vignette"></div>
+  </div>
+
+  <header class="hud">
+    <div class="hud-brand"><span class="hud-logo">EX</span><span class="hud-name">EXVS2 CLIENT <small>ANIMATION PREVIEW</small></span></div>
+    <nav class="hud-tabs" id="tabs">
+      <button data-go="menu" class="on"><b>01</b>MENU</button>
+      <button data-go="match"><b>02</b>MATCH</button>
+      <button data-go="room"><b>03</b>ROOM</button>
+      <button data-go="card"><b>04</b>CARD</button>
+    </nav>
+    <div class="hud-ctl">
+      <button id="tourbtn" class="chip" type="button">▶ Tour</button>
+      <button id="pausebtn" class="chip" type="button" aria-pressed="false">❚❚ Pause</button>
+      <label class="chip toggle"><input type="checkbox" id="reduce"><span class="sw"></span>Reduce motion</label>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <!-- 01 MENU: slanted panels + menu cursor -->
+    <section class="scene" data-scene="menu">
+      <div class="menu-col">
+        <div class="tag in-item" data-i="0"><span>MAIN MENU</span><em>メインメニュー</em></div>
+        <ul class="menu" id="menu">
+          <li class="mi in-item" data-i="1" data-target="match"><span class="mi-no">01</span><span class="mi-t">RANKED MATCH<em>ランクマッチ</em></span><span class="mi-arrow">›</span></li>
+          <li class="mi in-item" data-i="2" data-target="room"><span class="mi-no">02</span><span class="mi-t">CUSTOM ROOM<em>カスタムルーム</em></span><span class="mi-arrow">›</span></li>
+          <li class="mi in-item" data-i="3" data-target="card"><span class="mi-no">03</span><span class="mi-t">PILOT CARD<em>パイロットカード</em></span><span class="mi-arrow">›</span></li>
+          <li class="mi in-item" data-i="4" data-target="card"><span class="mi-no">04</span><span class="mi-t">LEADERBOARD<em>ランキング</em></span><span class="mi-arrow">›</span></li>
+          <li class="mi in-item" data-i="5" data-target="room"><span class="mi-no">05</span><span class="mi-t">REPLAYS<em>リプレイ</em></span><span class="mi-arrow">›</span></li>
+          <li class="mi in-item" data-i="6" data-target="menu"><span class="mi-no">06</span><span class="mi-t">SETTINGS<em>設定</em></span><span class="mi-arrow">›</span></li>
+        </ul>
+        <p class="keys in-item" data-i="7"><kbd>↑</kbd><kbd>↓</kbd> select <kbd>Enter</kbd> confirm</p>
+      </div>
+      <div class="detail in-panel" id="detail">
+        <div class="detail-in" id="detailIn">
+          <div class="detail-head"><span class="detail-no" id="dNo">01</span><h2 id="dTitle">RANKED MATCH</h2></div>
+          <p class="detail-sub" id="dSub">Online 2 vs 2 against pilots near your class.</p>
+          <div class="detail-art" aria-hidden="true">
+            <svg viewBox="0 0 400 170" class="art">
+              <defs><linearGradient id="ag" x1="0" x2="1"><stop offset="0" stop-color="#2db7e5" stop-opacity=".0"/><stop offset=".5" stop-color="#2db7e5" stop-opacity=".55"/><stop offset="1" stop-color="#2db7e5" stop-opacity="0"/></linearGradient></defs>
+              <g class="art-rot"><polygon points="200,18 262,54 262,126 200,162 138,126 138,54" fill="none" stroke="#2db7e5" stroke-opacity=".7" stroke-width="2"/>
+              <polygon points="200,44 240,67 240,113 200,136 160,113 160,67" fill="#0a3040" stroke="#e0f870" stroke-opacity=".8" stroke-width="1.5"/></g>
+              <rect x="0" y="88" width="400" height="2" fill="url(#ag)" class="art-line"/>
+              <text x="200" y="97" text-anchor="middle" class="art-txt" id="dGlyph">2v2</text>
+            </svg>
+          </div>
+          <dl class="detail-rows" id="dRows"><div><dt>Mode</dt><dd>2 vs 2</dd></div><div><dt>Pilots online</dt><dd>142</dd></div><div><dt>Your class</dt><dd>Major II</dd></div></dl>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 MATCH: searching -> match found -> VS -->
+    <section class="scene" data-scene="match">
+      <div class="search" id="search">
+        <div class="radar in-panel" aria-hidden="true">
+          <div class="radar-sweep"></div>
+          <svg viewBox="0 0 400 400" class="radar-svg">
+            <g class="ring r1"><circle cx="200" cy="200" r="188" fill="none" stroke="#2db7e5" stroke-opacity=".55" stroke-width="2" stroke-dasharray="4 10"/></g>
+            <g class="ring r2"><circle cx="200" cy="200" r="150" fill="none" stroke="#2db7e5" stroke-opacity=".35" stroke-width="10" stroke-dasharray="2 22"/></g>
+            <g class="ring r3"><circle cx="200" cy="200" r="112" fill="none" stroke="#e0f870" stroke-opacity=".8" stroke-width="3" stroke-dasharray="120 56"/></g>
+            <circle cx="200" cy="200" r="70" fill="none" stroke="#2db7e5" stroke-opacity=".25"/>
+            <line x1="200" y1="10" x2="200" y2="390" stroke="#2db7e5" stroke-opacity=".15"/><line x1="10" y1="200" x2="390" y2="200" stroke="#2db7e5" stroke-opacity=".15"/>
+          </svg>
+          <i class="blip k1"></i><i class="blip k2"></i><i class="blip k3"></i><i class="blip k4"></i>
+          <div class="radar-core"><b class="pulse-txt">SEARCHING</b><span id="stimer">00:00</span></div>
+        </div>
+        <div class="search-side">
+          <div class="tag in-item" data-i="0"><span>RANKED MATCH</span><em>対戦相手を検索中</em></div>
+          <ul class="slog" id="slog"></ul>
+          <button class="btn-skew in-item" data-i="3" type="button" id="cancelbtn"><span>CANCEL</span></button>
+        </div>
+      </div>
+      <div class="found" id="found" aria-hidden="true"><div class="found-band"><span>MATCH FOUND</span></div></div>
+      <div class="vs" id="vs" aria-hidden="true">
+        <div class="vs-lines"></div>
+        <div class="team team-a"><div class="team-in">
+          <div class="team-tag">TEAM A</div>
+          <div class="pilot"><div class="tile ta"><b>NV</b></div><div><b>PILOT NOVA</b><span>Major II · Unit A-07</span></div></div>
+          <div class="pilot"><div class="tile ta t2"><b>KR</b></div><div><b>KESTREL</b><span>Captain I · Unit C-12</span></div></div>
+        </div></div>
+        <div class="team team-b"><div class="team-in">
+          <div class="team-tag">TEAM B</div>
+          <div class="pilot"><div class="tile tb"><b>RV</b></div><div><b>RAVEN-09</b><span>Major I · Unit B-03</span></div></div>
+          <div class="pilot"><div class="tile tb t2"><b>EM</b></div><div><b>EMBERLINE</b><span>Major III · Unit D-21</span></div></div>
+        </div></div>
+        <div class="vs-glow"></div>
+        <div class="vs-word"><span class="v">V</span><span class="s">S</span></div>
+        <div class="vs-stage"><span>STAGE · PLACEHOLDER ARENA</span></div>
+      </div>
+      <div class="flash" id="flash"></div>
+    </section>
+
+    <!-- 03 ROOM: seats -->
+    <section class="scene" data-scene="room">
+      <div class="room-head in-item" data-i="0"><div class="tag"><span>CUSTOM ROOM 0427</span><em>カスタムルーム</em></div><p>2 vs 2 · Free battle · Host <b>PILOT NOVA</b></p></div>
+      <div class="seats" id="seats">
+        <div class="seat in-item" data-i="1" data-team="a"><div class="seat-in"><div class="seat-fill"></div><div class="seat-ring"></div><span class="seat-no">SEAT 1</span><div class="seat-body"><div class="tile ta"><b></b></div><b class="seat-name"></b><span class="seat-sub"></span></div><span class="seat-open">OPEN</span><span class="check"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="burst"></span></div></div>
+        <div class="seat in-item" data-i="2" data-team="a"><div class="seat-in"><div class="seat-fill"></div><div class="seat-ring"></div><span class="seat-no">SEAT 2</span><div class="seat-body"><div class="tile ta t2"><b></b></div><b class="seat-name"></b><span class="seat-sub"></span></div><span class="seat-open">OPEN</span><span class="check"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="burst"></span></div></div>
+        <div class="seat in-item" data-i="3" data-team="b"><div class="seat-in"><div class="seat-fill"></div><div class="seat-ring"></div><span class="seat-no">SEAT 3</span><div class="seat-body"><div class="tile tb"><b></b></div><b class="seat-name"></b><span class="seat-sub"></span></div><span class="seat-open">OPEN</span><span class="check"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="burst"></span></div></div>
+        <div class="seat in-item" data-i="4" data-team="b"><div class="seat-in"><div class="seat-fill"></div><div class="seat-ring"></div><span class="seat-no">SEAT 4</span><div class="seat-body"><div class="tile tb t2"><b></b></div><b class="seat-name"></b><span class="seat-sub"></span></div><span class="seat-open">OPEN</span><span class="check"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="burst"></span></div></div>
+      </div>
+      <div class="room-foot">
+        <ul class="feed in-item" data-i="5" id="feed"></ul>
+        <div class="allready" id="allready"><span>ALL READY</span><em id="arcount">Starting in 3</em></div>
+      </div>
+    </section>
+
+    <!-- 04 CARD: shimmer -> card with tilt + flip; stat count-up -->
+    <section class="scene" data-scene="card">
+      <div class="card-wrap">
+        <div class="skeleton" id="skel" aria-hidden="true"><i class="sk a"></i><i class="sk b"></i><i class="sk c"></i><i class="sk d"></i><i class="sk e"></i></div>
+        <div class="pcard-tilt" id="tilt">
+          <div class="pcard" id="pcard">
+            <div class="face front">
+              <div class="pc-top"><span class="pc-class">MAJOR II</span><span class="pc-id">CARD ••••-4127</span></div>
+              <div class="pc-emblem" aria-hidden="true"><svg viewBox="0 0 120 120"><polygon points="60,6 107,33 107,87 60,114 13,87 13,33" fill="#0a3040" stroke="#2db7e5" stroke-width="3"/><polygon points="60,26 89,43 89,77 60,94 31,77 31,43" fill="none" stroke="#e0f870" stroke-width="2"/><path d="M60 38 L74 70 L60 62 L46 70 Z" fill="#2db7e5"/></svg></div>
+              <b class="pc-name">PILOT NOVA</b>
+              <span class="pc-title">— Night Sky Vanguard —</span>
+              <div class="pc-bars"><div><span>Shoot</span><i class="bar"><u class="w78"></u></i></div><div><span>Melee</span><i class="bar"><u class="w62"></u></i></div><div><span>Support</span><i class="bar"><u class="w85"></u></i></div></div>
+              <div class="pc-glare"></div>
+            </div>
+            <div class="face back">
+              <div class="pc-top"><span class="pc-class">TEAMS</span><span class="pc-id">tap to flip</span></div>
+              <ul class="pc-teams"><li><b>NOVA &amp; KESTREL</b><span>412 W · 58%</span></li><li><b>NOVA &amp; LYNX</b><span>201 W · 54%</span></li><li><b>NOVA &amp; ORBIT</b><span>96 W · 61%</span></li></ul>
+              <div class="pc-units"><i class="tile ta"><b>A7</b></i><i class="tile ta t2"><b>C12</b></i><i class="tile tb"><b>B3</b></i><i class="tile tb t2"><b>D21</b></i></div>
+              <div class="pc-glare"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="stats">
+        <div class="tag in-item" data-i="0"><span>PILOT RECORD</span><em>戦績</em></div>
+        <div class="stat in-item" data-i="1"><span>Wins</span><b data-count="1284">0</b></div>
+        <div class="stat in-item" data-i="2"><span>Win rate</span><b data-count="57.3" data-dec="1" data-suf="%">0</b></div>
+        <div class="stat in-item" data-i="3"><span>Best streak</span><b data-count="21">0</b></div>
+        <div class="stat in-item" data-i="4"><span>Class points</span><b data-count="18450">0</b></div>
+        <div class="stat-loading in-item" data-i="5"><i class="sk f"></i><i class="sk g"></i></div>
+        <p class="keys in-item" data-i="6">Hover the card to tilt · click to flip</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot"><span>Preview only · invented sample data · original shapes, no game assets</span><span id="mode">motion: full</span></footer>
+
+  <div class="wipe" id="wipe" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><b class="streak"></b></div>
+  <div class="cursor" id="ghost" aria-hidden="true"></div>
+  <div class="toast" id="toast"></div>
+</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,700 @@
+using System.Collections.Concurrent;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+using Exvs2.CardServer.Core.Config;
+
+namespace Exvs2.CardServer.Local.Parity;
+
+/// <summary>Display-only badges. Never IPs, adapter names, SSIDs, MACs or exact ping.</summary>
+public static class Badges
+{
+    public static string Connection(string? v) => v is "wired" or "wifi" ? v : "unknown";
+    public static string Quality(string? v) => v is "stable" or "unstable" ? v : "unknown";
+}
+
+/// <summary>
+/// The player-list hide switch, per card (data/playerlist-hidden.json, local card ids only). Separate from the
+/// leaderboard name switch. Only the signed-in card owner's session reaches <see cref="Set"/> (see ClientParity).
+/// </summary>
+public sealed class PlayerHideStore
+{
+    private readonly string _file;
+    private readonly object _gate = new();
+    public PlayerHideStore(string dataDir) { _file = Path.Combine(dataDir, "playerlist-hidden.json"); }
+
+    private HashSet<long> Load()
+    {
+        try { return File.Exists(_file) ? JsonSerializer.Deserialize<HashSet<long>>(File.ReadAllText(_file)) ?? new() : new(); }
+        catch (JsonException) { throw new IOException("The player-list privacy file is damaged; player presence is withheld until it is repaired."); }
+    }
+
+    public bool IsHidden(long cardId) { lock (_gate) return Load().Contains(cardId); }
+
+    public void Set(long cardId, bool hidden)
+    {
+        lock (_gate)
+        {
+            var s = Load();
+            if (hidden ? !s.Add(cardId) : !s.Remove(cardId)) return;
+            var tmp = _file + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(s.Order()));
+            File.Move(tmp, _file, true);
+        }
+    }
+}
+
+/// <summary>
+/// [2026-11-21 player region] Each card's own region tag (data/player-region.json, local card ids only): a code from
+/// <see cref="RegionCodes"/>, <see cref="RegionCodes.None"/> (show no region), or <see cref="RegionCodes.Auto"/>.
+/// Not in the file = Auto (detect from the Client's public IP on the matchmaker). Only the card's signed-in owner
+/// changes it (see ClientParity).
+/// </summary>
+public sealed class PlayerRegionStore
+{
+    private readonly string _file;
+    private readonly object _gate = new();
+    public PlayerRegionStore(string dataDir) { _file = Path.Combine(dataDir, "player-region.json"); }
+
+    private Dictionary<long, string> Load()
+    {
+        try
+        {
+            if (!File.Exists(_file)) return new();
+            var raw = JsonSerializer.Deserialize<Dictionary<long, string>>(File.ReadAllText(_file)) ?? new();
+            return raw.Select(kv => (kv.Key, V: RegionCodes.CleanPlayer(kv.Value))).Where(x => x.V.Length > 0).ToDictionary(x => x.Key, x => x.V);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or InvalidOperationException) { return new(); }
+    }
+
+    /// <summary>"" = Auto (not set), <see cref="RegionCodes.Auto"/>, <see cref="RegionCodes.None"/>, or a code.</summary>
+    public string Get(long cardId) { lock (_gate) return Load().TryGetValue(cardId, out var v) ? v : ""; }
+
+    /// <summary>True when <paramref name="value"/> is a valid choice: "" / "auto", "none", or one of the codes.</summary>
+    public static bool Valid(string? value) => string.IsNullOrWhiteSpace(value) || RegionCodes.CleanPlayer(value).Length > 0;
+
+    public void Set(long cardId, string? value)
+    {
+        var v = RegionCodes.CleanPlayer(value);
+        lock (_gate)
+        {
+            var d = Load();
+            if (v.Length == 0) { if (!d.Remove(cardId)) return; }
+            else if (d.TryGetValue(cardId, out var old) && old == v) return;
+            else d[cardId] = v;
+            var dir = Path.GetDirectoryName(_file);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var tmp = _file + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(d));
+            File.Move(tmp, _file, true);
+        }
+    }
+}
+
+/// <summary>One public row. Only these fields ever leave the server. [2026-11-19] Grade / FavMsId / BadgeId: flair
+/// numbers (0 = not reported), named on the page from the operator's labels file.</summary>
+public sealed partial record PlayerRow(string? Name, string State, string? Mode, string Connection, string Quality, uint ClassId = 0,
+    string ClientVersion = PlayerListClient.Unknown, string GameVersion = PlayerListClient.Unknown,
+    uint Grade = 0, uint FavMsId = 0, uint BadgeId = 0, int Bars = 0, string Region = "",
+    // [2026-11-21] the matchmaking server's region, shown separately as "via TWN" when it differs from Region
+    string Via = "")
+{
+    /// <summary>[2026-11-22 profiles] Opaque profile key of a player who shares a profile (null = not sharing).</summary>
+    public string? ProfileKey { get; init; }
+}
+
+/// <summary>
+/// [2026-11-19] The public flair a card shows on the player list: default suit (first non-zero favorite slot), badge,
+/// class and grade. Master ids only, never card / pilot ids, chip ids, access codes, serials, IPs or friend lists.
+/// Out-of-range numbers become 0 (blank); grade is dropped without a class.
+/// </summary>
+public sealed record CardFlair(uint FavMsId, uint BadgeId, uint ClassId, uint Grade)
+{
+    public const uint MaxMsId = 999_999, MaxBadgeId = 65_535, MaxGrade = 10;
+    public static readonly CardFlair None = new(0, 0, 0, 0);
+
+    public static uint Ms(long v) => v is > 0 and <= MaxMsId ? (uint)v : 0;
+    public static uint Badge(long v) => v is > 0 and <= MaxBadgeId ? (uint)v : 0;
+    public static uint Class(long v) => v is > 0 and <= 4 ? (uint)v : 0;
+    public static uint GradeOf(long v) => v is > 0 and <= MaxGrade ? (uint)v : 0;
+
+    public CardFlair Clean()
+    {
+        var c = Class(ClassId);
+        return new(Ms(FavMsId), Badge(BadgeId), c, c > 0 ? GradeOf(Grade) : 0);
+    }
+
+    /// <summary>
+    /// From the stored card: the first favorite slot (save order) with a non-zero suit, NOT LoadCard's
+    /// mst_mobile_suit_id (the Triad CPU partner); User.BadgeId; the solo class / grade (team only when solo is 0).
+    /// </summary>
+    public static CardFlair From(Core.Cards.CardRecord? c)
+    {
+        if (c is null) return None;
+        try
+        {
+            uint fav = 0;
+            foreach (var f in c.User.FavoriteMobileSuits) if (f.MstMobileSuitId != 0) { fav = f.MstMobileSuitId; break; }
+            var p = c.Profile;
+            uint cls = p.ClassIdSolo, grade = p.GradeSolo;
+            if (cls == 0) { cls = p.ClassIdTeam; grade = p.GradeTeam; }
+            return new CardFlair(fav, c.User.BadgeId, cls, grade).Clean();
+        }
+        catch (Exception ex) when (ex is NullReferenceException or InvalidOperationException) { return None; }
+    }
+}
+
+/// <summary>
+/// [2026-11-19] Operator-editable names for the flair numbers: data/playerlist-labels.json,
+/// {"suits":{"1234":"name"},"badges":{"12":"name"}}. Created empty (text only, no art, no game names shipped).
+/// Unknown ids show as "MS #id" / "Badge #id" on the page.
+/// </summary>
+public static class FlairLabels
+{
+    public const string FileName = "playerlist-labels.json";
+    public const int MaxEntries = 5000, MaxLabel = 40;
+    private const string Template = "{\n  \"_about\": \"Your own names for the player list's favorite suit and badge numbers. Text only. Add entries like \\\"1234\\\": \\\"My name for it\\\". Unknown numbers show as MS #id / Badge #id / BGM #id.\",\n  \"suits\": {},\n  \"badges\": {},\n  \"bgm\": {},\n  \"titles\": {},\n  \"gauges\": {},\n  \"stickers\": {},\n  \"navis\": {}\n}\n";
+
+    /// <param name="Bgm">[2026-11-19] Names for BGM numbers, used by the card editor ("BGM #id" when missing).</param>
+    public sealed record Labels(IReadOnlyDictionary<string, string> Suits, IReadOnlyDictionary<string, string> Badges, IReadOnlyDictionary<string, string>? Bgm = null)
+    {
+        public IReadOnlyDictionary<string, string> Bgm { get; init; } = Bgm ?? new Dictionary<string, string>();
+        /// <summary>[2026-11-19] Card editor: names for title, gauge design, sticker background/effect and navigator numbers.
+        /// When a list has entries, the editor only offers (and accepts) those numbers plus the card's current one.</summary>
+        public IReadOnlyDictionary<string, string> Titles { get; init; } = new Dictionary<string, string>();
+        public IReadOnlyDictionary<string, string> Gauges { get; init; } = new Dictionary<string, string>();
+        public IReadOnlyDictionary<string, string> Stickers { get; init; } = new Dictionary<string, string>();
+        public IReadOnlyDictionary<string, string> Navis { get; init; } = new Dictionary<string, string>();
+    }
+    public static readonly Labels Empty = new(new Dictionary<string, string>(), new Dictionary<string, string>(), new Dictionary<string, string>());
+
+    /// <summary>Reads (and on first use creates the empty template of) the labels file. Bad entries are skipped.</summary>
+    public static Labels Load(string dataDir)
+    {
+        var file = Path.Combine(dataDir, FileName);
+        try
+        {
+            if (!File.Exists(file)) { Directory.CreateDirectory(dataDir); File.WriteAllText(file, Template); return Empty; }
+            var info = new FileInfo(file);
+            if (info.Length > 1024 * 1024) return Empty;
+            return Parse(File.ReadAllText(file));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Empty; }
+    }
+
+    public static Labels Parse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return Empty;
+        try
+        {
+            var root = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject;
+            if (root is null) return Empty;
+            return new Labels(Map(root["suits"]), Map(root["badges"]), Map(root["bgm"]))
+            {
+                Titles = Map(root["titles"]), Gauges = Map(root["gauges"]), Stickers = Map(root["stickers"]), Navis = Map(root["navis"]),
+            };
+        }
+        catch (JsonException) { return Empty; }
+    }
+
+    private static Dictionary<string, string> Map(JsonNode? n)
+    {
+        var d = new Dictionary<string, string>();
+        if (n is not JsonObject o) return d;
+        foreach (var kv in o)
+        {
+            if (d.Count >= MaxEntries) break;
+            if (!uint.TryParse(kv.Key, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) || id == 0) continue;
+            if (kv.Value is not JsonValue v || !v.TryGetValue<string>(out var s)) continue;
+            var t = new string(s.Where(c => !char.IsControl(c)).ToArray()).Trim();
+            if (t.Length == 0) continue;
+            d[id.ToString(System.Globalization.CultureInfo.InvariantCulture)] = t.Length > MaxLabel ? t[..MaxLabel] : t;
+        }
+        return d;
+    }
+}
+
+/// <summary>Cards that were put in at this Client's cabs (LoadCard), until they go idle.</summary>
+public sealed class LocalPlayers
+{
+    public static readonly TimeSpan IdleAfter = TimeSpan.FromMinutes(10);
+    private readonly ConcurrentDictionary<long, DateTimeOffset> _seen = new();
+    private readonly Func<DateTimeOffset> _now;
+    public LocalPlayers(Func<DateTimeOffset>? now = null) { _now = now ?? (() => DateTimeOffset.UtcNow); }
+
+    public void Seen(long cardId) => _seen[cardId] = _now();
+
+    /// <summary>[2026-11-21] The card is no longer in (cab closed or crashed): stop presence immediately, don't wait 10 minutes.</summary>
+    public bool Drop(long cardId) => _seen.TryRemove(cardId, out _) | _done.TryRemove(cardId, out _);
+
+    // [2026-11-20 status] online matches finished per card (in memory only)
+    private readonly ConcurrentDictionary<long, int> _done = new();
+    public void MatchDone(long cardId) { _done.AddOrUpdate(cardId, 1, (_, n) => n + 1); Seen(cardId); }
+    public int MatchesDone(long cardId) => _done.TryGetValue(cardId, out var n) ? n : 0;
+
+    public IReadOnlyList<long> Active()
+    {
+        var cut = _now() - IdleAfter;
+        foreach (var kv in _seen) if (kv.Value < cut) _seen.TryRemove(kv.Key, out _);
+        return _seen.Where(kv => kv.Value >= cut).OrderByDescending(kv => kv.Value).Select(kv => kv.Key).ToList();
+    }
+}
+
+/// <summary>ClientVersion / GameVersion / Grade / FavMsId / BadgeId are optional: matchmakers from before 2026-11-19 ignore them.</summary>
+public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, string Connection, string Quality, uint ClassId = 0,
+    string? ClientVersion = null, string? GameVersion = null, uint Grade = 0, uint FavMsId = 0, uint BadgeId = 0,
+    string? ConnFilter = null, string? ProbeSession = null, int MinBars = 0, bool NoWiden = false,
+    // [2026-11-20 player region] the player's own pick ("" = not set, "NONE", or a code) and "same region only"
+    string? Region = null, bool SameRegion = false,
+    // [2026-11-20 status] online results saved for this card since the Client started (goes up when a match ends)
+    int MatchesDone = 0,
+    // [2026-11-22] "Wired only, no Wi-Fi ever": with ConnFilter wired-only, never widen it (older matchmakers ignore it)
+    bool StrictWired = false)
+{
+    /// <summary>[2026-11-22 profiles] "Share my profile with other players" (null = don't say: an older build).</summary>
+    public bool? ShareProfile { get; init; }
+    /// <summary>[2026-11-22 profiles] <see cref="ProfileWire.Summary"/>; only sent when <see cref="ShareProfile"/> is true.</summary>
+    public object? Profile { get; init; }
+    /// <summary>[2026-12-02 version compatibility] The hook build in this Client's game folders: version text, netcode protocol window
+    /// (0 = unknown) and the DLL hashes. Older matchmakers ignore them; a matchmaker with hook compatibility on pairs only compatible players.</summary>
+    public string? HookVersion { get; init; }
+    public int NetProto { get; init; }
+    public int NetProtoMin { get; init; }
+    public int NetProtoMax { get; init; }
+    public string? HookSha256 { get; init; }
+}
+
+/// <summary>[2026-12-02] A matchmaker's answer about this card's hook: "ok", "update_required" (hook too old for this server),
+/// "server_not_ready" (the server doesn't take this hook's protocol yet) or "unverified". Words and numbers only.</summary>
+public sealed record HookCompatReply(string State, string Message, int Proto, int ServerMin, int ServerMax)
+{
+    public bool UpdateRequired => State == "update_required";
+    public bool Blocks => State is "update_required" or "server_not_ready";
+}
+
+/// <summary>[2026-11-20] The matchmaker's connection-filter answer to a presence report (absent on older matchmakers or
+/// with the filter off). No addresses: a UDP port, a session token, and words.</summary>
+public sealed record ConnReply(bool Enabled, int ProbePort, string? ProbeSession, int IntervalMs, string Reported, string Effective, string Pref, string Probe,
+    double JitterMs, double SpikeMs, double LossPercent, int Samples, double WidenAfterSeconds)
+{
+    /// <summary>[2026-11-20 quality] The matchmaker answered and doesn't use connection filters (or is too old to say).</summary>
+    public static readonly ConnReply NoFilters = new(false, 0, null, 0, "unknown", "unknown", ConnFilters.Anyone, "none", 0, 0, 0, 0, 0);
+    /// <summary>Median RTT to the matchmaker (0 = not measured).</summary>
+    public double RttMs { get; init; }
+    /// <summary>1–5 connection bars from the matchmaker's probes, 0 = not measured yet.</summary>
+    public int Bars { get; init; }
+    public int MinBars { get; init; }
+    public bool NoWiden { get; init; }
+    /// <summary>The server honors players' minimum bars.</summary>
+    public bool BarsFilter { get; init; }
+    /// <summary>[2026-11-20 player region] The server honors "same region only".</summary>
+    public bool RegionFilter { get; init; }
+    /// <summary>[2026-11-20 player region] The region the server matches this player as ("" = none / unknown).</summary>
+    public string Region { get; init; } = "";
+    /// <summary>[2026-11-21 player region] The player's shown region from the matchmaker (pick or Auto-detected).
+    /// Never the server's region, never an IP. Empty on older matchmakers.</summary>
+    public string PlayerRegion { get; init; } = "";
+    /// <summary>[2026-11-20 player region] The server applies this player's "same region only" (after widening rules).</summary>
+    public bool SameRegion { get; init; }
+    public double[] WidenSteps { get; init; } = Array.Empty<double>();
+    public bool AllowNeverWiden { get; init; }
+    /// <summary>[2026-11-22] The server honors "Wired only, no Wi-Fi ever" (absent on older matchmakers).</summary>
+    public bool StrictWired { get; init; }
+    /// <summary>Only while searching: seconds waited, widening level reached, steps, next step (null = none left).</summary>
+    public ConnSearch? Search { get; init; }
+    /// <summary>[2026-12-02] The server's hook-compatibility verdict for this card (null = the server doesn't check, or is too old to say).</summary>
+    public HookCompatReply? HookCompat { get; init; }
+}
+
+public sealed record ConnSearch(double WaitedSeconds, int Level, int Steps, double? NextStepSeconds);
+
+/// <summary>[2026-11-20 quality] A card's connection choices: wired filter, minimum bars (0 = any, 3, 4, 5), never widen.</summary>
+/// <remarks>[2026-11-20 player region] <paramref name="SameRegion"/>: only players of my region (theirs = None / unknown
+/// counts as any).</remarks>
+/// <remarks>[2026-11-22] <paramref name="StrictWired"/>: Wired only that never widens (only kept with Filter = wired-only).</remarks>
+public sealed record ConnPrefs(string Filter, int MinBars, bool NoWiden, bool SameRegion = false, bool StrictWired = false)
+{
+    public static readonly ConnPrefs Default = new(ConnFilters.Anyone, 0, false);
+    public static int CleanBars(int? v) => v is 3 or 4 or 5 ? v.Value : 0;
+    public bool IsDefault => Filter == ConnFilters.Anyone && MinBars == 0 && !NoWiden && !SameRegion && !StrictWired;
+}
+
+/// <summary>[2026-11-20] Connection filter per card. [2026-11-22] Three choices in the UI: Anyone ("anyone"), Wired first
+/// ("wired-only", widens to Wi-Fi as the server's widening steps pass) and Wired only, no Wi-Fi ever ("wired-only" +
+/// StrictWired). The old "wired-or-unknown" is read and sent as "wired-only" (Wired first): the same "no Wi-Fi at first,
+/// widens later" intent, and the matchmaker protocol is unchanged.</summary>
+public static class ConnFilters
+{
+    public const string Anyone = "anyone", WiredOrUnknown = "wired-or-unknown", WiredOnly = "wired-only";
+    public static string Clean(string? v) => (v ?? "").Trim().ToLowerInvariant() switch
+    {
+        WiredOrUnknown => WiredOnly,
+        WiredOnly => WiredOnly,
+        _ => Anyone,
+    };
+    public static bool Valid(string? v) => v is Anyone or WiredOrUnknown or WiredOnly;
+}
+
+/// <summary>[2026-11-20] Each card's connection filter (data/connection-filter.json, local card ids only). Only the card's
+/// signed-in owner changes it (see ClientParity). [2026-11-20 quality] Values are {"filter","minBars","noWiden"}; the
+/// older plain string value ("wired-only") is still read.</summary>
+public sealed class ConnFilterStore
+{
+    private readonly string _file;
+    private readonly object _gate = new();
+    public ConnFilterStore(string dataDir) { _file = Path.Combine(dataDir, "connection-filter.json"); }
+
+    private sealed class Entry { public string? Filter { get; set; } public int MinBars { get; set; } public bool NoWiden { get; set; } public bool SameRegion { get; set; } public bool StrictWired { get; set; } }
+
+    private Dictionary<long, ConnPrefs> Load()
+    {
+        var d = new Dictionary<long, ConnPrefs>();
+        try
+        {
+            if (!File.Exists(_file)) return d;
+            var raw = JsonSerializer.Deserialize<Dictionary<long, JsonElement>>(File.ReadAllText(_file)) ?? new();
+            foreach (var (id, v) in raw)
+            {
+                if (v.ValueKind == JsonValueKind.String) d[id] = new ConnPrefs(ConnFilters.Clean(v.GetString()), 0, false);
+                else if (v.ValueKind == JsonValueKind.Object)
+                {
+                    var e = v.Deserialize<Entry>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                    if (e is not null) d[id] = new ConnPrefs(ConnFilters.Clean(e.Filter), ConnPrefs.CleanBars(e.MinBars), e.NoWiden, e.SameRegion,
+                        e.StrictWired && (e.Filter ?? "").Trim().ToLowerInvariant() == ConnFilters.WiredOnly);   // strict only ever went with wired-only
+                }
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or InvalidOperationException) { }
+        return d;
+    }
+
+    public string Get(long cardId) => Prefs(cardId).Filter;
+
+    public ConnPrefs Prefs(long cardId) { lock (_gate) return Load().TryGetValue(cardId, out var v) ? v : ConnPrefs.Default; }
+
+    public bool AnyStrict(IEnumerable<long> cardIds) { lock (_gate) { var d = Load(); return cardIds.Any(id => d.TryGetValue(id, out var v) && !v.IsDefault); } }
+
+    public void Set(long cardId, string filter) => Set(cardId, Prefs(cardId) with { Filter = ConnFilters.Clean(filter) });
+
+    public void Set(long cardId, ConnPrefs prefs)
+    {
+        var clean = ConnFilters.Clean(prefs.Filter);
+        prefs = new ConnPrefs(clean, ConnPrefs.CleanBars(prefs.MinBars), prefs.NoWiden, prefs.SameRegion, prefs.StrictWired && clean == ConnFilters.WiredOnly);
+        lock (_gate)
+        {
+            var d = Load();
+            if (prefs.IsDefault) { if (!d.Remove(cardId)) return; }
+            else if (d.TryGetValue(cardId, out var old) && old == prefs) return;
+            else d[cardId] = prefs;
+            var dir = Path.GetDirectoryName(_file);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var tmp = _file + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(d.ToDictionary(kv => kv.Key,
+                kv => new Entry { Filter = kv.Value.Filter, MinBars = kv.Value.MinBars, NoWiden = kv.Value.NoWiden, SameRegion = kv.Value.SameRegion, StrictWired = kv.Value.StrictWired }),
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+            File.Move(tmp, _file, true);
+        }
+    }
+}
+/// <param name="Region">[2026-11-20] The server's region tag (docs/REGIONS.md), "" when it has none.</param>
+public sealed record RemotePlayers(string State, string Message, IReadOnlyList<PlayerRow> Players, bool Truncated = false, string Region = "");
+
+/// <summary>
+/// Talks to the matchmaker's player list (exvs2-matchmaking ONLINE_MATCHMAKING.md "Public player list"):
+/// POST {base}/tag/presence with X-Tag-Secret, and GET {base}/players. Base = matchUrl without "/match". 3 s timeout,
+/// 256 KiB cap, no redirects. The tag secret is never logged; replies are re-filtered to the public fields.
+/// </summary>
+public sealed class PlayerListClient
+{
+    public const int MaxRows = 200;
+    public const string Unknown = "unknown";
+    private readonly HttpClient _http;
+
+    public PlayerListClient(HttpMessageHandler? handler = null)
+    {
+        _http = new HttpClient(Core.Matchmaking.PilotProofSigner.Wrap(handler ?? Core.Matchmaking.MmHttp.Signed(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false }, 256 * 1024))) { Timeout = TimeSpan.FromSeconds(3), MaxResponseContentBufferSize = 256 * 1024 };
+        _http.DefaultRequestHeaders.UserAgent.TryParseAdd(Core.BuildInfo.UserAgent);
+    }
+
+    public static string? BaseUrl(string? matchUrl)
+    {
+        var status = Net.MatchmakerProbe.StatusUrl(matchUrl);
+        return status?[..^"/status".Length];
+    }
+
+    /// <summary>
+    /// [2026-12-02 allowed-hooks list] GET {base}/match/hooks/allowed and its .sig from the matchmaker the Client is on. The bytes are only
+    /// handed on to <see cref="Update.AllowedHooksStore.Apply"/>, which checks the signature with the keys built into this program;
+    /// a matchmaker can't vouch for itself. Null = the server has none (404 / too old) or couldn't be reached.
+    /// </summary>
+    public async Task<(byte[] Json, string Sig)?> FetchAllowedHooksAsync(string? matchUrl, CancellationToken ct)
+    {
+        var b = BaseUrl(matchUrl);
+        if (b is null) return null;
+        try
+        {
+            async Task<byte[]?> Get(string url, int max)
+            {
+                using var resp = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+                if (!resp.IsSuccessStatusCode) return null;
+                await using var st = await resp.Content.ReadAsStreamAsync(ct);
+                using var ms = new MemoryStream(); var buf = new byte[16384]; int n;
+                while ((n = await st.ReadAsync(buf, ct)) > 0) { if (ms.Length + n > max) return null; ms.Write(buf, 0, n); }
+                return ms.ToArray();
+            }
+            var json = await Get(b + "/match/hooks/allowed", Update.AllowedHooks.MaxBytes);
+            var sig = json is null ? null : await Get(b + "/match/hooks/allowed.sig", 4096);
+            return json is null || sig is null ? null : (json, System.Text.Encoding.UTF8.GetString(sig));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException) { return null; }
+    }
+
+    public async Task<bool> SendAsync(string matchUrl, string secret, PresenceReport r, CancellationToken ct) =>
+        (await SendWithReplyAsync(matchUrl, secret, r, ct)).Ok;
+
+    /// <summary>[2026-11-21] Drop this pilot from the matchmaker's player list immediately (server switch). Older
+    /// matchmakers ignore or reject it; presence then expires on its TTL instead. The body never includes an IP.</summary>
+    public async Task LeaveAsync(string matchUrl, string secret, uint pilotId, CancellationToken ct)
+    {
+        var b = BaseUrl(matchUrl);
+        if (b is null || pilotId == 0 || string.IsNullOrWhiteSpace(secret)) return;
+        using var req = new HttpRequestMessage(HttpMethod.Post, b + "/tag/presence")
+        {
+            Content = JsonContent.Create(new { pilotId, leave = true }),
+        };
+        req.Headers.Add("X-Tag-Secret", secret.Trim());
+        try
+        {
+            using var resp = await _http.SendAsync(req, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { }
+    }
+
+    /// <summary>The "via TWN" label: the server's region when it is set and different from the player's badge.</summary>
+    public static string ViaOf(string? playerRegion, string? serverRegion)
+    {
+        var via = RegionCodes.Clean(serverRegion);
+        var shown = RegionCodes.Clean(playerRegion);
+        return via.Length > 0 && !string.Equals(via, shown, StringComparison.OrdinalIgnoreCase) ? via : "";
+    }
+
+    /// <summary>[2026-11-20] Like <see cref="SendAsync"/>, plus the matchmaker's connection-filter reply when it sends one.</summary>
+    public async Task<(bool Ok, ConnReply? Conn, bool TagRefused)> SendWithReplyAsync(string matchUrl, string secret, PresenceReport r, CancellationToken ct)
+    {
+        var b = BaseUrl(matchUrl);
+        if (b is null || string.IsNullOrWhiteSpace(secret) || r.PilotId == 0) return (false, null, false);
+        using var req = new HttpRequestMessage(HttpMethod.Post, b + "/tag/presence")
+        {
+            Content = JsonContent.Create(new
+            {
+                pilotId = r.PilotId, name = r.Name, hidden = r.Hidden, connection = Badges.Connection(r.Connection), quality = Badges.Quality(r.Quality),
+                classId = r.Hidden ? 0 : CardFlair.Class(r.ClassId),
+                clientVersion = Core.BuildInfo.CleanVersion(r.ClientVersion), gameVersion = Core.BuildInfo.CleanVersion(r.GameVersion),
+                // [2026-11-19] flair: numbers only, none at all for a hidden player
+                grade = r.Hidden || CardFlair.Class(r.ClassId) == 0 ? 0 : CardFlair.GradeOf(r.Grade),
+                favMsId = r.Hidden ? 0 : CardFlair.Ms(r.FavMsId),
+                badgeId = r.Hidden ? 0 : CardFlair.Badge(r.BadgeId),
+                // [2026-11-20] connection filter + the probe session the matchmaker gave us (older matchmakers ignore both)
+                connFilter = ConnFilters.Clean(r.ConnFilter),
+                probeSession = Net.LinkProbeClient.ValidSession(r.ProbeSession) ? r.ProbeSession : null,
+                // [2026-11-20 quality] minimum bars (0 = any) and "never widen"; older matchmakers ignore both
+                minBars = ConnPrefs.CleanBars(r.MinBars),
+                noWiden = r.NoWiden,
+                strictWired = r.StrictWired && ConnFilters.Clean(r.ConnFilter) == ConnFilters.WiredOnly,
+                // [2026-11-21 player region] always sent so a change un-sets the previous pick: "auto" (default / not set),
+                // "none", or a code; nothing for a hidden player. Older matchmakers ignore unknown values.
+                region = r.Hidden ? "" : RegionCodes.CleanPlayer(r.Region) is var pr && pr == RegionCodes.None ? "none"
+                    : RegionCodes.IsAuto(pr) ? "auto" : pr,
+                regionFilter = r.SameRegion ? "same" : "any",
+                // [2026-12-02 version compatibility] hook build + netcode protocol window; older matchmakers ignore them
+                hookVersion = Core.BuildInfo.CleanVersion(r.HookVersion),
+                netProto = Math.Clamp(r.NetProto, 0, 1000), netProtoMin = Math.Clamp(r.NetProtoMin, 0, 1000), netProtoMax = Math.Clamp(r.NetProtoMax, 0, 1000),
+                hookSha256 = CleanHashes(r.HookSha256),
+                // [2026-11-20 status] a counter, not a time: it rising tells the matchmaker this card's match is over
+                matchesDone = Math.Max(0, r.MatchesDone),
+                // [2026-11-22 profiles] off (or hidden) = the matchmaker drops any shared profile now; older matchmakers ignore both
+                shareProfile = r.ShareProfile is null ? (bool?)null : r.ShareProfile == true && !r.Hidden,
+                profile = r.ShareProfile == true && !r.Hidden ? r.Profile : null,
+            }),
+        };
+        req.Headers.Add("X-Tag-Secret", secret.Trim());
+        try
+        {
+            using var resp = await _http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode)
+                return (false, null, (int)resp.StatusCode is 401 or 403);
+            ConnReply? conn = null;
+            try { conn = ParseConn(JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)) as JsonObject); }
+            catch (JsonException) { }
+            return (true, conn, false);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return (false, null, false); }
+    }
+
+    /// <summary>Reads only the connection-filter fields of a presence reply. [2026-11-20 quality] A reply without filters
+    /// (filter off, or a matchmaker too old to have them) is <see cref="ConnReply.NoFilters"/>; null = not a JSON object.</summary>
+    public static ConnReply? ParseConn(JsonObject? o)
+    {
+        var r = ParseConnCore(o);
+        if (r is null || o is null) return r;
+        return o["hookCompat"] is JsonObject hc ? r with { HookCompat = ParseHookCompat(hc) } : r;
+    }
+
+    static HookCompatReply? ParseHookCompat(JsonObject hc)
+    {
+        if (hc["enabled"] is JsonValue ev && ev.TryGetValue<bool>(out var en) && !en) return null;
+        var state = Str(hc["state"]) is { } s && s is "ok" or "update_required" or "server_not_ready" or "unverified" ? s : "ok";
+        static int N(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? Math.Clamp(i, 0, 1000) : 0;
+        var msg = Str(hc["message"]) ?? "";
+        if (msg.Length > 300) msg = msg[..300];
+        return new HookCompatReply(state, msg, N(hc["proto"]), N(hc["serverMin"]), N(hc["serverMax"]));
+    }
+
+    /// <summary>Up to 4 lowercase 64-hex hashes joined by commas; "" when none are valid.</summary>
+    static string CleanHashes(string? v) => string.Join(",", (v ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(x => x.ToLowerInvariant()).Where(x => x.Length == 64 && x.All(Uri.IsHexDigit)).Distinct().Take(4));
+
+    static ConnReply? ParseConnCore(JsonObject? o)
+    {
+        if (o is null) return null;
+        // [2026-11-21] playerRegion is a top-level field (never an IP, never the server's region). Read it even when
+        // filters are off, so Auto can show the detected region. Do not fall back to connection.region (older
+        // matchmakers may have put the server's region there).
+        var playerRegion = RegionCodes.Clean(Str(o["playerRegion"]));
+        if (o["connFilter"] is not JsonObject cf || cf["enabled"] is not JsonValue ev || !ev.TryGetValue<bool>(out var en) || !en)
+            return ConnReply.NoFilters with { PlayerRegion = playerRegion };
+        var probe = o["probe"] as JsonObject;
+        var port = probe?["port"] is JsonValue pv && pv.TryGetValue<int>(out var p) && p is > 0 and < 65536 ? p : 0;
+        var session = Str(probe?["session"]) is { } s && Net.LinkProbeClient.ValidSession(s) ? s : null;
+        var interval = probe?["intervalMs"] is JsonValue iv && iv.TryGetValue<int>(out var i) ? i : 0;
+        var c = o["connection"] as JsonObject;
+        static string Word(string? v, params string[] ok) => v is not null && ok.Contains(v) ? v : "unknown";
+        static double D(JsonNode? n) => n is JsonValue v && v.TryGetValue<double>(out var d) && double.IsFinite(d) ? Math.Round(Math.Clamp(d, 0, 100000), 2) : 0;
+        return new ConnReply(true, port, session, interval,
+            Word(Str(c?["reported"]), "wired", "wifi"), Word(Str(c?["effective"]), "wired", "wifi"),
+            ConnFilters.Clean(Str(c?["pref"])), Word(Str(c?["probe"]), "none", "checking", "stable", "wireless-like"),
+            D(c?["jitterMs"]), D(c?["spikeMs"]), D(c?["lossPercent"]), (int)Math.Clamp(D(c?["samples"]), 0, 1_000_000),
+            D(cf["widenAfterSeconds"]))
+        {
+            RttMs = D(c?["rttMs"]),
+            Bars = (int)Math.Clamp(D(c?["bars"]), 0, 5),
+            MinBars = ConnPrefs.CleanBars((int)D(c?["minBars"])),
+            NoWiden = B(c?["noWiden"]),
+            BarsFilter = B(cf["bars"]),
+            RegionFilter = B(cf["regionFilter"]),
+            Region = RegionCodes.Clean(Str(c?["region"])),
+            PlayerRegion = playerRegion,
+            SameRegion = B(c?["sameRegion"]),
+            AllowNeverWiden = B(cf["allowNeverWiden"]),
+            StrictWired = B(cf["strictWired"]),
+            WidenSteps = cf["widenSteps"] is JsonArray ws ? ws.Select(D).Where(x => x > 0).Take(8).ToArray() : Array.Empty<double>(),
+            Search = o["search"] is JsonObject s2
+                ? new ConnSearch(D(s2["waitedSeconds"]), (int)Math.Clamp(D(s2["level"]), 0, 8), (int)Math.Clamp(D(s2["steps"]), 0, 8),
+                    s2["nextStepSeconds"] is JsonValue nv && nv.TryGetValue<double>(out var nx) && double.IsFinite(nx) ? Math.Round(nx, 1) : null)
+                : null,
+        };
+        static bool B(JsonNode? n) => n is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+    }
+
+    public async Task<RemotePlayers> FetchAsync(string? matchUrl, CancellationToken ct)
+    {
+        var b = BaseUrl(matchUrl);
+        if (b is null) return new("not_set", MatchmakingCarryover.NoDefaultServer, Array.Empty<PlayerRow>());
+        try
+        {
+            using var resp = await _http.GetAsync(b + "/players", ct);
+            if ((int)resp.StatusCode == 404) return new("no_list", "This matchmaking server doesn't publish a player list.", Array.Empty<PlayerRow>());
+            if (!resp.IsSuccessStatusCode) return new("error", $"The matchmaking server answered {(int)resp.StatusCode}.", Array.Empty<PlayerRow>());
+            var j = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct));
+            var rows = new List<PlayerRow>();
+            var region = RegionCodes.Clean(Str(j?["region"]));
+            if (j?["players"] is JsonArray arr)
+                foreach (var n in arr.Take(MaxRows))
+                    if (n is JsonObject o) rows.Add(Clean(o, region));
+            return new("online", "", rows, (j?["truncated"] as JsonValue)?.TryGetValue<bool>(out var t) == true && t || (j?["players"] as JsonArray)?.Count > MaxRows, region);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+        {
+            return new("unreachable", "The matchmaking server isn't answering.", Array.Empty<PlayerRow>());
+        }
+    }
+
+    private static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+
+    public static string? CleanName(string? s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return null;
+        var t = new string(s.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        return t.Length == 0 ? null : t.Length > 24 ? t[..24] : t;
+    }
+
+    /// <summary>Only the public fields; anything else in the reply is dropped.</summary>
+    /// <param name="serverRegion">[2026-11-21] The reply's server region, shown as Via (e.g. "via TWN") when it
+    /// differs from the player's own region. A row's "none" or a missing/unknown region is no player chip, never
+    /// the server's region.</param>
+    public static PlayerRow Clean(JsonObject o, string? serverRegion = null)
+    {
+        var row = CleanCore(o, serverRegion);
+        // [2026-11-22 ping] the matchmaker's last probe round trip, only next to measured bars (older matchmakers: none)
+        var rtt = Num(o["rttMs"]);
+        return row.Bars > 0 && rtt is > 0 and <= 5000 ? row with { RttMs = (int)rtt } : row;
+    }
+
+    private static PlayerRow CleanCore(JsonObject o, string? serverRegion)
+    {
+        // [2026-11-19] the matchmaker sends "inMatch" (camel case); it used to fall through to "online"
+        var state = Str(o["state"]) switch
+        {
+            "inMatch" or "in_match" or "in-match" => "in_match",
+            "card_in" or "card-in" => "card_in",
+            "searching" or "idle" => Str(o["state"])!,
+            _ => "online",
+        };
+        var mode = Str(o["mode"]) is { Length: > 0 and <= 32 } m && m.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or ' ') ? m : null;
+        uint cls = o["classId"] is JsonValue cv && cv.TryGetValue<uint>(out var c) && c <= 4 ? c : 0;
+        var region = RegionCodes.CleanPlayer(Str(o["region"])) switch
+        {
+            RegionCodes.None or RegionCodes.Auto => "",
+            { Length: > 0 } rr => rr,
+            _ => "",
+        };
+        return new PlayerRow(CleanName(Str(o["name"])), state, mode, Badges.Connection(Str(o["connection"])), Badges.Quality(Str(o["quality"])), cls,
+            Core.BuildInfo.CleanVersion(Str(o["clientVersion"])) ?? Unknown, Core.BuildInfo.CleanVersion(Str(o["gameVersion"])) ?? Unknown,
+            cls > 0 ? CardFlair.GradeOf(Num(o["grade"])) : 0, CardFlair.Ms(Num(o["favMsId"])), CardFlair.Badge(Num(o["badgeId"])),
+            (int)Math.Clamp(Num(o["bars"]), 0, 5), region, ViaOf(region, serverRegion))
+        { ProfileKey = Core.Stats.PlayerProfiles.CleanKey(Str(o["profileKey"])) };
+    }
+
+    /// <summary>
+    /// [2026-11-22 profiles] GET {base}/tag/profile/{key} (tag secret, like presence). Null when the player doesn't share,
+    /// the matchmaker is older (404) or unreachable. The reply is re-checked (<see cref="ProfileWire.FromRemote"/>).
+    /// </summary>
+    public async Task<Core.Stats.PlayerProfile?> FetchProfileAsync(string? matchUrl, string? secret, string? key, string name, CancellationToken ct)
+    {
+        var b = BaseUrl(matchUrl);
+        var k = Core.Stats.PlayerProfiles.CleanKey(key);
+        if (b is null || k is null || string.IsNullOrWhiteSpace(secret)) return null;
+        using var req = new HttpRequestMessage(HttpMethod.Get, b + "/tag/profile/" + k);
+        req.Headers.Add("X-Tag-Secret", secret.Trim());
+        try
+        {
+            using var resp = await _http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            var j = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct));
+            return ProfileWire.FromRemote(j?["profile"], k, name);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { return null; }
+    }
+
+    /// <summary>A JSON integer, or 0.</summary>
+    private static long Num(JsonNode? n) => n is JsonValue v && v.TryGetValue<long>(out var l) ? l : 0;
+}
+
+/// <summary>[2026-11-22 ping] The matchmaker's last probe round trip for this player in ms (null = not measured; only
+/// with bars). Shown in the bars tooltip as "42 ms to server".</summary>
+public sealed partial record PlayerRow
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? RttMs { get; init; }
+}

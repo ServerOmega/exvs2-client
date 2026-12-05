@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=EXVS2 Client
+Comment=Card server, web UI and stand-in LM for Extreme Vs. 2 Infinite Boost
+Exec=org.serveromega.Exvs2Client
+Icon=org.serveromega.Exvs2Client
+Terminal=false
+Categories=Game;
+StartupNotify=true
+# Avalonia sets this class from the assembly name.
+StartupWMClass=exvs2-client
+Keywords=EXVS2;Gundam;card server;

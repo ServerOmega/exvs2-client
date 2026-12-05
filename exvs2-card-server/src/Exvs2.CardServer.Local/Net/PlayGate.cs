@@ -1,0 +1,44 @@
+using System.Net;
+using Exvs2.CardServer.Local.Lm;
+
+namespace Exvs2.CardServer.Local.Net;
+
+public sealed record PlayGateCab(string Name, string? PcbIp, string? LmIp);
+
+/// <summary>Play stopped before a cab started because its addresses can't work. The message is one plain line; the page
+/// offers one Fix button (rewrite this PC's game-folder addresses).</summary>
+public sealed class PlayGateException(string message) : Exception(message)
+{
+    public const string Code = "fix_addresses";
+}
+
+/// <summary>
+/// [2026-12-02 item 2] Pre-Play check for the built-in stand-in LM: every cab's LM address must actually be on this PC (loopback 127.0.0.x other than an address this PC lists
+/// does not count) and match the address the stand-in is using, and every cab's own address must be on this PC. Otherwise
+/// the game starts and fails later with a generic communication error. Pure, so it's tested without a game.
+/// </summary>
+public static class PlayGate
+{
+    static bool OnThisPc(string? ip, IReadOnlyCollection<string> local) =>
+        LmLanPick.ParseV4(ip) is { } a && local.Contains(a.ToString());
+
+    public static string LmNotHere(string cab) => $"{cab} is still set to an LM address that isn't on this PC. Press Fix, then Play again.";
+    public static string LmDiffers(string cab) => $"{cab} is set to a different LM address than the stand-in LM uses. Press Fix, then Play again.";
+    public static string CabNotHere(string cab) => $"{cab} is set to a cab address that isn't on this PC. Press Fix, then Play again.";
+    public static string NoLmAddress(string cab) => $"{cab} has no LM address yet. Press Fix, then Play again.";
+
+    /// <summary>The first problem as one line, or null when every cab can reach the LM.</summary>
+    public static string? Check(IEnumerable<PlayGateCab> cabs, IReadOnlyCollection<string> localIps, string? lmBound)
+    {
+        var bound = LmLanPick.ParseV4(lmBound)?.ToString();
+        foreach (var c in cabs)
+        {
+            var lm = LmLanPick.ParseV4(c.LmIp)?.ToString();
+            if (lm is null) return NoLmAddress(c.Name);
+            if (!OnThisPc(lm, localIps)) return LmNotHere(c.Name);
+            if (bound is not null && !string.Equals(bound, lm, StringComparison.Ordinal)) return LmDiffers(c.Name);
+            if (LmLanPick.ParseV4(c.PcbIp) is not null && !OnThisPc(c.PcbIp, localIps)) return CabNotHere(c.Name);
+        }
+        return null;
+    }
+}

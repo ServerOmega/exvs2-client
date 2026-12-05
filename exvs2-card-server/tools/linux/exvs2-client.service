@@ -1,0 +1,21 @@
+# [2026-11-27 plan §8] EXVS2 Client as a systemd *user* service (never root). Installed by install-user.sh to
+# ~/.config/systemd/user/. Start: systemctl --user enable --now exvs2-client
+[Unit]
+Description=EXVS2 Client (card server, web UI and LM)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/share/exvs2-client/exvs2-client --headless --no-browser
+WorkingDirectory=%h/.local/share/exvs2-client
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=%h/.local/share/exvs2-client
+# Game folders on other drives: add them here, e.g. ReadWritePaths=/mnt/games
+
+[Install]
+WantedBy=default.target

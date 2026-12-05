@@ -1,0 +1,61 @@
+using System.Diagnostics;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+using Exvs2.CardServer.Core.Config;
+
+namespace Exvs2.CardServer.Local.Net;
+
+public enum MatchState { NotSet, Checking, Online, Unreachable }
+public sealed record MatchmakerStatus(MatchState State, string Message, int? Online, int? Searching, DateTimeOffset? CheckedAt, int? InMatch = null,
+    string? Version = null, int? PingMs = null, int? SearchingClassPartner = null);
+
+/// <summary>
+/// The window's "Matchmaking" light: GET {base}/status of the configured matchmaker (base = matchUrl without
+/// "/match"), the public read-only status documented in ONLINE_MATCHMAKING.md. 3 s timeout, 64 KiB max, no redirects.
+/// </summary>
+public sealed class MatchmakerProbe
+{
+    private readonly HttpClient _http;
+    public MatchmakerProbe(HttpMessageHandler? handler = null)
+    {
+        _http = new HttpClient(handler ?? Core.Matchmaking.MmHttp.Signed(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false }, 64 * 1024)) { Timeout = TimeSpan.FromSeconds(3), MaxResponseContentBufferSize = 64 * 1024 };
+        _http.DefaultRequestHeaders.UserAgent.TryParseAdd(Core.BuildInfo.UserAgent);
+    }
+
+    public MatchmakerStatus Last { get; private set; } = new(MatchState.NotSet, MatchmakingCarryover.NoDefaultServer, null, null, null);
+
+    public static string? StatusUrl(string? matchUrl)
+    {
+        if (string.IsNullOrWhiteSpace(matchUrl) || !Uri.TryCreate(matchUrl.Trim(), UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) return null;
+        var path = u.AbsolutePath.TrimEnd('/');
+        if (path.EndsWith("/match", StringComparison.OrdinalIgnoreCase)) path = path[..^"/match".Length];
+        return $"{u.Scheme}://{u.Authority}{path}/status";
+    }
+
+    public async Task<MatchmakerStatus> CheckAsync(string? matchUrl, CancellationToken ct = default)
+    {
+        var url = StatusUrl(matchUrl);
+        if (url is null) return Last = new(MatchState.NotSet, MatchmakingCarryover.NoDefaultServer, null, null, DateTimeOffset.Now);
+        try
+        {
+            var sw = Stopwatch.StartNew();
+            using var resp = await _http.GetAsync(url, ct);
+            sw.Stop();
+            // Round trip from this Client to the matchmaker's public /status (DNS + connect + response).
+            var pingMs = (int)Math.Clamp(Math.Round(sw.Elapsed.TotalMilliseconds), 0, 60_000);
+            if (!resp.IsSuccessStatusCode) return Last = new(MatchState.Unreachable, $"Matchmaking server answered {(int)resp.StatusCode}.", null, null, DateTimeOffset.Now);
+            JsonNode? j = null;
+            try { j = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)); } catch (JsonException) { }
+            int? Num(params string[] names) { foreach (var n in names) if (j?[n] is JsonValue v && v.TryGetValue<int>(out var i)) return i; return null; }
+            // ONLINE_MATCHMAKING.md: {"version":"0.7.0+0f850d1","online":16,"searching":14,"inMatch":2,...}; older ones say "0.6.0-dev"
+            var version = j?["version"] is JsonValue vv && vv.TryGetValue<string>(out var vs) ? Core.BuildInfo.CleanVersion(vs) : null;
+            return Last = new(MatchState.Online, "Matchmaking server is online.", Num("online"), Num("searching"), DateTimeOffset.Now, Num("inMatch"), version, pingMs, Num("searchingClassPartner"));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException)
+        {
+            return Last = new(MatchState.Unreachable, "Matchmaking server isn't answering.", null, null, DateTimeOffset.Now);
+        }
+    }
+}

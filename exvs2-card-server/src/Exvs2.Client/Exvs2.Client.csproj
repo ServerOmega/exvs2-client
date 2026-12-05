@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- EXVS2 Client: the player program. The card server, web UI and built-in stand-in LM, shown as the web UI in its own
+       window on the system web view (or the browser) with a tray icon; there is no separate desktop window any more.
+       No console window on Windows. The headless switch (or no display) runs without any window. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>exvs2-client</AssemblyName>
+    <RootNamespace>Exvs2.Client</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RuntimeIdentifiers>win-x64;linux-x64;linux-arm64</RuntimeIdentifiers>
+    <ApplicationIcon>client.ico</ApplicationIcon>
+    <!-- [2026-12-01 EXV-114] supported OS list: needed for NativeControlHost (the built-in web view) on Windows -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- ICU is required on Windows so IANA time zones like America/Los_Angeles resolve. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.3" />
+    <!-- [2026-11-27 plan §9.6] Avalonia 11.2.3 pulls Tmds.DBus.Protocol 0.20.0 (GHSA-xrw6-gwf8-vvr9, High); pin the patched 0.21.3 -->
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
+    <!-- [2026-12-01 EXV-114] Built-in web UI window on the system web view (WebView2 on Windows, WebKitGTK / WPE on Linux).
+         MIT from 11.4.0 (nuspec license expression MIT); its own version line, needs Avalonia 11.1+. No bundled Chromium / CEF. -->
+    <PackageReference Include="Avalonia.Controls.WebView" Version="11.4.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../config/cardserver.example.json" Link="cardserver.example.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Exvs2.CardServer/Exvs2.CardServer.csproj" />
+    <EmbeddedResource Include="tray.png" LogicalName="tray.png" />
+  </ItemGroup>
+</Project>

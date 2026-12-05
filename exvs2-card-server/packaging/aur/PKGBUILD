@@ -1,0 +1,115 @@
+# Maintainer: ServerOmega
+# EXVS2 Client — clean-room card server, web UI and stand-in LM.
+# Builds from source with the .NET 8 SDK (self-contained publish, runtime bundled).
+#
+# Local checkout (this repo, no git download):
+#   packaging/aur/makepkg-local.sh
+#   # build only:   makepkg -f
+#   # install too:  makepkg -si    # the -i step needs sudo (or your own privilege helper)
+#
+# Generate .SRCINFO (for an AUR push, later — do not push from the bot):
+#   makepkg --printsrcinfo > .SRCINFO
+#
+# Bundles the official compiled hook via packaging/bundle-hook.sh (HOOK_DLL or packaging/hook-input/).
+# Never install hook source, the game exe, AMD fix DLLs, arcade keys, or secrets.
+
+pkgname=exvs2-client
+# Arch pkgver cannot contain hyphens. Directory.Build.props is 0.0.1-proto until a tagged release.
+pkgver=0.0.1proto
+pkgrel=1
+pkgdesc="EXVS2 Client: card server, web UI and stand-in LM (clean-room)"
+arch=('x86_64')
+url="https://github.com/ServerOmega/exvs2-card-server"
+license=('GPL-3.0-or-later' 'OFL-1.1')
+# Self-contained publish bundles the .NET runtime. These are typical native deps of that runtime
+# plus desktop/tray integration. Game runners (Proton, gamescope, gamemode, wine) stay optional.
+depends=('glibc' 'zlib' 'krb5' 'openssl' 'icu' 'fontconfig' 'hicolor-icon-theme')
+optdepends=(
+  'steam: Proton runners for game cabs'
+  'gamescope: per-cab micro-compositor'
+  'gamemode: per-cab GameMode wrapper'
+  'wine: alternative to Proton'
+  'webkit2gtk-4.1: built-in web UI window (without it the Client opens a window of your installed browser)'
+)
+makedepends=('dotnet-sdk-8.0' 'git' 'gcc')
+options=('!strip' '!debug')  # self-contained single-file already trimmed; strip can break it
+install=
+# Default: build from the parent git checkout when EXVS2_SRC is set by makepkg-local.sh.
+# For a published AUR package, replace source= with a tagged tarball or git commit and add sha256sums.
+source=()
+sha256sums=()
+
+prepare() {
+  if [ -n "${EXVS2_SRC:-}" ]; then
+    # Local tree: copy the checkout, minus build output and anything that must never ship.
+    mkdir -p "$srcdir/$pkgname"
+    tar -C "$EXVS2_SRC" --exclude='.git' --exclude='bin' --exclude='obj' --exclude='artifacts' --exclude='publish' \
+      --exclude='hook' --exclude='*.exvs2patch.json' --exclude='tag.secret' --exclude='*.secret' \
+      --exclude='*.pem' --exclude='*.key' --exclude='*.pfx' --exclude='data' \
+      --exclude='XINPUT9_1_0.dll' --exclude='*.db' \
+      -cf - . | tar -C "$srcdir/$pkgname" -xf -
+    # The tar excludes every XINPUT9_1_0.dll (including a staged official hook). Copy the
+    # gitignored build input back so package() can run bundle-hook.sh.
+    if [ -f "$EXVS2_SRC/packaging/hook-input/XINPUT9_1_0.dll" ]; then
+      mkdir -p "$srcdir/$pkgname/packaging/hook-input"
+      cp -f "$EXVS2_SRC/packaging/hook-input/XINPUT9_1_0.dll" "$srcdir/$pkgname/packaging/hook-input/"
+      [ -f "$EXVS2_SRC/packaging/hook-input/SHA256" ] && cp -f "$EXVS2_SRC/packaging/hook-input/SHA256" "$srcdir/$pkgname/packaging/hook-input/"
+      [ -f "$EXVS2_SRC/packaging/hook-input/VERSION.txt" ] && cp -f "$EXVS2_SRC/packaging/hook-input/VERSION.txt" "$srcdir/$pkgname/packaging/hook-input/"
+    fi
+  elif [ ! -d "$srcdir/$pkgname" ]; then
+    echo "Set EXVS2_SRC to a source checkout, or use packaging/aur/makepkg-local.sh" >&2
+    return 1
+  fi
+}
+
+build() {
+  cd "$srcdir/$pkgname"
+  local ver="${pkgver%%proto}"
+  [ "$ver" = "$pkgver" ] || ver="0.0.1-proto"
+  export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+  mkdir -p "$srcdir/pub"
+  for P in src/Exvs2.Client src/Exvs2.CardServer; do
+    dotnet publish "$P" -c Release -r linux-x64 --self-contained \
+      -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+      -p:EnableCompressionInSingleFile=true \
+      -p:Version="$ver" -p:DebugType=embedded \
+      -o "$srcdir/pub"
+  done
+  if [ -x tools/linux/build-shim.sh ]; then
+    tools/linux/build-shim.sh linux-x64 "$srcdir/pub/native/libexvs2reuse.so" || true
+  fi
+}
+
+package() {
+  local dest="$pkgdir/opt/exvs2-client"
+  install -d "$dest" "$dest/native" \
+    "$pkgdir/usr/bin" \
+    "$pkgdir/usr/share/applications" \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps" \
+    "$pkgdir/usr/share/licenses/$pkgname" \
+    "$pkgdir/usr/share/exvs2-client/fonts"
+
+  install -m 0755 "$srcdir/pub/exvs2-client" "$dest/exvs2-client"
+  [ -f "$srcdir/pub/exvs2-card-server" ] && install -m 0755 "$srcdir/pub/exvs2-card-server" "$dest/exvs2-card-server"
+  [ -f "$srcdir/pub/native/libexvs2reuse.so" ] && install -m 0644 "$srcdir/pub/native/libexvs2reuse.so" "$dest/native/libexvs2reuse.so"
+  echo pacman > "$dest/package-kind"
+  # The Client refuses to self-update when this file (or EXVS2_PACKAGE=aur) is present.
+
+  # Wrapper in /usr/bin: sets EXVS2_PACKAGE and a writable extract dir; never writes under /opt.
+  install -m 0755 "$srcdir/$pkgname/packaging/aur/exvs2-client.sh" "$pkgdir/usr/bin/exvs2-client"
+
+  install -m 0644 "$srcdir/$pkgname/packaging/shared/exvs2-client.desktop" "$pkgdir/usr/share/applications/exvs2-client.desktop"
+  install -m 0644 "$srcdir/$pkgname/packaging/shared/exvs2-client.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/exvs2-client.png"
+
+  install -m 0644 "$srcdir/$pkgname/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -m 0644 "$srcdir/$pkgname/src/Exvs2.CardServer/Web/wwwroot/fonts/OFL.txt" "$pkgdir/usr/share/licenses/$pkgname/OFL-MPLUS1p.txt"
+  install -m 0644 "$srcdir/$pkgname/src/Exvs2.CardServer/Web/wwwroot/fonts/"MPLUS1p-*.woff2 "$pkgdir/usr/share/exvs2-client/fonts/"
+  install -m 0644 "$srcdir/$pkgname/src/Exvs2.CardServer/Web/wwwroot/fonts/OFL.txt" "$pkgdir/usr/share/exvs2-client/fonts/OFL.txt"
+  [ -f "$srcdir/$pkgname/notices/GAME-TABLES-NOTICE.txt" ] && \
+    install -m 0644 "$srcdir/$pkgname/notices/GAME-TABLES-NOTICE.txt" "$pkgdir/usr/share/licenses/$pkgname/GAME-TABLES-NOTICE.txt"
+  [ -f "$srcdir/$pkgname/config/cardserver.example.json" ] && \
+    install -m 0644 "$srcdir/$pkgname/config/cardserver.example.json" "$pkgdir/usr/share/exvs2-client/cardserver.example.json"
+
+  # Official compiled hook next to the Client binaries (fails if missing or hash mismatch).
+  ( cd "$srcdir/$pkgname" && packaging/bundle-hook.sh "$dest" )
+}

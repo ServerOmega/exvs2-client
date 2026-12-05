@@ -1,0 +1,163 @@
+namespace Exvs2.CardServer.Local.GameFiles;
+
+/// <summary>
+/// [2026-12-03] Player-facing hook options for Setup's hook step and Settings › Hook. Internal debug and test knobs
+/// (traces, dumps, name probes) stay out of this list and are not shown in the player UI.
+/// </summary>
+public static class HookPlayerOptions
+{
+    public const string LockedNote = "Required for online play. The same for every player, so it can't be turned off here.";
+
+    public sealed record Group(string Id, string Title, string Note);
+    public sealed record Option(
+        string Key, string Group, string Label, string Note, string Kind, string Default,
+        IReadOnlyList<string>? Options = null, IReadOnlyList<string>? OptionLabels = null,
+        bool Locked = false, string? LockedNote = null, string? Parent = null);
+
+    public static readonly Group[] Groups =
+    {
+        new("online", "Online", "These stay on so every player in a match uses the same netcode."),
+        new("fixes", "Fixes", "Quality-of-life fixes the hook can apply. Defaults are safe for new players."),
+        new("play", "Play", "Optional mods for how a session plays. All start off except free play."),
+        new("visual", "Visual", "Frame timing for a slow GPU."),
+        new("overlay", "Overlays", "Drawn by the hook inside the game picture. Off by default except the older network overlay, which starts on."),
+        new("advanced", "Advanced", "Less common options. Leave these unless you need them."),
+    };
+
+    /// <summary>Every option, including the hidden scaler ones (see <see cref="HookDllSettings.ShowScalerSettings"/>).</summary>
+    static readonly Option[] AllWithHidden =
+    {
+        new("DynamicInputDelay", "online", "Improved delay netcode",
+            "Input delay can rise when the connection stalls, so a match keeps going smoothly. It is the same for every player.",
+            "onoff", "1", Locked: true, LockedNote: LockedNote),
+
+        new("PairKeepSearching", "fixes", "Partner queue: keep searching",
+            "When a pair's search ends without a battle, the leader keeps searching instead of the PARTNER prompt.", "onoff", "1"),
+        new("PairKeepContinuePair", "fixes", "Keep a continuing pair together",
+            "When winners carry on as a pair, keep them together for the next search.", "onoff", "1"),
+        new("TeamUpPracticeHold", "fixes", "Team Up: hold practice",
+            "If Team Up practice gets stuck loading, hold the partner-lost countdown so the pair keeps searching (gives up after 120 s). Off by default; set it on every cab.", "onoff", "0"),
+        new("TeamUpLanRedirect", "fixes", "Team Up: same-router fix",
+            "For two cabs behind the same router: packets sent to this cab's public address go to the partner's LAN address instead. Off by default; set it on both cabs of the pair.", "onoff", "0"),
+        new("ClearRentalOnTestReset", "fixes", "Clear rental after a test-menu reset",
+            "After a test-menu reset, skip the resume interrupted time rental screen and go to the normal card login.", "onoff", "0"),
+        new("ResultCapture", "fixes", "Save the result screen",
+            "Saves the post-match result screen for Current room and match history.", "onoff", "1"),
+        new("ResultCaptureFix", "fixes", "Clean result-screen capture",
+            "Applies the capture fix so the result screen is saved cleanly.", "onoff", "1"),
+        new("CleanQuit", "fixes", "Clean quit (F4 Kill)",
+            "How F4 Kill exits the game.", "choice", "0",
+            Options: new[] { "0", "1", "2" },
+            OptionLabels: new[] { "Exit at once", "Flush logs first", "Wait for a frame, then exit" }),
+
+        new("TimeRentalInfinite", "play", "Infinite time rental",
+            "Time Rental never runs out (the timer stays at 30:00).", "onoff", "0"),
+        new("NoMenuTimers", "play", "No menu timers",
+            "Menu and select countdowns stop at 0 and wait for a button. Every cab in a match should use the same setting.", "onoff", "0"),
+        new("FreePlayNoEnd", "play", "Free play never ends",
+            "A win or loss never ends free play, so you don't get the game over screen.", "onoff", "1"),
+        new("FreePlayNoLimit", "play", "Free play: no credit limit",
+            "Free play is not ended by a credit or play-count limit.", "onoff", "1"),
+
+        new("WindowScaleWidth", "visual", "Window width (pixels)",
+            "Width of the game window while the game itself stays at 1080p. 0 = off (the window follows the game's resolution).", "int", "0"),
+        new("WindowScaleHeight", "visual", "Window height (pixels)",
+            "Height of the game window while the game itself stays at 1080p. 0 = off.", "int", "0"),
+        new("RenderScale", "visual", "3D render scale (%)",
+            "3D scene resolution as a percent of 1080p, 50–100. 100 = full quality (off). The HUD stays at 1080p.", "int", "100"),
+        new("FrameTiming", "visual", "Smoother frame timing",
+            "Evens out a slow GPU by skipping some presents when the cab falls behind; game logic stays at 60. Online it only skips when that is safe, and otherwise just logs. Uses exvs2-frametiming.ini. On by default.", "onoff", "1"),
+
+        new("PingOverlay", "overlay", "In-game ping overlay",
+            "Draws ping (and, by profile, FPS or every netcode number) inside the game picture, not in a separate window. Off by default.", "onoff", "0"),
+        new("PingOverlayProfile", "overlay", "Start profile",
+            "What the overlay shows first.", "choice", "simple", Parent: "PingOverlay",
+            Options: new[] { "simple", "fps", "all" },
+            OptionLabels: new[] { "Simple (ping only)", "Ping + FPS", "All data" }),
+        new("PingOverlayKey", "overlay", "Hotkey",
+            "Key that changes the overlay (no Ctrl/Shift/Alt; only while this cab's window is in front).", "choice", "F10", Parent: "PingOverlay",
+            Options: HookDllSettings.Choices["PingOverlayKey"]),
+        new("PingOverlayKeyMode", "overlay", "Hotkey mode",
+            "Cycle walks Simple, Ping+FPS, All, then hidden. Toggle only hides or shows the start profile.", "choice", "cycle", Parent: "PingOverlay",
+            Options: new[] { "cycle", "toggle" },
+            OptionLabels: new[] { "Cycle profiles", "Show / hide" }),
+        new("PingOverlayShow", "overlay", "Visible when the cab starts",
+            "On: show the start profile as soon as the cab starts. Off: keep it hidden until the hotkey.", "onoff", "1", Parent: "PingOverlay"),
+        new("PingOverlayWhen", "overlay", "When to show",
+            "In battle only, or also in menus and while searching.", "choice", "battle", Parent: "PingOverlay",
+            Options: new[] { "battle", "always" },
+            OptionLabels: new[] { "In battle only", "Always" }),
+        new("PingOverlayPos", "overlay", "Corner",
+            "Corner of the game picture. Top right sits under the radar.", "choice", "tr", Parent: "PingOverlay",
+            Options: new[] { "tl", "tr", "bl", "br" },
+            OptionLabels: new[] { "Top left", "Top right", "Bottom left", "Bottom right" }),
+        new("PingOverlayScale", "overlay", "Size (%)",
+            "Text size in percent of the automatic size, 50–300.", "int", "100", Parent: "PingOverlay"),
+        new("PingOverlayOpacity", "overlay", "Background (%)",
+            "Opacity of the dark panel behind the text, 0–100 (0 = text only). 50 and up is a solid panel.", "int", "100", Parent: "PingOverlay"),
+        new("Overlay", "overlay", "Network overlay (older)",
+            "A see-through in-game panel of peer ping, jitter, delay and stalls. Press Ctrl+Shift and the hotkey to show or hide it.", "onoff", "1"),
+        new("OverlayShow", "overlay", "Network overlay visible at start",
+            "When the older network overlay is on, show it from the start of a battle, or hide it until the hotkey.", "onoff", "1", Parent: "Overlay"),
+        new("OverlayKey", "overlay", "Network overlay hotkey",
+            "The function key used with Ctrl+Shift to show or hide the older network overlay.", "text", "F10", Parent: "Overlay"),
+        new("OverlayPos", "overlay", "Network overlay position",
+            "Corner for the older network overlay: tl, tr, bl or br.", "text", "tl", Parent: "Overlay"),
+
+        new("Log", "advanced", "Write xinput-hook.log",
+            "Writes xinput-hook.log in the cab folder when the cab starts.", "onoff", "1"),
+        new("SharedIpReuseAddr", "advanced", "Share this PC's LAN address with the stand-in LM",
+            "Lets a stand-in LM use the same ordinary LAN address as this cab. A one-cab setup no longer needs it. Two or more cabs on this PC still need separate addresses.", "onoff", "0"),
+        new("LmDiscoveryAltPort", "advanced", "Single IP: LM discovery port (Linux)",
+            "Linux (Wine/Proton) only: the cab also sends its LM discovery to this port so the stand-in LM can share this PC's address. 0 = off. The Client sets 49001 for a one-cab setup on Linux.", "int", "0"),
+        new("LmSingleCab", "advanced", "Official LM: work with one cab",
+            "Official LM only: the LM menu and replays keep working with just one cab running. On by default.", "onoff", "1"),
+        new("ResultCaptureSource", "advanced", "Result capture size (WxH)",
+            "Optional source size such as 1920x1080. Leave blank for the default.", "text", ""),
+        new("PingOverlayGoodMs", "advanced", "Ping overlay: green up to (ms)",
+            "Ping at or below this is green.", "int", "60"),
+        new("PingOverlayWarnMs", "advanced", "Ping overlay: yellow up to (ms)",
+            "Ping at or below this is yellow; above it is red.", "int", "130"),
+        new("DelayBattleOnly", "advanced", "Delay changes in battle only",
+            "Input-delay changes apply during battle, not in menus. Part of the shared netcode profile.", "onoff", "1", Locked: true, LockedNote: LockedNote),
+        new("LivePing", "advanced", "Live ping",
+            "Measures live ping to peers during a match (for the log, overlay and Current room). Part of the shared netcode profile.", "onoff", "1", Locked: true, LockedNote: LockedNote),
+    };
+
+    /// <summary>The options the player UI lists. The scaler (window size, 3D render scale) is left out until it is finished.</summary>
+    public static readonly Option[] All = AllWithHidden.Where(o => !HookDllSettings.IsHiddenScalerKey(o.Key)).ToArray();
+
+    /// <summary>Prefixes and exact keys kept out of the player UI (debug, test, dumps).</summary>
+    public static readonly string[] ExcludedPrefixes =
+    {
+        "NameWatch", "PingProfile",
+    };
+
+    public static readonly string[] ExcludedKeys =
+    {
+        "Trace", "PadLog", "RenderLog", "NameProbe", "NameWatchNames", "CardTrace", "NameRestore",
+        "ExceptionDumpFull", "PracticeNetTrace", "SelfSerial", "Enabled",
+        "PingStartDelay", "StartDelayFromPing", "LivePingOrdinal",
+        "MaxInputDelay", "MinInputDelay", "StallTrigger", "FramePacer", "TimeSync", "TimeSyncTarget", "TimeSyncMaxUs",
+        "SmartDelay", "SmartDelayMargin", "SmartDelayJitter", "SmartDelayConfirmMs", "SmartDelaySpacingMs", "SmartDelayLower", "SmartDelayLowerMs",
+        "AgreedStartDelay", "AgreedStartDelayMargin", "AgreedStartDelayPct",
+        "InputRedundancy", "InputRedundancyFill", "FillOverdueMs", "JitterAwareDelay", "JitterDelayPct", "EarlyInputSend",
+        "PingProfiles", "PingProfileSuggest", "PingProfileLowMaxMs", "PingProfileMidMaxMs", "PingProfilePct",
+    };
+
+    public static bool IsPlayerFacing(string key) => All.Any(o => o.Key == key);
+
+    public static bool IsExcluded(string key) =>
+        ExcludedKeys.Contains(key, StringComparer.Ordinal) || HookDllSettings.IsHiddenScalerKey(key)
+        || ExcludedPrefixes.Any(p => key.StartsWith(p, StringComparison.Ordinal));
+
+    /// <summary>Every Known or Extra hook key that is neither shown in the player UI nor listed as excluded.</summary>
+    public static IEnumerable<string> UnclassifiedKeys()
+    {
+        var shown = All.Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var k in HookDllSettings.Known.Select(x => x.Key).Concat(HookDllSettings.Extra.Select(x => x.Key)).Append("Enabled"))
+            if (!shown.Contains(k) && !IsExcluded(k)) yield return k;
+    }
+
+    public static string EffectiveDefault(string key, string builtIn) => HookDllSettings.RecommendedDefault(key, builtIn);
+}

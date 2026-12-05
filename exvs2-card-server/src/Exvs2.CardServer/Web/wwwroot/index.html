@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Status · EXVS2 Client</title><script src="/theme.js"></script><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/skins.css"><script src="/app.js" defer></script><script src="/parity.js" defer></script></head>
+<body data-page="index"><header class="top"><a class="brand" href="/"><span class="logo">EX</span><span id="srvname">EXVS2 Client</span></a>
+<button type="button" id="play" class="play" data-op hidden>Play</button>
+<nav><a href="/home">Home</a><a href="/room">Current room</a><a href="/servers" data-op>Servers</a><a href="/players">Players</a><a href="/cabs" data-op>Cabs</a><a href="/settings" data-op>Settings</a></nav>
+<span id="who" class="who"></span></header>
+<div id="banner" class="banner" hidden></div>
+<aside class="side" aria-label="Player pages"><nav class="sidenav"><a href="/card">My card</a><a href="/history">Match history</a><a href="/friends">Friends</a><a href="/friends#teams">Teams</a><a href="/rooms">Custom rooms</a><a href="/replays" data-op>Replays</a><a href="/leaderboards">Leaderboards</a><a href="/stats">Stats</a></nav></aside>
+<main>
+<h1>Status</h1>
+<section class="card update" id="update" hidden></section>
+<section class="lights" id="lights"></section>
+<p class="lmmode-line muted" id="lmmode-line" role="status" hidden></p>
+<p class="banner warn" id="lmnotice" role="status" hidden></p>
+<section class="card" id="playercounts-card" data-op hidden><h2>Players</h2>
+<div class="srvsum" id="srvsum" aria-live="polite"></div>
+<p class="hint">Totals across the matchmaking servers in your server browser. Players in menus or practice don't count. <a href="/players">Open the Players tab</a></p></section>
+<section class="card"><h2>Versions</h2><table class="tbl"><tbody id="versions"></tbody></table>
+<p class="hint">The game version is IB 1.13, build 106547 (what the test menu shows for vsac29_Release.exe) unless the operator sets one.</p></section>
+<section class="card"><h2>Stand-in LM seats</h2><p class="muted" id="lmmsg"></p>
+<div id="seatmap" class="seatmap" aria-live="polite"></div><p class="muted" id="seathub" hidden></p>
+<div id="hublms" class="hublms" hidden></div>
+<p class="hint">Seat numbers are the cab's TERMINAL No.; the game window title shows the same seat as PCB_xx (PCB_00 is seat 1). After changing TERMINAL No. in the test menu, restart that cab.</p></section>
+<section class="card" data-op id="lmhealth-card" hidden><h2>Stand-in LM health</h2>
+<p class="muted" id="lmhealth-msg"></p>
+<details class="adv" id="lmhealth-more"><summary>Details</summary><ul class="plain" id="lmhealth" aria-live="polite"></ul></details>
+<div class="row" id="lmhealth-actions"></div>
+<p class="hint">This checks that the card server, the stand-in LM and your cab folders agree, so a first boot is less likely to show 21-01 or 21-31. <a href="/setup/quick">Open Quick start</a></p>
+</section>
+<section class="card" data-op id="helpsec"><h2>Help</h2>
+<p class="muted">If something goes wrong, export a log bundle to share. Secrets, card IDs and your IPs are removed first.</p>
+<div class="row"><a class="btn" href="/settings/export">Export logs</a> <a class="btn ghost" href="/settings/log">Open the log</a></div>
+</section>
+<section class="card" data-op><h2>Operator</h2><div class="row"><button id="lmtoggle" type="button">Start LM</button><button id="csrestart" class="ghost">Restart card server</button><a class="btn ghost" href="/setup">Run setup again</a></div>
+<p class="hint">Restart card server restarts only the card server (and this web page with it) inside the Client. The LM, relay and cabs keep running.</p></section>
+<dialog id="csdlg"><h2>Restart the card server?</h2><p>Only the card server restarts (a few seconds). The stand-in LM and relay keep running. Open cabs lose the card server for a few seconds and reconnect on their next request; a cab mid-match may drop that match's results. This page reconnects by itself.</p>
+<ul id="cswarn" class="plain banner warn" hidden></ul><p id="csok" class="muted" hidden>Nothing is running right now.</p>
+<div class="row end"><button class="ghost" id="cscancel">Cancel</button><button id="csgo">Restart card server</button></div></dialog>
+<section class="card" id="oplogin" hidden><h2>Operator sign-in</h2><p class="muted">Manage this server from another device with the operator password.</p>
+<form id="opform" class="row"><input type="password" id="oppw" autocomplete="current-password" placeholder="Operator password"><button>Sign in</button></form></section></main>
+<footer>EXVS2 Client · card server, web UI and stand-in LM in one program</footer></body></html>

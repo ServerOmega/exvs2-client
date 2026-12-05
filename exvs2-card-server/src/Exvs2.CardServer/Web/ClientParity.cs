@@ -1,0 +1,1467 @@
+using System.Text.Json;
+using Exvs2.CardServer.Core.Config;
+using Exvs2.CardServer.Hosting;
+using Exvs2.CardServer.Http;
+using Exvs2.CardServer.Local.GameFiles;
+using Exvs2.CardServer.Local.Lm;
+using Exvs2.CardServer.Local.Net;
+using Exvs2.CardServer.Local.Parity;
+
+namespace Exvs2.CardServer.Web;
+
+/// <summary>Launcher-parity settings (data/client-parity.json), kept apart from client.json.</summary>
+public sealed class ParitySettings
+{
+    /// <summary>Show the player list and report cards to the matchmaker's list. On by default.</summary>
+    public bool PlayerList { get; set; } = true;
+    public int CabDelaySeconds { get; set; } = 3;
+    public bool ExternalLm { get; set; }
+    /// <summary>Game version to report instead of the one read from the game exe name (null/empty = automatic,
+    /// IB-1.13-b106547 from vsac29_Release.exe). See GameVersion.cs.</summary>
+    public string? GameVersion { get; set; }
+    /// <summary>[2026-11-20 current room] Open the Current room page when one of this Client's cabs joins a room (once per
+    /// room; a page with an edit in progress gets a notice with a link instead). On by default.</summary>
+    public bool RoomAutoOpen { get; set; } = true;
+
+    public static ParitySettings Load(string dataDir)
+    {
+        var f = Path.Combine(dataDir, "client-parity.json");
+        try { return File.Exists(f) ? JsonSerializer.Deserialize<ParitySettings>(File.ReadAllText(f), ParityJson.Options) ?? new() : new(); }
+        catch (JsonException) { return new(); }
+    }
+
+    public void Save(string dataDir) => AtomicSettings.Write(Path.Combine(dataDir, "client-parity.json"), JsonSerializer.Serialize(this, ParityJson.Options));
+}
+
+/// <summary>
+/// Launcher parity for the Client (docs/spec/PARITY.md): cab launching, the player list (+ owner-only hide switch and
+/// matchmaker presence), read-only replays. Separate from ClientRuntime/ClientWeb so other branches merge cleanly.
+/// </summary>
+public sealed class ClientParity : IAsyncDisposable
+{
+    public static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(30);
+    private readonly ClientRuntime _rt;
+    private readonly CancellationTokenSource _cts = new();
+    private Task? _loop;
+    private readonly SemaphoreSlim _sendGate = new(1, 1);
+    private (string Host, string Kind, DateTimeOffset At) _conn = ("", "unknown", DateTimeOffset.MinValue);
+
+    public ParitySettings Settings { get; }
+    public PlayerHideStore Hidden { get; }
+    public LocalPlayers Here { get; } = new();
+    /// <summary>[2026-11-19] Seat map: the last card loaded from each cab address (in memory only; addresses never leave
+    /// this process).</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, (long CardId, DateTimeOffset At)> CabCards { get; } = new();
+    public PlayerListClient Remote { get; internal set; }
+    public CabLauncher Cabs { get; internal set; }
+    /// <summary>[2026-11-28] Linux: Steam / Proton / Wine builds and gamemoderun / gamescope found on this PC (cached, Refresh rescans).</summary>
+    public LinuxRunnerCache Runners { get; internal set; } = new();
+    public CabMatchBook Match { get; }
+    /// <summary>Logs a cab or game LM crash / unexpected exit as an error (Local/Parity/CabWatch.cs).</summary>
+    public CabWatch Watch { get; }
+    /// <summary>[2026-12-04] Ends a cab or official LM process whose window has closed but the process is still running.</summary>
+    public Local.Parity.CabWindowQuit? WindowQuit { get; private set; }
+    /// <summary>[2026-11-27 arrange cabs] The cab window tiler (Cabs › Arrange windows).</summary>
+    public Local.Arrange.CabArranger Arrange { get; }
+    /// <summary>Tests: replace the adapter check (no network). Null = <see cref="Link"/> over the game's routes.</summary>
+    public Func<string?, int, string>? ConnectionProbe { get; set; }
+    public int PresenceSent { get; private set; }
+    /// <summary>[2026-11-21] Auto-detected regions from the matchmaker's presence reply (never an IP, never the server's region).</summary>
+    internal readonly System.Collections.Concurrent.ConcurrentDictionary<long, string> AutoRegion = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, (string Url, string Secret)> _sentTo = new();
+    public int PresenceLeft { get; private set; }
+    /// <summary>[2026-11-20 current room] Polls the matchmaker's room view for the cards in here (ClientCurrentRoom.cs).</summary>
+    public CurrentRoomWatch Room { get; }
+    /// <summary>[2026-11-23 confirmed leaderboard] Result claims to the matchmakers (ResultClaimQueue.cs).</summary>
+    public ResultClaimQueue Claims { get; }
+    /// <summary>[2026-11-23 result-fixes] Leaderboard snapshots after a saved online result.</summary>
+    public LeaderboardSnapshotSubmitter Boards { get; }
+    private ServerContext? _ctx;
+
+    // [2026-11-20] connection filter (exvs2-lobbies ONLINE_MATCHMAKING.md "Connection filter")
+    /// <summary>Each card's filter (anyone / wired-only, + strict wired), owner-only.</summary>
+    public ConnFilterStore Filters { get; }
+    /// <summary>[2026-11-20 player region] Each card's own region tag (or None), owner-only.</summary>
+    public PlayerRegionStore Regions { get; }
+    /// <summary>[2026-11-22 profiles] "Share my profile with other players" per card (default on).</summary>
+    public ProfileShareStore Share { get; }
+    /// <summary>The adapter that carries the game's routes (matchmaker, relay hub, default route for peers).</summary>
+    public Local.Net.GameLink Link { get; }
+    /// <summary>The matchmaker's last connection-filter answer per card (local display only).</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<long, ConnReply> ConnStatus { get; } = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, string> _sessionByCard = new();
+    private readonly Dictionary<string, Local.Net.LinkProbeClient> _probes = new();
+    private readonly object _probeGate = new();
+    private IReadOnlyList<Local.Net.GameRoute> _routes = Array.Empty<Local.Net.GameRoute>();
+    /// <summary>Tests: turn off the UDP probe answerer.</summary>
+    public bool AnswerProbes { get; set; } = true;
+
+    public ClientParity(ClientRuntime rt, HttpMessageHandler? matchmaker = null, CabLauncher? cabs = null)
+    {
+        _rt = rt;
+        Settings = ParitySettings.Load(rt.Config.DataDir);
+        Hidden = new PlayerHideStore(rt.Config.DataDir);
+        Remote = new PlayerListClient(matchmaker);
+        Cabs = cabs ?? new CabLauncher(rt.Config.DataDir, rt.Games, hooks: new HookTrust(rt.Config.DataDir, () => rt.Hooks.HasShipped ? rt.Hooks.ShippedDll : null) { Allowed = rt.AllowedHooks });
+        Cabs.Hooks.Allowed ??= rt.AllowedHooks;
+        Arrange = new Local.Arrange.CabArranger(rt.Config.DataDir, () => rt.Games.List(), launching: () => Cabs.Starting, log: m => rt.Log.Info("cabs", m));
+        Cabs.Launched += _ => Arrange.CabsStarted();
+        Cabs.GamescopeTile = (id, starting) => Arrange.LaunchTileSize(id, starting);   // [2026-11-28 Linux tiler]
+        Watch = new CabWatch(() => rt.Games.List(), rt.Log, display: g => ClientCardSwitch.CabDisplayName(rt, g.Id, g.Name));
+        Watch.Exited += (folder, lm) => { if (!lm) CabClosed(folder); };
+        Filters = new ConnFilterStore(rt.Config.DataDir);
+        Regions = new PlayerRegionStore(rt.Config.DataDir);
+        Share = new ProfileShareStore(rt.Config.DataDir);
+        Link = new Local.Net.GameLink();
+        Room = new CurrentRoomWatch(rt, this, matchmaker);
+        Claims = new ResultClaimQueue(Path.Combine(rt.Config.DataDir, ResultClaimQueue.FileName), SecretForMatchUrl, matchmaker)
+        {
+            Log = m => rt.Log.Info("claims", m),
+            OnPilotClaimed = h => rt.NotePilotClaim(h),
+        };
+        Boards = new LeaderboardSnapshotSubmitter(
+            () => _rt.Config.Config.Matchmaking,
+            tag => SecretForMatchUrl(_rt.Config.Config.Matchmaking.MatchUrl) ?? SecretForMatchUrl(tag),
+            () => AllCards(_ctx),
+            matchmaker)
+        {
+            Log = m => rt.Log.Info("leaderboard", m),
+            Grades = () => Exvs2.CardServer.Core.Game.GameTables.GradeThresholds(_rt.Config.Config.GameData.TablesPath),
+            FavoriteSuits = () => new Exvs2.CardServer.Core.Stats.PlayStats(_ctx!.Db).FavoriteSuits(),
+        };
+        Match = new CabMatchBook(rt, this);
+        Cabs.Installer ??= rt.Hooks;
+        Cabs.OfficialHookRequiredFor ??= name => Match.FolderGoesOnline(name);
+        Link.Changed += () =>
+        {
+            // adapter changed (cable pulled, Wi-Fi joined, VPN up): re-detect and tell the matchmaker now
+            if (_cts.IsCancellationRequested) return;
+            var ids = Here.Active();
+            if (Sending(ids)) _ = Task.Run(() => SendAsync(ids, _cts.Token));
+        };
+    }
+
+    /// <summary>
+    /// [2026-11-21] The cab in this folder is gone (process exit or Stop): end its card sessions at once, apply a
+    /// pending matchmaking-server change, and free its LM seat.
+    /// </summary>
+    internal void CabClosed(string folder)
+    {
+        var ids = CardsInFolder(folder);
+        try { CabSessions.EndForFolder(_rt, folder); } catch (Exception ex) when (ex is not OperationCanceledException) { _rt.Log.Warn("cards", "Couldn't end the closed cab's card session: " + ex.GetType().Name); }
+        foreach (var id in ids) Here.Drop(id);
+        if (ids.Count > 0 && _rt.Server?.Context is { } leaveCtx)
+            _ = Task.Run(() => LeaveCardsAsync(ids, leaveCtx, _cts.Token));
+        try
+        {
+            var g = _rt.Games.List().FirstOrDefault(x => string.Equals(Path.GetFullPath(x.Path).TrimEnd('\\', '/'), Path.GetFullPath(folder).TrimEnd('\\', '/'),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+            if (g is not null) Match.ApplyPending(g);
+        }
+        catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException) { }
+        _ = Task.Run(() => FreeSeatOfClosedCabAsync(folder));
+    }
+
+    /// <summary>[2026-11-20 item 12] A cab's game process exited: free its LM seat now (the seat map and the hub show it
+    /// free at once) instead of after the LM's idle timeout. Retries for a few seconds while the link goes quiet.</summary>
+    internal async Task FreeSeatOfClosedCabAsync(string folder)
+    {
+        try
+        {
+            var g = _rt.Games.List().FirstOrDefault(x => string.Equals(Path.GetFullPath(x.Path).TrimEnd('\\', '/'), Path.GetFullPath(folder).TrimEnd('\\', '/'),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+            if (g is null) return;
+            var st = _rt.Games.State(g.Name);
+            if (st.Terminal is not int seat) return;
+            foreach (var wait in new[] { 0, 1200, 2500 })
+            {
+                if (wait > 0) await Task.Delay(wait, _cts.Token);
+                if (_rt.Lm.ReleaseClosedCab(seat, st.PcbIp) > 0) return;
+                if (!_rt.Lm.TakenSeatNumbers().Contains(seat)) return;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { _rt.Log.Warn("lm", "Couldn't free the closed cab's seat: " + ex.GetType().Name); }
+        catch (OperationCanceledException) { }
+    }
+
+    /// <summary>Cards last seen on this folder's cab (by PCB IP and by the folder's session tag).</summary>
+    internal List<long> CardsInFolder(string folder)
+    {
+        var ids = new HashSet<long>();
+        try
+        {
+            var key = Local.GameFiles.CabMatchLookup.Normalize(Local.GameFiles.GameFolderService.ReadPcbIp(folder));
+            if (key is not null && CabCards.TryGetValue(key, out var cc)) ids.Add(cc.CardId);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { }
+        try
+        {
+            var tag = Local.GameFiles.GameFolderService.RedactedSerial(folder);
+            var ctx = _rt.Server?.Context;
+            if (!string.IsNullOrEmpty(tag) && ctx is not null)
+                foreach (var s in ctx.Cards.OpenSessions())
+                    if (s.CardId is long id && string.Equals(s.Pcb, tag, StringComparison.OrdinalIgnoreCase))
+                        ids.Add(id);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { }
+        return ids.ToList();
+    }
+
+    /// <summary>[2026-11-21] Tell the matchmaker these cards are out, so /players and /status drop them at once.</summary>
+    async Task LeaveCardsAsync(IReadOnlyList<long> ids, ServerContext ctx, CancellationToken ct)
+    {
+        foreach (var id in ids.Distinct())
+        {
+            var c = ctx.Cards.FindById(id);
+            if (c is null || c.PilotId == 0) continue;
+            var targets = new List<(string Url, string Secret)>();
+            if (PresenceTarget(id) is { } now) targets.Add(now);
+            if (_sentTo.TryGetValue(id, out var sent)) targets.Add(sent);
+            foreach (var t in targets.GroupBy(x => PlayerListClient.BaseUrl(x.Url) ?? x.Url, StringComparer.OrdinalIgnoreCase).Select(g => g.First()))
+            {
+                try { await Remote.LeaveAsync(t.Url, t.Secret, c.PilotId, ct); PresenceLeft++; }
+                catch (Exception) { }
+            }
+            _sentTo.TryRemove(id, out _);
+        }
+    }
+
+    /// <summary>Presence goes out when the player list is on, or when a card here has a connection filter.</summary>
+    public bool Sending(IEnumerable<long> ids) => Settings.PlayerList || Filters.AnyStrict(ids);
+
+    /// <summary>Called each time the card server (re)starts.</summary>
+    public void Attach(ServerContext ctx)
+    {
+        _ctx = ctx;
+        CabSessions.EndStale(_rt, ctx);
+        Match.NoteBoundPorts();
+        Match.MigrateClosed();
+        ctx.Game.CardSeen += id =>
+        {
+            Here.Seen(id);
+            if (Sending(new[] { id })) _ = Task.Run(() => SendAsync(new[] { id }, _cts.Token));
+        };
+        // [2026-11-20 split cabs] cabs on an extra game port use that port's saved server (results label, SRV_MATCH, presence).
+        // [2026-11-23] matchingTag true: those cabs still get the custom-room matching tag; the room itself is looked up on the Client's active registry.
+        ctx.Game.RouteMatchmaking = route => RouteTarget(route, matchingTag: true)?.Mm;
+        ctx.Game.CabMatchmaking = ip => Match.ForIp(ip);
+        // invite-only and this Client has no key: cabs still boot, but they get no SRV_MATCH (they cannot queue)
+        ctx.Game.GateMatchmaking = mm =>
+        {
+            if (string.IsNullOrWhiteSpace(mm.MatchUrl)) return mm;
+            var e = _rt.Servers.FindByUrl(mm.MatchUrl);
+            if (e is null || !_rt.TagKeys.AccessBlocked(e.Id)) return mm;
+            return new Core.Config.MatchmakingConfig
+            {
+                Label = mm.Label, MatchUrl = "", TagUrl = mm.TagUrl, TagSecretFile = mm.TagSecretFile,
+                StunHost = mm.StunHost, StunPort = mm.StunPort, SendMatchingTag = mm.SendMatchingTag, TimeoutMs = mm.TimeoutMs,
+            };
+        };
+        ctx.Game.CabinetRegistered += ip =>
+        {
+            Match.OnRegistered(ip);
+            if (ip is null) return;
+            var key = Local.GameFiles.CabMatchLookup.Normalize(ip);
+            if (key is null || !CabCards.TryGetValue(key, out var cc)) return;
+            var route = Match.PresenceRouteForIp(ip);
+            if (route is null) _routeByCard.TryRemove(cc.CardId, out _);
+            else _routeByCard[cc.CardId] = route;
+            if (Sending(new[] { cc.CardId })) _ = Task.Run(() => SendAsync(new[] { cc.CardId }, _cts.Token));
+        };
+        ctx.Game.CardSeenRoute += (id, route) =>
+        {
+            if (route is null) _routeByCard.TryRemove(id, out _);
+            else _routeByCard[id] = route;
+        };
+        // [2026-11-22 drops] the game says a match failed (a disconnect or a failed load): end the room view and tell the matchmaker
+        ctx.Game.FailedBattle += f => Room.FailedBattle(f);
+        // [2026-11-23 confirmed leaderboard] every online result (and every drop) is confirmed to that match's matchmaker
+        ctx.Game.ResultClaimed += c => Claims.Enqueue(c);
+        ctx.Game.OnlineResultSaved += id =>
+        {
+            Here.MatchDone(id);
+            Room.ResultSaved(id);
+            Boards.KickAfterResult();
+            if (Sending(new[] { id })) _ = Task.Run(() => SendAsync(new[] { id }, _cts.Token));
+        };
+        ctx.Game.CardSeenAt += (id, ip) =>
+        {
+            if (ip is null) return;
+            if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+            var key = ip.ToString();
+            foreach (var kv in CabCards) if (kv.Value.CardId == id && kv.Key != key) CabCards.TryRemove(kv.Key, out _);   // a card is in one cab
+            CabCards[key] = (id, DateTimeOffset.UtcNow);
+            // extra game-port route already set by CardSeenRoute wins; otherwise the folder's matchmaking server
+            if (!_routeByCard.ContainsKey(id) && Match.PresenceRouteForIp(ip) is { } folderRoute)
+                _routeByCard[id] = folderRoute;
+        };
+    }
+
+    public void Start()
+    {
+        _loop ??= LoopAsync();
+        Watch.Start();
+        WindowQuit ??= new Local.Parity.CabWindowQuit(
+            () => _rt.Games.List(),
+            _rt.SeatChange.Processes,
+            pid => Arrange.Windows.WindowsOf(pid),
+            (g, pid) => _rt.SeatChange.KillTargetFor(g, pid),
+            _rt.Log,
+            display: g => ClientCardSwitch.CabDisplayName(_rt, g.Id, g.Name),
+            alreadyStopping: name => _rt.SeatChange.StopStatus(name) is { Phase: "closing" or "force-closing" });
+        WindowQuit.Start();
+        Room.Start(); Claims.Start(); Boards.Start();
+    }
+
+    private async Task LoopAsync()
+    {
+        while (!_cts.IsCancellationRequested)
+        {
+            try { await Task.Delay(Heartbeat, _cts.Token); } catch (OperationCanceledException) { break; }
+            try { KeepPlayingCardsActive(); } catch (Exception) { }
+            var ids = Here.Active();
+            if (Sending(ids)) try { await SendAsync(ids, _cts.Token); } catch (Exception) { }
+            PruneProbes(ids);
+        }
+    }
+
+    /// <summary>The game version this Client reports: the operator's override, else from the game exe name
+    /// (vsac29_Release.exe → "IB-1.13-b106547"), else that. TODO: the game's own m_GameVersion once read.</summary>
+    public string GameVersion() => Local.GameFiles.GameVersion.Resolve(Settings.GameVersion, _rt.Games.List().Select(g => (string?)g.Path));
+
+    /// <summary>True while the game version is the automatic exe-name placeholder (no real reported value yet).</summary>
+    public bool GameVersionIsPlaceholder => Core.BuildInfo.CleanVersion(Settings.GameVersion) is null;
+
+    /// <summary>
+    /// [2026-11-20] wired / wifi / unknown for the adapters that carry the GAME's traffic: the route to the matchmaker,
+    /// to the relay hub (relay mode) and the default route direct peer traffic takes; the worst one wins. Re-checked every
+    /// 30 s and right after any adapter change. Only the word leaves this PC.
+    /// </summary>
+    public string Connection() => Connection(null);
+
+    /// <summary>[2026-11-22] The same for a given matchmaker (a cab routed to another server checks the route to THAT
+    /// server); null = the Client's active server.</summary>
+    public string Connection(string? matchUrl)
+    {
+        var url = string.IsNullOrWhiteSpace(matchUrl) ? _rt.Config.Config.Matchmaking.MatchUrl : matchUrl;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return "unknown";
+        if (ConnectionProbe is { } probe)
+        {
+            if (_conn.Host == u.Host && DateTimeOffset.UtcNow - _conn.At < TimeSpan.FromMinutes(1)) return _conn.Kind;
+            string kind;
+            try { kind = Badges.Connection(probe(u.Host, u.Port)); } catch { kind = "unknown"; }
+            _conn = (u.Host, kind, DateTimeOffset.UtcNow);
+            return kind;
+        }
+        try
+        {
+            var k = Link.Detect(GameTargets(u), out var routes);
+            _routes = routes;
+            return Badges.Connection(k);
+        }
+        catch (Exception) { return "unknown"; }
+    }
+
+    /// <summary>
+    /// [2026-11-22] The word to show for a card: the matchmaker's effective word, except that a Client-reported "wired"
+    /// whose probes haven't produced a verdict yet ("none" / "checking") stays "wired" instead of flashing Unknown. A
+    /// wireless-like verdict still shows Unknown (the matchmaker's check against a wrong report).
+    /// </summary>
+    public static string Shown(Local.Parity.ConnReply? r, string local)
+    {
+        if (r is null || !r.Enabled) return local;
+        if (r.Effective == "unknown" && r.Reported == "wired" && r.Probe is "none" or "checking") return "wired";
+        return r.Effective;
+    }
+
+    /// <summary>
+    /// [2026-11-22] Cards stay "active" (presence + probe answerer running) while a running cab holds an open card
+    /// session for them, not just for 10 minutes after the card was put in: a long search or a run of matches used to
+    /// drop the card, so the matchmaker lost its presence and probes and showed the player as Unknown.
+    /// </summary>
+    internal void KeepPlayingCardsActive()
+    {
+        var ctx = _rt.Server?.Context;
+        if (ctx is null) return;
+        IReadOnlyList<Core.Cards.CardStore.OpenSessionRow> sessions;
+        try { sessions = ctx.Cards.OpenSessions(); } catch (Exception) { return; }
+        if (!sessions.Any(s => s.CardId is not null)) return;
+        foreach (var g in _rt.Games.List())
+        {
+            try
+            {
+                if (!_rt.SeatChange.IsRunning(g.Id)) continue;
+                var tag = Local.GameFiles.GameFolderService.RedactedSerial(g.Path);
+                if (string.IsNullOrEmpty(tag)) continue;
+                foreach (var s in sessions)
+                    if (s.CardId is long id && string.Equals(s.Pcb, tag, StringComparison.OrdinalIgnoreCase)) Here.Seen(id);
+            }
+            catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException or FormatException or InvalidOperationException) { }
+        }
+    }
+
+    /// <summary>The per-route kinds from the last check (local page only; target words, no addresses).</summary>
+    public IReadOnlyList<Local.Net.GameRoute> Routes => _routes;
+
+    private IEnumerable<(string, string?)> GameTargets(Uri matchmaker)
+    {
+        yield return ("matchmaker", matchmaker.Host);
+        var lm = _rt.Settings.Lm;
+        if (lm.Mode == LmMode.Relay && !string.IsNullOrWhiteSpace(lm.HubHost)) yield return ("relay hub", lm.HubHost);
+        yield return ("internet (players)", Local.Net.GameLink.DefaultRouteProbe.ToString());
+    }
+
+    /// <summary>Starts (or keeps) the UDP answerer for a probe session the matchmaker issued.</summary>
+    private void UseProbe(long cardId, string host, ConnReply r)
+    {
+        if (r.ProbeSession is null || r.ProbePort <= 0) { _sessionByCard.TryRemove(cardId, out _); return; }
+        _sessionByCard[cardId] = r.ProbeSession;
+        if (!AnswerProbes) return;
+        lock (_probeGate)
+        {
+            if (_probes.TryGetValue(r.ProbeSession, out var have)) { have.LastUsed = DateTimeOffset.UtcNow; return; }
+            try { _probes[r.ProbeSession] = new Local.Net.LinkProbeClient(host, r.ProbePort, r.ProbeSession); }
+            catch (ArgumentException) { }
+        }
+    }
+
+    /// <summary>Stops answerers whose cards went idle (or were replaced by a new session).</summary>
+    private void PruneProbes(IReadOnlyList<long> active)
+    {
+        List<Local.Net.LinkProbeClient> stop = new();
+        foreach (var id in _sessionByCard.Keys.Where(id => !active.Contains(id)).ToList()) { _sessionByCard.TryRemove(id, out _); ConnStatus.TryRemove(id, out _); }
+        var live = _sessionByCard.Values.ToHashSet();
+        lock (_probeGate)
+            foreach (var kv in _probes.Where(kv => !live.Contains(kv.Key)).ToList()) { stop.Add(kv.Value); _probes.Remove(kv.Key); }
+        foreach (var p in stop) _ = p.DisposeAsync().AsTask();
+    }
+
+    public int ProbeAnswerers { get { lock (_probeGate) return _probes.Count; } }
+
+    /// <summary>stable/unstable from the relay's hub ping window; without a relay it is unknown.</summary>
+    public string Quality()
+    {
+        var st = _rt.Lm.Status();
+        if (st.Mode != LmMode.Relay || st.State != LmState.Running || !st.HubConnected) return "unknown";
+        try { return Badges.Quality(_rt.Lm.Node?.Link.Badge()); } catch { return "unknown"; }
+    }
+
+    public async Task SendAsync(IEnumerable<long> ids, CancellationToken ct)
+    {
+        await _sendGate.WaitAsync(ct);
+        try { await SendCoreAsync(ids, ct); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or HttpRequestException or OperationCanceledException) { }
+        finally { _sendGate.Release(); }
+    }
+
+    // [2026-11-20 split cabs] card -> route of the game port it was last put in at
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, string> _routeByCard = new();
+
+    /// <summary>[2026-11-20 split cabs] A saved server by label or id: what its cabs get, and its own saved tag secret.</summary>
+    internal (Core.Config.MatchmakingConfig Mm, string? Secret)? RouteTarget(string route, bool matchingTag = false)
+    {
+        var r = route.Trim();
+        var e = _rt.Servers.List().FirstOrDefault(x => string.Equals(x.Label, r, StringComparison.OrdinalIgnoreCase))
+                ?? _rt.Servers.List().FirstOrDefault(x => x.Id == r);
+        if (e is null || string.IsNullOrWhiteSpace(e.MatchUrl)) return null;
+        var main = _rt.Config.Config.Matchmaking;
+        // Extra game ports and per-cab servers use that server's URL, label and tag secret for results and
+        // presence. Custom rooms stay on the Client's active registry (GameService looks them up on _rooms).
+        // matchingTag true (RouteMatchmaking, CabMatchBook): SendMatchingTag follows the Client setting so
+        // those cabs still get the matching tag at card-in. matchingTag false is for presence/status helpers.
+        var blocked = _rt.TagKeys.AccessBlocked(e.Id);
+        var mm = new Core.Config.MatchmakingConfig { Label = e.Label, MatchUrl = blocked ? "" : e.MatchUrl, StunPort = 3478, SendMatchingTag = matchingTag && main.SendMatchingTag, TimeoutMs = main.TimeoutMs };
+        return (mm, blocked ? null : _rt.Servers.ReadSecret(e.Id));
+    }
+
+    /// <summary>[2026-11-20 split cabs] Which ports route where (for the Status page); no addresses or secrets.</summary>
+    public IReadOnlyList<(string Port, string Server, bool Found, bool SecretSet)> CabRoutes()
+    {
+        var list = new List<(string, string, bool, bool)>();
+        foreach (var x in _rt.Config.Config.Listen.ExtraGame ?? new())
+        {
+            if (string.IsNullOrWhiteSpace(x.Url) || string.IsNullOrWhiteSpace(x.Server)) continue;
+            var port = Uri.TryCreate(x.Url, UriKind.Absolute, out var u) ? u.Port.ToString(System.Globalization.CultureInfo.InvariantCulture) : "?";
+            var t = RouteTarget(x.Server);
+            list.Add((port, x.Server.Trim(), t is not null, !string.IsNullOrWhiteSpace(t?.Secret)));
+        }
+        return list;
+    }
+
+    /// <summary>[2026-11-20 current room] The matchmaker a card reports to (its cab's routed server, else the active one)
+    /// and that server's tag secret; null when either is missing. The secret never leaves this process.</summary>
+    /// <summary>[2026-11-23 confirmed leaderboard] The /tag secret for a matchmaker URL: the Client's own server, else the
+    /// saved server with that URL (null = none). Looked up when sending, so a secret set later is used.</summary>
+    internal string? SecretForMatchUrl(string matchUrl)
+    {
+        static string? Base(string? u) => PlayerListClient.BaseUrl(u)?.TrimEnd('/');
+        var want = Base(matchUrl);
+        if (want is null) return null;
+        if (string.Equals(Base(_rt.Config.Config.Matchmaking.MatchUrl), want, StringComparison.OrdinalIgnoreCase))
+            return ConfigLoader.TagSecret(_rt.Config);
+        foreach (var e in _rt.Servers.List())
+            if (string.Equals(Base(e.MatchUrl), want, StringComparison.OrdinalIgnoreCase) && _rt.Servers.ReadSecret(e.Id) is { Length: > 0 } sec)
+                return sec;
+        return null;
+    }
+
+    /// <summary>[2026-12-04] The saved server label when this card is on a server this Client has no usable key for
+    /// (so <see cref="PresenceTarget"/> sends nothing). Null when the card has a target or isn't on a saved server.</summary>
+    internal string? PresenceBlockedLabel(long cardId)
+    {
+        if (PresenceTarget(cardId) is not null) return null;
+        var url = _rt.Config.Config.Matchmaking.MatchUrl;
+        if (_routeByCard.TryGetValue(cardId, out var route) && RouteTarget(route) is { } t) url = t.Mm.MatchUrl;
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        var row = _rt.Servers.FindByUrl(url);
+        if (row is null) return null;
+        return string.IsNullOrWhiteSpace(row.Label) ? "this server" : row.Label;
+    }
+
+    internal (string Url, string Secret)? PresenceTarget(long cardId)
+    {
+        var url = _rt.Config.Config.Matchmaking.MatchUrl;
+        var secret = ConfigLoader.TagSecret(_rt.Config);
+        if (_routeByCard.TryGetValue(cardId, out var route))
+        {
+            if (RouteTarget(route) is { } t) { url = t.Mm.MatchUrl; secret = t.Secret; }
+            else if (!string.IsNullOrWhiteSpace(route))
+            {
+                // saved server was removed: use the Client default rather than sending nowhere
+            }
+        }
+        if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(secret)) return null;
+        var row = _rt.Servers.FindByUrl(url);
+        if (row is not null && _rt.TagKeys.AccessBlocked(row.Id)) return null;
+        return (url, secret);
+    }
+
+    private async Task SendCoreAsync(IEnumerable<long> ids, CancellationToken ct)
+    {
+        var ctx = _rt.Server?.Context;
+        if (ctx is null) return;
+        await LeaveStaleAsync(ids, ctx, ct);
+        string? q = null, game = null;
+        var connByUrl = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var hookNet = _rt.HookNet();
+        string? hookShas = null;
+        try { hookShas = Local.GameFiles.HookPolicy.OfficialFingerprints(Cabs.Hooks, _rt.Games.List().Select(g => g.Path)); } catch (Exception) { }
+        foreach (var id in ids)
+        {
+            // [2026-11-20 split cabs] a card at a routed cab reports to that cab's server with its own secret
+            if (PresenceTarget(id) is not { } target) continue;
+            var (url, secret) = target;
+            var host = Uri.TryCreate(url, UriKind.Absolute, out var mu) ? mu.Host : null;
+            var c = ctx.Cards.FindById(id);
+            if (c is null || c.PilotId == 0) continue;
+            if (!connByUrl.TryGetValue(url, out var conn)) connByUrl[url] = conn = Connection(url);
+            q ??= Quality(); game ??= GameVersion();
+            // [2026-11-20] player list off but a connection filter set: report as hidden (never listed)
+            var hidden = Hidden.IsHidden(id) || !Settings.PlayerList;
+            // [2026-11-19] flair (favorite suit, badge, class/grade); none at all for a hidden player
+            var fl = hidden ? CardFlair.None : CardFlair.From(c);
+            var prefs = Filters.Prefs(id);
+            var (ok, reply, tagRefused) = await Remote.SendWithReplyAsync(url, secret, new PresenceReport(c.PilotId, PlayerListClient.CleanName(c.Name) ?? "", hidden, conn, q, fl.ClassId,
+                    ClientVersion: Core.BuildInfo.ClientVersion, GameVersion: game, Grade: fl.Grade, FavMsId: fl.FavMsId, BadgeId: fl.BadgeId,
+                    ConnFilter: prefs.Filter, ProbeSession: _sessionByCard.TryGetValue(id, out var sess) ? sess : null,
+                    MinBars: prefs.MinBars, NoWiden: prefs.NoWiden, Region: Regions.Get(id), SameRegion: prefs.SameRegion,
+                    MatchesDone: Here.MatchesDone(id), StrictWired: prefs.StrictWired)
+                    {
+                        ShareProfile = !hidden && Share.IsSharing(id), Profile = !hidden && Share.IsSharing(id) ? ProfileSummary(ctx, id) : null,
+                        // [2026-12-02 version compatibility] the hook build here, so a matchmaker can keep incompatible builds apart
+                        HookVersion = hookNet.Version, NetProto = hookNet.Net.Proto, NetProtoMin = hookNet.Net.Min, NetProtoMax = hookNet.Net.Max, HookSha256 = hookShas,
+                    }, ct);
+            if (tagRefused) _rt.TagKeys.NoteTagRefused(url);
+            if (!ok) continue;
+            PresenceSent++;
+            _sentTo[id] = (url, secret);
+            if (reply is null) { ConnStatus.TryRemove(id, out _); _sessionByCard.TryRemove(id, out _); continue; }
+            ConnStatus[id] = reply;
+            if (reply.PlayerRegion.Length > 0) AutoRegion[id] = reply.PlayerRegion;
+            else if (RegionCodes.IsAuto(Regions.Get(id))) AutoRegion.TryRemove(id, out _);
+            // [2026-11-20 quality] bug 5: "server doesn't use filters" is kept as a status (Enabled = false), not dropped
+            if (!reply.Enabled) { _sessionByCard.TryRemove(id, out _); continue; }
+            if (host is not null) UseProbe(id, host, reply);
+        }
+    }
+
+    /// <summary>[2026-11-22 profiles] Report this card again now (after its owner changed the share switch).</summary>
+    internal void ResendSoon(long cardId)
+    {
+        _profileCache.TryRemove(cardId, out _);
+        if (_cts.IsCancellationRequested || !Here.Active().Contains(cardId)) return;
+        var ids = new List<long> { cardId };
+        if (Sending(ids)) _ = Task.Run(() => SendAsync(ids, _cts.Token));
+    }
+
+    // [2026-11-22 profiles] the summary is rebuilt when a match ended or after 5 minutes, not on every heartbeat
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, (DateTimeOffset At, int Done, long Revision, object Summary)> _profileCache = new();
+
+    private object? ProfileSummary(ServerContext ctx, long cardId)
+    {
+        var c = ctx.Cards.FindById(cardId);
+        if (c is null) return null;
+        var done = Here.MatchesDone(cardId);
+        if (_profileCache.TryGetValue(cardId, out var hit) && hit.Done == done && hit.Revision == c.Revision && DateTimeOffset.UtcNow - hit.At < TimeSpan.FromMinutes(5))
+            return hit.Summary;
+        try
+        {
+            var labels = FlairLabels.Load(_rt.Config.DataDir);
+            var p = new Core.Stats.PlayerProfiles(ctx.Db).Build(cardId, id => labels.Titles.GetValueOrDefault(id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            if (p is null) return null;
+            var s = ProfileWire.Summary(p);
+            _profileCache[cardId] = (DateTimeOffset.UtcNow, done, c.Revision, s);
+            return s;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { return null; }
+    }
+
+    /// <summary>The public rows for cards in at this Client's cabs. Hidden players are left out entirely.
+    /// [2026-11-21 player region] Each row carries the player's own or Auto-detected region, never the server's;
+    /// Via is the server's region when it differs (e.g. "via TWN"). "" for None or when Auto has no detection yet.</summary>
+    public IReadOnlyList<PlayerRow> HereRows(string? serverRegion = null)
+    {
+        var ctx = _rt.Server?.Context;
+        if (ctx is null) return Array.Empty<PlayerRow>();
+        var rows = new List<PlayerRow>();
+        var rtts = new List<int?>();   // [2026-11-22 ping] the matchmaker's last probe round trip, next to measured bars
+        string? conn = null, q = null, game = null;
+        foreach (var id in Here.Active())
+        {
+            if (Hidden.IsHidden(id)) continue;
+            var c = ctx.Cards.FindById(id);
+            if (c is null) continue;
+            conn ??= Connection(); q ??= Quality(); game ??= GameVersion();
+            var fl = CardFlair.From(c);
+            // [2026-11-20 quality] with the matchmaker's probes: its word and bars, not this PC's own guess
+            var srv = ConnStatus.TryGetValue(id, out var cs) && cs.Enabled ? cs : null;
+            rtts.Add(RttOf(srv));
+            var region = ShownRegion(id);
+            rows.Add(new PlayerRow(PlayerListClient.CleanName(c.Name), "card_in", null, Shown(srv, conn), q, fl.ClassId, Core.BuildInfo.ClientVersion, game,
+                fl.Grade, fl.FavMsId, fl.BadgeId, srv?.Bars ?? 0, region, PlayerListClient.ViaOf(region, serverRegion))
+                { ProfileKey = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null });
+        }
+        return rows.Select((r, i) => rtts[i] is int ms ? r with { RttMs = ms } : r).ToList();
+    }
+
+    /// <summary>[2026-11-22 ping] Whole ms to the matchmaker from its last probe round, or null when not measured.</summary>
+    internal static int? RttOf(ConnReply? s) => s is { Enabled: true, Bars: > 0 } && double.IsFinite(s.RttMs) && s.RttMs > 0 ? (int)Math.Clamp(Math.Round(s.RttMs), 1, 5000) : null;
+
+    internal string ShownRegion(long cardId)
+    {
+        var detected = AutoRegion.TryGetValue(cardId, out var a) ? a
+            : ConnStatus.TryGetValue(cardId, out var cs) && cs.PlayerRegion.Length > 0 ? cs.PlayerRegion : "";
+        return RegionCodes.Shown(Regions.Get(cardId), detected);
+    }
+
+    internal static string ApiChoice(string stored) =>
+        stored == RegionCodes.None ? "none" : RegionCodes.IsAuto(stored) ? "auto" : stored;
+
+    /// <summary>[2026-11-21] After a live server switch: leave the previous matchmaker immediately, then report to the new one.</summary>
+    public async Task AfterLiveSwitchAsync(string? oldUrl, string? oldSecret, CancellationToken ct = default)
+    {
+        var ids = Here.Active();
+        var ctx = _rt.Server?.Context;
+        if (ctx is not null) await LeaveStaleAsync(ids, ctx, ct, oldUrl, oldSecret);
+        if (Sending(ids)) await SendAsync(ids, ct);
+    }
+
+    private async Task LeaveStaleAsync(IEnumerable<long> ids, ServerContext ctx, CancellationToken ct,
+        string? extraUrl = null, string? extraSecret = null)
+    {
+        foreach (var id in ids.Distinct())
+        {
+            var now = PresenceTarget(id);
+            var prevs = new List<(string Url, string Secret)>();
+            if (_sentTo.TryGetValue(id, out var s)) prevs.Add(s);
+            if (!string.IsNullOrWhiteSpace(extraUrl) && !string.IsNullOrWhiteSpace(extraSecret))
+                prevs.Add((extraUrl, extraSecret));
+            var left = false;
+            foreach (var prev in prevs.GroupBy(x => PlayerListClient.BaseUrl(x.Url) ?? x.Url, StringComparer.OrdinalIgnoreCase).Select(g => g.First()))
+            {
+                if (now is { } t && SamePresenceBase(t.Url, prev.Url)) continue;
+                var c = ctx.Cards.FindById(id);
+                if (c is not null && c.PilotId != 0)
+                {
+                    try { await Remote.LeaveAsync(prev.Url, prev.Secret, c.PilotId, ct); PresenceLeft++; left = true; }
+                    catch (Exception) { }
+                }
+            }
+            if (left || (now is { } n && _sentTo.TryGetValue(id, out var cur) && !SamePresenceBase(n.Url, cur.Url)))
+                _sentTo.TryRemove(id, out _);
+        }
+    }
+
+    internal static bool SamePresenceBase(string? a, string? b)
+    {
+        var left = PlayerListClient.BaseUrl(a);
+        var right = PlayerListClient.BaseUrl(b);
+        return left is not null && right is not null && string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Logged once per cab launch when the built-in LM is Off and "Another LM or relay is already running" is not ticked.</summary>
+    public const string LmOffLaunchWarning = "The built-in LM is Off. Cabs will have no LM unless one is running elsewhere.";
+    private int _lmOffWarned;
+
+    /// <summary>Call at the start of a cab launch so <see cref="LmOffLaunchWarning"/> can be logged once for that launch.</summary>
+    public void ResetLmOffLaunchWarning() => Interlocked.Exchange(ref _lmOffWarned, 0);
+
+    /// <summary>Card server → LM/relay → cabs. Throws with a message for the page when the LM isn't ready.
+    /// When the built-in LM is Off, the launch goes ahead: a warning is logged unless <paramref name="externalLm"/>
+    /// is set or <paramref name="warnLmOff"/> is false. <paramref name="delayForCabs"/> waits the configured
+    /// LM-to-cab delay only on Official/Lite cab-start paths (remaining time since the exe came up, so repeated
+    /// ready checks do not stack).</summary>
+    public async Task ReadyAsync(bool externalLm, CancellationToken ct, bool delayForCabs = false, bool withoutLm = false, bool warnLmOff = true)
+    {
+        if (!_rt.Started || _rt.Server is null) throw new GameFolderException("The card server isn't running yet, so cabs can't start.");
+        if (withoutLm) return;
+        var st = _rt.Lm.Status();
+        if (st.Mode == LmMode.Off)
+        {
+            if (!externalLm && warnLmOff && Interlocked.Exchange(ref _lmOffWarned, 1) == 0)
+                _rt.Log.Warn("cabs", LmOffLaunchWarning);
+            return;
+        }
+        if (st.State == LmState.Running) { await AfterLmReadyAsync(st, ct, delayForCabs); return; }
+        if (st.State == LmState.Blocked && externalLm) return;
+        if (st.State is LmState.Off or LmState.Error) await _rt.Lm.ApplyAsync(_rt.Settings.Lm, ct);
+        for (var i = 0; i < 40; i++)
+        {
+            st = _rt.Lm.Status();
+            if (st.State != LmState.Checking) break;
+            await Task.Delay(250, ct);
+        }
+        if (st.State == LmState.Running) { await AfterLmReadyAsync(st, ct, delayForCabs); return; }
+        if (st.State == LmState.Blocked)
+        {
+            if (externalLm) return;
+            throw new GameFolderException("Another LM or relay is already on this network, so the built-in LM stays off. Tick \"Another LM or relay is already running\" to start cabs with it.");
+        }
+        var where = st.Mode is LmMode.Official or LmMode.Lite or LmMode.Custom ? "Settings → LM" : "Settings → Stand-in LM";
+        throw new GameFolderException("The LM isn't ready yet (" + st.State.ToString().ToLowerInvariant() + $"). Check {where}, then try again.");
+    }
+
+    private async Task AfterLmReadyAsync(LmStatus st, CancellationToken ct, bool delayForCabs)
+    {
+        if (st.Mode is LmMode.Official or LmMode.Lite or LmMode.Custom)
+        {
+            if (!delayForCabs) return;
+            var wait = TimeSpan.FromSeconds(Math.Clamp(_rt.Settings.Lm.LmToCabDelaySeconds, 0, 60));
+            if (wait <= TimeSpan.Zero) return;
+            var readyAt = _rt.Lm.ExeReadyAt ?? DateTimeOffset.UtcNow;
+            var left = readyAt + wait - DateTimeOffset.UtcNow;
+            if (left > TimeSpan.Zero) await Task.Delay(left, ct);
+            return;
+        }
+        await WaitForHubAsync(ct);
+    }
+
+    /// <summary>True when this launch should skip starting or waiting for any LM (per-launch flag, or every named cab is set to start without an LM).</summary>
+    public bool SkipLm(IEnumerable<string> ids, bool withoutLmLaunch = false)
+    {
+        if (withoutLmLaunch) return true;
+        var list = ids.ToList();
+        if (list.Count == 0) return false;
+        foreach (var id in list)
+        {
+            try { if (!_rt.Games.Find(id).StartWithoutLm) return false; }
+            catch (GameFolderException) { return false; }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Play: the same start sequence as the Cabs page, for every configured cab. Already-running cabs are skipped;
+    /// none are closed or restarted.
+    /// </summary>
+    /// <remarks>[2026-11-19] Item 28: only the cabs ticked "Start with Play". None ticked: the card server and LM are made
+    /// ready and no cab starts (see <see cref="NoneTickedHint"/>).</remarks>
+    public async Task<IReadOnlyList<CabLaunchReceipt>> PlayAsync(CancellationToken ct = default)
+    {
+        _rt.EnsureCabCards();
+        var all = _rt.Games.List();
+        if (all.Count == 0) throw new GameFolderException("No game folders yet. Add them under Game folders first.");
+        var names = all.Where(g => g.LaunchWithPlay).Select(g => g.Id).ToList();
+        if (names.Count == 0) { await ReadyAsync(Settings.ExternalLm, ct, warnLmOff: false); return Array.Empty<CabLaunchReceipt>(); }
+        ResetLmOffLaunchWarning();
+        await ReadyCabRoutesAsync(names, ct);
+        var skipLm = SkipLm(names);
+        if (!skipLm) await HealNetworkAsync(ct);
+        if (!skipLm) { try { await _rt.Lm.FollowLmIniAsync(ct); } catch (Exception ex) when (ex is not OperationCanceledException) { } }
+        if (!skipLm) GateAddresses(names);
+        return WarnPadOff(await Cabs.StartAsync(names, token => ReadyAsync(Settings.ExternalLm, token, delayForCabs: true, withoutLm: skipLm), TimeSpan.FromSeconds(Settings.CabDelaySeconds), ct));
+    }
+
+    /// <summary>Writes each closed cab's pending Server= (healing a stale this-PC port) and returns the cabs whose
+    /// matchmaking port isn't open yet.</summary>
+    List<GameFolderEntry> HealCabRoutes(IEnumerable<string> ids)
+    {
+        var missing = new List<GameFolderEntry>();
+        foreach (var id in ids)
+        {
+            var g = _rt.Games.Find(id);
+            Match.ApplyPending(g);
+            if (Match.PortNotBound(g)) missing.Add(g);
+        }
+        return missing;
+    }
+
+    /// <summary>[2026-11-22] A card server restart can open new matchmaking ports only while no cab is running.</summary>
+    bool CanRestartForPorts()
+    {
+        try
+        {
+            if (Cabs.RunningCab() is not null) return false;
+            if (CabRunningCheck.GameProcessFolders().Any()) return false;
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+
+    static string NotBoundMessage(GameFolderEntry g) => "Restart the card server first so " + g.Name + "'s matchmaking port can open.";
+
+    /// <summary>
+    /// [2026-11-22] Before Play: write pending Server= lines, and when a cab's matchmaking port isn't open yet, restart
+    /// only the card server (the LM and cabs are left alone) so it opens, but only when no cab is running. Not for a
+    /// web request: the web UI is served by the card server (see <see cref="PlayNeedsPortRestart"/>).
+    /// </summary>
+    internal async Task ReadyCabRoutesAsync(IReadOnlyCollection<string> ids, CancellationToken ct)
+    {
+        var missing = HealCabRoutes(ids);
+        if (missing.Count == 0) return;
+        if (!CanRestartForPorts()) throw new GameFolderException(NotBoundMessage(missing[0]));
+        ct.ThrowIfCancellationRequested();
+        await _rt.RestartCardServerAsync("so " + string.Join(", ", missing.Select(g => g.Name)) + "'s matchmaking port can open (no cab is running)");
+        missing = HealCabRoutes(ids);
+        if (missing.Count > 0) throw new GameFolderException(NotBoundMessage(missing[0]));
+    }
+
+    /// <summary>[2026-11-22] Web Play: true when these cabs need a card server restart for their port first and it can
+    /// happen now. The web route then answers, and runs that restart and Play shortly after (outside the request).</summary>
+    public bool PlayNeedsPortRestart(IEnumerable<string> ids)
+    {
+        try { return HealCabRoutes(ids).Count > 0 && CanRestartForPorts(); }
+        catch (GameFolderException) { return false; }
+    }
+
+    public IReadOnlyList<string> PlayIds() => _rt.Games.List().Where(g => g.LaunchWithPlay).Select(g => g.Id).ToList();
+
+    public const string PortRestartNotice = "Opening the matchmaking port first (a quick card server restart; the LM is left alone). The cabs start by themselves in a moment.";
+
+    /// <summary>[2026-11-20 item 10] Log each started cab whose test menu has Gamepad off, so it shows under Warnings.</summary>
+    private IReadOnlyList<CabLaunchReceipt> WarnPadOff(IReadOnlyList<CabLaunchReceipt> r)
+    {
+        foreach (var x in r) if (x.Message == CabLauncher.GamePadOffWarning) _rt.Log.Warn("cabs", $"{_rt.CabName(x.Name)}: {x.Message}");
+        return r;
+    }
+
+    /// <summary>
+    /// [2026-11-19] Item 29: the main Play button's Stop. Closes every configured cab that is running, each by its own
+    /// exact pid (never by name); the card server and LM keep running.
+    /// </summary>
+    public async Task<IReadOnlyList<(string Name, SeatRestartResult Result)>> StopAllAsync(string from, CancellationToken ct = default)
+    {
+        // [2026-11-20] All running cabs at once (each: ask to close, then end that one pid after a short wait), not one by one.
+        var running = new List<GameFolderEntry>();
+        foreach (var g in _rt.Games.List())
+        {
+            try { if (_rt.SeatChange.IsRunning(g.Id)) running.Add(g); } catch (GameFolderException) { }
+        }
+        var results = await Task.WhenAll(running.Select(async g => (g.Name, await _rt.SeatChange.StopAsync(g.Id, from, ct))));
+        return results;
+    }
+
+    public const string NoneTickedHint = "No cab is ticked for Play, so only the card server and LM were started. Tick \"Start with Play\" on a cab, or use that cab's own Play button.";
+
+    /// <summary>[2026-11-19] Item 27: one cab's own Play (same start order: card server → LM → this cab only).</summary>
+    public async Task<CabLaunchReceipt> PlayOneAsync(string idOrName, CancellationToken ct = default)
+    {
+        var g = _rt.Games.Find(idOrName);
+        ResetLmOffLaunchWarning();
+        await ReadyCabRoutesAsync(new[] { g.Id }, ct);
+        var skipLm = SkipLm(new[] { g.Id });
+        if (!skipLm) await HealNetworkAsync(ct);
+        if (!skipLm) { try { await _rt.Lm.FollowLmIniAsync(ct); } catch (Exception ex) when (ex is not OperationCanceledException) { } }
+        if (!skipLm) GateAddresses(new[] { g.Id });
+        var r = WarnPadOff(await Cabs.StartAsync(new[] { g.Id }, token => ReadyAsync(Settings.ExternalLm, token, delayForCabs: true, withoutLm: skipLm), TimeSpan.Zero, ct));
+        return r.Single();
+    }
+
+    /// <summary>
+    /// [2026-12-02 auto network] Before a cab starts on the built-in stand-in LM: match the cab, LM and files to the network this
+    /// PC is on now (a new Wi-Fi or hotspot), without any prompt. Play stops with one plain line only when the network can't be
+    /// used without the player's OK: this PC's firewall blocks the LM (the line mentions 21-01), no network, or an address
+    /// change that needs Fix.
+    /// </summary>
+    internal async Task HealNetworkAsync(CancellationToken ct)
+    {
+        if (Settings.ExternalLm) return;
+        AutoNetworkResult r;
+        try { r = await _rt.AutoNetwork.RunAsync(user: false, ct); }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) { _rt.Log.Warn("network", "Network check failed: " + ex.Message); return; }
+        if (r.State == AutoNetworkResult.NeedsFix && !string.IsNullOrWhiteSpace(r.Message))
+        {
+            _rt.Log.Warn("cabs", r.Message);
+            throw new PlayGateException(r.Message);
+        }
+    }
+
+    /// <summary>[2026-12-02 item 2] Before any cab starts on the built-in stand-in LM (one LM for this PC): stop with one
+    /// plain line when a cab's LM or own address isn't on this PC, or its LM address isn't the one the stand-in uses.
+    /// Official / Lite / Custom / Relay, one-LM-per-cab, "Another LM is already running" and start-without-LM are not gated.</summary>
+    internal void GateAddresses(IEnumerable<string> ids)
+    {
+        if (Settings.ExternalLm) return;
+        var lm = _rt.Settings.Lm;
+        if (lm.Mode != LmMode.Local || lm.OneLmPerCab) return;
+        var st = _rt.Lm.Status();
+        if (st.State != LmState.Running) return;   // ReadyAsync explains an LM that isn't up
+        IReadOnlyList<LmLanCandidate> adapters;
+        try { adapters = _rt.Lm.Adapters() ?? Array.Empty<LmLanCandidate>(); } catch { return; }
+        var local = adapters.Where(LmLanPick.Usable).Select(a => a.Address.ToString()).ToHashSet(StringComparer.Ordinal);
+        try
+        {
+            var present = CabIpRepair.PresentFrom(adapters);
+            var fix = CabIpAutoFix.Run(_rt.Games, new[] { st.LanIp }, present, m => _rt.Log.Info("netip", m), m => _rt.Log.Warn("netip", m));
+            if (!string.IsNullOrWhiteSpace(fix.Line)) _rt.Log.Info("cabs", fix.Line);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { _rt.Log.Warn("netip", "Could not repair cab addresses: " + ex.Message); }
+        var cabs = new List<PlayGateCab>();
+        foreach (var id in ids)
+        {
+            try
+            {
+                var g = _rt.Games.Find(id);
+                if (g.StartWithoutLm) continue;
+                var f = GameFolderDetect.ReadFolder(g.Path, true, g.Name);
+                cabs.Add(new PlayGateCab(_rt.CabName(g.Id), f.PcbIp, f.LmIp));
+            }
+            catch (GameFolderException) { }
+        }
+        if (PlayGate.Check(cabs, local, st.LanIp) is { } why)
+        {
+            _rt.Log.Warn("cabs", why);
+            throw new PlayGateException(why);
+        }
+    }
+
+    /// <summary>idle, starting, or playing (a configured cab's exact exe path is running).</summary>
+    public string PlayState() => Cabs.Starting ? "starting" : Cabs.RunningCab() is not null ? "playing" : "idle";
+
+    private async Task WaitForHubAsync(CancellationToken ct)
+    {
+        for (var i = 0; i < 60; i++)
+        {
+            var s = _rt.Lm.Status();
+            if (s.State != LmState.Running) throw new GameFolderException("The LM stopped before the cab could start.");
+            if (s.Mode != LmMode.Relay || s.HubConnected) return;
+            await Task.Delay(250, ct);
+        }
+        throw new GameFolderException("The relay hasn't joined its hub yet. Check the relay connection before starting cabs.");
+    }
+
+    private static IReadOnlyList<Exvs2.CardServer.Core.Cards.CardRecord> AllCards(ServerContext? ctx)
+    {
+        if (ctx is null) return Array.Empty<Exvs2.CardServer.Core.Cards.CardRecord>();
+        var all = new List<Exvs2.CardServer.Core.Cards.CardRecord>();
+        var page = 1;
+        while (true)
+        {
+            var (items, total) = ctx.Cards.List(null, page, 200);
+            foreach (var i in items)
+                if (ctx.Cards.FindById(i.CardId) is { } c) all.Add(c);
+            if (page * 200 >= total || items.Count == 0) break;
+            page++;
+        }
+        return all;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _cts.Cancel();
+        Link.Dispose();
+        List<Local.Net.LinkProbeClient> probes;
+        lock (_probeGate) { probes = _probes.Values.ToList(); _probes.Clear(); }
+        foreach (var p in probes) try { await p.DisposeAsync(); } catch { }
+        try { await Watch.DisposeAsync(); } catch { }
+        if (WindowQuit is not null) try { await WindowQuit.DisposeAsync(); } catch { }
+        try { Arrange.Dispose(); } catch { }
+        try { await Room.DisposeAsync(); } catch { }
+        try { await Claims.DisposeAsync(); } catch { }
+        try { await Boards.DisposeAsync(); } catch { }
+        if (_loop is not null) try { await _loop; } catch (OperationCanceledException) { }
+        await _sendGate.WaitAsync();
+        _sendGate.Release();
+        _cts.Dispose();
+    }
+
+    // ------------------------------------------------------------------ web
+
+    private static readonly string[] ParityPages = { "players", "cabs", "replays" };
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
+    private static IResult Ok(object o) => Results.Json(o, Json);
+    private static async Task<T> Body<T>(HttpContext h) where T : new()
+    {
+        try { return await JsonSerializer.DeserializeAsync<T>(h.Request.Body, Json, h.RequestAborted) ?? new T(); }
+        catch (JsonException) { throw new ApiException(400, "bad_json", "The request body is not valid JSON."); }
+    }
+
+    public sealed class NameBody { public string? Name { get; set; } }
+    public sealed class LaunchBody { public string? Name { get; set; } public bool On { get; set; } }
+    public sealed class StartBody { public List<string>? Names { get; set; } public bool ExternalLm { get; set; } public bool WithoutLm { get; set; } }
+    /// <summary>[2026-11-28] <c>EnvEdited</c>: the page sends the full variable list from its editor (replaces). False keeps the saved variables (see CabLauncher.SaveFromPage).</summary>
+    public sealed class ProfileBody { public string? Name { get; set; } public LinuxRunner? Linux { get; set; } public bool EnvEdited { get; set; } }
+    public sealed class PreviewBody { public string? Name { get; set; } public LinuxRunner? Linux { get; set; } public LinuxGlobal? Global { get; set; } }
+    public sealed class ParityEdit { public bool? PlayerList { get; set; } public int? CabDelaySeconds { get; set; } public string? GameVersion { get; set; } public bool? RoomAutoOpen { get; set; } }
+    public sealed class HideBody { public bool Hidden { get; set; } }
+    public sealed class ConnFilterBody { public string? Filter { get; set; } public int? MinBars { get; set; } public bool? NoWiden { get; set; } public bool? SameRegion { get; set; } public bool? StrictWired { get; set; } }
+    public sealed class RegionBody { public string? Region { get; set; } }
+    public sealed class SeatBody { public string? Name { get; set; } public int? Seat { get; set; } public bool Save { get; set; } public string? With { get; set; } }
+    public sealed class ReplayCopyBody { public string? From { get; set; } public string? To { get; set; } public string? File { get; set; } public bool Apply { get; set; } }
+
+    /// <summary>[2026-11-24 security audit L10] This replay in this folder is linked (ReplayLinks) to the owner's card.</summary>
+    internal static bool OwnerMayDownload(ServerContext ctx, GameFolderEntry f, string file, long cardId)
+    {
+        try
+        {
+            var entry = ReplayStore.Read(f.Name, f.Path).Replays.FirstOrDefault(x => string.Equals(x.File, file, StringComparison.OrdinalIgnoreCase));
+            return entry is not null && ReplayLinks.For(entry, ReplayLinks.Load(ctx)).Any(l => l.CardId == cardId);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { return false; }
+    }
+
+    public static void Map(WebApplication app, ClientRuntime rt, ServerContext ctx)
+    {
+        var sec = rt.Security;
+        var p = rt.Parity;
+        void Op(HttpContext h) { if (!sec.Operator(h)) throw new ApiException(403, "operator_only", "Operator only: use this PC, or sign in with the operator password."); }
+        void Write(HttpContext h) { if (!WebSecurity.SameOrigin(h)) throw new ApiException(403, "cross_site", "Blocked: the request didn't come from this web UI."); }
+        OwnerSession Me(HttpContext h) => sec.OwnerSession(h) ?? throw new ApiException(401, "signed_out", "Sign in with your card first.");
+        T G<T>(Func<T> f) { try { return f(); } catch (GameFolderException ex) { throw new ApiException(400, "game_folder", ex.Message); } }
+
+        foreach (var page in ParityPages)
+            app.MapGet("/" + page, (HttpContext h) =>
+            {
+                if (!rt.Settings.SetupComplete && WebSecurity.Loopback(h)) return Results.Redirect("/setup");
+                return Results.Bytes(ClientWeb.Asset(page + ".html")!, "text/html; charset=utf-8");
+            });
+        app.MapGet("/parity.js", () => Results.Bytes(ClientWeb.Asset("parity.js")!, "text/javascript; charset=utf-8"));
+        app.MapGet("/replays.js", () => Results.Bytes(ClientWeb.Asset("replays.js")!, "text/javascript; charset=utf-8"));
+        app.MapGet("/parity.css", () => Results.Bytes(ClientWeb.Asset("parity.css")!, "text/css; charset=utf-8"));
+
+        // ---- player list: public on the LAN, no identifiers of any kind ----
+        app.MapGet("/api/players", async (HttpContext h) =>
+        {
+            if (!p.Settings.PlayerList) return Ok(new { enabled = false, here = Array.Empty<PlayerRow>(), server = (object?)null, labels = FlairLabels.Empty });
+            var remote = await p.Remote.FetchAsync(rt.Config.Config.Matchmaking.MatchUrl, h.RequestAborted);
+            // [2026-11-19] labels: the operator's own names for suit / badge numbers (data/playerlist-labels.json)
+            // [2026-11-21 player region] each card's own pick or Auto-detected region; Via is the server when it differs
+            var here = p.HereRows(remote.Region);
+            return Ok(new { enabled = true, here, server = new { label = rt.Config.Config.Matchmaking.Label, version = rt.Matchmaker.Last.Version, remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region },
+                labels = FlairLabels.Load(rt.Config.DataDir) });
+        });
+
+        // [2026-11-19] Servers page, right column: one listed server's players, from that server's own GET /players
+        // (same public fields and filtering as /api/players; no tag secret is sent for a read).
+        app.MapGet("/api/op/servers/{id}/players", async (HttpContext h, string id) =>
+        {
+            Op(h);
+            var e = rt.Servers.Get(id);
+            var remote = await p.Remote.FetchAsync(e.MatchUrl, h.RequestAborted);
+            return Ok(new { id = e.Id, label = e.Label, remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, labels = FlairLabels.Load(rt.Config.DataDir) });
+        });
+
+        // ---- the hide switch: the signed-in card owner only (the operator has no route that changes it) ----
+        app.MapGet("/api/card/playerlist", (HttpContext h) => Ok(new { hidden = p.Hidden.IsHidden(Me(h).CardId), listOn = p.Settings.PlayerList }));
+        app.MapPost("/api/card/playerlist", async (HttpContext h) =>
+        {
+            Write(h);
+            var me = Me(h);
+            var b = await Body<HideBody>(h);
+            p.Hidden.Set(me.CardId, b.Hidden);
+            rt.Log.Info("players", b.Hidden ? "A player hid themselves from the player list." : "A player shows on the player list again.");
+            if (p.Settings.PlayerList && p.Here.Active().Contains(me.CardId)) _ = Task.Run(() => p.SendAsync(new[] { me.CardId }, p._cts.Token));
+            return Ok(new { hidden = b.Hidden });
+        });
+
+        // ---- [2026-11-20] connection filter: the signed-in card owner only (the operator has no route that changes it) ----
+        app.MapGet("/api/card/connfilter", (HttpContext h) =>
+        {
+            var me = Me(h);
+            var here = p.Connection();
+            p.ConnStatus.TryGetValue(me.CardId, out var srv);
+            var prefs = p.Filters.Prefs(me.CardId);
+            var serverSet = !string.IsNullOrWhiteSpace(rt.Config.Config.Matchmaking.MatchUrl);
+            return Ok(new
+            {
+                filter = prefs.Filter,
+                minBars = prefs.MinBars,
+                noWiden = prefs.NoWiden,
+                sameRegion = prefs.SameRegion,
+                strictWired = prefs.StrictWired,
+                thisPc = here,
+                routes = p.Routes.Select(r => new { target = r.Target, kind = r.Kind }),
+                // the player's own numbers only (other players only ever see bars + wired / wifi / unknown)
+                server = srv is null || !srv.Enabled ? null : new
+                {
+                    srv.Effective, shown = Shown(srv, here), srv.Reported, srv.Probe, srv.JitterMs, srv.SpikeMs, srv.LossPercent, srv.Samples, srv.WidenAfterSeconds,
+                    srv.RttMs, srv.Bars, srv.BarsFilter, srv.WidenSteps, srv.AllowNeverWiden, srv.Search, strictWired = srv.StrictWired,
+                    srv.RegionFilter, region = srv.Region, srv.SameRegion,
+                },
+                // [2026-11-20 quality] bug 5: not_set | not_checked (no answer yet) | off (answered, no filters) | on
+                serverState = !serverSet ? "not_set" : srv is null ? "not_checked" : srv.Enabled ? "on" : "off",
+                serverSet,
+            });
+        });
+        app.MapPost("/api/card/connfilter", async (HttpContext h) =>
+        {
+            Write(h);
+            var me = Me(h);
+            var b = await Body<ConnFilterBody>(h);
+            var cur = p.Filters.Prefs(me.CardId);
+            if (b.Filter is not null && !ConnFilters.Valid(b.Filter)) throw new ApiException(400, "conn_filter", "Pick Anyone, Wired first, or Wired only, no Wi-Fi ever.");
+            if (b.MinBars is { } mb && mb is not (0 or 3 or 4 or 5)) throw new ApiException(400, "min_bars", "Pick Any, 3+, 4+ or 5 bars.");
+            p.Filters.Set(me.CardId, new ConnPrefs(b.Filter ?? cur.Filter, b.MinBars ?? cur.MinBars, b.NoWiden ?? cur.NoWiden, b.SameRegion ?? cur.SameRegion, b.StrictWired ?? cur.StrictWired));
+            rt.Log.Info("players", "A player changed their connection filter.");
+            if (p.Here.Active().Contains(me.CardId)) _ = Task.Run(() => p.SendAsync(new[] { me.CardId }, p._cts.Token));
+            var now = p.Filters.Prefs(me.CardId);
+            return Ok(new { filter = now.Filter, minBars = now.MinBars, noWiden = now.NoWiden, sameRegion = now.SameRegion, strictWired = now.StrictWired });
+        });
+
+        // ---- [2026-11-20 player region] the player's own region tag: the signed-in card owner only (no operator route) ----
+        app.MapGet("/api/card/region", async (HttpContext h) =>
+        {
+            var me = Me(h);
+            var choice = p.Regions.Get(me.CardId);
+            var server = string.IsNullOrWhiteSpace(rt.Config.Config.Matchmaking.MatchUrl) ? ""
+                : (await p.Remote.FetchAsync(rt.Config.Config.Matchmaking.MatchUrl, h.RequestAborted)).Region;
+            var auto = p.AutoRegion.TryGetValue(me.CardId, out var ar) ? ar
+                : p.ConnStatus.TryGetValue(me.CardId, out var cs) ? cs.PlayerRegion : "";
+            var shown = p.ShownRegion(me.CardId);
+            return Ok(new
+            {
+                region = ClientParity.ApiChoice(choice),
+                // the owner's own pilot name, for the preview chip (the same name the card page already shows them)
+                name = PlayerListClient.CleanName(rt.Server?.Context.Cards.FindById(me.CardId)?.Name) ?? "",
+                serverRegion = server,
+                autoRegion = RegionCodes.Clean(auto),
+                shown,
+                via = PlayerListClient.ViaOf(shown, server),
+                regions = RegionCodes.All,
+            });
+        });
+        app.MapPost("/api/card/region", async (HttpContext h) =>
+        {
+            Write(h);
+            var me = Me(h);
+            var b = await Body<RegionBody>(h);
+            if (!PlayerRegionStore.Valid(b.Region)) throw new ApiException(400, "region", "Pick a region from the list, Auto, or None.");
+            p.Regions.Set(me.CardId, b.Region);
+            if (RegionCodes.IsAuto(b.Region)) { /* keep last Auto detection until the next presence reply */ }
+            else p.AutoRegion.TryRemove(me.CardId, out _);
+            rt.Log.Info("players", "A player changed their region.");
+            if (p.Here.Active().Contains(me.CardId) && p.Sending(new[] { me.CardId })) _ = Task.Run(() => p.SendAsync(new[] { me.CardId }, p._cts.Token));
+            var now = p.Regions.Get(me.CardId);
+            return Ok(new { region = ClientParity.ApiChoice(now) });
+        });
+
+        // ---- operator: parity settings ----
+        app.MapGet("/api/op/parity", (HttpContext h) => { Op(h); return Ok(new { p.Settings.PlayerList, p.Settings.CabDelaySeconds, p.Settings.ExternalLm, p.Settings.RoomAutoOpen, gameVersion = p.Settings.GameVersion, gameVersionInUse = p.GameVersion() }); });
+        app.MapPost("/api/op/parity", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<ParityEdit>(h);
+            if (b.CabDelaySeconds is < 0 or > 60) throw new ApiException(400, "delay", "The delay between cabs is 0–60 seconds.");
+            if (b.PlayerList is bool pl) p.Settings.PlayerList = pl;
+            if (b.CabDelaySeconds is int d) p.Settings.CabDelaySeconds = d;
+            if (b.RoomAutoOpen is bool ao) p.Settings.RoomAutoOpen = ao;
+            if (b.GameVersion is { } gv)
+            {
+                // "" = back to automatic; otherwise letters, digits and . + - _ / (e.g. "IB-1.13-b106547")
+                if (gv.Trim().Length > 0 && Core.BuildInfo.CleanVersion(gv) != gv.Trim()) throw new ApiException(400, "game_version", "Use letters, digits and . + - _ / only (48 at most), e.g. IB-1.13-b106547.");
+                p.Settings.GameVersion = gv.Trim().Length == 0 ? null : gv.Trim();
+            }
+            p.Settings.Save(rt.Config.DataDir);
+            return Ok(new { ok = true });
+        });
+
+        // ---- operator: cabs ----
+        app.MapGet("/api/op/cabs", (HttpContext h) =>
+        {
+            Op(h);
+            ClientCabIpRepair.Apply(rt);
+            var lm = rt.Lm.Status();
+            return Ok(new
+            {
+                cabs = G(() => p.Cabs.State()), windows = OperatingSystem.IsWindows(), delaySeconds = p.Settings.CabDelaySeconds, externalLm = p.Settings.ExternalLm,
+                cardServer = rt.Started, lm = new { lm.Mode, lm.State, ready = lm.State == LmState.Running && (!rt.Lm.SharesCabAddress || lm.Cabs > 0) },
+                // [2026-11-20] per-cab Stop progress (closing / force-closing / stopped / failed), so each row shows its own
+                stops = rt.Games.List().Select(g => (g.Id, g.Name, s: rt.SeatChange.StopStatus(g.Name))).Where(x => x.s is not null && DateTimeOffset.Now - x.s.Since < TimeSpan.FromSeconds(30))
+                    .ToDictionary(x => x.Id, x => new { phase = x.s!.Phase, detail = x.s.Detail }),
+                // [2026-11-21] per-cab matchmaking server (Client default or a saved server)
+                match = p.Match.FolderViews(), matchDefault = p.Match.DefaultChoice(), matchServers = p.Match.ServerChoices(),
+                matchSplitWarning = p.Match.SplitWarning(),
+            });
+        });
+        app.MapPost("/api/op/cabs/play", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            // [2026-11-22] a cab's matchmaking port needs a card server restart first: answer now (this page is served by
+            // the card server), then restart it and Play from the background
+            if (p.PlayNeedsPortRestart(p.PlayIds()))
+            {
+                rt.Log.Info("cabs", ClientParity.PortRestartNotice);
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(400);
+                    try
+                    {
+                        var r = await p.PlayAsync();
+                        foreach (var x in r) (x.Started ? (Action<string, string>)rt.Log.Info : rt.Log.Error)("cabs", $"{rt.CabName(x.Name)}: {x.Message}");
+                    }
+                    catch (Exception ex) { rt.Log.Error("cabs", ex.Message); }
+                });
+                return Ok(new { results = Array.Empty<CabLaunchReceipt>(), state = "starting", notice = ClientParity.PortRestartNotice });
+            }
+            try
+            {
+                var r = await p.PlayAsync(h.RequestAborted);
+                foreach (var x in r) (x.Started ? (Action<string, string>)rt.Log.Info : rt.Log.Error)("cabs", $"{rt.CabName(x.Name)}: {x.Message}");
+                if (r.Count == 0) rt.Log.Info("cabs", ClientParity.NoneTickedHint);
+                return Ok(new { results = r, state = p.PlayState(), hint = r.Count == 0 ? ClientParity.NoneTickedHint : null });
+            }
+            catch (GameFolderException ex) { throw new ApiException(409, "not_ready", ex.Message); }
+            catch (PlayGateException ex) { throw new ApiException(409, PlayGateException.Code, ex.Message); }
+        });
+        // [2026-11-19] Items 27/28: one cab's Play / Stop toggle, and whether the main Play starts it.
+        app.MapPost("/api/op/cabs/play-one", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<NameBody>(h);
+            GameFolderEntry? one = null;
+            try { one = rt.Games.Find(b.Name ?? ""); } catch (GameFolderException) { }
+            if (one is not null && p.PlayNeedsPortRestart(new[] { one.Id }))
+            {
+                rt.Log.Info("cabs", $"{rt.CabName(one.Id)}: {ClientParity.PortRestartNotice}");
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(400);
+                    try
+                    {
+                        var r = await p.PlayOneAsync(one.Id);
+                        (r.Started ? (Action<string, string>)rt.Log.Info : rt.Log.Warn)("cabs", $"{rt.CabName(r.Name)}: {r.Message}");
+                    }
+                    catch (Exception ex) { rt.Log.Error("cabs", ex.Message); }
+                });
+                return Ok(new { result = new CabLaunchReceipt(one.Name, true, ClientParity.PortRestartNotice), state = "starting", restarting = true });
+            }
+            try
+            {
+                var r = await p.PlayOneAsync(b.Name ?? "", h.RequestAborted);
+                (r.Started ? (Action<string, string>)rt.Log.Info : rt.Log.Warn)("cabs", $"{rt.CabName(r.Name)}: {r.Message}");
+                return Ok(new { result = r, state = p.PlayState() });
+            }
+            catch (GameFolderException ex) { throw new ApiException(409, "not_ready", ex.Message); }
+            catch (PlayGateException ex) { throw new ApiException(409, PlayGateException.Code, ex.Message); }
+        });
+        app.MapPost("/api/op/cabs/stop", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<NameBody>(h);
+            var r = await G(() => rt.SeatChange.StopAsync(b.Name ?? "", "the web UI", h.RequestAborted));
+            if (!r.Ok) throw new ApiException(409, "not_stopped", r.Message);
+            return Ok(new { ok = true, message = r.Message, steps = r.Steps, state = p.PlayState() });
+        });
+        app.MapPost("/api/op/cabs/stop-all", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var r = await p.StopAllAsync("the web UI's Stop button", h.RequestAborted);
+            return Ok(new { results = r.Select(x => new { name = x.Name, ok = x.Result.Ok, message = x.Result.Message }), state = p.PlayState() });
+        });
+        app.MapPost("/api/op/cabs/launch-with-play", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<LaunchBody>(h);
+            var e = G(() => rt.Games.SetLaunchWithPlay(b.Name ?? "", b.On));
+            return Ok(new { id = e.Id, launchWithPlay = e.LaunchWithPlay });
+        });
+        app.MapPost("/api/op/cabs/start-without-lm", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<LaunchBody>(h);
+            var e = G(() => rt.Games.SetStartWithoutLm(b.Name ?? "", b.On));
+            return Ok(new { id = e.Id, startWithoutLm = e.StartWithoutLm });
+        });
+        app.MapPost("/api/op/cabs/start", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<StartBody>(h);
+            if (b.ExternalLm != p.Settings.ExternalLm) { p.Settings.ExternalLm = b.ExternalLm; p.Settings.Save(rt.Config.DataDir); }
+            try
+            {
+                var names = b.Names ?? new();
+                var skipLm = p.SkipLm(names, b.WithoutLm);
+                p.ResetLmOffLaunchWarning();
+                var r = await p.Cabs.StartAsync(names, ct => p.ReadyAsync(b.ExternalLm, ct, delayForCabs: true, withoutLm: skipLm), TimeSpan.FromSeconds(p.Settings.CabDelaySeconds), h.RequestAborted);
+                foreach (var x in r) rt.Log.Info("cabs", $"{rt.CabName(x.Name)}: {x.Message}");
+                return Ok(new { results = r });
+            }
+            catch (GameFolderException ex) { throw new ApiException(409, "not_ready", ex.Message); }
+            catch (PlayGateException ex) { throw new ApiException(409, PlayGateException.Code, ex.Message); }
+        });
+        // [2026-11-27 plan §9.4] approve the hook DLL now in one cab folder (its SHA-256 only), after the operator confirmed
+        app.MapPost("/api/op/cabs/hook-approve", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<LaunchBody>(h);
+            var g = G(() => rt.Games.Find(b.Name ?? ""));
+            var sha = G(() => p.Cabs.Hooks.Approve(g.Path));
+            rt.Log.Warn("cabs", $"{rt.CabName(g.Id)}: the operator approved a hook DLL that isn't a known EXVS2 build (SHA-256 {sha[..16]}…).");
+            return Ok(new { approved = true });
+        });
+        // "Change seat and restart cab": check (for the confirm dialog), change, undo. Operator only.
+        app.MapGet("/api/op/cabs/seat-check", (HttpContext h, string name, int? seat, bool? save) => { Op(h); return G(() => Ok(rt.SeatChange.Check(name, seat, save != true, allowSwap: true))); });
+        // [2026-11-28] swap two cabs' seats in one step; "save" = write the seats only (no close / start)
+        app.MapGet("/api/op/cabs/seat-swap-check", (HttpContext h, string a, string b, bool? save) => { Op(h); return G(() => Ok(rt.SeatChange.CheckSwap(a, b, save != true))); });
+        app.MapPost("/api/op/cabs/seat-swap", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<SeatBody>(h);
+            return Ok(await G(() => rt.SeatChange.SwapSeatsAsync(b.Name ?? "", b.With ?? "", b.Save != true, WebSecurity.Loopback(h) ? "the web UI on this PC" : "the web UI (operator)", h.RequestAborted)));
+        });
+        app.MapPost("/api/op/cabs/seat", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<SeatBody>(h);
+            if (b.Seat is not int seat) throw new ApiException(400, "seat", "Pick a seat (1-16).");
+            var who = WebSecurity.Loopback(h) ? "the web UI on this PC" : "the web UI (operator)";
+            return Ok(await G(() => b.Save ? rt.SeatChange.SaveSeatAsync(b.Name ?? "", seat, who, h.RequestAborted) : rt.SeatChange.ChangeSeatAsync(b.Name ?? "", seat, who, h.RequestAborted)));
+        });
+        app.MapPost("/api/op/cabs/seat-undo", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<SeatBody>(h);
+            return Ok(await G(() => rt.SeatChange.UndoAsync(b.Name ?? "", WebSecurity.Loopback(h) ? "the web UI on this PC" : "the web UI (operator)", h.RequestAborted)));
+        });
+        app.MapGet("/api/op/cabs/profile", (HttpContext h, string name) =>
+        {
+            Op(h);
+            var prof = p.Cabs.Profiles().FirstOrDefault(x => x.Name == name) ?? new CabLaunchProfile { Name = name };
+            // [2026-11-28] runnerReal: the runner folder with links resolved, so the dropdown finds ~/.steam/steam/... under ~/.local/share/Steam/...
+            var real = !OperatingSystem.IsWindows() && prof.Linux?.RunnerPath is { Length: > 0 } rp && rp.StartsWith('/') ? LinuxRunnerScanner.Real(rp) : null;
+            return Ok(new { prof.Name, prof.Linux, runnerReal = real });
+        });
+        app.MapPost("/api/op/cabs/profile", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<ProfileBody>(h);
+            G(() => { p.Cabs.SaveFromPage(new CabLaunchProfile { Name = b.Name ?? "", Linux = b.Linux }, b.EnvEdited); return 0; });
+            return Ok(new { ok = true });
+        });
+        // [2026-11-28] Linux launch: the runners and wrappers found on this PC (Steam / Proton / Wine / Lutris / Bottles,
+        // gamemoderun, gamescope), the global settings for every cab, and a preview of a cab's command line. Read-only scan.
+        app.MapGet("/api/op/linux/runners", (HttpContext h, bool? refresh) =>
+        {
+            Op(h);
+            if (OperatingSystem.IsWindows()) return Ok(new { windows = true, runners = Array.Empty<object>(), steamRoots = Array.Empty<string>() });
+            var scan = p.Runners.Get(refresh == true);
+            return Ok(new { windows = false, runners = scan.Runners, steamRoots = scan.SteamRoots, gameMode = scan.GameMode, gamescope = scan.Gamescope, at = scan.At });
+        });
+        app.MapGet("/api/op/linux/global", (HttpContext h) => { Op(h); return Ok(G(() => p.Cabs.Global())); });
+        app.MapPost("/api/op/linux/global", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<LinuxGlobal>(h);
+            G(() => { p.Cabs.SaveGlobal(b); return 0; });
+            return Ok(new { ok = true });
+        });
+        app.MapPost("/api/op/cabs/launch-preview", async (HttpContext h) =>
+        {
+            Op(h);
+            var b = await Body<PreviewBody>(h);
+            if (OperatingSystem.IsWindows()) return Ok(new { windows = true });
+            return Ok(G(() =>
+            {
+                if (b.Linux is { } l && (LinuxEnv.CheckDllOverrides(l.ExtraDllOverrides) ?? LinuxEnv.CheckGamescope(l.Gamescope)) is { } bad1) throw new GameFolderException(bad1);
+                if (b.Global is { } gl && (LinuxEnv.CheckEnv(gl.Env) ?? LinuxEnv.CheckGamescope(gl.Gamescope)) is { } bad2) throw new GameFolderException(bad2);
+                if (b.Linux is { } l2) l2.Env ??= new();
+                if (b.Global is { } g2) { g2.Env ??= new(); g2.Gamescope ??= new(); }
+                var plan = p.Cabs.Preview(b.Name ?? "", b.Linux, b.Global);
+                var parts = new[] { plan.Psi.FileName }.Concat(plan.Psi.ArgumentList);
+                var added = plan.Psi.Environment.Where(kv => kv.Value is not null && Environment.GetEnvironmentVariable(kv.Key) != kv.Value)
+                    .OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => new { name = kv.Key, value = kv.Value }).ToList();
+                return (object)new { windows = false, command = LinuxEnv.Quote(parts), env = added, notes = plan.Notes };
+            }));
+        });
+
+        // ---- operator: replays (read-only) ----
+        app.MapGet("/api/op/replays", (HttpContext h) =>
+        {
+            Op(h);
+            var folders = rt.Games.List().Select(f =>
+            {
+                try { return ReplayStore.Read(f.Name, f.Path); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new ReplayFolder(f.Name, false, "Can't read this folder: " + ex.GetType().Name, 0, 0, Array.Empty<ReplayEntry>()); }
+            }).ToList();
+            // [2026-11-22] best-guess links to Match history (see ReplayLinks), and who is signed in for "My matches"
+            List<ReplayLinks.Candidate> results;
+            try { results = ReplayLinks.Load(ctx); } catch (Exception) { results = new(); }
+            var me = sec.OwnerSession(h);
+            return Ok(new
+            {
+                folders = folders.Select(f => new
+                {
+                    f.Folder, f.Found, f.Problem, f.Listed, f.Files,
+                    replays = f.Replays.Select(x => new
+                    {
+                        x.File, x.SavedAt, x.OnDisk, x.Size, x.Spot, x.BattleRule, x.BattleType, x.MatchingType, x.TeamType, x.WinTeam, x.Draw, x.Stage, x.GameVersion,
+                        x.Players, x.Listed,
+                        links = ReplayLinks.For(x, results).Select(l => new { cardId = l.CardId, card = l.CardName, resultId = l.ResultId, secondsApart = l.SecondsApart, mode = l.Mode, mine = me?.CardId == l.CardId }),
+                    }),
+                }),
+                ownerDownloads = rt.Settings.ReplayDownloadsForOwners,
+                me = me is null ? null : new { name = PlayerListClient.CleanName(ctx.Cards.FindById(me.CardId)?.Name) },
+            });
+        });
+
+        // [2026-11-19] Download one replay file as-is (read-only: the file and the replay list are never changed).
+        // Operator only unless Settings → "Card owners may download replays" is on.
+        app.MapGet("/api/replays/download", (HttpContext h, string? folder, string? file) =>
+        {
+            if (!sec.Operator(h) && !(rt.Settings.ReplayDownloadsForOwners && sec.OwnerSession(h) is not null))
+                throw new ApiException(403, "operator_only", "Replay downloads are for the operator on this Client.");
+            var f = G(() => rt.Games.Find(folder ?? ""));
+            var path = ReplayStore.FilePath(f.Path, file) ?? throw new ApiException(404, "no_replay", "That replay isn't there.");
+            // [2026-11-24 security audit L10] a card owner downloads only replays linked to their own card
+            if (!sec.Operator(h) && !OwnerMayDownload(ctx, f, Path.GetFileName(path), sec.OwnerSession(h)!.CardId))
+                throw new ApiException(403, "not_your_replay", "You can download only replays of your own matches.");
+            byte[] bytes;
+            try { bytes = ReplayStore.ReadFile(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ReplayFormatException) { throw new ApiException(409, "unreadable", "The replay couldn't be read right now."); }
+            return Results.File(bytes, "application/octet-stream", Path.GetFileName(path));
+        });
+
+        // Copy a replay into another game folder: preview first, backup, refused while the target cab runs.
+        app.MapPost("/api/op/replays/copy", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<ReplayCopyBody>(h);
+            var from = G(() => rt.Games.Find(b.From ?? ""));
+            var to = G(() => rt.Games.Find(b.To ?? ""));
+            if (from.Path == to.Path) throw new ApiException(400, "same_folder", "Pick a different game folder to copy into.");
+            ReplayStore.CopyPlan plan;
+            try { plan = ReplayStore.Plan(from.Path, to.Path, b.File ?? ""); }
+            catch (Exception ex) when (ex is ReplayFormatException or IOException or UnauthorizedAccessException or InvalidDataException) { throw new ApiException(400, "replay", ex.Message); }
+            if (!b.Apply) return Ok(new { preview = true, plan });
+            bool running;
+            try { running = rt.SeatChange.IsRunning(to.Name); } catch (GameFolderException) { running = false; }
+            if (running) throw new ApiException(409, "cab_running", $"{to.Name} is running. Close that cab first, then copy.");
+            string? backup;
+            try { backup = ReplayStore.Copy(from.Path, to.Path, plan.File, Path.Combine(rt.Config.DataDir, "replay-backups")); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new ApiException(409, "copy_failed", "The copy failed: " + ex.GetType().Name + ". Nothing in the replay list was changed."); }
+            rt.Log.Info("replays", $"Copied a replay from {from.Name} to {to.Name}" + (backup is null ? " (already there)." : " (backup kept)."));
+            return Ok(new { preview = false, copied = backup is not null, plan });
+        });
+    }
+}

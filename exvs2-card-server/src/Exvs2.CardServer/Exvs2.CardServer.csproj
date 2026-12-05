@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Exvs2.CardServer</RootNamespace>
+    <AssemblyName>exvs2-card-server</AssemblyName>
+    <!-- ICU is required on Windows so IANA time zones like America/Los_Angeles resolve. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- Release builds: one self-contained file per OS (docs/ARCHITECTURE.md "Packaging"). -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Exvs2.CardServer.Core/Exvs2.CardServer.Core.csproj" />
+    <ProjectReference Include="../Exvs2.CardServer.Local/Exvs2.CardServer.Local.csproj" />
+    <InternalsVisibleTo Include="Exvs2.CardServer.Tests" />
+    <InternalsVisibleTo Include="exvs2-client" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../config/cardserver.example.json" Link="cardserver.example.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Web/wwwroot/*" LogicalName="Exvs2.CardServer.Web.wwwroot.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Web/wwwroot/fonts/*" LogicalName="Exvs2.CardServer.Web.wwwroot.fonts.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Web/wwwroot/fonts/cjk/*" LogicalName="Exvs2.CardServer.Web.wwwroot.fonts.cjk.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Web/wwwroot/i18n/*.json" LogicalName="Exvs2.CardServer.Web.wwwroot.i18n.%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Settings · EXVS2 Client</title><script src="/theme.js"></script><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/skins.css"><script src="/app.js" defer></script><script src="/parity.js" defer></script><script src="/hook-options.js" defer></script><script src="/settings-tabs.js" defer></script><script src="/event.js" defer></script><script src="/log-export.js" defer></script></head>
+<body data-page="settings"><header class="top"><a class="brand" href="/"><span class="logo">EX</span><span id="srvname">EXVS2 Client</span></a>
+<button type="button" id="play" class="play" data-op hidden>Play</button>
+<nav><a href="/home">Home</a><a href="/room">Current room</a><a href="/servers" data-op>Servers</a><a href="/players">Players</a><a href="/cabs" data-op>Cabs</a><a href="/settings" data-op>Settings</a></nav>
+<span id="who" class="who"></span></header>
+<div id="banner" class="banner" hidden></div>
+<aside class="side" aria-label="Player pages"><nav class="sidenav"><a href="/card">My card</a><a href="/history">Match history</a><a href="/friends">Friends</a><a href="/friends#teams">Teams</a><a href="/rooms">Custom rooms</a><a href="/replays" data-op>Replays</a><a href="/leaderboards">Leaderboards</a><a href="/stats">Stats</a></nav></aside>
+<main>
+<h1>Settings</h1><div id="restart" class="banner warn" hidden>Some changes need the card server to restart: use Restart card server on the Status page.</div>
+<section class="card" data-stab="server"><h2>Server</h2><label>Name <input autocomplete="off" id="name" maxlength="40"></label>
+<p class="muted">Cab folders, extra cabs from a main folder, and per-folder settings live on Game folders.</p>
+<a class="btn" href="/games">Game folders</a></section>
+<section class="card" data-stab="language" id="langsec" data-nodirty><h2 data-i18n="i18n.language">Language</h2><div data-i18n-picker="settings"></div><div class="i18n-about"><h3 data-i18n="i18n.mt.about">About translations</h3><p class="muted" data-i18n="i18n.mt.about_body"></p></div></section>
+<section class="card" data-stab="language" id="skinsec" data-nodirty><h2>Look</h2><div data-skin-picker></div></section>
+<section class="card" data-stab="language" id="motionsec" data-nodirty><h2>Animations</h2><div data-motion-picker></div></section>
+<section class="card" data-stab="port" id="portsec"><h2>Card server port</h2><p class="muted">The port your cabs' card server address and this web UI use (28080 unless you change it).</p><div class="portbox"></div></section>
+<section class="card" data-stab="matchmaking"><h2>Matchmaking</h2><p>Active: <b id="activesrv">none</b> <span class="muted" id="tagstate"></span></p><p class="muted">Online tag teams, friends, custom match rooms and the server's player list use this Client's own key for the server, which it gets by itself. Invite-only servers ask for an invite code on the Servers page; a server that hands out no keys takes a private key there.</p><p class="hint warn" id="plainhttpwarn" hidden data-i18n="settings.this_server_is_reached_over">This server is reached over plain HTTP, so its traffic and your key can be read on the way.</p>
+<p class="row" id="plainhttprow" hidden><label class="check"><input type="checkbox" id="plainhttp"> <span data-i18n="setup.use_the_plain_http_address">Use the plain HTTP address anyway</span></label></p>
+<p class="hint" id="httpsnote" hidden></p>
+<a class="btn ghost" href="/servers">Change server, invite code or private key</a></section>
+<section class="card" data-stab="hook" data-nodirty id="hooksec">
+<h2>Hook settings</h2>
+<p class="muted">Optional fixes and mods the EXVS2 hook can apply in every game folder, including the in-game ping overlay. Changes go into each cab's xinput-hook.ini (backed up first). A running cab uses them the next time it starts. The game exe is never changed.</p>
+<p class="stepmsg" id="hookopts-msg" role="status"></p>
+<div id="hookopts"></div>
+<div id="netcodeunlock"></div>
+<h3>Restore original exe</h3>
+<p class="muted">If a cab was patched before, this puts back the first <span class="mono">&lt;exe&gt;.bak-original-&lt;timestamp&gt;</span> backup in that folder. It is disabled while that cab is running.</p>
+<div id="restore-exe"></div>
+</section>
+<section class="card" data-stab="room" data-nodirty id="roomautosec"><h2>Current room</h2>
+<label class="check"><input type="checkbox" id="roomauto" checked> Open Current room when a match starts</label>
+<p class="hint">On by default. When a cab on this PC joins a match, the Current room page opens once. If you're in the middle of an unsaved edit, a small notice with Open is shown instead.</p></section>
+<section class="card" data-stab="lm" id="lmsec"><h2>LM</h2>
+<p class="hint" id="lmorder">Start in this order: card servers → LM → cabs. Changing stand-in, Official, Lite or Custom LM settings needs a preview and confirm. If the LM is running and no cab is open, confirm stops it, saves, then starts the new mode. A backup of data/client.json is kept.</p>
+<p class="hint" id="lmstatus">Checking LM status…</p>
+<div class="row"><button type="button" class="ghost" id="lmsettoggle" hidden>Stop LM</button></div>
+<label class="check"><input type="checkbox" id="startlmonstart" checked> Start LM when the Client starts</label>
+<p class="hint">On by default. When off, the Client does not launch the LM at startup. You can still start it with Start LM on this page or in the Client window.</p>
+<label>Mode <select id="lmmode"><option value="local">Stand-in · Local LM (built-in, default)</option><option value="relay">Stand-in · Relay to a hub (built-in)</option><option value="official">Official LM (vsac29_Release_LM.exe)</option><option value="lite">Lite Monitor</option><option value="custom">Custom exe</option><option value="off">Off (external / manual)</option></select></label>
+<p class="hint">Official LM is the arcade vsac29_Release_LM.exe. Lite Monitor is LiteMonitor.exe. Custom exe starts any LM program you pick, with optional arguments and working directory. Stand-in is this Client's built-in Live Monitor, either on this LAN or relaying to a hub. Off leaves the LM to another program.</p>
+<label class="check" id="singleiprow" hidden><input type="checkbox" id="singleip"> Single IP mode (one cab, shares this PC's address)</label>
+<p class="lmmode-line" id="lmmodeset" role="status" hidden></p>
+<details class="adv" id="lm-adv"><summary>Advanced</summary>
+<label>LM IP (the address cabs use) <select id="lanip"><option value="auto">Auto (on the cabs' network; skips VPN adapters)</option></select></label>
+<p class="hint">The IPv4 the built-in stand-in binds and broadcasts on. Auto picks this PC's main LAN IP on the cabs' network. Default: auto.</p>
+</details>
+<div class="relayonly"><h3>Relay to a hub</h3>
+<div class="row"><label class="inline grow">Join a listed server's hub <select id="mlhubpick"><option value="">Load the master list first</option></select></label><button type="button" class="ghost" id="loadmlhubs">Load hubs from master list</button></div>
+<p class="muted" id="mlhubsmsg" hidden></p><div class="row"><label class="inline grow">Hub host <input autocomplete="off" id="hub"></label><label class="inline">Port <input autocomplete="off" id="hubport" type="number" min="1" max="65535"></label></div>
+<p class="hint">The hub's address (a name like hub.example.com or an IPv4) and TCP port. Default port: 48100.</p>
+<div class="row"><label class="inline grow">LM name on the hub <input autocomplete="off" id="hublm" placeholder="hub default"></label><label class="inline grow">Or pick one <select id="hublmpick"><option value="">Hub default</option></select></label><button type="button" class="ghost" id="loadhublms">Load LMs from hub</button></div>
+<p class="muted" id="hublmsmsg" hidden></p>
+<div class="row"><label class="check"><input type="checkbox" id="cardsignin"> Sign in with my card (no relay token needed)</label></div>
+<p class="muted" id="cardhint"></p>
+<div class="row" id="tokenrow"><label class="inline grow">Relay token <input autocomplete="new-password" id="relaytoken" type="password" placeholder="Replace (leave blank to keep)"></label></div>
+<div class="row"><label class="inline grow">Private LM join code <input autocomplete="new-password" id="lmcode" type="password" placeholder="Replace (leave blank to keep)"></label></div>
+<label class="check"><input type="checkbox" id="clearlmcode"> Clear the saved join code</label>
+<p class="muted" id="relayhelp">Ask your hub operator for this token, and if the LM is private, the join code. Values are never shown: <span class="secstat" id="relaystatelabel"></span> <span id="relaystate"></span> / join code <span class="secstat" id="lmcodestatelabel"></span> <span id="lmcodestate"></span>. Type a new value to replace it; leave the box blank to keep the saved one.</p></div>
+<div class="officialonly"><h3>Official LM</h3><label>Official LM exe <input autocomplete="off" id="officialexe" data-browse="any" placeholder="vsac29_Release_LM.exe in a game folder"></label><p class="muted" id="officialhint"></p></div>
+<div class="liteonly"><h3>Lite Monitor</h3><label>Lite Monitor exe <input autocomplete="off" id="liteexe" data-browse="any" placeholder="LiteMonitor.exe (lmnfig.ini sits next to it)"></label><p class="muted" id="litehint"></p>
+<label class="check"><input type="checkbox" id="litesub"> Sub LM mode</label>
+<label class="check"><input type="checkbox" id="litecpu"> CPU exclusion</label>
+<label class="check"><input type="checkbox" id="litedefer"> Defer shutdown</label></div>
+<div class="customonly"><h3>Custom exe</h3>
+<label>Custom LM exe <input autocomplete="off" id="customexe" data-browse="any" placeholder="Full path to the LM program"></label>
+<p class="muted" id="customhint">The file must exist. Started and stopped the same way as Official LM and Lite Monitor. Start order is still card server, then this program, then cabs.</p>
+<label>Arguments (optional) <input autocomplete="off" id="customargs" placeholder="Left blank if none"></label>
+<label>Working directory (optional) <input autocomplete="off" id="customworkdir" data-browse="dir" placeholder="The exe's folder if blank"></label>
+</div>
+<div class="standinonly">
+<h3>Seats and ports</h3>
+<div class="row"><label class="inline">Seats (1–16) <input autocomplete="off" id="lmseats" type="number" min="1" max="16"></label>
+<label class="inline">Discovery port <input autocomplete="off" id="discport" type="number" min="1" max="65535"></label>
+<label class="inline">Session port <input autocomplete="off" id="sessport" type="number" min="0" max="65535"></label></div>
+<p class="hint">How many cabs can join (default 16). Discovery starts at 49000 and uses one UDP port per seat. Session port default 48000 (0 is only for tests).</p>
+<div class="row"><label class="inline">LM group <input autocomplete="off" id="lmgroup" type="number" min="0"></label>
+<label class="inline">Seat conflict <select id="seatconflict"><option value="keep">Keep the cab already in the seat</option><option value="replace">Replace with the new cab</option></select></label></div>
+<p class="hint">LM group is the fallback group until a cab announces its own (default 3). Seat conflict (default: keep) is what happens if a second cab takes a live seat.</p>
+<label>Only allow these cab IPv4s (blank = all) <input autocomplete="off" id="allowcabs" placeholder="192.168.1.10, 192.168.1.11"></label>
+<h3>Timeouts and broadcast</h3>
+<div class="row"><label class="inline">Idle timeout (seconds) <input autocomplete="off" id="idleseconds" type="number" min="1" max="3600"></label>
+<label class="inline">Seat hold after drop (seconds) <input autocomplete="off" id="idlehold" type="number" min="0" max="600"></label>
+<label class="inline">Announce every (ms) <input autocomplete="off" id="announcems" type="number" min="0" max="600000"></label></div>
+<p class="hint">Drop a quiet cab after this many seconds with no packets (default 120; 1–3600). After a drop, keep its seat this many seconds for the same cab (default 60; 0–600). How often the LM broadcasts itself; 0 turns announces off (default 5000 ms).</p>
+<div class="row"><label class="inline">Detect other LMs (ms) <input autocomplete="off" id="detectms" type="number" min="0" max="15000"></label>
+<label class="inline">LM-to-cab delay (seconds) <input autocomplete="off" id="lmtocab" type="number" min="0" max="60"></label>
+<label class="inline">Hub bind IP <input autocomplete="off" id="hubbindip" placeholder="any"></label></div>
+<p class="hint">Look for another LM on this LAN before starting (default 800 ms; 0 = skip). The Client sends a short probe so a running official LM can answer immediately; 800 ms is enough when it does. Saved setups that still use 5500 ms keep that value until you change it. Wait this many seconds after Official, Lite or Custom LM is up before starting cabs (default 3; 0–60; not applied to the built-in stand-in). Hub bind IP is the local IPv4 used to connect to a hub on a multi-homed PC; blank = any.</p>
+<div class="row"><label class="inline grow">Relay ID (blank = this PC's name) <input autocomplete="off" id="relayid" placeholder="this PC's name"></label>
+<label class="inline">Hub join retry (seconds) <input autocomplete="off" id="joinretry" type="number" min="1" max="600"></label>
+<label class="inline">Hub quiet timeout (seconds) <input autocomplete="off" id="deadafter" type="number" min="1" max="600"></label></div>
+<p class="hint">Relay ID is how this PC is named on the hub (at most 64 characters). Join retry waits after the hub refused a join (default 30 s). Quiet timeout gives up on a silent hub connection (default 15 s).</p>
+<label class="check"><input type="checkbox" id="localfallback"> Answer from the built-in LM while the hub is unreachable (relay mode)</label>
+<label class="check"><input type="checkbox" id="savereplays"> Save replays from cabs (built-in LM)</label>
+<fieldset class="percab" id="percabbox">
+<legend>One LM per cab (experimental)</legend>
+<label class="check"><input type="checkbox" id="onelmpercab"> Give each cab its own built-in LM</label>
+<p class="hint">Each cab gets its own LM, so the cabs act like separate stores and only meet through online matchmaking. Each LM needs its own IPv4 address on this PC, on the cabs' network and not a cab's address. Add missing addresses with Network IPs on the Cabs page. Game files are not changed. Turn this off to go back to one shared LM.</p>
+<table class="percab-table"><thead><tr><th>Game folder</th><th>Cab IP</th><th>LM IP</th><th class="percab-hub">Hub LM name</th></tr></thead><tbody id="cablms"></tbody></table>
+</fieldset>
+<div class="row"><label class="inline grow">Replay folder <input autocomplete="off" id="replayfolder" placeholder="official LM's folder"></label></div>
+<p class="hint">After each match the built-in LM takes the cab's replay and saves it in this game folder's 29/replay_store with a replay list entry, like the official LM does in its own folder. Blank = the official LM exe's folder, else the first game folder. The old replay list is backed up first. Not yet tested on a real cab.</p>
+</div>
+<details id="advlm"><summary>Advanced LM settings</summary>
+<fieldset id="lmboot"><legend>Settings the built-in LM sends to cabs</legend>
+<p class="muted">Local LM (and the relay's local fallback). "As captured" keeps the value from a real LM. After you save, start in this order: card servers → LM → cabs, so the cabs pick the new boot settings up. Checked against a real LM's settings file, not yet tested on a real cab. In relay mode the hub's LM sends its own.</p>
+<div class="row"><label class="inline">Free play <select id="lmbootfree"><option value="">As captured (off)</option><option value="0">Off (coins)</option><option value="1">On</option></select></label>
+<label class="inline">Battle mode <select id="lmbootbattle"><option value="">As captured (0, online)</option><option value="0">0 · online</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option></select></label></div>
+<div class="row"><label class="inline">Time rental <select id="lmbootrental"><option value="">Default: on (5 credits, 30 minutes)</option><option value="0">Off</option><option value="1">On (5 credits, 30 minutes)</option></select></label></div>
+<p class="hint">Time rental is on by default; choose Off to turn it off. Time rental adds a time rental choice to CREDIT MODE SELECT on the cabs (5 credits for 30 minutes, the time rental cost in the cab's coin settings). During a rental the whole 30 minutes is one session, so every player keeps their name between matches. Found by comparing the official LM's settings file before and after turning it on; check it once on one cab.</p>
+<div class="row"><label class="inline">CPU mode <select id="lmbootcpu"><option value="">As captured (0)</option><option value="0">0</option><option value="1">1</option></select></label>
+<label class="inline">Training mode <select id="lmboottraining"><option value="">As captured (0)</option><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></label></div>
+<div class="row"><label class="inline">Peer sync (in-store team list) <select id="lmbootpeersync"><option value="">Default (on)</option><option value="1">On</option><option value="0">Off</option></select></label></div>
+<p class="hint">Peer sync makes the built-in LM tell every cab about every other cab, like a real LM: the peer list on each join, the full terminal table, and clock sync between cabs. It is on by default so every cab lists the others on Team Select. A single cab is unaffected. Choose Off only if you need the old one-cab replies. After you save, restart the LM and then the cabs.</p>
+<div class="row"><label class="inline">Cabs in store (1–16, blank = 16) <input autocomplete="off" id="lmboottotal" type="number" min="1" max="16" placeholder="16"></label>
+<label class="inline">Cabs in group 0 (1–16, blank = 16) <input autocomplete="off" id="lmbootgroup" type="number" min="1" max="16" placeholder="16"></label></div>
+<p class="hint">These are group 0 of the terminal table the stand-in sends at cab boot (free play, battle/CPU/training mode, cab counts). Battle mode other than 0 selects in-store (LAN) play in the game; keep 0 for online matches. CPU mode 0 or 1 is the stand-in's CPU setting, not a separate CPU-seat map.</p>
+<div class="row"><label class="inline">Group 1 cabs (1–16) <input autocomplete="off" id="lmbootg1cabs" type="number" min="1" max="16" placeholder="as captured"></label>
+<label class="inline">Group 1 battle <select id="lmbootg1battle"><option value="">As captured</option><option value="0">0 · online</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option></select></label>
+<label class="inline">Group 1 CPU <select id="lmbootg1cpu"><option value="">As captured</option><option value="0">0</option><option value="1">1</option></select></label></div>
+<div class="row"><label class="inline">Group 2 cabs (1–16) <input autocomplete="off" id="lmbootg2cabs" type="number" min="1" max="16" placeholder="as captured"></label>
+<label class="inline">Group 2 battle <select id="lmbootg2battle"><option value="">As captured</option><option value="0">0 · online</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option></select></label>
+<label class="inline">Group 2 CPU <select id="lmbootg2cpu"><option value="">As captured</option><option value="0">0</option><option value="1">1</option></select></label></div>
+<p class="hint">Groups 1 and 2 are the other two group slots the stand-in can send (default: as captured). Leave them blank unless you know you need them.</p>
+</fieldset>
+</details>
+<p class="hint">Press Save to preview LM changes, then press Save again to apply them. If the LM is running and no cab is open, that second Save stops it, saves, then starts the new mode. Official and Lite Monitor are stopped or started to match the mode.</p></section>
+<section class="card" data-stab="event" id="eventlink" data-nodirty><h2>Event mode</h2>
+<p class="muted">EVENT appears on the cab's VERSUS MODE select screen while an event is open. Each event lasts one local day (midnight to midnight). Cabs pick up a change the next time they start.</p>
+<h3>Today</h3><p id="evtoday" class="muted">…</p>
+<h3>Schedule</h3>
+<label class="check"><input type="checkbox" id="evon"> Show EVENT mode on cabs</label>
+<div class="grid2"><label>Rule<select id="evmode"><option value="weekly">Changes by weekday</option><option value="fixed">The same rule every day</option></select></label>
+<label id="evfixedwrap">Rule every day<select id="evfixed"></select></label>
+<label>Battle timer (seconds)<input type="number" id="evtimer" min="60" max="999" autocomplete="off"></label></div>
+<div class="scrollx"><table class="tbl" id="evweek"><thead><tr><th>Day</th><th>Rule</th></tr></thead><tbody id="evrows"></tbody></table></div>
+<div class="row end"><button type="button" id="evsave">Save</button></div>
+<p class="hint">Saved to cardserver.json and used right away for the next cab that starts. No restart needed.</p>
+</section>
+<section class="card" data-stab="pc"><h2>This PC</h2><label class="check"><input type="checkbox" id="discord"> Show my status in Discord (Rich Presence)</label><p class="hint" id="presence"></p>
+<label class="check"><input type="checkbox" id="notify"> Notifications (match found, someone searching)</label><p class="hint" id="notifyhint"></p>
+<label class="check"><input type="checkbox" id="customrooms"> Custom rooms on My card</label><p class="hint">Players make, join and leave custom match rooms from My card. Needs a matchmaker with the custom room registry; turn it off if yours doesn't have one.</p>
+<label class="check"><input type="checkbox" id="replayowners"> Card owners may download replays</label><p class="hint">Off: only the operator can download replay files on Replays.</p>
+<label class="check"><input type="checkbox" id="classprog"> Class promotion and demotion</label><p class="hint">Off (default): classes stay as the cabs report them. On: this Client promotes and demotes cards from their class match results, solo and team separately.</p>
+<label class="check"><input type="checkbox" id="cabuploads"> Accept replay and result-screenshot uploads from cabs</label><p class="hint">Like the old card server: the cab offers its replay and result screenshot after a match and they are kept in data/uploads (Replays page; card owners see their own on My card). Off: the cab keeps replays on its own disk only.</p>
+<label class="check"><input type="checkbox" id="friendson"> Friends on My card</label> <label class="check"><input type="checkbox" id="teamson"> Tag teams on My card</label><p class="hint">Friend lists and team invitations go through the matchmaker when one is set; without one, team invitations work between cards on this Client.</p>
+<label class="check"><input type="checkbox" id="lanweb"> Allow other devices on the LAN to open this page</label><p class="hint">Off: while every cab's config.ini Server= is 127.0.0.1, the web UI and the cab port answer on this PC only. A cab on another PC, or on this PC's LAN address, keeps them open to your network. On: phones and other PCs on your network can open My card here. Takes effect after a restart.</p><p class="hint" id="lanwebnow"></p>
+<label class="check"><input type="checkbox" id="openweb"> Open the web UI when the Client starts</label><p class="hint">Opens Home each time the Client starts, in the Client's own window or your browser (below). Off: the Client starts in the tray. Not when launching it again just brings the open window forward.</p>
+<label>Show the web UI in <select id="webuimode"><option value="window">The Client's own window</option><option value="browser">My default browser</option></select></label><p class="hint">The Client's own window uses this PC's web view (WebView2 on Windows, WebKitGTK on Linux). If WebKitGTK isn't installed, the Client opens a window of a browser you already have (Chrome, Chromium, Brave, Edge, Firefox and others), with no extra setup. If that isn't possible either, it uses your default browser. Open in browser is at the foot of the sidebar in that window and in the tray, and Current room opens in that window too.</p><p class="hint" id="webuimodenone" hidden>This PC has no window the Client can use (or the Client runs without a window), so the web UI opens in your browser.</p>
+<label class="check"><input type="checkbox" id="closetotray"> Closing the Client's window keeps it running in the tray</label><p class="hint">On (default): the card server and LM keep running after you close the window; open it again from the tray icon. Off: closing the window quits the Client.</p>
+<p class="row"><a class="btn" href="/setup/quick">Set up the stand-in LM</a> <a class="btn ghost" href="/setup" id="rerunsetup">Run setup again</a> <span class="hint">Home shows a Setup button only while setup isn't finished (or no game folder is set).</span></p></section>
+<section class="card" data-stab="backups" id="backupssec">
+<h2>Backups</h2>
+<p class="muted">The Client keeps timestamped copies of hooks and config files in each game folder's <code>exvs2-backups</code> folder. Restoring a hook that isn't the official EXVS2 hook blocks online play.</p>
+<label class="check"><input type="checkbox" id="backupotherhooks" checked> Back up other hooks and proxy DLLs (XINPUT, DirectInput, Direct3D) that aren't ours, before they are replaced</label>
+<p class="hint">When this is on, a third-party hook found next to the game is copied into the catalog before the Client's hook replaces it.</p>
+<label class="check"><input type="checkbox" id="backupconfigs" checked> Back up my configs before the Client writes its own</label>
+<p class="hint">Covers xinput-hook.ini, exvs2-frametiming.ini, config.ini, lmnfig.ini and SnowLauncher.ini. Each change keeps one new copy.</p>
+<div class="row"><label class="inline">Keep at most <input id="backupkeep" type="number" min="0" max="9999" value="0" inputmode="numeric" autocomplete="off" aria-label="Number of backups to keep"> copies of each kind</label></div>
+<p class="hint">0 or empty keeps every backup. A number only then drops the oldest extra copies. Backups are never deleted unless you set this.</p>
+<div id="backupslist"></div>
+<div class="row"><button type="button" class="ghost" id="backupnow">Back up hooks and configs now</button></div>
+<p class="hint" id="backupsmsg" hidden role="status"></p>
+</section>
+
+<section class="card" data-stab="export" id="exportsec" data-nodirty>
+<h2>Export logs</h2>
+<p class="muted">Saves a zip of Client, card-server, stand-in LM and cab logs. Secrets, card IDs, access codes and (by default) your IP addresses are removed first. The game, hook DLL, shader dumps and backups are never included.</p>
+<label>Time range <select id="exrange" aria-label="Time range">
+<option value="session">Last session</option>
+<option value="24h">Last 24 hours</option>
+<option value="all">All</option>
+</select></label>
+<label class="check"><input type="checkbox" id="exrender"> Include render logs (large)</label>
+<p class="hint">Render logs can be large. Leave this off unless you need them.</p>
+<label class="inline">Size cap <input id="excap" type="number" min="0" max="1024" value="50" inputmode="numeric" autocomplete="off" aria-label="Size cap in megabytes"> MB</label>
+<p class="hint">0 means no cap. The zip stops adding lower-priority files (render logs first) once it would go over.</p>
+<label class="check"><input type="checkbox" id="exips" checked> Redact my IP addresses</label>
+<p class="hint">Off: IPs in the logs are kept (other players' public IPs may already be masked).</p>
+<div class="row"><button type="button" class="ghost" id="expreview">Preview</button></div>
+<p class="hint" id="exprevmsg" hidden role="status"></p>
+<div id="expreviewbox" class="export-preview" hidden>
+<table class="tbl" id="exprevtbl"><thead><tr><th>File</th><th>Size</th><th>Status</th></tr></thead><tbody></tbody></table>
+</div>
+<div class="row"><button type="button" id="exdownload">Download zip</button> <button type="button" class="ghost" id="exsave">Save to Downloads</button></div>
+<p class="hint" id="exmsg" hidden role="status"></p>
+</section>
+<section class="card" data-stab="password"><h2>Operator password</h2><p class="muted" id="pwstate"></p>
+<label>Current <span class="pwbox"><input id="curpw" type="password" autocomplete="current-password"><button type="button" class="ghost pw-reveal" data-pw="curpw" aria-label="Show password" aria-pressed="false" title="Show password">Show</button></span></label>
+<label>New <span class="pwbox"><input id="newpw" type="password" autocomplete="new-password" placeholder="At least 8 characters"><button type="button" class="ghost pw-reveal" data-pw="newpw" aria-label="Show password" aria-pressed="false" title="Show password">Show</button></span></label>
+<label>Confirm password <span class="pwbox"><input id="newpwconfirm" type="password" autocomplete="new-password" placeholder="Type it again"><button type="button" class="ghost pw-reveal" data-pw="newpwconfirm" aria-label="Show password" aria-pressed="false" title="Show password">Show</button></span></label></section>
+<section class="card" data-stab="security" id="securitysec"><h2>Security</h2>
+<h3>Saved secrets</h3>
+<p class="muted">Server passwords, relay tokens and other secrets this Client saves are encrypted on disk. The values are never shown here.</p>
+<p id="secbackend"></p>
+<ul class="hint" id="secprobes"></ul>
+<p class="hint warn" id="seclocked" hidden>The secrets key is locked with a passphrase. Enter it to use saved server passwords and tokens.</p>
+<div class="row" id="secunlockrow" hidden><input id="secunlock" type="password" autocomplete="new-password" aria-label="Secrets passphrase" placeholder="Passphrase"><button type="button" id="secunlockbtn">Unlock</button></div>
+<div id="secpassbox" hidden>
+<p class="hint" id="secpassstate"></p>
+<div class="row"><input id="secpasscur" type="password" autocomplete="new-password" aria-label="Current passphrase" placeholder="Current passphrase" hidden><input id="secpassnew" type="password" autocomplete="new-password" aria-label="New passphrase" placeholder="New passphrase (empty removes it)"><button type="button" id="secpassbtn">Save passphrase</button></div>
+<p class="hint">Optional. With a passphrase the key file can't be used without you: after each start, enter it here before saved secrets work. Only on this PC. If you forget it, the saved secrets are lost and must be entered again.</p>
+</div>
+<p class="hint" id="secbackup" hidden></p>
+<h3>Matchmaker signatures</h3>
+<p class="muted">Matchmakers sign their answers. The first signed answer from an address is remembered; after that, an unsigned answer or a different key from that address is refused unless the server proves it rotated its key. Any server still works: this only stops someone in the middle from pretending to be one you already use.</p>
+<label>Checks <select id="mmsigmode" aria-label="Matchmaker signature checks">
+<option value="pin">Remember each server's key (recommended)</option>
+<option value="require">Require signed answers from every server</option>
+<option value="trustlist">Only servers on my trust list</option>
+<option value="off">Off</option>
+</select></label>
+<table class="tbl" id="mmsigservers"><thead><tr><th>Server</th><th>Key</th><th>State</th><th></th></tr></thead><tbody></tbody></table>
+<h3>Trust list</h3>
+<p class="hint">Only used when Checks is "Only servers on my trust list". Add a server with Trust above, or paste the key from its /match/identity page.</p>
+<ul id="mmtrusted"></ul>
+<div class="row"><input id="mmtrustkey" autocomplete="off" spellcheck="false" aria-label="Matchmaker key" placeholder="Matchmaker key (spki)"><input id="mmtrustlabel" autocomplete="off" maxlength="40" aria-label="Label" placeholder="Label (optional)"><button type="button" id="mmtrustadd">Add</button></div>
+</section>
+<section class="card" data-stab="images" id="imgsrc"><h2>Image source</h2>
+<p class="muted">The card editor, Current room, the post-match summary, Friends and Teams show the game's pictures and names from your old card server's files (its folder, its wwwroot or its images folder). Import a copy into this Client so they keep working if that folder is moved, or leave them in place and point at the folder. Nothing is shipped with the Client.</p>
+<h3>Import pictures</h3>
+<p class="muted">Copy the pictures and name lists from an old card server wwwroot into this Client. Only image files and the name lists are copied; nothing executable. You can import again later to update them, or remove the copy.</p>
+<div class="picimp" id="picimp">
+<div class="row"><input class="picpath" id="picpath" autocomplete="off" spellcheck="false" data-browse="dir" placeholder="e.g. C:\...\Server-Infinite-v1.2.0\wwwroot" aria-label="Old card server wwwroot to import pictures from"><select class="piccands" id="piccands" aria-label="Detected picture folders" hidden></select></div>
+<div class="row"><button type="button" class="picimport" id="picimport">Import</button><button type="button" class="ghost picremove" id="picremove" hidden>Remove imported pictures</button></div>
+<div class="imgprog" id="picprog" hidden><span id="picfill"></span></div>
+<p class="hint picstate" id="picstate"></p>
+</div>
+<h3>Live folder (fallback)</h3>
+<p class="muted">If a picture isn't in the imported copy, the Client reads it from this folder. Leave empty to find it next to your game folders or the folder you imported cards from.</p>
+<form id="imgform" class="row"><input id="imgpath" autocomplete="off" data-browse="dir" placeholder="e.g. C:\...\Server-Infinite-v1.2.0\wwwroot" aria-label="Image source folder"><button>Save</button><button type="button" class="ghost" id="imgauto">Find automatically</button></form><p class="hint" id="imgstate"></p></section>
+<section class="card" data-stab="import" id="import"><h2>Import cards from the old card server</h2><p class="muted">Point at the old server's folder or its database file. Only a copy is read; the original is never changed. This Client's database is backed up before every import, so you can undo it.</p>
+<div class="impreq" id="impreq"><div class="impreq-col"><h3>When you can import</h3><div class="impchecks" id="impchecks" role="list" aria-live="polite"><div class="chk wait" role="listitem"><span class="mark" aria-hidden="true"></span><span><b>Checking…</b></span></div></div><p class="hint" id="impreqnote">The LM keeps counting a cab for a while after it closes; Import turns on by itself when every row is green.</p></div>
+<div class="impreq-col"><h3>How to import</h3><div class="imphow" role="list"><p role="listitem">Pick the <b>old card server's folder</b>: the one with <code>ServerInfinite.db</code> (or its <code>data</code> folder) and <code>Configurations\server.json</code>, for example <code>Server-Infinite-v1.2.0</code>. Server-Infinite and EXVS2-IB-Server folders both work.</p><p role="listitem">Press <b>Preview</b>. Check the card names, the last 4 of each access code and the ServerId, and that your cab's card is listed.</p><p role="listitem">Press <b>Import</b>. Then insert the card on the cab.</p></div>
+<div class="impwarn" role="list"><p role="listitem"><b>Your progress is imported onto a new card on this Client</b>, so it won't clash with anyone else online. Put it in a cab under Cabs › Swap.</p><p role="listitem">Importing never changes the old server's folder: only a copy is read.</p><p role="listitem">Importing the same database again: the cards it already brought in are skipped.</p></div></div></div>
+<div class="imp"><div class="row"><input autocomplete="off" id="imppath" aria-label="Old card server folder or database file" spellcheck="false"><button type="button" class="browse-old" id="impbrowse" hidden>Browse…</button><button type="button" class="native-only ghost" id="impbrowsedir" hidden>Pick a database file…</button></div>
+<details><summary class="muted">More options</summary><label>Old server's ServerId (leave empty to read it from its Configurations\server.json) <input autocomplete="off" id="impid" type="number" min="0" max="4000"></label><label>Old server.json (only if it isn't next to the database) <input autocomplete="off" id="impcfg" spellcheck="false" data-browse="json"></label><label class="check"><input type="checkbox" id="impover"> Overwrite cards from an earlier build of this Client <span class="muted" id="impoverhint"></span></label></details>
+<div class="row"><button type="button" id="imppreview" class="ghost">Preview</button><button type="button" id="impgo" disabled>Import</button><button type="button" id="impundo" class="ghost" hidden>Undo last import</button></div>
+<p class="hint" id="impundoinfo" hidden></p><div id="impout" class="impout" hidden></div></div></section>
+<!-- [2026-12-02] A pop-up in the middle of the screen, with both buttons inside it. Not a <dialog> and no .row.end: Settings'
+     tab script once took the first .row.end as the page's Save row (3f0d037). -->
+<div id="lmpreview" class="lmpv-back" hidden>
+<div class="lmpv-dlg" role="dialog" aria-modal="true" aria-labelledby="lmpvtitle" aria-describedby="lmpvlead">
+<h2 id="lmpvtitle">Preview LM changes</h2>
+<p class="hint lmpv-lead" id="lmpvlead">Saving changes these LM settings. Nothing is changed until you press the button at the bottom.</p>
+<p id="lmpvwarn" class="banner warn" hidden></p>
+<div class="lmpv-body"><table class="tbl"><thead><tr><th>File</th><th>Setting</th><th>Before</th><th>After</th></tr></thead><tbody id="lmpvrows"></tbody></table>
+<ul id="lmpvnotes" class="plain muted"></ul></div>
+<p class="stepmsg lmpv-msg" id="lmpvmsg" role="status" aria-live="polite"></p>
+<div class="lmpv-actions"><button type="button" class="ghost" id="lmpvcancel">Cancel</button><button type="button" id="lmpvconfirm">Save</button></div>
+</div>
+</div>
+<div class="row end" id="saverow"><button type="button" id="save">Save settings</button></div><p class="stepmsg" id="savemsg" role="status" aria-live="polite"></p></main>
+<footer>EXVS2 Client · card server, web UI and stand-in LM in one program</footer></body></html>

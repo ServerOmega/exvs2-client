@@ -1,0 +1,4 @@
+# EXVS2 Client release signing: PUBLIC keys only (docs/RELEASE-KEY-WALKTHROUGH.md).
+# One base64 SubjectPublicKeyInfo per line, as printed by "release keygen" or the walkthrough commands (starts with MFkw).
+# Lines starting with # are ignored. Put key 1 and key 2 (the spare for rotation) here.
+# NEVER put a private key (BEGIN PRIVATE KEY) in this file or anywhere in this repository.

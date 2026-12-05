@@ -1,0 +1,20 @@
+# Build output from the laptop scripts (never commit packages or caches)
+**/AppDir/
+**/*.AppImage
+**/*.AppImage.zsync
+**/.flatpak-builder/
+**/repo/
+**/build/
+**/*.pkg.tar*
+**/*.pkg.tar.zst
+**/.srcdest/
+**/.build/
+**/pkg/
+**/src/
+nuget-sources.json
+
+# Official compiled hook is a build input only — never commit the binary or its hash file.
+hook-input/XINPUT9_1_0.dll
+hook-input/SHA256
+hook-input/VERSION.txt
+hook-input/*.dll

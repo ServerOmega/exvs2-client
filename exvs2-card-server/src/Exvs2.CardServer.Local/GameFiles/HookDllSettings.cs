@@ -1,0 +1,750 @@
+using System.Globalization;
+using System.Text;
+
+namespace Exvs2.CardServer.Local.GameFiles;
+
+/// <summary>One in-memory patch the hook DLL (XINPUT9_1_0.dll) can apply, and whether xinput-hook.ini has it on.</summary>
+public sealed record HookPatchState(string Key, string Label, string Note, bool On);
+
+/// <summary>A folder's hook DLL options: xinput-hook.ini [hook] (every patch is on unless its key says 0).</summary>
+/// <summary>Kind is "onoff", "int", "text" or "choice"; <paramref name="Options"/> lists the allowed values of a "choice" key.</summary>
+public sealed record HookSettingState(string Key, string Label, string Note, string Value, string Kind, string Default, IReadOnlyList<string>? Options = null);
+public sealed record HookDllOptions(bool DllPresent, bool IniPresent, bool Enabled, IReadOnlyList<HookPatchState> Patches, IReadOnlyList<HookSettingState> Settings, bool CanInstall, string? ShippedVersion);
+
+/// <summary>
+/// [2026-11-20] The hook DLL's switches per game folder, for the Exe patches page. The DLL reads
+/// <c>xinput-hook.ini</c> next to the exe once at start. The three in-memory patches
+/// (<c>PairKeepSearching, FreePlayNoEnd, DynamicInputDelay</c>) and <c>Enabled</c>/<c>Log</c> default on if missing.
+/// Newer netcode and overlay switches default off. This only writes that ini (backed up first)
+/// and, on request, copies the DLL that ships with this Client into a folder; never while that cab runs. The DLL itself
+/// verifies the exact original bytes of every site before it writes anything in memory, and logs to xinput-hook.log.
+/// </summary>
+public sealed class HookDllSettings
+{
+    public const string IniName = "xinput-hook.ini", Section = "hook", BackupTag = ".bak-web-", FrametimingIniName = "exvs2-frametiming.ini";
+    /// <summary>The folder next to the Client's exe that holds the shipped hook DLL (and its default ini).</summary>
+    public const string ShippedDirName = "hook";
+
+    /// <summary>
+    /// Shipped hook folder next to the Client. Single-file / AppImage / /opt installs look next to
+    /// <see cref="Environment.ProcessPath"/> as well as <see cref="AppContext.BaseDirectory"/> (the extract dir).
+    /// </summary>
+    public static string DefaultShippedDir
+    {
+        get
+        {
+            foreach (var root in new[] { Path.GetDirectoryName(Environment.ProcessPath), AppContext.BaseDirectory })
+            {
+                if (string.IsNullOrWhiteSpace(root)) continue;
+                var dir = Path.Combine(root, ShippedDirName);
+                if (File.Exists(Path.Combine(dir, ExeFingerprints.HookDllName))) return dir;
+            }
+            var fallback = Path.GetDirectoryName(Environment.ProcessPath);
+            return Path.Combine(string.IsNullOrWhiteSpace(fallback) ? AppContext.BaseDirectory : fallback, ShippedDirName);
+        }
+    }
+
+    public static readonly (string Key, string Label, string Note)[] Known =
+    {
+        ("PairKeepSearching", "Partner queue: keep searching", "When a pair's search ends without a battle, the leader keeps searching instead of the PARTNER prompt."),
+        ("FreePlayNoEnd", "Free play never ends", "A win or loss never ends free play."),
+        ("DynamicInputDelay", "Improved delay netcode", "Input delay can rise from 4 up to 8 frames when the connection stalls, so a match keeps going smoothly. Part of the shared netcode profile: every cab uses the same rules."),
+    };
+
+    /// <summary>
+    /// Every other ini key the hook DLL reads, with its built-in default and a one-line note. Kind is "onoff", "int" or "text".
+    /// These are switches, not the three in-memory patches in <see cref="Known"/>. New netcode/overlay keys default off.
+    /// </summary>
+    public static readonly (string Key, string Label, string Note, string Default, string Kind)[] Extra =
+    {
+        ("Log", "Write xinput-hook.log", "Writes xinput-hook.log in the cab folder when the cab starts.", "1", "onoff"),
+        ("Trace", "Trace log", "A more detailed hook log. Off by default.", "0", "onoff"),
+        ("PairKeepContinuePair", "Keep a continuing pair together", "When winners carry on as a pair, keep them together for the next search.", "1", "onoff"),
+        ("DelayBattleOnly", "Delay changes in battle only", "Input-delay changes apply during battle, not in menus.", "1", "onoff"),
+        ("FreePlayNoLimit", "Free play: no credit limit", "Free play is not ended by a credit or play-count limit.", "1", "onoff"),
+        ("NameProbe", "Name probe", "Optional debug name probe. Leave blank unless you were asked to set it.", "", "text"),
+        // Hook 1.3.0-dev6 NameWatch: read-only debug watch for the blank-names bug (needs Trace=1; older hooks ignore these keys).
+        ("NameWatch", "Name watch (debug)", "Debug only, needs Trace=1: logs where every copy of the listed pilot names is written or cleared, read only. Off by default.", "0", "onoff"),
+        ("NameWatchNames", "Name watch: names", "Comma-separated pilot names for NameWatch, such as every cab's card name. Blank uses NameProbe.", "", "text"),
+        // Hook 1.3.0-dev7 CardTrace: read-only trace of the card reader reset / re-read on continue (needs Trace=1; older hooks ignore it).
+        ("CardTrace", "Card trace (debug)", "Debug only, needs Trace=1: logs when the game drops and re-asks for the card after a match, read only. Off by default.", "0", "onoff"),
+        // Hook 1.3.0-dev8 NameRestore: puts the cab's own name back after the result save clears it (needs Trace=1, CardTrace=1 and NameProbe; older hooks ignore it).
+        ("NameRestore", "Name restore (test)", "Test only, needs Trace=1, Card trace and NameProbe set to this cab's card name: writes the player's name back after a match clears it, outside battle and only for the same card. Off by default.", "0", "onoff"),
+        ("SelfSerial", "This cab's serial", "Leave blank to use the serial in config.ini (recommended).", "", "text"),
+        ("StartDelayFromPing", "Start delay from ping", "Picks a starting input delay from the measured ping.", "1", "onoff"),
+        ("LivePing", "Live ping", "Measures live ping to peers during a match (for the log, overlay and Current room).", "1", "onoff"),
+        ("PingStartDelay", "Ping start delay", "An older start-delay helper. Off by default; AgreedStartDelay replaces it.", "0", "onoff"),
+        ("LivePingOrdinal", "Live ping by roster order", "Identify peers by roster order instead of the serial in config.ini. Off by default.", "0", "onoff"),
+        ("ResultCapture", "Capture the result screen", "Saves the post-match result screen for Current room and history.", "1", "onoff"),
+        ("ResultCaptureFix", "Fix result-screen capture", "Applies the capture fix so the result screen is saved cleanly.", "1", "onoff"),
+        ("ResultCaptureSource", "Result capture size (WxH)", "Optional source size such as 1920x1080. Leave blank for the default.", "", "text"),
+        ("MaxInputDelay", "Maximum input delay (frames)", "Cap for SmartDelay and related delay features. Built-in default is 12.", "12", "int"),
+        ("StallTrigger", "Stall trigger (frames)", "How many stall frames before DynamicInputDelay may raise the delay. Built-in default is 8.", "8", "int"),
+        ("FramePacer", "Frame pacer", "An experimental frame pacer. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
+        ("TimeSync", "Time sync", "An experimental time-sync switch. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
+        ("TimeSyncTarget", "Time sync target", "Time-sync target. Used only when TimeSync is on. Built-in default is 1.", "1", "int"),
+        ("TimeSyncMaxUs", "Time sync max (µs)", "Maximum time-sync adjustment in microseconds. Used only when TimeSync is on. Built-in default is 1000.", "1000", "int"),
+        ("SmartDelay", "Smart delay", "Raises input delay when peer ping needs it, up to MaxInputDelay. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
+        ("SmartDelayMargin", "Smart delay margin (frames)", "Extra frames SmartDelay adds on top of the ping-based delay. Built-in default is 1.", "1", "int"),
+        ("SmartDelayJitter", "Smart delay jitter (%)", "How much ping jitter SmartDelay counts, as a percent. Built-in default is 100.", "100", "int"),
+        ("SmartDelayConfirmMs", "Smart delay confirm (ms)", "How long a higher delay must be needed before SmartDelay raises it. Built-in default is 1000.", "1000", "int"),
+        ("SmartDelaySpacingMs", "Smart delay spacing (ms)", "Minimum time between SmartDelay raises. Built-in default is 1000.", "1000", "int"),
+        ("SmartDelayLower", "Smart delay may lower", "Lets SmartDelay lower the delay again after it was raised. Off by default; needs SmartDelay on.", "0", "onoff"),
+        ("SmartDelayLowerMs", "Smart delay lower wait (ms)", "How long conditions must stay good before SmartDelay lowers the delay. Built-in default is 10000.", "10000", "int"),
+        ("AgreedStartDelay", "Agreed start delay", "Cabs agree a starting input delay from ping before the battle. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
+        ("AgreedStartDelayMargin", "Agreed start delay margin (frames)", "Extra frames added to the agreed start delay. Built-in default is 1.", "1", "int"),
+        ("AgreedStartDelayPct", "Agreed start delay percentile", "Which ping percentile the agreed start delay uses (50-100). Built-in default is 90.", "90", "int"),
+        ("InputRedundancy", "Input redundancy (0-4)", "Sends extra copies of recent inputs so a lost packet can be recovered sooner. 0 is off; 2 is the usual on value. Off by default; every cab in a match should use the same setting.", "0", "int"),
+        // [2026-12-02] Keys from the shipped delay-netcode hook (dly3 / 1.3.0-dev21). Older 1.1.0 ignores them.
+        ("MinInputDelay", "Minimum input delay (frames)", "Floor for SmartDelay and related delay features. Built-in default is 2.", "2", "int"),
+        ("InputRedundancyFill", "Fill a missed input from the extra copies", "When InputRedundancy is on, a late or missing input can be filled from the extra copies that were already sent. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
+        ("FillOverdueMs", "Fill a missed input after (ms)", "How late an input may be before InputRedundancyFill uses an extra copy. Built-in default is 85.", "85", "int"),
+        ("JitterAwareDelay", "Delay lowering watches jitter", "Lets the delay come down again only when jitter stays low, so a match doesn't bounce the delay up and down. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
+        ("JitterDelayPct", "Delay lowering jitter percentile", "Which jitter percentile Delay lowering watches (50-100). Built-in default is 95.", "95", "int"),
+        ("EarlyInputSend", "Send inputs a little earlier", "Sends each input a little sooner so a short hitch is less likely to stall the other cab. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
+        // Hook 1.3.0-dev13 mods (older hooks ignore these keys). Off by default; the cab inis can turn them on.
+        ("TimeRentalInfinite", "Infinite time rental", "Time Rental never runs out (the timer stays at 30:00). Off by default.", "0", "onoff"),
+        ("NoMenuTimers", "No menu timers", "Menu and select countdowns stop at 0 and wait for a button. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
+        // Hook 1.3.0-dev16 (older hooks ignore this key).
+        ("ClearRentalOnTestReset", "Clear rental on test reset", "After a test-menu reset, skip the resume interrupted time rental screen and go to the normal card login (the interrupted rental is dropped). Off by default; needs hook 1.3.0-dev16.", "0", "onoff"),
+        // Hook 1.3.0-dev18 (older hooks ignore this key).
+        ("TeamUpPracticeHold", "Team Up: hold practice", "Team Up pair practice: when the practice is stuck loading after a results-screen Team Up, hold the 10 s partner lost countdown so the pair keeps searching (gives up after 120 s). Off by default; set it on every cab; needs hook 1.3.0-dev18.", "0", "onoff"),
+        // Hook 1.3.0-dev19 (older hooks ignore this key).
+        ("PracticeNetTrace", "Practice network trace", "Team Up practice diagnosis: while searching or in the waiting practice, write every peer's UDP packet counts to xinput-hook-trace.log every 2 s (read-only, needs Trace=1 and LivePing=1). Off by default; set it on both cabs of the pair for a test; needs hook 1.3.0-dev19.", "0", "onoff"),
+        // Hook 1.3.0-dev20 (older hooks ignore this key).
+        ("TeamUpLanRedirect", "Team Up: LAN redirect", "Team Up practice fix for cabs behind the same router: packets the game sends to this cab's own public address go to the partner's LAN address instead, and the partner's replies are shown as coming from the public address (needs LivePing=1). Off by default; set it on both cabs of the pair for a test; needs hook 1.3.0-dev20.", "0", "onoff"),
+        // SharedIpReuseAddr (older hooks ignore this key). A one-cab setup no longer needs it; the Client leaves it as it is.
+        ("SharedIpReuseAddr", "Share this PC's LAN address with the stand-in LM", "Sets SO_REUSEADDR on this cab's discovery (UDP 49000-49015) and session (UDP 48001-48016) binds so a stand-in LM can use the same ordinary LAN address as this cab. Off by default; a one-cab setup no longer needs it (the stand-in shares the address by itself). Two or more cabs on this PC still need separate addresses.", "0", "onoff"),
+        // [2026-12-03] Hook lmalt1 (older hooks ignore this key). Linux (Wine/Proton) single IP only.
+        ("LmDiscoveryAltPort", "Single IP: also send LM discovery to this port", "Under Wine/Proton the stand-in LM can't share UDP 49000 with the cab, so the hook also sends the cab's LM discovery to this port (the stand-in listens on 49001). 0 = off. The Client sets 49001 for a one-cab setup on Linux; Windows doesn't need it. Needs the hook with LmDiscoveryAltPort.", "0", "int"),
+        // [2026-12-04] Hook 1.3.1 (older hooks ignore this key). Official LM only.
+        ("LmSingleCab", "Official LM: work with one cab", "Official LM only: the LM 21-15 two-cab check never fires, so the LM menu and replays work with only one cab running (the exe build and bytes are checked first, else nothing is changed). On by default since hook 1.3.1.", "1", "onoff"),
+        // Hook 1.3.0 frame-timing / window / render / clean-quit (older hooks ignore these keys).
+        ("FrameTiming", "Smoother frame timing", "Uses exvs2-frametiming.ini. Offline it evens out a slow GPU by skipping some presents when the cab falls behind; game logic stays at 60. Online it only skips when that is safe, and otherwise just logs. On by default since hook 1.3.1, including HalfRateDraw, VariableRate and AllowOnlineSkip. Enabled=0 in that file turns it off.", "1", "onoff"),
+        ("CleanQuit", "Clean quit", "How F4 Kill exits: 0 = at once, 1 = stop hook threads and flush logs first, 2 = also wait to exit between frames. Built-in default is 0.", "0", "choice"),
+        ("WindowScaleWidth", "Window width (pixels)", "Width of the game window in pixels while the game itself stays at 1080p. 0 = off (the window follows the game resolution).", "0", "int"),
+        ("WindowScaleHeight", "Window height (pixels)", "Height of the game window in pixels while the game itself stays at 1080p. 0 = off.", "0", "int"),
+        ("RenderScale", "3D render scale (%)", "3D scene resolution as a percent of 1080p, 50-100. 100 = full quality (off). The HUD stays at 1080p. Built-in default is 100.", "100", "int"),
+        ("Overlay", "Network overlay", "A see-through in-game panel of peer ping, jitter, delay and stalls. Off by default. Ctrl+Shift+OverlayKey shows or hides it.", "0", "onoff"),
+        ("OverlayShow", "Overlay visible at start", "When the overlay is on, show it from the start of a battle (1) or hide it until the hotkey (0). Built-in default is 1.", "1", "onoff"),
+        ("OverlayKey", "Overlay hotkey", "The function key used with Ctrl+Shift to show or hide the overlay. Built-in default is F10.", "F10", "text"),
+        ("OverlayPos", "Overlay position", "Corner for the overlay: tl, tr, bl or br. Built-in default is tl.", "tl", "text"),
+        // [2026-11-27 ping overlay] In-game ping overlay drawn by the hook itself into the game's own frame (D3D12 Present
+        // hook), replacing the separate Overlay window when it works. Needs the hook build that adds PingOverlay; older hooks
+        // ignore these keys. Master switch off by default; when it is off the hook installs nothing for it.
+        ("PingOverlay", "In-game ping overlay", "Draws ping (and, by profile, FPS or every netcode number) inside the game picture, not in a separate window. If its hook can't be set up safely the cab plays normally with no overlay. Off by default; needs the hook build with PingOverlay.", "0", "onoff"),
+        ("PingOverlayProfile", "Ping overlay: start profile", "What the overlay shows first: simple (ping only), fps (ping + FPS) or all (every number the Overlay window shows). Built-in default is simple.", "simple", "choice"),
+        ("PingOverlayKey", "Ping overlay: hotkey", "Key that changes the overlay (no Ctrl/Shift/Alt; only while this cab's window is in front). Built-in default is F10.", "F10", "choice"),
+        ("PingOverlayKeyMode", "Ping overlay: hotkey mode", "cycle: each press goes Simple > Ping+FPS > All > hidden > Simple. toggle: each press hides or shows the start profile. Built-in default is cycle.", "cycle", "choice"),
+        ("PingOverlayShow", "Ping overlay: visible at start", "1 shows the start profile as soon as the cab starts; 0 keeps it hidden until the hotkey. Built-in default is 1.", "1", "onoff"),
+        ("PingOverlayWhen", "Ping overlay: when", "battle: only from battle sync to the result (when there is a ping to show). always: also in menus and while searching. Built-in default is battle.", "battle", "choice"),
+        ("PingOverlayPos", "Ping overlay: corner", "Corner of the game picture: tl, tr, bl or br. Built-in default is tr.", "tr", "choice"),
+        ("PingOverlayScale", "Ping overlay: size (%)", "Text size in percent of the automatic size (which follows the game resolution), 50-300. Built-in default is 100.", "100", "int"),
+        ("PingOverlayOpacity", "Ping overlay: background (%)", "Opacity of the dark panel behind the text, 0-100 (0 = text only). 50 and up is a solid panel. Built-in default is 100.", "100", "int"),
+        ("PingOverlayGoodMs", "Ping overlay: green up to (ms)", "Ping at or below this is green. Built-in default is 60.", "60", "int"),
+        ("PingOverlayWarnMs", "Ping overlay: yellow up to (ms)", "Ping at or below this is yellow; above it is red. Built-in default is 130.", "130", "int"),
+        // Hook 1.3.0-dev5 PingProfiles: one Low/Mid/High netcode profile per match from the pre-battle ping (older hooks ignore these keys).
+        ("PingProfiles", "Ping profiles per match", "Picks a Low, Mid or High netcode profile per match from the pre-battle ping and restores these settings after the match. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
+        ("PingProfileLowMaxMs", "Ping profiles: Low up to (ms)", "Highest match ping (ms) that still uses the Low profile. Built-in default is 60.", "60", "int"),
+        ("PingProfileMidMaxMs", "Ping profiles: Mid up to (ms)", "Highest match ping (ms) that uses the Mid profile; above it is High. Built-in default is 130.", "130", "int"),
+        ("PingProfilePct", "Ping profiles: ping percentile", "Which percentile of the pre-battle ping samples counts as the match ping (50-100). Built-in default is 50 (median).", "50", "int"),
+        ("PingProfileSuggest", "Ping profiles: accept a suggestion", "Also reads xinput-hook-suggest.ini and uses the higher of it and the cab's own pick. Nothing writes that file yet. Off by default.", "0", "onoff"),
+        ("PingProfileLow.MaxInputDelay", "Low profile: maximum input delay", "MaxInputDelay while a match uses the Low profile (8-14). Blank uses the main setting. Built-in default is 10.", "10", "int"),
+        ("PingProfileLow.StallTrigger", "Low profile: stall trigger", "StallTrigger while a match uses the Low profile. Blank uses the main setting. Built-in default is 4.", "4", "int"),
+        ("PingProfileLow.InputRedundancy", "Low profile: input redundancy", "InputRedundancy (0-4) while a match uses the Low profile. Blank uses the main setting. Built-in default is 2.", "2", "int"),
+        ("PingProfileLow.SmartDelayMargin", "Low profile: smart delay margin", "SmartDelayMargin (0-3) while a match uses the Low profile. Blank uses the main setting. Built-in default is 1.", "1", "int"),
+        ("PingProfileLow.SmartDelayJitter", "Low profile: smart delay jitter", "SmartDelayJitter (%) while a match uses the Low profile. Blank (the built-in default) uses the main setting.", "", "int"),
+        ("PingProfileLow.SmartDelayLower", "Low profile: smart delay may lower", "SmartDelayLower while a match uses the Low profile. Built-in default is off.", "0", "onoff"),
+        ("PingProfileLow.AgreedStartDelayMargin", "Low profile: agreed start delay margin", "AgreedStartDelayMargin (0-3) while a match uses the Low profile. Blank uses the main setting. Built-in default is 1.", "1", "int"),
+        ("PingProfileMid.MaxInputDelay", "Mid profile: maximum input delay", "MaxInputDelay while a match uses the Mid profile (8-14). Blank uses the main setting. Built-in default is 12.", "12", "int"),
+        ("PingProfileMid.StallTrigger", "Mid profile: stall trigger", "StallTrigger while a match uses the Mid profile. Blank uses the main setting. Built-in default is 4.", "4", "int"),
+        ("PingProfileMid.InputRedundancy", "Mid profile: input redundancy", "InputRedundancy (0-4) while a match uses the Mid profile. Blank uses the main setting. Built-in default is 3.", "3", "int"),
+        ("PingProfileMid.SmartDelayMargin", "Mid profile: smart delay margin", "SmartDelayMargin (0-3) while a match uses the Mid profile. Blank uses the main setting. Built-in default is 2.", "2", "int"),
+        ("PingProfileMid.SmartDelayJitter", "Mid profile: smart delay jitter", "SmartDelayJitter (%) while a match uses the Mid profile. Blank (the built-in default) uses the main setting.", "", "int"),
+        ("PingProfileMid.SmartDelayLower", "Mid profile: smart delay may lower", "SmartDelayLower while a match uses the Mid profile. Built-in default is off.", "0", "onoff"),
+        ("PingProfileMid.AgreedStartDelayMargin", "Mid profile: agreed start delay margin", "AgreedStartDelayMargin (0-3) while a match uses the Mid profile. Blank uses the main setting. Built-in default is 1.", "1", "int"),
+        ("PingProfileHigh.MaxInputDelay", "High profile: maximum input delay", "MaxInputDelay while a match uses the High profile (8-14). Blank uses the main setting. Built-in default is 14.", "14", "int"),
+        ("PingProfileHigh.StallTrigger", "High profile: stall trigger", "StallTrigger while a match uses the High profile. Blank uses the main setting. Built-in default is 4.", "4", "int"),
+        ("PingProfileHigh.InputRedundancy", "High profile: input redundancy", "InputRedundancy (0-4) while a match uses the High profile. Blank uses the main setting. Built-in default is 4.", "4", "int"),
+        ("PingProfileHigh.SmartDelayMargin", "High profile: smart delay margin", "SmartDelayMargin (0-3) while a match uses the High profile. Blank uses the main setting. Built-in default is 2.", "2", "int"),
+        ("PingProfileHigh.SmartDelayJitter", "High profile: smart delay jitter", "SmartDelayJitter (%) while a match uses the High profile. Blank (the built-in default) uses the main setting.", "", "int"),
+        ("PingProfileHigh.SmartDelayLower", "High profile: smart delay may lower", "SmartDelayLower while a match uses the High profile. Built-in default is off.", "0", "onoff"),
+        ("PingProfileHigh.AgreedStartDelayMargin", "High profile: agreed start delay margin", "AgreedStartDelayMargin (0-3) while a match uses the High profile. Blank uses the main setting. Built-in default is 2.", "2", "int"),
+    };
+
+    /// <summary>
+    /// The compiled hook this Client ships: the delay-netcode hook 1.3.1
+    /// (dly3 + lmalt1 + LmSingleCab + smo1 real-smoothing defaults). Full version string is <see cref="ShippedHookVersion"/>. The first line of
+    /// hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
+    /// </summary>
+    public const string ShippedHookLabel = "1.3.1 delay netcode";
+    public const string ShippedHookVersion = "1.3.1-dly3-lmalt1-lsc1-smo1";
+
+    /// <summary>The first non-empty line of a hook VERSION.txt (a short label). Null when the file is missing or blank.</summary>
+    public static string? ReadShippedVersion(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        foreach (var line in text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            if (line.Trim().Length > 0) return line.Trim();
+        return null;
+    }
+
+    /// <summary>
+    /// [2026-12-02 items 14 and 15] The shared netcode profile: every player's cabs use these values, so matches agree.
+    /// Taken from the delay-netcode hook this Client ships (dly3 / 1.3.0-dev21) as the user's cabs ran it
+    /// (SmartDelay on, PingProfiles on, max delay 12, stall trigger 4). Players can't change these; an operator can
+    /// unlock them under Advanced for testing (<see cref="LockNetcode"/>).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> NetcodeProfile = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["DynamicInputDelay"] = "1",
+        ["DelayBattleOnly"] = "1",
+        ["StartDelayFromPing"] = "0",
+        ["LivePing"] = "1",
+        ["LivePingOrdinal"] = "1",
+        ["PingStartDelay"] = "0",
+        ["MaxInputDelay"] = "12",
+        ["MinInputDelay"] = "2",
+        ["StallTrigger"] = "4",
+        ["SmartDelay"] = "1",
+        ["SmartDelayMargin"] = "2",
+        ["SmartDelayJitter"] = "100",
+        ["SmartDelayConfirmMs"] = "1000",
+        ["SmartDelaySpacingMs"] = "1000",
+        ["SmartDelayLower"] = "0",
+        ["SmartDelayLowerMs"] = "3000",
+        ["AgreedStartDelay"] = "0",
+        ["AgreedStartDelayMargin"] = "2",
+        ["AgreedStartDelayPct"] = "99",
+        ["InputRedundancy"] = "4",
+        ["InputRedundancyFill"] = "1",
+        ["FillOverdueMs"] = "85",
+        ["JitterAwareDelay"] = "1",
+        ["JitterDelayPct"] = "95",
+        ["EarlyInputSend"] = "1",
+        ["FramePacer"] = "1",
+        ["TimeSync"] = "1",
+        ["TimeSyncTarget"] = "1.0",
+        ["TimeSyncMaxUs"] = "1000",
+        ["PingProfiles"] = "1",
+        ["PingProfileLowMaxMs"] = "89",
+        ["PingProfileMidMaxMs"] = "154",
+        ["PingProfilePct"] = "50",
+        ["PingProfileSuggest"] = "0",
+        ["PingProfileLow.MaxInputDelay"] = "10",
+        ["PingProfileLow.StallTrigger"] = "3",
+        ["PingProfileLow.InputRedundancy"] = "3",
+        ["PingProfileLow.SmartDelayMargin"] = "1",
+        ["PingProfileLow.SmartDelayJitter"] = "",
+        ["PingProfileLow.SmartDelayLower"] = "1",
+        ["PingProfileLow.AgreedStartDelayMargin"] = "1",
+        ["PingProfileMid.MaxInputDelay"] = "12",
+        ["PingProfileMid.StallTrigger"] = "3",
+        ["PingProfileMid.InputRedundancy"] = "4",
+        ["PingProfileMid.SmartDelayMargin"] = "2",
+        ["PingProfileMid.SmartDelayJitter"] = "",
+        ["PingProfileMid.SmartDelayLower"] = "1",
+        ["PingProfileMid.AgreedStartDelayMargin"] = "1",
+        ["PingProfileHigh.MaxInputDelay"] = "12",
+        ["PingProfileHigh.StallTrigger"] = "4",
+        ["PingProfileHigh.InputRedundancy"] = "4",
+        ["PingProfileHigh.SmartDelayMargin"] = "1",
+        ["PingProfileHigh.SmartDelayJitter"] = "",
+        ["PingProfileHigh.SmartDelayLower"] = "1",
+        ["PingProfileHigh.AgreedStartDelayMargin"] = "1",
+    };
+
+    /// <summary>[2026-12-02] Overlay defaults as the user's cabs ran them with the delay-netcode hook: the separate
+    /// network overlay on (top left, Ctrl+Shift+F10), the newer in-game ping overlay off. Players can still hide or
+    /// change the overlay on Exe patches without unlocking netcode.</summary>
+    public static readonly IReadOnlyDictionary<string, string> OverlayDefaults = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["Overlay"] = "1",
+        ["OverlayShow"] = "1",
+        ["OverlayKey"] = "F10",
+        ["OverlayPos"] = "tl",
+        ["PingOverlay"] = "0",
+        ["PingOverlayProfile"] = "simple",
+        ["PingOverlayKey"] = "F10",
+        ["PingOverlayKeyMode"] = "cycle",
+        ["PingOverlayShow"] = "1",
+        ["PingOverlayWhen"] = "battle",
+        ["PingOverlayPos"] = "tr",
+        ["PingOverlayScale"] = "100",
+        ["PingOverlayOpacity"] = "100",
+        ["PingOverlayGoodMs"] = "60",
+        ["PingOverlayWarnMs"] = "130",
+    };
+
+    /// <summary>The value a new ini gets for <paramref name="key"/>: the shared profile, then the overlay default, then the DLL built-in default.</summary>
+    public static string RecommendedDefault(string key, string builtIn) =>
+        NetcodeProfile.TryGetValue(key, out var v) ? v : OverlayDefaults.TryGetValue(key, out var o) ? o : builtIn;
+
+    public const string NetcodeLockedMessage = "Netcode settings are the same for every player, so they can't be changed here. An operator can unlock them under Advanced for testing.";
+
+    /// <summary>[2026-11-27 ping overlay] Allowed values of every "choice" key (the first matching value, case-insensitive, is written).</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> Choices = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        ["PingOverlayProfile"] = new[] { "simple", "fps", "all" },
+        ["PingOverlayKey"] = new[] { "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Insert", "Home", "End", "PageUp", "PageDown", "Pause", "ScrollLock" },
+        ["PingOverlayKeyMode"] = new[] { "cycle", "toggle" },
+        ["PingOverlayWhen"] = new[] { "battle", "always" },
+        ["PingOverlayPos"] = new[] { "tl", "tr", "bl", "br" },
+        ["CleanQuit"] = new[] { "0", "1", "2" },
+    };
+
+    /// <summary>[2026-11-27 ping overlay] Number ranges the hook accepts (a value outside is refused here rather than clamped by the DLL).</summary>
+    public static readonly IReadOnlyDictionary<string, (int Min, int Max)> Ranges = new Dictionary<string, (int, int)>(StringComparer.Ordinal)
+    {
+        ["PingOverlayScale"] = (50, 300),
+        ["PingOverlayOpacity"] = (0, 100),
+        ["PingOverlayGoodMs"] = (1, 999),
+        ["PingOverlayWarnMs"] = (1, 999),
+        ["MinInputDelay"] = (0, 16),
+        ["JitterDelayPct"] = (50, 100),
+        ["FillOverdueMs"] = (1, 1000),
+        ["PingProfileLowMaxMs"] = (1, 999),
+        ["PingProfileMidMaxMs"] = (1, 999),
+        ["PingProfilePct"] = (50, 100),
+        ["WindowScaleWidth"] = (0, 7680),
+        ["WindowScaleHeight"] = (0, 4320),
+        ["RenderScale"] = (50, 100),
+        ["LmDiscoveryAltPort"] = (0, 65535),
+    };
+
+    /// <summary>The ping overlay keys that the Patches page can set on every cab at once.</summary>
+    public static readonly string[] PingOverlayKeys = Extra.Select(k => k.Key).Where(k => k.StartsWith("PingOverlay", StringComparison.Ordinal)).ToArray();
+
+    private readonly ICabRunningCheck _running;
+    private readonly string _shippedDir;
+    private readonly Func<DateTime> _now;
+
+    public HookDllSettings(ICabRunningCheck? running = null, string? shippedDir = null, Func<DateTime>? now = null)
+    {
+        _running = running ?? new CabRunningCheck();
+        _shippedDir = shippedDir ?? DefaultShippedDir;
+        _now = now ?? (() => DateTime.Now);
+    }
+
+    /// <summary>Optional catalog of timestamped hook and config copies under exvs2-backups/. When set, an existing different hook is moved there (never deleted) before a new one is written.</summary>
+    public FolderBackups? Catalog { get; set; }
+
+    /// <summary>[2026-12-02 item 15] True (default): the <see cref="NetcodeProfile"/> keys are written on install and can't be
+    /// changed. False only when the operator ticks Advanced › Unlock netcode settings.</summary>
+    public bool LockNetcode { get; set; } = true;
+
+    public string ShippedDirectory => _shippedDir;
+    public string ShippedDll => Path.Combine(_shippedDir, ExeFingerprints.HookDllName);
+    public bool HasShipped => File.Exists(ShippedDll);
+
+    public HookDllOptions Read(string folder)
+    {
+        var ini = Path.Combine(folder, IniName);
+        IniText? doc = null;
+        try { if (File.Exists(ini)) doc = IniText.Parse(File.ReadAllBytes(ini)); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        bool On(string key) => doc?.Get(Section, key) is not { } v || Truthy(v);
+        string? ver = null;
+        try { if (HasShipped) ver = ReadShippedVersion(File.ReadAllText(Path.Combine(_shippedDir, "VERSION.txt"))); } catch (IOException) { }
+        HookSettingState Setting((string Key, string Label, string Note, string Default, string Kind) k) =>
+            new(k.Key, k.Label, k.Note, doc?.Get(Section, k.Key) ?? k.Default, k.Kind, k.Default, Choices.TryGetValue(k.Key, out var opts) ? opts : null);
+        return new HookDllOptions(File.Exists(Path.Combine(folder, ExeFingerprints.HookDllName)), doc is not null, On("Enabled"),
+            Known.Select(k => new HookPatchState(k.Key, k.Label, k.Note, On(k.Key))).ToList(),
+            Extra.Where(k => !IsHiddenScalerKey(k.Key)).Select(Setting).ToList(), HasShipped, ver);
+    }
+
+    /// <summary>The DLL's own words: 0 / false / no / off are off, anything else is on.</summary>
+    public static bool Truthy(string v)
+    {
+        v = v.Trim().ToLowerInvariant();
+        return !(v.StartsWith('0') || v.StartsWith("false") || v.StartsWith("no") || v.StartsWith("off"));
+    }
+
+    private string? Busy(string folder) => _running.RunningIn(folder) ?? CabRunningCheck.ProgramRunningFrom(folder);
+
+    /// <summary>
+    /// [2026-12-04 0.1.0-pre.1] The window size and 3D render scale (the scaler) is not finished, so the Client hides it: it is not
+    /// listed in the hook options, the card editor or the setup wizard, and the Client only ever writes its off defaults
+    /// (0, 0, 100). Values a player already has in an ini are never changed or removed. Set this to true to show them again.
+    /// </summary>
+    public static readonly bool ShowScalerSettings = false;
+    public static readonly string[] ScalerKeys = { "WindowScaleWidth", "WindowScaleHeight", "RenderScale" };
+    public static bool IsHiddenScalerKey(string key) => !ShowScalerSettings && ScalerKeys.Contains(key, StringComparer.Ordinal);
+    static string ScalerOffValue(string key) => key == "RenderScale" ? "100" : "0";
+
+    public static bool IsKnownKey(string key) =>
+        key == "Enabled" || Known.Any(k => k.Key == key) || Extra.Any(k => k.Key == key);
+
+    /// <summary>Checks one hook ini key and value and returns the value as written (trimmed; choices in their own case; numbers plain).
+    /// Throws <see cref="GameFolderException"/> for an unknown key or a value the hook would not accept.</summary>
+    public static string Normalize(string key, string value)
+    {
+        if (!IsKnownKey(key)) throw new GameFolderException($"Unknown hook setting '{key}'.");
+        value = (value ?? "").Trim().Replace("\r", "").Replace("\n", "");
+        if (IsHiddenScalerKey(key) && value != ScalerOffValue(key)) throw new GameFolderException("Window size and 3D render scale are not available yet.");
+        if (value.Length > 128) throw new GameFolderException("That hook setting is too long.");
+        if ((key == "InputRedundancy" || key.EndsWith(".InputRedundancy", StringComparison.Ordinal)) && value.Length > 0)
+        {
+            if (!int.TryParse(value, out var n) || n < 0 || n > 4) throw new GameFolderException("InputRedundancy is 0 (off) to 4.");
+            value = n.ToString();
+        }
+        if (Choices.TryGetValue(key, out var allowed) && value.Length > 0)
+        {
+            var hit = allowed.FirstOrDefault(a => string.Equals(a, value, StringComparison.OrdinalIgnoreCase))
+                ?? throw new GameFolderException($"{key} is one of: {string.Join(", ", allowed)}.");
+            value = hit;
+        }
+        if (Ranges.TryGetValue(key, out var range) && value.Length > 0)
+        {
+            if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var m) || m < range.Min || m > range.Max)
+                throw new GameFolderException($"{key} must be a number from {range.Min} to {range.Max}.");
+            value = m.ToString(CultureInfo.InvariantCulture);
+        }
+        return value;
+    }
+
+    /// <summary>Turns one patch, Enabled, or an on/off hook setting on or off in the folder's xinput-hook.ini. Backs the ini up first.</summary>
+    public string Set(string folder, string key, bool on) => SetValue(folder, key, on ? "1" : "0");
+
+    /// <summary>Writes one known hook ini key (patch, flag, number or text). Backs the ini up first. The cab reads it when it starts.</summary>
+    public string SetValue(string folder, string key, string value)
+    {
+        value = Normalize(key, value);
+        if (LockNetcode && NetcodeProfile.TryGetValue(key, out var locked) && !string.Equals(locked, value, StringComparison.Ordinal))
+            throw new GameFolderException(NetcodeLockedMessage);
+        var ini = Path.Combine(folder, IniName);
+        var before = CabFileIo.ReadShared(ini);
+        var doc = before is null ? IniText.Parse(Encoding.ASCII.GetBytes(DefaultIni(lockNetcode: LockNetcode))) : IniText.Parse(before);
+        doc.Set(Section, key, value);
+        var after = doc.ToBytes();
+        if (before is not null)
+        {
+            if (before.AsSpan().SequenceEqual(after)) return $"{key} was already {value}.";
+        }
+        try
+        {
+            if (before is not null)
+            {
+                Catalog?.Snapshot(folder, ini, force: false, move: false, note: "Before hook ini change");
+                File.Copy(ini, BackupNames.Unique(ini + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
+            }
+            var tmp = ini + ".tmp-web";
+            File.WriteAllBytes(tmp, after);
+            File.Move(tmp, ini, true);
+        }
+        catch (Exception ex) when (CabFileIo.IsLock(ex))
+        {
+            throw new GameFolderException(CabFileIo.LockedMessage(IniName));
+        }
+        return $"{key} is {value} in {IniName}" + (before is null ? " (created)" : " (backed up first)") + ". The cab reads it when it starts.";
+    }
+
+    /// <summary>One result per cab folder when a hook key is written to every cab at once.</summary>
+    public sealed record SetAllResult(string Folder, bool Ok, string Message);
+
+    /// <summary>
+    /// Writes one known hook ini key to every cab folder's xinput-hook.ini (each backed up first; a missing ini is created
+    /// from <see cref="DefaultIni"/>). A locked netcode key or a value the hook would not accept is refused before any cab
+    /// is written. A folder that can't be written (locked file, missing) is reported and the others still get it. Running
+    /// cabs read it when they restart.
+    /// </summary>
+    public IReadOnlyList<SetAllResult> SetEverywhere(IEnumerable<(string Name, string Path)> folders, string key, string value)
+    {
+        if (!IsKnownKey(key)) throw new GameFolderException($"Unknown hook setting '{key}'.");
+        value = Normalize(key, value);   // a bad value is the same for every cab: refuse it before writing any
+        if (LockNetcode && NetcodeProfile.TryGetValue(key, out var locked) && !string.Equals(locked, value, StringComparison.Ordinal))
+            throw new GameFolderException(NetcodeLockedMessage);
+        var list = new List<SetAllResult>();
+        foreach (var (name, path) in folders)
+        {
+            if (!Directory.Exists(path)) { list.Add(new(name, false, "Folder not found.")); continue; }
+            try { list.Add(new(name, true, SetValue(path, key, value))); }
+            catch (GameFolderException ex) { list.Add(new(name, false, ex.Message)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { list.Add(new(name, false, ex.Message)); }
+        }
+        return list;
+    }
+
+    /// <summary>Copies the hook DLL that ships with this Client into the folder (an existing different DLL is backed up), and
+    /// writes the default ini (all patches on) if there is none. The exe is never touched.</summary>
+    public string Install(string folder, IReadOnlyDictionary<string, bool>? switches = null)
+    {
+        if (!HasShipped) throw new GameFolderException($"This Client has no hook DLL to install ({ShippedDirName}\\{ExeFingerprints.HookDllName} is missing next to exvs2-client.exe).");
+        if (Busy(folder) is { } why) throw new GameFolderException("Close the cab first: " + why + ".");
+        if (!File.Exists(Path.Combine(folder, Exvs2.CardServer.Local.Parity.ExactExeRunningCheck.CabExe))) throw new GameFolderException($"{Exvs2.CardServer.Local.Parity.ExactExeRunningCheck.CabExe} isn't in this folder.");
+        var dst = Path.Combine(folder, ExeFingerprints.HookDllName);
+        var src = File.ReadAllBytes(ShippedDll);
+        var notes = new List<string>();
+        if (File.Exists(dst))
+        {
+            var cur = File.ReadAllBytes(dst);
+            if (cur.AsSpan().SequenceEqual(src)) notes.Add("The hook DLL was already this version.");
+            else
+            {
+                // Always back up with a unique timestamped name, then replace atomically. Never reuse or overwrite an old backup.
+                var bakNote = Path.GetFileName(BackupNames.Unique(dst + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)));
+                if (Catalog?.Snapshot(folder, dst, force: true, move: true, note: "Replaced by Client hook") is { } moved)
+                    bakNote = moved.RelPath;
+                else if (File.Exists(dst))
+                {
+                    var bak = BackupNames.Unique(dst + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture));
+                    File.Move(dst, bak);
+                    bakNote = Path.GetFileName(bak);
+                }
+                CabFileIo.ReplaceWithRetry(dst, src);
+                notes.Add($"The old {ExeFingerprints.HookDllName} was backed up as {bakNote} (renamed, not deleted).");
+            }
+        }
+        SnapshotOtherHooks(folder);
+        if (notes.Count == 0 || !notes[0].StartsWith("The hook DLL was already"))
+        {
+            if (!File.Exists(dst))
+            {
+                CabFileIo.ReplaceWithRetry(dst, src);
+                notes.Insert(0, $"Installed {ExeFingerprints.HookDllName}.");
+            }
+        }
+        var ini = Path.Combine(folder, IniName);
+        if (!File.Exists(ini))
+        {
+            File.WriteAllText(ini, DefaultIni(switches, LockNetcode), Encoding.ASCII);
+            notes.Add(switches is null || switches.Values.All(v => v) ? $"Wrote {IniName} with every patch on." : $"Wrote {IniName} with {OnText(switches)}.");
+        }
+        else if (EnsureIniKeys(folder))
+            notes.Add($"Missing {IniName} keys were added at their built-in defaults (existing values were kept).");
+        if (EnsureFrametimingIni(folder))
+            notes.Add($"Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate and AllowOnlineSkip).");
+        notes.Add("The cab reads it when it starts; xinput-hook.log in this folder shows what was patched.");
+        return string.Join(" ", notes);
+    }
+
+    /// <summary>True when a cab (or the game exe) is running from <paramref name="folder"/>, so the hook file must not be replaced.</summary>
+    public bool FolderIsRunning(string folder) => Busy(folder) is not null;
+
+    /// <summary>
+    /// Adds any missing hook ini keys at their built-in defaults, with a one-line comment, using the file's
+    /// existing line endings when it already has some (new files are CRLF). Existing values are not changed.
+    /// The previous ini is renamed first when anything is added. True when the file changed.
+    /// </summary>
+    public bool EnsureIniKeys(string folder)
+    {
+        folder = Path.GetFullPath(folder);
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, IniName);
+        if (!File.Exists(path))
+        {
+            File.WriteAllText(path, DefaultIni(lockNetcode: LockNetcode), Encoding.ASCII);
+            return true;
+        }
+        var doc = IniText.Parse(File.ReadAllBytes(path));
+        var changed = false;
+        changed |= doc.AddMissing(Section, "Enabled", "1", "1 = the hook runs; 0 = the DLL changes nothing.");
+        foreach (var k in Known)
+            changed |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, "1"), k.Note);
+        foreach (var k in Extra)
+            changed |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, k.Default), k.Note);
+        if (LockNetcode)
+            foreach (var (k, v) in NetcodeProfile)
+                if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) changed |= doc.Set(Section, k, v);
+        if (!changed) return false;
+        Catalog?.Snapshot(folder, path, force: false, move: false, note: "Before hook ini keys added");
+        var bak = BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture));
+        File.Move(path, bak);
+        File.WriteAllBytes(path, doc.ToBytes());
+        return true;
+    }
+
+    /// <summary>
+    /// Installs or updates the shipped hook in every game folder that is not running, and backfills missing ini keys.
+    /// Running folders are skipped (never touch a live process or delete its hook).
+    /// </summary>
+    public IReadOnlyList<(string Folder, AutoResult? Result, string? Skip)> AutoInstallAll(IEnumerable<string> folders, HookTrust? trust = null)
+    {
+        var list = new List<(string, AutoResult?, string?)>();
+        foreach (var raw in folders)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            var folder = Path.GetFullPath(raw);
+            if (!Directory.Exists(folder)) continue;
+            if (!HasShipped) { list.Add((folder, null, "This Client has no bundled hook DLL.")); continue; }
+            list.Add((folder, AutoInstall(folder, trust: trust), null));
+        }
+        return list;
+    }
+
+    /// <summary>[2026-11-20 auto-install] What happened to one folder: installed / already / updated / replaced (a DLL that
+    /// isn't ours was backed up first) / kept-test (a test-hook override) / skipped (cab running, no cab exe, nothing shipped) / error.</summary>
+    public sealed record AutoResult(string State, string Message, bool KeptIni);
+
+    /// <summary>
+    /// [2026-11-20 auto-install] The hook DLL for a folder that was just added (Setup or Game folders), all patches on.
+    /// Never throws: a running cab, a missing cab exe or a Client without the DLL is "skipped" with the reason. The exe is
+    /// never touched; a DLL that isn't ours is renamed first (never deleted); an existing xinput-hook.ini (the player's switches) is kept and missing keys are added.
+    /// </summary>
+    public AutoResult AutoInstall(string folder, IReadOnlyDictionary<string, bool>? switches = null, HookTrust? trust = null)
+    {
+        if (!HasShipped) return new("skipped", $"Patches not installed: this Client has no hook DLL ({ShippedDirName}\\{ExeFingerprints.HookDllName} is missing).", false);
+        if (Busy(folder) is { } why) return new("skipped", $"Patches not installed: the game in this folder is running ({why}). Close it, then press Install the hook.", false);
+        var dst = Path.Combine(folder, ExeFingerprints.HookDllName);
+        var hadIni = File.Exists(Path.Combine(folder, IniName));
+        string state = "installed";
+        try
+        {
+            if (File.Exists(dst))
+            {
+                var cur = File.ReadAllBytes(dst);
+                var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(cur)).ToLowerInvariant();
+                if (trust?.DevOverride(hash) == true)
+                {
+                    string tail;
+                    if (!hadIni)
+                    {
+                        File.WriteAllText(Path.Combine(folder, IniName), DefaultIni(switches, LockNetcode), Encoding.ASCII);
+                        tail = switches is null || switches.Values.All(v => v) ? $" Wrote {IniName} with every patch on." : $" Wrote {IniName} with {OnText(switches)}.";
+                    }
+                    else
+                        tail = EnsureIniKeys(folder)
+                            ? $" Missing {IniName} keys were added at their built-in defaults (existing values were kept)."
+                            : $" Your {IniName} switches were kept.";
+                    if (EnsureFrametimingIni(folder))
+                        tail += $" Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate and AllowOnlineSkip).";
+                    return new("kept-test", HookTrust.KeptTestHook(hash) + tail, hadIni);
+                }
+                state = cur.AsSpan().SequenceEqual(File.ReadAllBytes(ShippedDll)) ? "already" : (ExeFingerprints.KnownHookDllSha256.Contains(hash) || ExeFingerprints.RetiredHookDllSha256.Contains(hash)) ? "updated" : "replaced";
+            }
+            Install(folder, switches);
+            var lead = state switch
+            {
+                "already" => "Patches already installed (hook DLL is this version).",
+                "updated" => "Patches updated to this Client's hook DLL (the older one was backed up).",
+                "replaced" => $"Patches installed. A different {ExeFingerprints.HookDllName} that isn't the EXVS2 hook was here; it was backed up first.",
+                _ => "Patches installed (hook DLL).",
+            };
+            return new(state, lead + (hadIni ? $" Your {IniName} switches were kept." : switches is null || switches.Values.All(v => v) ? $" Wrote {IniName} with every patch on." : $" Wrote {IniName} with {OnText(switches)}.") + " The game reads it when it starts.", hadIni);
+        }
+        catch (GameFolderException ex) { return new("skipped", "Patches not installed: " + ex.Message, hadIni); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new("error", "Patches not installed: " + ex.Message, hadIni); }
+    }
+
+    /// <summary>"only Partner queue and Free play on" style text for a picked set.</summary>
+    private static string OnText(IReadOnlyDictionary<string, bool> sw)
+    {
+        var on = Known.Where(k => sw.GetValueOrDefault(k.Key, true)).Select(k => k.Label.Split(':')[0]).ToList();
+        return on.Count == 0 ? "every patch off" : "only " + string.Join(", ", on) + " on";
+    }
+
+    /// <summary>The ini a new folder gets, listing every hook key. <paramref name="switches"/> null = the three patches on; a missing patch key = on. Other keys use the DLL built-in default.</summary>
+    void SnapshotOtherHooks(string folder)
+    {
+        if (Catalog is null || !Directory.Exists(folder)) return;
+        foreach (var path in Directory.GetFiles(folder, "*.dll"))
+        {
+            var name = Path.GetFileName(path);
+            if (name.Equals(ExeFingerprints.HookDllName, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!FolderBackups.IsProxyDll(name)) continue;
+            try { Catalog.Snapshot(folder, path, force: false, move: false, note: "Other hook or proxy DLL"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { }
+        }
+    }
+
+
+    /// <summary>
+    /// Writes <see cref="FrametimingIniName"/> at the hook 1.3.1 built-in defaults when the file is missing.
+    /// An existing file is never changed (missing keys are also left alone). True when a new file was written.
+    /// </summary>
+    public bool EnsureFrametimingIni(string folder)
+    {
+        var path = Path.Combine(folder, FrametimingIniName);
+        if (File.Exists(path)) return false;
+        File.WriteAllText(path, DefaultFrametimingIni(), Encoding.ASCII);
+        return true;
+    }
+
+    /// <summary>The exvs2-frametiming.ini a new folder gets. Matches the hook 1.3.1 built-in defaults (real smoothing on; Enabled=0 turns the module off). CRLF, no BOM.</summary>
+    public static string DefaultFrametimingIni()
+    {
+        var sb = new StringBuilder();
+        void L(string t) => sb.Append(t).Append("\r\n");
+        L("[frametiming]");
+        L("; exvs2-frametiming.ini for hook 1.3.1. Enabled=0 turns the whole frame-timing module off.");
+        L("; With no file, or a missing key, the hook uses these same built-in defaults.");
+        L("Enabled=1");
+        L("; Stop the per-frame CSV after this many minutes (the summary keeps updating); 0 = no limit.");
+        L("MaxCsvMinutes=15");
+        L("; 1 = skip a drawn present when the cab falls behind so game logic stays at 60 steps/s; 0 = off. On by default since hook 1.3.1.");
+        L("HalfRateDraw=1");
+        L("; Test only: 1 = always draw every other frame (30 fps picture, full-speed game). 0 = off (default).");
+        L("DrawCap30=0");
+        L("; Which draw stages are skipped on a skipped frame: 23, a list such as 22,23, or none = skip only the screen update. Default 23.");
+        L("SkipStages=23");
+        L("; Frames after start-up before any skipping (600 = about 10 s).");
+        L("WarmupFrames=600");
+        L("; 1 = skip presents only after a few seconds of steady battle (never in menus, loading or cut-ins). 0 = whenever HalfRateDraw would skip.");
+        L("SkipOnlyInBattle=1");
+        L("; 1 = variable picture rate: draw up to 60 pictures/s; when behind, hold a steady 30 pictures/s until caught up; game logic stays at 60 steps/s. 0 = off. On by default since hook 1.3.1.");
+        L("VariableRate=1");
+        L("; VariableRate: normal lowest picture rate (10-60, default 20).");
+        L("VariableRateMinFps=20");
+        L("; VariableRate: skip a present only when the game is behind by at least this many milliseconds (default 8).");
+        L("VariableRateBehindMs=8");
+        L("; VariableRate: 1 = when more than one frame behind, catch up with real presents. 0 = off (default). Always off in an online match.");
+        L("VariableRateCatchUp=0");
+        L("; Test only: forced picture-rate dips. 0 = off (default). Always off in an online match.");
+        L("DipMode=0");
+        L("DipFps=45");
+        L("DipDelayMs=25");
+        L("DipDelayUnskippable=0");
+        L("DipEverySec=10");
+        L("DipLengthSec=3");
+        L("; 1 = in an online match, keep plain present-skip configured (dips, the 30 fps cap, stage skip and catch-up stay off). A SkipMethod=0 skip is still blocked while peers are connected (hang guard). 0 = online is logging only. On by default since hook 1.3.1.");
+        L("AllowOnlineSkip=1");
+        L("; TEST ONLY: 1 = with AllowOnlineSkip=1, DipMode dips also run in online matches. 0 = off (default).");
+        L("AllowOnlineDipTest=0");
+        L("; How a skipped picture is done. 0 = return without calling the game present (default). 1 = call-through test present. 2 = no-vsync present. Leave at 0; 2 needs AllowOnlineSkipM2 to skip in an online match.");
+        L("SkipMethod=0");
+        L("HangDump=0");
+        L("HangDumpFull=0");
+        L("MaxConsecutiveSkips=1");
+        L("MaxBehindFrames=3");
+        L("; 1 = SkipMethod=2 may skip (no-vsync) while peers are connected. 0 = off (default). Leave off: a SkipMethod=0 skip hung the game in online matches.");
+        L("AllowOnlineSkipM2=0");
+        L("DesyncLog=0");
+        L("DesyncEveryFrame=0");
+        L("StallCatchUp=0");
+        L("StallCatchUpPct=50");
+        L("FdDiag=0");
+        L("FdDiagDivider=0");
+        L("LogicCatchUp=0");
+        L("LogicCatchUpOnline=0");
+        L("LogicCatchUpProbe=0");
+        L("LoadLight=0");
+        L("LoadLightHoldMs=2000");
+        var text = sb.ToString();
+        if (text.Contains("'")) throw new InvalidOperationException("frametiming comments must not use apostrophes.");
+        return text;
+    }
+
+        public static string DefaultIni(IReadOnlyDictionary<string, bool>? switches = null, bool lockNetcode = true)
+    {
+        // [2026-12-02 items 14-16] the shared netcode profile wins over a per-player switch while it's locked
+        string V(string k) => lockNetcode && NetcodeProfile.TryGetValue(k, out var p) ? p : switches is null || switches.GetValueOrDefault(k, true) ? "1" : "0";
+        var sb = new StringBuilder();
+        sb.Append("; EXVS2 hook DLL (XINPUT9_1_0.dll) options. 1 = on, 0 = off unless a comment says otherwise. Read when the cab starts.\r\n");
+        sb.Append("; Every site is checked against the exact original bytes first; if one doesn't match, nothing is patched (see xinput-hook.log).\r\n");
+        sb.Append("; Every hook setting is listed here at its built-in default. New experimental switches start off.\r\n");
+        sb.Append("[hook]\r\n");
+        sb.Append("Enabled=1\r\n");
+        sb.Append($"; PairKeepSearching: when a pair's search ends without a battle, the leader keeps searching instead of the PARTNER prompt.\r\n");
+        sb.Append($"PairKeepSearching={V("PairKeepSearching")}\r\n");
+        sb.Append($"; FreePlayNoEnd: a win or loss never ends free play.\r\n");
+        sb.Append($"FreePlayNoEnd={V("FreePlayNoEnd")}\r\n");
+        sb.Append("; DynamicInputDelay: improved delay netcode. Part of the shared netcode profile: every cab in a match uses the same value.\r\n");
+        sb.Append($"DynamicInputDelay={V("DynamicInputDelay")}\r\n");
+        foreach (var k in Extra)
+        {
+            sb.Append($"; {k.Key}: {k.Note}\r\n");
+            sb.Append($"{k.Key}={(lockNetcode ? RecommendedDefault(k.Key, k.Default) : OverlayDefaults.GetValueOrDefault(k.Key, k.Default))}\r\n");
+        }
+        return sb.ToString();
+    }
+}
+

@@ -1,0 +1,34 @@
+/* [2026-11-22] Web UI languages (i18n.js). Fonts: M PLUS 1p (bundled, Japanese and Latin), then a small bundled
+   Noto Sans TC / SC / KR subset with exactly the characters in the string tables (tools/i18n/build-fonts.py), then the
+   system's own CJK fonts for anything else (player names, new strings). Each language lists its own Han font first so
+   Chinese text isn't drawn with Japanese glyph shapes, and the other way round. */
+@font-face{font-family:"EXVS2 Noto TC";src:url("/fonts/cjk/NotoSansTC-Sub-Regular.woff2") format("woff2");font-weight:100 550;font-display:swap}
+@font-face{font-family:"EXVS2 Noto TC";src:url("/fonts/cjk/NotoSansTC-Sub-Bold.woff2") format("woff2");font-weight:551 900;font-display:swap}
+@font-face{font-family:"EXVS2 Noto SC";src:url("/fonts/cjk/NotoSansSC-Sub-Regular.woff2") format("woff2");font-weight:100 550;font-display:swap}
+@font-face{font-family:"EXVS2 Noto SC";src:url("/fonts/cjk/NotoSansSC-Sub-Bold.woff2") format("woff2");font-weight:551 900;font-display:swap}
+@font-face{font-family:"EXVS2 Noto KR";src:url("/fonts/cjk/NotoSansKR-Sub-Regular.woff2") format("woff2");font-weight:100 550;font-display:swap}
+@font-face{font-family:"EXVS2 Noto KR";src:url("/fonts/cjk/NotoSansKR-Sub-Bold.woff2") format("woff2");font-weight:551 900;font-display:swap}
+html:lang(ja) body{font-family:"M PLUS 1p","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo","Noto Sans CJK JP",system-ui,sans-serif}
+/* M PLUS 1p has kanji in Japanese shapes: for Chinese the Han characters must come from the TC / SC font. unicode-range
+   on a local alias keeps M PLUS 1p for Latin only there. */
+@font-face{font-family:"EXVS2 Latin";src:url("/fonts/MPLUS1p-Regular.woff2") format("woff2");font-weight:100 550;unicode-range:U+0000-024F,U+2000-206F,U+20AC,U+2122,U+2190-21FF,U+2212,U+25A0-25FF,U+2600-27BF;font-display:swap}
+@font-face{font-family:"EXVS2 Latin";src:url("/fonts/MPLUS1p-Bold.woff2") format("woff2");font-weight:551 900;unicode-range:U+0000-024F,U+2000-206F,U+20AC,U+2122,U+2190-21FF,U+2212,U+25A0-25FF,U+2600-27BF;font-display:swap}
+html:lang(zh-Hant) body{font-family:"EXVS2 Latin","EXVS2 Noto TC","Microsoft JhengHei UI","Microsoft JhengHei","PingFang TC","Noto Sans CJK TC",system-ui,sans-serif}
+html:lang(zh-Hans) body{font-family:"EXVS2 Latin","EXVS2 Noto SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",system-ui,sans-serif}
+html:lang(ko) body{font-family:"EXVS2 Latin","EXVS2 Noto KR","Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR",system-ui,sans-serif}
+/* CJK line breaking: strict kinsoku for Japanese and Chinese; Korean breaks between words like English (keep-all), and
+   long unbroken text (paths, codes) may still wrap anywhere instead of overflowing a card. */
+html:lang(ja),html:lang(zh-Hant),html:lang(zh-Hans){line-break:strict;word-break:normal;overflow-wrap:anywhere}
+html:lang(ko){word-break:keep-all;overflow-wrap:anywhere}
+html:lang(ja) body,html:lang(zh-Hant) body,html:lang(zh-Hans) body,html:lang(ko) body{line-height:1.6;letter-spacing:.01em}
+:is(html:lang(ja),html:lang(zh-Hant),html:lang(zh-Hans),html:lang(ko)) :is(button,.btn,nav a,.pill,th,label){overflow-wrap:break-word;hyphens:none}
+:is(html:lang(ja),html:lang(zh-Hant),html:lang(zh-Hans),html:lang(ko)) :is(em,i){font-style:normal;font-weight:600}
+/* Until the tables are in (at most 1.5 s): hide the English first paint on non-English pages. */
+html.i18n-pending body{visibility:hidden}
+/* Machine translation notice: a one-time dismissible bar at the top, and a note under every language picker. */
+.i18n-mt{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 24px;background:var(--info-bg,#e6f4ff);color:var(--info-ink,#06181c);border-bottom:1px solid var(--info-line,#b3d7e4);font-size:13px}
+.i18n-mt a{color:inherit;font-weight:700}.i18n-mt .i18n-mt-x{margin-left:auto;padding:2px 10px;font-size:12px}
+.i18n-mt-note{font-size:12px;color:var(--muted);margin:6px 0 0}.i18n-mt-note a{color:var(--accent)}
+[data-i18n-picker]{display:grid;grid-template-columns:auto minmax(12rem,20rem);align-items:center;gap:6px 12px;margin:0 0 12px}
+[data-i18n-picker]>p{grid-column:1/-1;margin:0}
+.i18n-top{max-width:9.5rem}

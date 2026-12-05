@@ -1,0 +1,178 @@
+using System.Net;
+using System.Net.NetworkInformation;
+using Exvs2.CardServer.Local.Net;
+using Exvs2.CardServer.Local.Parity;
+using Exvs2.CardServer.Web;
+
+namespace Exvs2.CardServer.Tests;
+
+// [2026-11-22] Connection-type badge: ifType / NDIS medium mapping, following virtual adapters to the real NIC,
+// last-good caching, the shown word, and the MIB_IF_ROW2 parser.
+public sealed class ConnTypeDetectionTests
+{
+    private static NicFacts Win(string desc, int ifType, int medium, bool hardware, bool wlan = false) =>
+        new(NetworkInterfaceType.Unknown, desc, IsWlan: wlan, IfType: ifType, Medium: medium, Hardware: hardware);
+
+    [Theory]
+    // the owner's PC: Realtek 2.5GbE, ifType 6, NDIS 802.3, hardware
+    [InlineData("Realtek PCIe 2.5GbE Family Controller", 6, 14, true, false, "wired")]
+    [InlineData("Intel(R) Ethernet Controller I225-V", 6, 0, true, false, "wired")]        // 2.5GbE driver leaving the medium Unspecified
+    [InlineData("Aquantia AQtion 10Gbit Network Adapter", 6, 14, true, false, "wired")]
+    [InlineData("Realtek USB GbE Family Controller", 6, 14, true, false, "wired")]          // Ethernet over USB
+    [InlineData("Intel(R) Wi-Fi 6E AX211 160MHz", 71, 9, true, false, "wifi")]
+    [InlineData("Generic USB adapter", 6, 9, true, false, "wifi")]                          // Native 802.11 medium, says Ethernet
+    [InlineData("Generic USB adapter", 6, 0, true, true, "wifi")]                           // only wlanapi knows
+    [InlineData("Remote NDIS based Internet Sharing Device", 6, 14, true, false, "unknown")] // phone tethering
+    [InlineData("TP-Link AV600 Powerline", 6, 4, true, false, "unknown")]
+    [InlineData("Bluetooth Device (Personal Area Network)", 6, 10, false, false, "unknown")]
+    [InlineData("TAP-Windows Adapter V9", 53, 0, false, false, "unknown")]                  // N2N on its own
+    [InlineData("Hyper-V Virtual Ethernet Adapter", 6, 14, false, false, "unknown")]
+    [InlineData("WAN Miniport (IP)", 6, 0, false, false, "unknown")]
+    [InlineData("Microsoft Teredo Tunneling Adapter", 131, 0, false, false, "unknown")]
+    [InlineData("Software Loopback Interface 1", 24, 0, false, false, "unknown")]
+    [InlineData("Microsoft Kernel Debug Network Adapter", 6, 14, false, false, "unknown")]
+    [InlineData("Some NIC", 0, -1, true, false, "unknown")]
+    public void ClassifyByIfTypeAndMedium(string desc, int ifType, int medium, bool hw, bool wlan, string want) =>
+        Assert.Equal(want, GameLink.Classify(Win(desc, ifType, medium, hw, wlan)));
+
+    [Fact]
+    public void LegacyFactsStillClassify()
+    {
+        Assert.Equal("wired", GameLink.Classify(new NicFacts(NetworkInterfaceType.Ethernet, "Realtek PCIe GbE")));
+        Assert.Equal("wifi", GameLink.Classify(new NicFacts(NetworkInterfaceType.Wireless80211, "x")));
+    }
+
+    private static readonly AdapterInfo Realtek = new("4", Win("Realtek PCIe 2.5GbE Family Controller", 6, 14, true), HasIp: true, HasGateway: true);
+    private static readonly AdapterInfo WifiCard = new("9", Win("Intel(R) Wi-Fi 6 AX201", 71, 9, true), HasIp: true, HasGateway: true);
+    private static readonly AdapterInfo N2N = new("13", Win("TAP-Windows Adapter V9", 53, 0, false), HasIp: true);
+    private static readonly AdapterInfo Loop = new("1", Win("Software Loopback Interface 1", 24, 0, false));
+    private static readonly AdapterInfo Teredo = new("11", Win("Microsoft Teredo Tunneling Adapter", 131, 0, false), HasIp: true);
+    private static readonly AdapterInfo WanIp = new("12", Win("WAN Miniport (IP)", 6, 0, false), HasIp: false);
+
+    [Fact]
+    public void OwnersPcIsWired()
+    {
+        // what the owner's PC reports: everything (cab IPs, LM IP, default route) on the Realtek, N2N disabled
+        var all = new[] { Realtek, Loop, Teredo, WanIp, N2N with { Up = false } };
+        Assert.Equal("wired", GameLink.Follow(Realtek, all));
+    }
+
+    [Fact]
+    public void VpnOrN2NIsFollowedToTheNicWithTheGateway()
+    {
+        Assert.Equal("wired", GameLink.Follow(N2N, new[] { Realtek, N2N, Loop }));
+        Assert.Equal("wifi", GameLink.Follow(N2N, new[] { WifiCard, N2N, Loop }));
+        Assert.Equal("wifi", GameLink.Follow(N2N, new[] { Realtek, WifiCard, N2N }));          // two uplinks: the worst
+        Assert.Equal("unknown", GameLink.Follow(N2N, new[] { N2N, Loop }));                    // nothing real under it
+        Assert.Equal("wired", GameLink.Follow(N2N, new[] { Realtek, WifiCard with { Up = false }, N2N }));
+    }
+
+    [Fact]
+    public void HyperVSwitchIsFollowedToTheBoundNic()
+    {
+        var vEth = new AdapterInfo("20", Win("Hyper-V Virtual Ethernet Adapter", 6, 14, false), HasIp: true, HasGateway: true);
+        var boundNic = Realtek with { HasIp = false, HasGateway = false };   // bound to the switch: no IP of its own
+        var otherWifi = WifiCard with { HasIp = true };                       // a second NIC with its own IP isn't under the switch
+        Assert.Equal("wired", GameLink.Follow(vEth, new[] { vEth, boundNic, otherWifi }));
+        var boundWifi = WifiCard with { HasIp = false, HasGateway = false };
+        Assert.Equal("wifi", GameLink.Follow(vEth, new[] { vEth, boundWifi }));
+        Assert.Equal("unknown", GameLink.Follow(vEth, new[] { vEth }));
+        // a VPN on top of an external switch: VPN → switch with the gateway → NIC under it
+        Assert.Equal("wired", GameLink.Follow(N2N, new[] { N2N, vEth, boundNic }));
+    }
+
+    [Fact]
+    public void LinuxBridgeAndBondUseTheirMembers()
+    {
+        var eth0 = new AdapterInfo("eth0", new NicFacts(NetworkInterfaceType.Ethernet, ""), HasIp: false);
+        var wlan0 = new AdapterInfo("wlan0", new NicFacts(NetworkInterfaceType.Ethernet, "", IsWlan: true), HasIp: true, HasGateway: true);
+        var br0 = new AdapterInfo("br0", new NicFacts(NetworkInterfaceType.Ethernet, "", IsVirtual: true), HasIp: true, HasGateway: true, Members: new[] { "eth0" });
+        Assert.Equal("wired", GameLink.Follow(br0, new[] { br0, eth0, wlan0 }));
+        var tether = new AdapterInfo("usb0", new NicFacts(NetworkInterfaceType.Ethernet, "", IsTether: true), HasGateway: true);
+        Assert.Equal("unknown", GameLink.Follow(tether, new[] { tether, eth0 }));   // tethering is an answer, not a layer
+    }
+
+    [Fact]
+    public void DetectUsesTheRouteAdapterAndKeepsTheLastGoodValue()
+    {
+        var now = DateTimeOffset.Parse("2026-11-22T13:00:00Z");
+        string? route = "4";
+        using var link = new GameLink(resolve: _ => null, watch: false, routeFor: _ => route, nics: () => new[] { Realtek, N2N, Loop }, now: () => now);
+        var targets = new (string, string?)[] { ("matchmaker", "198.51.100.10"), ("internet (players)", "192.0.2.1") };
+        Assert.Equal("wired", link.Detect(targets, out var routes));
+        Assert.All(routes, r => Assert.Equal("wired", r.Kind));
+        // adapter flapping: the OS has no route for a moment → keep "wired", not Unknown
+        route = null; link.Invalidate();
+        Assert.Equal("wired", link.Detect(targets, out routes));
+        Assert.All(routes, r => Assert.Equal("unknown", r.Kind));
+        // ...but only for a while
+        now += GameLink.KeepLastGoodFor + TimeSpan.FromSeconds(1); link.Invalidate();
+        Assert.Equal("unknown", link.Detect(targets, out _));
+        // the game traffic moved to N2N: followed to the Realtek under it
+        route = "13"; link.Invalidate();
+        Assert.Equal("wired", link.Detect(targets, out _));
+    }
+
+    [Fact]
+    public void ShownWordKeepsWiredWhileTheServerIsStillChecking()
+    {
+        ConnReply R(string reported, string effective, string probe) =>
+            new(true, 28091, null, 200, reported, effective, ConnFilters.Anyone, probe, 0, 0, 0, 0, 0);
+        Assert.Equal("wired", ClientParity.Shown(R("wired", "unknown", "checking"), "wired"));
+        Assert.Equal("wired", ClientParity.Shown(R("wired", "unknown", "none"), "wired"));
+        Assert.Equal("wired", ClientParity.Shown(R("wired", "wired", "stable"), "wired"));
+        Assert.Equal("unknown", ClientParity.Shown(R("wired", "unknown", "wireless-like"), "wired"));
+        Assert.Equal("wifi", ClientParity.Shown(R("wifi", "wifi", "stable"), "wired"));
+        Assert.Equal("wired", ClientParity.Shown(null, "wired"));
+        Assert.Equal("wired", ClientParity.Shown(ConnReply.NoFilters, "wired"));
+    }
+
+    [Fact]
+    public void ParsesMibIfRow2()
+    {
+        var row = new byte[1352];
+        BitConverter.GetBytes(4).CopyTo(row, 8);
+        var g = Guid.Parse("2bc5846a-b48b-4f09-9eb8-9e6eb8782cd4");
+        g.ToByteArray().CopyTo(row, 12);
+        System.Text.Encoding.Unicode.GetBytes("Realtek PCIe 2.5GbE Family Controller").CopyTo(row, 542);
+        BitConverter.GetBytes(6).CopyTo(row, 1128);
+        BitConverter.GetBytes(14).CopyTo(row, 1140);
+        row[1152] = 0x05;   // HardwareInterface | ConnectorPresent (as read on the owner's PC)
+        BitConverter.GetBytes(1).CopyTo(row, 1156);
+        BitConverter.GetBytes(1).CopyTo(row, 1164);
+        var r = WindowsIfTable.Parse(row);
+        Assert.Equal(new WindowsIfTable.Row(4, g, "Realtek PCIe 2.5GbE Family Controller", 6, 14, true, false, true, true), r);
+        row[1152] = 0x02;   // an NDIS filter layer
+        Assert.True(WindowsIfTable.Parse(row).Filter);
+    }
+
+    [Fact]
+    public void LinuxMembers()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "sysnet-" + Guid.NewGuid().ToString("n")[..8]);
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "br0", "brif", "eth0"));
+            Directory.CreateDirectory(Path.Combine(root, "bond0", "bonding"));
+            File.WriteAllText(Path.Combine(root, "bond0", "bonding", "slaves"), "eth1 eth2\n");
+            Assert.Equal(new[] { "eth0" }, LinuxSysfs.Members("br0", root));
+            Assert.Equal(new[] { "eth1", "eth2" }, LinuxSysfs.Members("bond0", root));
+            Assert.Empty(LinuxSysfs.Members("eth0", root));
+            Assert.Empty(LinuxSysfs.Members("../x", root));
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    [Fact]
+    public void LocalPlayersRefreshKeepsACardActive()
+    {
+        var t = DateTimeOffset.Parse("2026-11-22T13:00:00Z");
+        var here = new LocalPlayers(() => t);
+        here.Seen(7);
+        t += TimeSpan.FromMinutes(9); here.Seen(7);   // what KeepPlayingCardsActive does while the cab holds the card
+        t += TimeSpan.FromMinutes(9);
+        Assert.Contains(7L, here.Active());
+        t += LocalPlayers.IdleAfter;
+        Assert.Empty(here.Active());
+    }
+}

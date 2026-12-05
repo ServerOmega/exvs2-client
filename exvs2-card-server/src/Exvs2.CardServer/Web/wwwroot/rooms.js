@@ -1,0 +1,127 @@
+"use strict";
+// [2026-11-19] Custom rooms page: today's rooms, join by code, and make a room with named fes / comment options.
+// Owner only. Loaded after app.js on rooms.html. Registers pages.rooms so app.js runs it after sign-in status loads.
+(() => {
+  if (document.body?.dataset.page !== "rooms") return;
+
+  const CLS = { 1: "Pilot", 2: "Valiant", 3: "Ace", 4: "Extreme" };
+  const FES = [[0, "None"], [1, "Dual"], [2, "Score"], [3, "Burst"], [4, "A-Score"], [5, "A-Boost"], [6, "Unlimited"], [7, "Mugen"],
+    [10, "One (0)"], [11, "One (1)"], [12, "One (2)"], [13, "One (3)"], [14, "One (4)"],
+    [20, "One XU (0)"], [21, "One XU (1)"], [22, "One XU (2)"], [23, "One XU (3)"], [24, "One XU (4)"]];
+  const fesName = n => (FES.find(([id]) => id === +n) || [n, "Fes rule " + n])[1];
+  const commentName = n => +n ? "Preset message " + n : "None";
+  const modeName = m => m === "team" ? "Team" : m === "mix" ? "Mix" : "Solo";
+  const hhmm = t => t ? new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+  const copy = async (text, what) => { try { await navigator.clipboard.writeText(text); banner(what + " copied."); } catch { banner("Couldn't copy here; select it and copy by hand.", "warn"); } };
+  const humanName = n => { const s = (n || "").trim(); return s && !/^[0-9a-f]{8,}$/i.test(s); };
+
+  const fillSelect = (id, items, value) => {
+    const s = $("#" + id); if (!s) return;
+    s.replaceChildren(...items.map(([v, t]) => el("option", { value: v, text: t, selected: String(v) === String(value) })));
+  };
+
+  const roomCard = r => {
+    const code = el("code", { class: "roomcode", text: "••••••" });
+    let shown = false;
+    const show = el("button", { type: "button", class: "ghost", text: "Show code", onclick: () => { shown = !shown; code.textContent = shown ? r.code : "••••••"; show.textContent = shown ? "Hide code" : "Show code"; } });
+    const acts = [show, el("button", { type: "button", class: "ghost", text: "Copy code", onclick: () => copy(r.code, "Room code") })];
+    if (!r.selected) acts.push(el("button", { type: "button", text: "Use this room", onclick: e => busy(e.target, async () => { await api("/api/card/rooms/select", { roomId: r.roomId }); banner(`"${r.name || "This room"}" is picked for your next game. Re-insert your card on the cab, then choose Custom Match.`); await loadRooms(); }) }));
+    if (r.owner) acts.push(el("button", { type: "button", class: "danger", text: "Close room", onclick: e => { if (confirm(`Close "${r.name || "this room"}" for everyone?`)) busy(e.target, async () => { await api("/api/card/rooms/close", { roomId: r.roomId }); banner("Room closed."); await loadRooms(); }); } }));
+    else acts.push(el("button", { type: "button", class: "ghost", text: "Leave", onclick: e => { if (confirm(`Leave "${r.name || "this room"}"?`)) busy(e.target, async () => { await api("/api/card/rooms/leave", { roomId: r.roomId }); banner("You left the room."); await loadRooms(); }); } }));
+    const bits = [`${hhmm(r.opensAt)}–${hhmm(r.closesAt)}`, `${r.members ?? "?"}${r.memberLimit ? "/" + r.memberLimit : ""} players`];
+    // Class names are the game's own (Pilot / Valiant / Ace / Extreme) and stay in Latin letters in every language.
+    const classBit = el("span", {}, el("span", { text: "Class", "data-i18n": "common.class" }), " ", el("span", { translate: "no", text: `${CLS[r.classMin] || r.classMin}–${CLS[r.classMax] || r.classMax}` }));
+    if (r.ownerName) bits.push("by " + r.ownerName);
+    // [2026-11-23 room federation] cabs on any server can play in it; its matches are made on this one
+    if (r.home) bits.push("home server: " + r.home);
+    if (r.fesRule) bits.push("fes: " + fesName(r.fesRule));
+    if (r.comment) bits.push("comment: " + commentName(r.comment));
+    if (r.ruleType) bits.push("unit setting rule on");
+    if (r.timer) bits.push("timer " + r.timer + "s");
+    if (r.revengeFlag) bits.push("rematch");
+    if (r.randomStageOnly) bits.push("random stage only");
+    if (r.winRateMin != null || r.winRateMax != null) bits.push("win rate " + (r.winRateMin ?? 0) + "–" + (r.winRateMax ?? 100) + "%");   // low–high, like the form
+    return el("div", { class: "roomrow" + (r.selected ? " picked" : "") },
+      el("div", {}, el("b", { text: r.name || "(no name)" }), " ",
+        el("span", { class: "pill", text: r.kind === "public" ? "Public" : "Private" }), " ",
+        el("span", { class: "pill", text: modeName(r.mode) }), " ",
+        el("span", { class: "pill " + (r.open ? "ok" : ""), text: r.open ? "Open" : "Not open yet", "data-i18n": r.open ? "extra.room_open" : null }),
+        r.owner ? el("span", { class: "pill", text: "Yours" }) : null,
+        r.selected ? el("span", { class: "pill ok", text: "Picked for the cab" }) : null),
+      el("div", { class: "muted" }, bits.slice(0, 2).join(" · "), " · ", classBit, ...bits.slice(2).map(b => [" · ", b])),
+      r.memberNames?.length ? el("div", { class: "muted", text: "In the room: " + r.memberNames.join(", ") }) : null,
+      el("div", { class: "row" }, "Code: ", code, ...acts));
+  };
+
+  const loadRooms = async () => {
+    const ui = $("#roomsui"), msg = $("#roomsmsg"), list = $("#roomlist");
+    let d;
+    try { d = await api("/api/card/rooms"); } catch (err) {
+      if (err.code === "signed_out" || err.status === 401) { $("#login").hidden = false; ui.hidden = true; return; }
+      throw err;
+    }
+    $("#login").hidden = true; ui.hidden = false;
+    if (d.enabled === false) { msg.hidden = false; msg.textContent = "Custom rooms are turned off on this Client (Settings)."; list.replaceChildren(); return; }
+    const note = !d.configured ? (d.message || "No Client default server: open Servers and press Use this server") : d.down ? (d.rejected ? (d.rejectedMessage || "This matchmaker rejected your key. Pick the server again on the Servers page or re-save its key.") : "The matchmaker's room registry didn't answer. Try again in a moment.") : "";
+    msg.hidden = !note; msg.textContent = note;
+    list.replaceChildren(...(d.rooms && d.rooms.length ? d.rooms.map(roomCard) : [el("p", { class: "muted", text: "You are not in any room yet. Make one or join with a code." })]));
+  };
+
+  const applyOldDefaults = async () => {
+    try {
+      const d = (await api("/api/card/oldserver")).roomDefaults;
+      if (!d) return;
+      if (humanName(d.name) && !$("#rname").value) $("#rname").value = d.name;
+      if (d.kind) $("#rkind").value = d.kind;
+      if (d.mode) $("#rmode").value = d.mode;
+    } catch { }
+  };
+
+  const showLogin = async () => {
+    const zero = $("#zerocards");
+    if (zero) { zero.hidden = !(status.cardServer && status.cardServer.cards === 0);
+      if (!zero.hidden) zero.replaceChildren("This Client has no cards yet. ", el("a", { href: "/settings#import", text: "Import your old card server" }), " in Settings, or insert a card on a cab once, then sign in here."); }
+    const folders = await api("/api/card/folders");
+    const folderLogin = (btn, f) => busy(btn, async () => { await api("/api/card/login", { folder: f }); await afterLogin(); });
+    $("#localcards").replaceChildren(...folders.map(f => el("button", { type: "button", class: "big", onclick: e => folderLogin(e.target, f.id), text: `Use the card in ${f.name}` })));
+    const hint = $("#nocards");
+    if (hint) {
+      hint.hidden = folders.length > 0;
+      if (!folders.length) hint.replaceChildren(status.local
+        ? el("span", {}, "No game folder with a card.ini yet. Add your game folder on ", el("a", { href: "/games", text: "Game folders" }), " and its card shows here as a one-click sign-in.")
+        : el("span", { text: "One-click card sign-in only works on the PC running this Client. Type your access code below." }));
+    }
+    $("#cardform").addEventListener("submit", e => { e.preventDefault();
+      const ac = val("ac");
+      if (!ac) { banner("Enter your card's access code.", "warn"); $("#ac").focus(); return; }
+      busy(e.submitter, async () => { await api("/api/card/login", { accessCode: ac, pin: $("#acpin")?.value || "" }); $("#ac").value = ""; if ($("#acpin")) $("#acpin").value = ""; await afterLogin(); }); });
+  };
+
+  const afterLogin = async () => { $("#login").hidden = true; $("#roomsui").hidden = false; await loadRooms(); await applyOldDefaults(); };
+
+  pages.rooms = async () => {
+    fillSelect("rfes", FES, 0);
+    fillSelect("rcomment", [[0, "None"]].concat(Array.from({ length: 11 }, (_, i) => [i + 1, "Preset message " + (i + 1)])), 0);
+    $("#roomsclock").textContent = "Now " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " on this PC. Rooms close at the daily reset.";
+    $("#roomsrefresh").addEventListener("click", () => busy($("#roomsrefresh"), loadRooms));
+    $("#roomjoin").addEventListener("submit", e => { e.preventDefault(); busy(e.submitter, async () => {
+      const r = await api("/api/card/rooms/join", { code: $("#roomcode").value });
+      $("#roomcode").value = "";
+      banner(r.picked ? "Joined and picked for your cab. Re-insert your card, then choose Custom Match." : "Joined."); await loadRooms(); }); });
+    $("#roomform").addEventListener("submit", e => { e.preventDefault(); busy(e.submitter, async () => {
+      // an emptied win-rate box means the default (0 / 100), not 0
+      const v = id => $("#" + id).value.trim();
+      const r = await api("/api/card/rooms/create", {
+        name: v("rname"), kind: v("rkind"), mode: v("rmode"), memberLimit: +v("rlimit") || 32,
+        opens: v("ropens"), closes: v("rcloses"), classMin: +v("rcmin"), classMax: +v("rcmax"),
+        winRateLower: v("rwlow") === "" ? 0 : +v("rwlow"), winRateUpper: v("rwhigh") === "" ? 100 : +v("rwhigh"), fesRule: +v("rfes") || 0, comment: +v("rcomment") || 0,
+        ruleType: $("#rrule").checked ? 1 : 0, timer: +v("rtimer") || 0, revengeFlag: $("#rrevenge").checked, randomStageOnly: $("#rrandom").checked
+      });
+      if (!r || !r.room) { banner("The room was not returned. Refresh Today's rooms; it may already be there.", "bad"); await loadRooms(); return; }
+      banner(r.picked ? "Room made and picked for your cab. Use Copy code to send it to your friends." : "Room made. Use Copy code to send it to your friends.");
+      await loadRooms(); }); });
+    if (status.signedInCard) { try { await afterLogin(); return; } catch { } }
+    $("#login").hidden = false; $("#roomsui").hidden = true;
+    await showLogin();
+  };
+})();

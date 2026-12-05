@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Updates · EXVS2 Client</title><script src="/theme.js"></script><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/skins.css"><script src="/app.js" defer></script><script src="/parity.js" defer></script></head>
+<body data-page="updates"><header class="top"><a class="brand" href="/"><span class="logo">EX</span><span id="srvname">EXVS2 Client</span></a>
+<button type="button" id="play" class="play" data-op hidden>Play</button>
+<nav><a href="/home">Home</a><a href="/room">Current room</a><a href="/servers" data-op>Servers</a><a href="/players">Players</a><a href="/cabs" data-op>Cabs</a><a href="/settings" data-op>Settings</a></nav>
+<span id="who" class="who"></span></header>
+<div id="banner" class="banner" hidden></div>
+<aside class="side" aria-label="Player pages"><nav class="sidenav"><a href="/card">My card</a><a href="/history">Match history</a><a href="/friends">Friends</a><a href="/friends#teams">Teams</a><a href="/rooms">Custom rooms</a><a href="/replays" data-op>Replays</a><a href="/leaderboards">Leaderboards</a><a href="/stats">Stats</a></nav></aside>
+<main>
+<h1>Updates</h1>
+<section class="card"><h2>Channel and install</h2><p class="muted" id="upstate"></p>
+<!-- Stable and Beta stay in the Client and can be listed here again later; for now Pre-release is the only choice. --><label>Channel <select id="upchannel"><option value="prerelease">Pre-release</option></select></label>
+<label>Updates <select id="upmode"><option value="ask">Download, then ask before installing</option><option value="auto">Install automatically when no cab is running</option><option value="off">Off (never check)</option></select></label>
+<label class="check"><input type="checkbox" id="upnotify"> Show a banner when a new version is out</label>
+<label class="check"><input type="checkbox" id="uponstart"> Check when the Client starts</label>
+<label>Check every <input id="uphours" type="number" min="1" max="48" step="1"> hours (1 to 48)</label>
+<label>Update feed <input id="upfeed" spellcheck="false"></label><p class="hint">The feed is a link to a signed update list (manifest.json) that you or your community host. Updates, hook updates and the allowed-hooks list are only used if they are signed with the key built into this program. Nothing installs while a cab, the LM or another Client is running. Settings, cards, databases and the private patches folder are never touched.</p>
+<div class="row"><button type="button" id="upcheck" class="ghost">Check now</button><button type="button" id="uprollback" class="ghost" hidden>Go back</button><button type="button" id="upsave">Save</button></div></section>
+<section class="card update" id="update" hidden></section>
+</main>
+<footer>EXVS2 Client · card server, web UI and stand-in LM in one program</footer></body></html>

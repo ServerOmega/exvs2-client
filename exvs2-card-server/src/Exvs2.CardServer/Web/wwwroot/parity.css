@@ -1,0 +1,233 @@
+.badges{display:inline-flex;gap:6px;align-items:center}
+.replay summary{cursor:pointer;list-style:none;display:flex;gap:12px;flex-wrap:wrap;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--line)}
+.replay summary::-webkit-details-marker{display:none}.replay .teams{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;padding:8px 0}
+.team{background:var(--bg);border-radius:8px;padding:8px 10px}.team.win h3::after{content:"  ✓ won";color:var(--ok);font-weight:400}.team h3{margin:0 0 4px}
+.cpu{color:var(--muted)}
+td.ver{font-size:12px;white-space:nowrap}
+
+/* [2026-11-19] LM seat map, same colours and highlights as the old web UI / launcher LM Seats map (MudBlazor's
+   success / error / warning / primary palette, light and dark). 4 x 4 tiles; border and state word in the state colour. */
+:root { --seat-free: #00c853; --seat-taken: #f44336; --seat-held: #ff9800; --seat-yours: #594ae2; --seat-full: rgba(0,0,0,.38); }
+:root[data-theme=dark] { --seat-free: #3dcb6c; --seat-taken: #f64e62; --seat-held: #ffb545; --seat-yours: #776be7; --seat-full: rgba(255,255,255,.38); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --seat-free: #3dcb6c; --seat-taken: #f64e62; --seat-held: #ffb545; --seat-yours: #776be7; --seat-full: rgba(255,255,255,.38); } }
+.seatmap { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: .5rem 0; }
+@media (max-width: 520px) { .seatmap { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.seat { --c: var(--seat-full); border: 1px solid var(--c); border-radius: 4px; padding: 4px; min-height: 4.2rem; background: var(--panel, transparent);
+  text-align: center; font: inherit; color: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; cursor: default; }
+.seat .seatname { font-weight: 600; line-height: 1.2; font-size: .7rem; }
+.seat .seatword { color: var(--c); font-weight: 700; letter-spacing: .04em; font-size: .78rem; }
+.seat .seatwho, .seat .seatcard, .seat .seatserver { font-size: .75rem; min-height: 1.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.seat .seatcard, .seat .seatserver { opacity: .75; min-height: 0; }
+.seat.s-free { --c: var(--seat-free); }
+.seat.s-taken { --c: var(--seat-taken); }
+.seat.s-held { --c: var(--seat-held); }
+.seat.s-yours { --c: var(--seat-yours); box-shadow: inset 0 0 0 1px var(--c); }
+.seat.s-full { --c: var(--seat-full); opacity: .6; }
+.seat.picked { border: 1px solid var(--seat-yours); box-shadow: inset 0 0 0 1px var(--seat-yours), 0 0 0 2px color-mix(in srgb, var(--seat-yours) 35%, transparent); }
+.seat.target { cursor: pointer; }
+.seat > * { pointer-events: none; }
+button.seat { color: inherit; background: var(--panel, transparent); }
+button.seat:not(:disabled) { cursor: pointer; }
+button.seat:not(:disabled):hover { background: color-mix(in srgb, var(--c) 18%, var(--panel, transparent)); outline: 1px solid var(--c); outline-offset: -1px; }
+button.seat:not(:disabled):focus-visible { outline: 2px solid var(--c); outline-offset: 1px; }
+button.seat:disabled { cursor: default; opacity: 1; }
+button.seat.s-full:disabled { opacity: .6; }
+.seatlegend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: .25rem 0 .75rem; }
+.seatchip { --c: var(--seat-full); border: 1px solid var(--c); color: var(--c); border-radius: 16px; padding: 1px 10px; font-size: .75rem; font-weight: 600; cursor: help; }
+.seatchip.s-free { --c: var(--seat-free); } .seatchip.s-taken { --c: var(--seat-taken); } .seatchip.s-held { --c: var(--seat-held); } .seatchip.s-yours { --c: var(--seat-yours); }
+.hublms { display: grid; gap: 16px; margin: 16px 0 0; }
+
+/* [2026-11-19] My card: rooms, friends, teams */
+.roomrow, .socialrow { border: 1px solid var(--line, #ccc); border-radius: .5rem; padding: .5rem .65rem; margin: .4rem 0; display: flex; flex-direction: column; gap: .25rem; }
+.roomrow.picked { border-color: var(--con-ok, #2a8); }
+.roomcode { font-family: ui-monospace, monospace; letter-spacing: .12em; }
+/* [2026-11-19] LM card head (old web UI LM card): name + chips + counts, fill bar */
+.lmhead { margin: 4px 0 10px; }
+.lmtitle { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lmtitle b { font-size: 1.15rem; font-weight: 500; }
+.lmchip { font-size: 12px; border: 1px solid currentColor; border-radius: 16px; padding: 1px 10px; }
+.lmchip.info { color: #2196f3; } .lmchip.ok { color: var(--seat-free); }
+.lmcount { margin-left: auto; font-size: 14px; color: var(--muted); }
+.lmbar { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--seat-yours) 25%, transparent); overflow: hidden; margin: 8px 0 4px; }
+.lmbar > i { display: block; height: 100%; background: var(--seat-yours); }
+.lmbar.full { background: color-mix(in srgb, var(--seat-taken) 25%, transparent); } .lmbar.full > i { background: var(--seat-taken); }
+.lmcard { border-width: 1px; }
+
+/* [2026-11-20 current room] */
+.room h2 .pill { font-size: .75em; vertical-align: middle; }
+.room.done { opacity: .95; }
+/* [2026-11-23] Each in-match room is its own normal-flow card (header, "Room formed" line,
+   then Team 1 / Team 2 tables), stacked above the auto-open settings card and footer.
+   VS Mobile used to style any .live as a 52×52 header "LIVE" badge, which collapsed
+   section.card.room.live and piled both rooms' tables on top of each other. The badge
+   is now .sk-live; these rules keep room cards safe in every look if a theme reuses .live.
+   Wide seat/netcode tables scroll horizontally inside the card at narrow widths. */
+#roomlist { min-width: 0; }
+#roomlist .card.room {
+  position: relative;
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  flex: none;
+  place-items: unset;
+  overflow: visible;
+  box-sizing: border-box;
+}
+#roomlist .card.room .scrollx { overflow-x: auto; max-width: 100%; }
+/* Live Current room: a still teal edge (the VS splash and name pulse were removed). */
+#roomlist .card.room.live {
+  border-color: var(--accent, #2db7e5);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, #2db7e5) 45%, transparent);
+}
+.roomtbl td, .netsum td { vertical-align: middle; }
+tr.me td { font-weight: 600; }
+tr.laggy td { background: color-mix(in srgb, #e5484d 12%, transparent); }
+tr.dropped td { opacity: .75; }
+tr.dropped td:first-child { opacity: 1; }
+/* [2026-11-24 first drop] static red outline (the --bad token). Outline so the row width does not jump. No animation. */
+tr.first-drop { outline: 2px solid var(--bad); outline-offset: -2px; }
+#roomlist .room .banner { max-width: none; margin: 12px 0; }
+.netsum .netflags { margin: .5em 0 .25em 1.2em; }
+.netsum .netflags li { margin: .15em 0; }
+.netdlg { max-width: min(1680px, 96vw); width: min(1680px, 96vw); box-sizing: border-box; }
+/* [2026-11-22] Post-match Battle table: fit at normal 1080p/1440p widths with no side scroll (Current room sits
+   beside the 200px sidebar; the dialog and the inline Current room view share these rules). Tighter padding,
+   Rating on two lines, Notes wrap; a compact layout kicks in under 1400px. .scrollx is only a narrow-window fallback. */
+.netsum .tbl th, .netsum .tbl td { padding: 4px 5px; white-space: nowrap; }
+.netsum .tbl td.notes { white-space: normal; min-width: 6.5rem; overflow-wrap: anywhere; }
+.netsum .tbl td.rating { white-space: normal; min-width: 6.5rem; }
+.netsum .tbl td.rating .rate-line, .netsum .tbl td.rating .rate-delta { display: block; }
+.netsum .ms-pair.compact { min-width: 0; gap: 5px; }
+.netsum .ms-pair.compact .ms-pic-suit { width: 48px; height: 30px; }
+.netsum .ms-pair.compact .ms-pic-pilot { width: 24px; height: 32px; }
+.netsum .tbl td .pill { margin-left: 6px; }
+.room .netsum, .room .battlesum { width: 100%; min-width: 0; }
+.room.done { padding: 14px 12px; }
+@media (max-width:1399px) {
+  .netsum .tbl th, .netsum .tbl td { padding: 3px 4px; font-size: 12px; }
+  .netsum .ms-pair.compact .ms-pic-suit { width: 40px; height: 25px; }
+  .netsum .ms-pair.compact .ms-pic-pilot { width: 20px; height: 26px; }
+  .netsum .ms-pair-name { font-size: 12px; }
+}
+.roomtoast { position: fixed; right: 16px; bottom: 64px; z-index: 60; display: flex; gap: .6em; align-items: center; }
+.roomtoast .linkish { background: none; border: 0; cursor: pointer; font-size: 1.2em; color: inherit; }
+/* [2026-11-20 battle stats] post-match battle table */
+.netsum h4 { margin: .75rem 0 .25rem; }
+.battlesum td.ok { color: var(--ok); font-weight: 600; } .battlesum td.bad { color: var(--bad); font-weight: 600; }
+.battlesum .scrollx, .netsum .scrollx { overflow-x: auto; }
+
+/* [2026-11-21 live ping] Current room live P2P / server ping */
+.roomtbl .ping-ok { color: var(--ok); font-variant-numeric: tabular-nums; }
+.roomtbl .ping-mid { color: var(--warn); font-variant-numeric: tabular-nums; }
+.roomtbl .ping-bad { color: var(--bad); font-weight: 600; font-variant-numeric: tabular-nums; }
+.roomtbl .ping-na { color: var(--muted); }
+
+/* [2026-11-21] Suit and pilot pictures from /api/img (the operator image folder). A dashed name tile stands in when the file is missing. */
+.ms-pair { display: flex; align-items: center; gap: 8px; min-width: 8.5rem; }
+.ms-pair.compact { gap: 6px; min-width: 7rem; }
+.ms-pair-name { font-weight: 600; line-height: 1.2; min-width: 0; white-space: nowrap; }
+.ms-pair-who, .ms-pair-pilot { font-weight: 400; font-size: 12px; color: var(--muted); }
+.ms-foes { display: flex; flex-direction: column; gap: 6px; }
+.ms-pic { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; overflow: hidden; border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, var(--bg)); border: 1px solid var(--line); }
+.ms-pic img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.ms-pic-suit { width: 72px; height: 44px; }
+.ms-pic-pilot { width: 36px; height: 48px; }
+.ms-pic-pilot img { object-fit: cover; object-position: top center; }
+.ms-pair.compact .ms-pic-suit { width: 56px; height: 34px; }
+.ms-pair.compact .ms-pic-pilot { width: 28px; height: 38px; }
+.ms-pic-ph { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 3px; box-sizing: border-box; font-size: 10px; line-height: 1.15; text-align: center; color: var(--muted); word-break: break-word; background: color-mix(in srgb, var(--bg) 70%, transparent); }
+.suitcell { min-width: 14rem; }
+/* [2026-11-22] Replays: filters, search lines, suit pictures in the opened replay, history links */
+.rfilter{gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.rfilter label{white-space:nowrap;display:inline-flex;flex-direction:row;gap:6px;align-items:center;margin:0;width:auto}
+.rfilter input[type=date]{width:auto;height:auto;min-height:0;flex:none;padding:6px 8px;background-image:none}
+.rfilter input[type=checkbox]{width:auto;height:auto;padding:0;appearance:auto;-webkit-appearance:auto}
+.rsearch-line{display:grid;grid-template-columns:80px minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center;margin:6px 0}
+.rsearch-line input,.rsearch-line select{min-width:0;width:100%}
+.replay summary>*{min-width:0;overflow-wrap:anywhere}
+.rsuits li{display:flex;gap:10px;align-items:center;margin:6px 0}
+.rsuits .ms-pic{width:116px;height:116px;flex:none}.rsuits b{font-size:17px}.rsuits .muted{font-size:14px}.rsuits .ms-pic img{width:100%;height:100%;object-fit:contain}
+.rsuits .ms-pic-ph{display:flex;width:100%;height:100%;align-items:center;justify-content:center;text-align:center;font-size:12px;border:1px dashed var(--line);border-radius:8px;padding:4px;box-sizing:border-box}
+.rlinks{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
+.tabs.sub{margin-bottom:6px}
+tr.hl>td{background:color-mix(in srgb,var(--accent,#3a7bd5) 18%,transparent)}
+@media (max-width:799px){.rsearch-line{grid-template-columns:1fr}.rsuits .ms-pic{width:88px;height:88px}}
+/* [2026-11-24] Team 1 / Opponents name search on Match history and Replays. Two columns on a wide screen, one on a phone. */
+.rteam-search{margin:10px 0 4px}
+.rteam-groups{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;align-items:start}
+.rteam-group{min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--panel) 88%,var(--bg))}
+.rteam-group h3{margin:0 0 8px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--accent,#2db7e5);font-weight:700}
+.rteam-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rteam-field{min-width:0;display:flex;flex-direction:column;gap:4px;margin:0;width:auto}
+.rteam-field>span{font-size:12px;color:var(--muted)}
+.rteam-search .rteam-clear{margin-top:8px}
+.rteam-search .hint{margin:8px 0 0}
+.rteam-dup{color:var(--warn,#d0e070);margin:2px 0 0;font-size:12px}
+@media (max-width:799px){.rteam-groups,.rteam-fields{grid-template-columns:1fr}}
+/* [2026-11-23] Player picker (matchfilter.js playerPicker): the search box drops down every player in the list.
+   Absolutely placed under the box, scrolls inside itself, rows tall enough for a thumb on phones. */
+.mfpick{position:relative;min-width:0}
+.mfpick input{width:100%;min-width:0;padding-right:30px}
+.mfpick.picked input{border-color:var(--accent,#2db7e5);box-shadow:inset 0 0 0 1px var(--accent,#2db7e5)}
+.mfpick-clear{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:24px;height:24px;min-height:0;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);font-size:18px;line-height:1;cursor:pointer}
+.mfpick-clear:hover{color:var(--ink);background:var(--nav-on)}
+.mfpick input[type=search]::-webkit-search-cancel-button{display:none}
+.mfpick-list{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 2px);max-height:min(320px,50vh);overflow-y:auto;margin:0;padding:4px 0;list-style:none;background:var(--panel);border:1px solid var(--accent,#2db7e5);border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.mfpick-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;min-height:38px;cursor:pointer}
+.mfpick-list li.on,.mfpick-list li:hover{background:var(--nav-on);color:var(--nav-on-ink)}
+.mfpick-list li.cur .mfpick-name{color:var(--accent,#2db7e5);font-weight:700}
+.mfpick-name{overflow-wrap:anywhere;min-width:0}
+.mfpick-n{flex:none;font-size:12px;color:var(--muted);padding:0 7px;border:1px solid var(--line);border-radius:99px}
+.mfpick-list li.mfpick-none{cursor:default;color:var(--muted)}
+.mfpick-list li.mfpick-none:hover{background:transparent;color:var(--muted)}
+
+/* [2026-11-27] Cabs › Arrange windows: a small monitor with the cab tiles, VS Mobile navy / teal */
+.arr-wrap { display: grid; grid-template-columns: minmax(240px, 1.2fr) minmax(240px, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 800px) { .arr-wrap { grid-template-columns: 1fr; } }
+.arr-right { display: grid; gap: 8px; }
+.arr-right > label:not(.check) { display: grid; gap: 2px; }
+.arr-right > label:not(.check) > span { font-size: 13px; color: var(--muted); }
+.arr-screen { position: relative; width: 100%; max-width: 520px; overflow: hidden; }
+.arr-mon { position: absolute; background: #01040b; border: 2px solid var(--line); box-shadow: inset 0 0 0 1px #2db7e522; }
+.arr-monlabel { position: absolute; left: 4px; top: 2px; font-size: 11px; color: var(--side-muted, #9ab0b6); }
+.arr-spread { display: grid; gap: 8px; }
+.arr-spread > label { display: grid; gap: 2px; }
+.arr-spread > label > span { font-size: 13px; color: var(--muted); }
+.arr-work { position: absolute; border: 1px dashed #2db7e555; }
+.arr-tile { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; padding: 2px;
+  background: linear-gradient(180deg, #2b738c, #0a3040); color: #f4fbff; border: 1px solid #2db7e5; font-size: 12px; line-height: 1.2; text-align: center; }
+.arr-tile b { font: 800 18px var(--disp-font); }
+.arr-tile .arr-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arr-tile small { color: #c6e5f9; }
+.arr-tile.ghost { background: #0a304066; border-style: dashed; }
+.arr-tile.warn { border-color: var(--warn); }
+.arr-tile.ok { border-color: #2db7e5; }
+.arr-report ul { margin: 4px 0 0; }
+
+/* [2026-11-28] Linux launch: runners found, environment editor, Gamescope options, command preview */
+/* [2026-11-28] Runner dialog: wide enough for paths (dialog.pf's 640px cap is overridden), Browse beside the
+   field, env value takes the remaining width, Save / Cancel stay in view while the body scrolls. */
+dialog.pf.lxdlg { width: min(1100px, 95vw); max-width: min(1100px, 95vw); padding: 0; }
+dialog.pf.lxdlg[open] { display: flex; flex-direction: column; max-height: min(90vh, 920px); }
+dialog.pf.lxdlg .pf-body { flex: 1 1 auto; min-height: 0; max-height: none; overflow: auto; }
+dialog.pf.lxdlg .pf-foot { flex: none; position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 10px 18px 14px; }
+.browse-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.browse-row input { flex: 1 1 auto; min-width: 0; }
+.browse-row .browse-any { flex: none; margin: 0; }
+.lx-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 16px; margin-top: 8px; }
+.lx-tool { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; background: var(--bg); }
+.lx-tool b { margin-right: 6px; }
+.lx-tool small { display: block; color: var(--muted); word-break: break-all; }
+.lx-runners td.path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; white-space: normal; }
+.lx-env table { width: 100%; }
+.lx-env td { padding: 4px 6px; vertical-align: middle; }
+.lx-env input { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.lx-env td.k { width: 12rem; max-width: 16rem; }
+.lx-env td.v { width: auto; }
+.lx-env td.x { width: 1%; white-space: nowrap; }
+.lx-env .empty { color: var(--muted); font-size: 13px; padding: 4px 0; }
+.lx-gs { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; margin: 8px 0; }
+.lx-gs .grid2 { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.lx-cmd { white-space: pre-wrap; word-break: break-all; font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; margin: 6px 0; }

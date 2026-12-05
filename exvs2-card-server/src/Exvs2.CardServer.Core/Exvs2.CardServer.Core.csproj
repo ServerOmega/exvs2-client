@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Exvs2.CardServer.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+    <!-- [2026-11-24 security audit L6] Microsoft.Data.Sqlite 8.0.11 brings SQLitePCLRaw 2.1.6, whose bundled SQLite has
+         GHSA-2m69-gcr7-jv3q (lib.e_sqlite3 <= 2.1.11). Pin the 2.1 line's latest (same API, newer native SQLite). -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Exvs2.CardServer.Protocol/Exvs2.CardServer.Protocol.csproj" />
+    <InternalsVisibleTo Include="Exvs2.CardServer.Tests" />
+    <EmbeddedResource Include="../../config/cardserver.example.json" LogicalName="cardserver.example.json" />
+  </ItemGroup>
+  <!-- No table values live in the repo. MSBuild imports environment variables as properties. -->
+  <PropertyGroup>
+    <Exvs2GameTables Condition="'$(Exvs2GameTables)' == ''">$(EXVS2_GAME_TABLES)</Exvs2GameTables>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Exvs2GameTables)' != '' and Exists('$(Exvs2GameTables)')">
+    <EmbeddedResource Include="$(Exvs2GameTables)" LogicalName="Exvs2.GameTables.Bundled.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../notices/GAME-TABLES-NOTICE.txt" Link="GAME-TABLES-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- [2026-11-22] A Release (test or release) build without the tables fails: the 1315 test build shipped without them
+       because this was only a warning. Debug builds still warn. Opt out on purpose with -p:AllowNoGameTables=true. -->
+  <Target Name="WarnMissingGameTables" BeforeTargets="PrepareForBuild" Condition="('$(Exvs2GameTables)' == '' or !Exists('$(Exvs2GameTables)')) and ('$(Configuration)' != 'Release' or '$(AllowNoGameTables)' == 'true')">
+    <Warning Text="No bundled game tables: set Exvs2GameTables or EXVS2_GAME_TABLES to an external gamedata-defaults.json. Build continues; users will need to import their own file." />
+  </Target>
+  <Target Name="FailMissingGameTables" BeforeTargets="PrepareForBuild" Condition="('$(Exvs2GameTables)' == '' or !Exists('$(Exvs2GameTables)')) and '$(Configuration)' == 'Release' and '$(AllowNoGameTables)' != 'true'">
+    <Error Text="No bundled game tables at '$(Exvs2GameTables)': a Release build must carry them. Set Exvs2GameTables or EXVS2_GAME_TABLES to an external gamedata-defaults.json, or pass -p:AllowNoGameTables=true for a build without them." />
+  </Target>
+</Project>

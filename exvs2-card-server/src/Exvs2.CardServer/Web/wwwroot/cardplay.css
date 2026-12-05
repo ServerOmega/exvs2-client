@@ -1,0 +1,66 @@
+/* VS. Mobile chrome for Leaderboards, combat stats, history and the triad editor (same VS Mobile panels as the card editor). */
+.oe-play{margin:0 0 18px}
+.oe-play .oe-vscap{margin-bottom:16px}
+.oe-play .oe-vspanel{margin:0 0 16px}
+.oe-play .oe-vscontent .muted{margin:0 0 10px}
+.oe-play .oe-vscontent .tbl{width:100%;margin:0 0 14px}
+.oe-play .oe-vscontent h4{color:var(--accent,#2db7e5);font-size:14px;font-weight:700;margin:12px 0 6px;text-align:center}
+.oe-play .oe-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:4px 12px}
+.oe-play .oe-vscontent .oe-field{background:var(--panel);border-color:var(--line)}
+.oe-play .oe-vscontent .oe-field input{color:var(--ink)}
+/* [2026-11-23] Battle history as match cards (was a 10-column table). VS Mobile panel colors: result strip on the left
+   (teal = win, red = lose), your team against theirs with a VS mark between, facts and Summary underneath.
+   Teams stack under 640 px so phones never scroll sideways. */
+.hm-list{display:flex;flex-direction:column;gap:10px}
+.hm{position:relative;background:color-mix(in srgb,var(--panel) 88%,#0e89cc);border:1px solid var(--line);border-left:6px solid var(--off);border-radius:8px;padding:8px 12px 8px 14px;scroll-margin:80px}
+.hm.win{border-left-color:var(--accent,#2db7e5)}
+.hm.lose{border-left-color:var(--bad)}
+.hm.hl{box-shadow:0 0 0 2px var(--accent,#2db7e5)}
+.hm-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.hm-res{font-weight:700;letter-spacing:.1em;font-size:13px;padding:1px 10px;border-radius:4px;background:var(--off);color:#fff}
+.hm.win .hm-res{background:linear-gradient(90deg,#019ccc,#0e89cc);color:#f4fbff}
+.hm.lose .hm-res{background:var(--bad);color:#fff}
+.hm-mode{font-weight:700}
+.hm-stage,.hm-len{font-size:13px}
+.hm-when{margin-left:auto;color:var(--muted);font-size:13px;white-space:nowrap}
+.hm-vs{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px 12px;align-items:start;padding:8px 0}
+.hm-vsmark{align-self:center}
+.oe-play .oe-vscontent .hm-team h4{margin:0 0 4px;text-align:left;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.oe-play .oe-vscontent .hm-team.theirs h4{text-align:right}
+.hm-team ul{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none}
+.hm-vsmark{font-weight:700;font-style:italic;font-size:20px;color:var(--accent,#2db7e5);letter-spacing:.04em}
+.hm-p{display:flex;align-items:center;gap:8px;min-width:0}
+.hm-p.first-drop{outline:2px solid var(--bad);outline-offset:-2px;border-radius:6px;padding:4px}
+.hm.cancelled{border-color:var(--bad-line,var(--bad))}
+.hm .banner{max-width:none;margin:8px 0 12px}
+.hm-team.theirs .hm-p{flex-direction:row-reverse;text-align:right}
+.hm-p .ms-pair.compact{flex:none;min-width:0;gap:3px}.hm-p .ms-pair.compact .ms-pic-suit{width:72px;height:46px}.hm-p .ms-pair.compact .ms-pic-pilot{width:35px;height:46px}
+.hm-nopic{flex:none;display:inline-grid;place-items:center;width:72px;height:46px;border-radius:4px;border:1px dashed var(--line);color:var(--muted);font-size:12px;font-weight:700}
+.hm-pwho{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.hm-pname{overflow-wrap:anywhere;font-size:18px}
+.hm-p.self .hm-pname{color:var(--accent,#2db7e5)}
+.hm-p.cpu .hm-pname,.hm-p.unnamed .hm-pname{color:var(--muted);font-weight:500}
+.hm-psuit{font-size:14px;overflow-wrap:anywhere}
+.hm-you{align-self:flex-start;font-size:12px;margin:1px 0}
+.hm-team.theirs .hm-you{align-self:flex-end}
+.hm-nofoes{text-align:right;margin:0}
+.oe-play .oe-vscontent .hm .muted{margin:0}
+.hm-foot{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding:6px 0 0;border-top:1px solid var(--line);font-size:13px;text-align:left;color:inherit}
+.hm-fact{display:inline-flex;gap:6px;align-items:baseline}
+.hm-net{margin-left:auto;display:inline-flex;align-items:center;gap:8px}
+.hm-net .hist-nonet{font-size:12px;white-space:nowrap}
+@media (max-width:640px){
+  .hm-vs{grid-template-columns:1fr}
+  .hm-vsmark{text-align:center;font-size:16px}
+  .oe-play .oe-vscontent .hm-team.theirs h4,.hm-nofoes{text-align:left}
+  .hm-team.theirs .hm-p{flex-direction:row;text-align:left}
+  .hm-team.theirs .hm-you{align-self:flex-start}
+  /* [2026-11-24] phones: names and pictures a step smaller than desktop, still bigger than before */
+  .hm-p .ms-pair.compact .ms-pic-suit,.hm-nopic{width:64px;height:41px}.hm-p .ms-pair.compact .ms-pic-pilot{width:31px;height:41px}
+  .hm-pname{font-size:16px}.hm-psuit{font-size:13px}
+  .hm-when{margin-left:0;width:100%}
+  .hm-net{margin-left:0}
+}
+/* [2026-11-22] .oe-play's margin reset dropped main's "margin:0 auto", so these pages hugged the sidebar. Center them. */
+main.oe-play{margin-left:auto;margin-right:auto}
+body[data-page=leaderboards] main{max-width:min(1240px,100%)}

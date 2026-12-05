@@ -1,0 +1,32 @@
+# Build output
+bin/
+obj/
+artifacts/
+publish/
+*.exe
+*.dll
+*.so
+*.pdb
+*.zip
+*.tar.gz
+
+# Keys, certificates and secrets never belong in this repository
+*.pem
+*.key
+*.pfx
+*.p12
+*.secret
+*.token
+.env
+.env.*
+
+# Local data, databases, settings and captures
+data/
+cardserver.json
+*.db
+*.db-shm
+*.db-wal
+*.pcap
+*.pcapng
+**/gamedata-defaults.json
+dev-hook-override.json

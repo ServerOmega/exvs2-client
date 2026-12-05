@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- All-in-one pieces that touch this PC: the built-in stand-in LM, game folder files, the log feed. docs/AIO.md -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Exvs2.CardServer.Local</RootNamespace>
+    <!-- Our own stand-in LM library (GPL-3.0, exvs2-lm-standin). Default: a sibling checkout next to this repo. -->
+    <LmStandinDir Condition="'$(LmStandinDir)' == ''">$(MSBuildThisFileDirectory)../../../exvs2-lm-standin</LmStandinDir>
+    <!-- [2026-11-24 security audit M4] the TEST update key is trusted only by dev builds: Debug, or -p:UpdateTestKey=true.
+         Release builds trust only UpdateSignature.ReleaseKeys (docs/RELEASES.md). -->
+    <UpdateTestKey Condition="'$(UpdateTestKey)' == '' and '$(Configuration)' == 'Debug'">true</UpdateTestKey>
+    <DefineConstants Condition="'$(UpdateTestKey)' == 'true'">$(DefineConstants);EXVS2_UPDATE_TEST_KEY</DefineConstants>
+    <!-- [2026-12-04 0.1.0-pre.1] Release public keys and the update feed come from build input, never from code:
+         config/release/release-public-keys.txt and config/release/update-feed.txt, or -p:ReleasePublicKeys=KEY1,KEY2 and
+         -p:UpdateFeedUrl=https://... (those win). Lines starting with # are comments. docs/RELEASE-KEY-WALKTHROUGH.md -->
+    <Exvs2ReleaseDir>$(MSBuildThisFileDirectory)../../config/release/</Exvs2ReleaseDir>
+    <ReleasePublicKeys Condition="'$(ReleasePublicKeys)' == '' and Exists('$(Exvs2ReleaseDir)release-public-keys.txt')">$([System.IO.File]::ReadAllText('$(Exvs2ReleaseDir)release-public-keys.txt').Replace('%0D','').Replace('%0A',';'))</ReleasePublicKeys>
+    <UpdateFeedUrl Condition="'$(UpdateFeedUrl)' == '' and Exists('$(Exvs2ReleaseDir)update-feed.txt')">$([System.IO.File]::ReadAllText('$(Exvs2ReleaseDir)update-feed.txt').Replace('%0D','').Replace('%0A',';'))</UpdateFeedUrl>
+    <!-- [2026-12-04] The stand-in LM commit releases are built from. make-release.sh passes -p:RequireLmStandinPin=true. -->
+    <LmStandinPin Condition="'$(LmStandinPin)' == ''">6c4f3ec</LmStandinPin>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>Exvs2.ReleasePublicKeys</_Parameter1>
+      <_Parameter2>$(ReleasePublicKeys)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>Exvs2.UpdateFeedUrl</_Parameter1>
+      <_Parameter2>$(UpdateFeedUrl)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>Exvs2.LmStandinPin</_Parameter1>
+      <_Parameter2>$(LmStandinPin)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <Target Name="Exvs2CheckLmStandinPin" BeforeTargets="ResolveProjectReferences" Condition="'$(RequireLmStandinPin)' == 'true'">
+    <Exec Command="git -C &quot;$(LmStandinDir)&quot; rev-parse HEAD" ConsoleToMSBuild="true" StandardOutputImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_Exvs2StandinHead" />
+    </Exec>
+    <Exec Command="git -C &quot;$(LmStandinDir)&quot; status --porcelain --untracked-files=no" ConsoleToMSBuild="true" StandardOutputImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_Exvs2StandinDirty" />
+    </Exec>
+    <Error Condition="!$([System.String]::Copy('$(_Exvs2StandinHead)').StartsWith('$(LmStandinPin)'))" Text="The stand-in LM checkout at $(LmStandinDir) is at $(_Exvs2StandinHead), not the pinned $(LmStandinPin). Check out $(LmStandinPin) there (or set -p:LmStandinDir to a checkout of it)." />
+    <Error Condition="'$(_Exvs2StandinDirty)' != ''" Text="The stand-in LM checkout at $(LmStandinDir) has uncommitted changes. Release builds use the pinned commit as it is." />
+  </Target>
+  <ItemGroup>
+    <ProjectReference Include="../Exvs2.CardServer.Core/Exvs2.CardServer.Core.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="$(LmStandinDir)/src/Exvs2LmStandin/Exvs2LmStandin.csproj" />
+    <InternalsVisibleTo Include="Exvs2.CardServer.Tests" />
+    <!-- [2026-11-28] the Linux socket shim's source, so a Client that wasn't packaged with the .so can build it on first use -->
+    <EmbeddedResource Include="../../native/linux/exvs2reuse/exvs2reuse.c" LogicalName="exvs2reuse.c" />
+  </ItemGroup>
+</Project>

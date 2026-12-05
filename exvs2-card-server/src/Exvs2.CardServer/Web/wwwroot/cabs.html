@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cabs · EXVS2 Client</title><script src="/theme.js"></script><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/skins.css"><link rel="stylesheet" href="/parity.css"><script src="/app.js" defer></script><script src="/parity.js" defer></script><script src="/multicab.js" defer></script><script src="/arrange.js" defer></script></head>
+<body data-page="cabs"><header class="top"><a class="brand" href="/"><span class="logo">EX</span><span id="srvname">EXVS2 Client</span></a>
+<button type="button" id="play" class="play" data-op hidden>Play</button>
+<nav><a href="/home">Home</a><a href="/room">Current room</a><a href="/servers" data-op>Servers</a><a href="/players">Players</a><a href="/cabs" data-op>Cabs</a><a href="/settings" data-op>Settings</a></nav>
+<span id="who" class="who"></span></header>
+<div id="banner" class="banner" hidden></div>
+<aside class="side" aria-label="Player pages"><nav class="sidenav"><a href="/card">My card</a><a href="/history">Match history</a><a href="/friends">Friends</a><a href="/friends#teams">Teams</a><a href="/rooms">Custom rooms</a><a href="/replays" data-op>Replays</a><a href="/leaderboards">Leaderboards</a><a href="/stats">Stats</a></nav></aside>
+<main>
+<h1>Cabs</h1><p class="muted">Start cabs from their own game folders. Order is usually: card server, then the LM or relay, then the cabs. If the built-in LM is Off, cabs still start (they will have no LM unless one is running elsewhere). "Start without LM" skips the LM step for that launch or cab. A cab that already runs from that exact folder is skipped.</p>
+<section class="lights" id="order"></section>
+<div class="tabs" id="cabtabs" role="tablist" aria-label="Cabs sections">
+<button type="button" class="tab on" role="tab" id="cabtab-btn-folders" data-tab="folders" aria-selected="true" aria-controls="cabfolders">Game folders</button>
+<button type="button" class="tab" role="tab" id="cabtab-btn-seatmap" data-tab="seatmap" aria-selected="false" aria-controls="seatcard">Seat map</button>
+<button type="button" class="tab" role="tab" id="cabtab-btn-cards" data-tab="cards" aria-selected="false" aria-controls="mc-cards">Cards in cabs</button>
+<button type="button" class="tab" role="tab" id="cabtab-btn-ips" data-tab="ips" aria-selected="false" aria-controls="mc-ips">Multi-cab IPs</button>
+<button type="button" class="tab" role="tab" id="cabtab-btn-arrange" data-tab="arrange" aria-selected="false" aria-controls="arrangecard">Arrange windows</button>
+<button type="button" class="tab" role="tab" id="cabtab-btn-linux" data-tab="linux" aria-selected="false" aria-controls="lxcard" hidden>Linux launch</button>
+</div>
+<section class="card" id="seatcard" data-cabtab="seatmap" role="tabpanel" aria-labelledby="cabtab-btn-seatmap" hidden><h2>Seat map <span class="muted" id="seatlm"></span></h2>
+<p class="muted">Each LM has 16 seats (TERMINAL No. 1-16, PCB_00-PCB_15). Click a free seat to move a cab there — with one cab it is a single click; with more than one you pick the cab in the confirm dialog. You can also click a cab first, then a free seat. The move uses "Change and restart" or "Change and save", with the same seat protection and a confirm. Click another cab's seat to swap the two.</p>
+<div id="seatmap" class="seatmap" aria-live="polite"></div><p class="muted" id="seathub" hidden></p>
+<p id="matchsplit" class="banner warn" hidden></p>
+<div id="hublms" class="hublms" hidden></div>
+<p class="hint" id="seatpick" hidden></p></section>
+<section class="card" id="arrangecard" data-cabtab="arrange" role="tabpanel" aria-labelledby="cabtab-btn-arrange" hidden><h2>Arrange cab windows</h2>
+<p class="muted">Tiles the game windows of your cabs (cabs 1–4) on one monitor, inside its work area so the taskbar stays visible. Only cabs started from your own game folders are moved, and only their window: nothing in the game is changed.</p>
+<div class="arr-body"></div></section>
+<section class="card" id="lxcard" data-cabtab="linux" role="tabpanel" aria-labelledby="cabtab-btn-linux" hidden><h2>Linux launch</h2>
+<p class="muted">Settings for every cab on this PC. Each cab's own Linux runner settings (the runner button on its row in Game folders) are layered on top: a cab can pick its own runner, add its own variables and turn GameMode or Gamescope on or off for itself.</p>
+<h3>Runners found on this PC</h3>
+<div class="row spread"><span class="muted" id="lx-found">Looking for Steam, Proton and Wine…</span><button type="button" class="ghost" id="lx-refresh">Refresh</button></div>
+<div class="scrollx"><table class="tbl lx-runners"><thead><tr><th>Name</th><th>Type</th><th>Version</th><th>Found in</th><th>Path</th></tr></thead><tbody id="lx-runners"></tbody></table></div>
+<div class="lx-tools" id="lx-tools"></div>
+<h3>Environment variables (every cab)</h3>
+<p class="hint">Set for every cab, before the cab's own variables. A cab's own value wins, except WINEDLLOVERRIDES and LD_PRELOAD, which are merged.</p>
+<div id="lx-env" class="lx-env"></div>
+<h3>GameMode (Feral)</h3>
+<div class="row"><label class="check"><input type="checkbox" id="lx-gm"> Run every cab with GameMode (gamemoderun)</label><span class="pill" id="lx-gmstate"></span></div>
+<h3>Gamescope</h3>
+<div class="row"><label class="check"><input type="checkbox" id="lx-gson"> Run every cab inside Gamescope</label><span class="pill" id="lx-gsstate"></span></div>
+<div id="lx-gs"></div>
+<p class="hint">Launch order: gamemoderun, then gamescope [options] --, then the runner (Proton, Wine or umu) with the game. A wrapper that isn't installed is skipped and the Start result says so.</p>
+<div class="row end"><button type="button" id="lx-save">Save</button></div>
+<p id="lx-msg" class="hint"></p></section>
+<section class="card" id="cabfolders" data-cabtab="folders" role="tabpanel" aria-labelledby="cabtab-btn-folders"><h2>Game folders</h2>
+<div class="row addfolder-row"><button type="button" id="addfolderbtn">Add folder</button> <button type="button" class="ghost" id="rmmissing" hidden>Remove all missing</button></div>
+<form id="addform" class="row card" hidden><input id="path" placeholder="Full path, e.g. C:\Games\EXVS2IB_V29"><button type="button" class="browse" hidden>Browse…</button><input id="fname" placeholder="Name (optional)" maxlength="40"><label class="check" title="Turns on EnableFullDevMenu and sets debugParams #6 = 1 (connect during ALL.Net maintenance) and #27 = 1. Every file is backed up first; untick to leave this folder as it is."><input type="checkbox" id="adddev" checked> Full dev menu with #6 and #27 on</label><label class="check" title="Turns on the TEST menu Coin options → Free play setting in 29/testmode_pcb.json. Every file is backed up first; tick to turn it on for this folder. The cab must be closed."><input type="checkbox" id="addfree"> Free play on</label><label class="check" title="Copies the hook DLL (XINPUT9_1_0.dll) and xinput-hook.ini into the folder with the patches you chose in Setup (Game patches). The game exe is never changed; a different XINPUT9_1_0.dll is backed up first and an existing xinput-hook.ini is kept. Skipped while that game is running."><input type="checkbox" id="addhook" checked> Install patches (hook DLL, your Setup choice)</label><button>Add folder</button><button type="button" class="ghost" id="addcancel">Cancel</button></form>
+<div class="cabfolders-wrap"><table class="tbl cabfolders"><colgroup><col class="c-pick"><col class="c-nolm"><col class="c-cab"><col class="c-state"><col class="c-srv"><col class="c-pad"><col class="c-acts"><col class="c-seat"><col class="c-run"></colgroup><thead><tr><th title="This cab starts when you press the main Play button at the top. Ticked cabs launch together.">Start with Play all</th><th title="This cab starts without the Client starting or waiting for any LM">No LM</th><th>Cab</th><th>State</th><th title="Matchmaking server">Matchmaking server</th><th title="Test menu Gamepad (useGamePad). When off, pads do nothing in game.">Gamepad play</th><th>Actions</th><th>Seat</th><th>Runner</th></tr></thead><tbody id="cabrows"></tbody></table></div>
+<div class="grid2"><label class="check"><input type="checkbox" id="extlm"> Another LM or relay is already running on this network (use it instead of the built-in LM)</label>
+<label>Seconds between cabs <input type="number" id="delay" min="0" max="60"></label></div>
+<label class="check"><input type="checkbox" id="nolm"> Start without LM</label>
+<p class="hint" id="nolmhint">For this Start ticked cabs press only. The Client will not start or wait for any LM (the card server still has to be up). The game looks for an LM at boot and typically shows an LM error; online matchmaking, seats, shop settings and pairing will not be available. There is no TEST menu setting that turns that off. You can also tick No LM on a cab so Play and that cab's own start always skip the LM.</p>
+<div class="row end"><button class="ghost" id="selall">Tick all</button><button id="startcabs">Start ticked cabs</button><button class="danger" id="stopall" title="Force-quit every running cab at the same time">Stop all cabs</button></div>
+<ul id="cabout" class="plain"></ul>
+<p class="hint">The Client only closes a cab when you ask for it with "Change and restart" (only the cabs you change, after a confirm). Add a folder with Add folder, or create extra cabs from a main folder below. The full folder list is also on <a href="/games">Game folders</a>. Settings is the same editor as on Game folders (Network, Graphics, Dev menu, Controls).</p></section>
+<div data-cabtab="folders">
+<section class="card" id="mc-linked" hidden><h2>Create cab folders from main folder</h2>
+<div id="mc-leftovers" hidden></div>
+<p id="mc-empty" class="hint" hidden>Add your main game folder first (Add folder), then create extra cabs from it.</p>
+<p class="muted">Each new cab gets its own small folder (about 0.1 GB): its own exe, DLLs, ini files, save folder and a new random card. The big <b>data</b> and <b>mods</b> folders are linked (Windows junctions) to the main folder instead of copied, so 4 cabs take about the space of 1. Nothing is written until you press Create, and the main folder is never changed.</p>
+<div class="impwarn"><p>Close <b>all</b> cabs before you run the mod manager or the asset manager on the main folder: it changes every linked cab at once.</p>
+<p>TinyWall (or any firewall that allows programs by path): allow each new cab's <b>vsac29_Release.exe</b> after it is made.</p></div>
+<div class="row" id="mc-create"><label>Main folder <select id="mc-main"></select></label><label>New cabs <input type="number" id="mc-count" min="1" max="8" value="1"></label><button type="button" id="mc-preview">Preview</button></div>
+<div id="mc-pv"></div>
+<h3>Linked folders</h3><div class="linked-wrap"><table class="tbl linked-folders"><thead><tr><th>Folder</th><th>data and mods</th><th>Actions</th></tr></thead><tbody id="mc-status"></tbody></table></div>
+<p class="hint">Remove takes a folder off this list only. It never deletes files or unlinks data or mods. Undo links is a separate step: it removes the data and mods links inside that cab folder (never the main folder's files) and puts back its own copy if it had one. If there is no own copy, the cab will not be able to start. Cards on the card server are never deleted, and no files are deleted.</p></section>
+</div>
+<div data-cabtab="cards" hidden><section class="card" id="mc-cards" role="tabpanel" aria-labelledby="cabtab-btn-cards"><h2>Cards in cabs</h2>
+<p class="muted">Pick a saved card for a cab and press Swap. Only while that cab is closed; one card can only be in one cab. The cab's card.ini is backed up first and Undo puts the previous card back. Only the last 4 characters of a card's access code are shown.</p>
+<div class="scrollx"><table class="tbl"><thead><tr><th>Cab</th><th>Card now</th><th>Swap to</th><th>Actions</th></tr></thead><tbody id="mc-cabcards"></tbody></table></div>
+<h3>Saved cards</h3>
+<div class="scrollx"><table class="tbl"><thead><tr><th>Label</th><th>Card</th><th>In cab</th><th>Actions</th></tr></thead><tbody id="mc-saved"></tbody></table></div>
+<div id="mc-sessions" hidden>
+<h3>Marked in use</h3>
+<p class="muted">These cards still have a cab session open. If the cab is already closed, Unlock lets you edit the card at once.</p>
+<div class="scrollx"><table class="tbl"><thead><tr><th>Card</th><th>Actions</th></tr></thead><tbody id="mc-sessionrows"></tbody></table></div>
+</div>
+<div class="row"><select id="mc-fromcab" aria-label="Cab"></select><button type="button" class="ghost" id="mc-addcur">Save this cab's card</button><input id="mc-newlabel" placeholder="Label for a new card (optional)" maxlength="40"><button type="button" class="ghost" id="mc-addrand">Add new random card</button></div>
+<p class="hint">Remove takes a card off this list only. Its name, stats and history stay on the card server and come back if you add the card again.</p></section></div>
+<div data-cabtab="ips" hidden><section class="card" id="mc-ips" role="tabpanel" aria-labelledby="cabtab-btn-ips"><h2>Multi-cab IPs <span id="mc-ipstate" class="pill">Off</span></h2>
+<p class="muted" id="mc-ipintro-linux" hidden>Every cab on this PC binds its own IPv4 address (config.ini IpAddress), and Linux can't bind an address this PC doesn't have. Turn on adds the missing ones to your network connection in NetworkManager; Turn off removes only what Turn on added.</p>
+<p class="muted" id="mc-ipintro-win">Every cab on this PC binds its own IPv4 address (config.ini IpAddress). On adds only the missing addresses to the network adapter until the next restart, so a crash or restart always turns it back off. Off removes only what On added; addresses you made yourself are never removed. Each switch asks for Windows admin once.</p>
+<div id="mc-ipwarn"></div>
+<div class="scrollx"><table class="tbl"><thead><tr><th>Folder</th><th>IP</th><th>Seat</th><th>State</th></tr></thead><tbody id="mc-iprows"></tbody></table></div>
+<label class="check" id="mc-fixskipwrap"><input type="checkbox" id="mc-fixskip"> Also keep Windows from using the other cab IPs for normal internet traffic (SkipAsSource)</label>
+<label class="check" id="mc-dhcpwrap" hidden><input type="checkbox" id="mc-dhcp"> <b>Experimental:</b> switch this adapter from DHCP to the same fixed address so extra IPs can be added (restored by Off, or by a startup task after a restart)</label>
+<p class="banner warn mc-ipadmin" id="mc-ipadmin-linux" hidden>Close your cabs first: applying can briefly drop network connections, including the LM's. No password is normally needed; if NetworkManager refuses, you get the exact command to run.</p>
+<p class="banner warn mc-ipadmin" id="mc-ipadmin-win">Turning Multi-cab IPs On or Off needs administrator rights. Windows shows one admin (UAC) prompt each time. If you cancel the prompt, nothing changes. The rest of the Client does not need admin, so don't run it as administrator.</p>
+<div class="row end"><button type="button" class="ghost" id="mc-iprefresh">Refresh</button><button type="button" id="mc-ipon">Turn on</button><button type="button" class="danger" id="mc-ipoff">Turn off</button></div>
+<p id="mc-ipmsg" class="hint"></p></section></div>
+<dialog id="preview"><h2>Preview Changes and Save</h2><p id="pvwarn" class="banner warn" hidden></p><table class="tbl"><thead><tr><th>File</th><th>Setting</th><th>Before</th><th>After</th></tr></thead><tbody id="pvrows"></tbody></table><ul id="pvnotes" class="plain muted"></ul>
+<div class="row end"><button class="ghost" id="pvcancel">Cancel</button><button id="pvok">Confirm and save</button></div></dialog>
+<dialog id="seatdlg"><h2 id="seattitle">Change seat</h2>
+<label id="seatcabwrap" hidden>Cab <select id="seatcab"></select></label>
+<p id="seatwhat"></p>
+<ul id="seatwarn" class="plain banner warn" hidden></ul><p id="seatrefused" class="banner bad" hidden></p>
+<p class="hint">Only this cab's own program is closed (asked first, ended only if it doesn't close). Its testmode_pcb.json is backed up before TERMINAL No. is written; battle mode is never changed. Then the cab starts again from its folder. Undo puts the backup back the same way.</p>
+<p class="hint" id="seatsavehint" hidden>Change and save only writes the seat (backed up first). It never closes or starts the game; a running cab uses the new seat the next time it starts.</p>
+<p class="hint" id="seatswaphint" hidden>A swap changes both cabs' seats in one step. Each file is backed up first, and if the second write fails the first is put back. Undo works for each cab on its own.</p>
+<div class="row end"><button class="ghost" id="seatcancel">Cancel</button><button class="ghost" id="seatsave">Change and save</button><button id="seatgo">Change and restart</button></div></dialog>
+<dialog id="profdlg" class="pf lxdlg"><div class="pf-body"><h2>Linux runner · <span id="profname"></span></h2><p class="muted">Windows starts the game directly. On Linux the game runs through Wine, Proton or umu with its own prefix.</p>
+<div class="row"><label class="inline grow">Runner <select id="prunner"></select></label><button type="button" class="ghost" id="prefresh">Refresh</button></div>
+<p class="hint" id="prunnerhint">Pick a Proton or Wine found on this PC, or Custom path to type your own.</p>
+<div class="grid2"><label>Runner type<select id="pkind"><option value="wine">Wine</option><option value="proton">Proton</option><option value="umu">umu-run</option></select></label></div>
+<label>Runner path<span class="browse-row"><input id="ppath" data-browse="any" placeholder="wine, or the Proton folder"></span></label>
+<label>Prefix folder<span class="browse-row"><input id="pprefix" data-browse="dir" placeholder="Default: .exvs2-prefix in the game folder"></span></label>
+<label>Steam folder (Proton)<span class="browse-row"><input id="psteam" data-browse="dir" placeholder="~/.steam/steam"></span></label>
+<h3>Environment variables (this cab)</h3>
+<p class="hint">Added after the global variables (Cabs › Linux launch). A name set here wins over the global one; WINEDLLOVERRIDES and LD_PRELOAD are merged instead.</p>
+<div id="penv" class="lx-env"></div>
+<label>Extra DLL overrides<input id="pdll" placeholder="e.g. d3d11=n,b;dinput8=n,b" spellcheck="false" autocomplete="off"></label>
+<p class="hint">Merged with WINEDLLOVERRIDES from the global and cab variables, never replacing them. The hook DLL (xinput9_1_0=n,b) is always kept.</p>
+<div class="grid2"><label>GameMode (Feral)<select id="pgm"><option value="">Use the global setting</option><option value="on">On</option><option value="off">Off</option></select></label>
+<label>Gamescope<select id="pgsmode"><option value="">Use the global setting</option><option value="off">Off</option><option value="on">On, with this cab's options</option></select></label></div>
+<p class="hint" id="pwraphint"></p>
+<div id="pgs" hidden></div>
+<details class="adv" id="ppreview"><summary>Launch command preview</summary><pre class="lx-cmd" id="pcmd"></pre><ul id="pnotes" class="plain muted"></ul></details>
+</div><div class="row end pf-foot"><button class="ghost" id="pcancel">Cancel</button><button id="psave">Save</button></div></dialog>
+<dialog id="mc-ipdlg">
+<h2 id="mc-ipdlgtitle">Turn Multi-cab IPs on</h2>
+<p id="mc-ipdlgwhat" hidden></p>
+<p class="banner warn mc-ipadmin" id="mc-ipdlgadmin-win">Turning Multi-cab IPs On or Off needs administrator rights. Windows shows one admin (UAC) prompt each time. If you cancel the prompt, nothing changes. The rest of the Client does not need admin, so don't run it as administrator.</p>
+<p class="banner warn mc-ipadmin" id="mc-ipdlgadmin-linux" hidden>The cab addresses are added to (or removed from) your network connection. Network connections, including the LM's, can drop for a moment.</p>
+<div class="row end"><button type="button" class="ghost" id="mc-ipdlgcancel">Cancel</button><button type="button" id="mc-ipdlgok">Turn on</button></div>
+</dialog>
+</main>
+<footer>EXVS2 Client · card server, web UI and stand-in LM in one program</footer></body></html>

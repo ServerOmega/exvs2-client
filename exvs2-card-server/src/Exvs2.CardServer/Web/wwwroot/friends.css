@@ -1,0 +1,106 @@
+/* [2026-11-24] Friends and Teams facelift: VS Mobile-inspired cards, teal chips, no Material tables. */
+body[data-page=friends] main{max-width:1200px}
+body[data-page=friends] .oe.oe-friends{background:transparent;border:0;border-radius:0;padding:0;margin:0 0 16px;box-shadow:none}
+body[data-page=friends] #friends-signin.oe{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px 20px}
+
+.ft-me{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;background:linear-gradient(180deg,#0a3040 0%,#071e28 100%);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:0 0 16px;color:#f4fbff}
+.ft-me-label{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#9ab0b6}
+.ft-me-id{display:flex;align-items:center;gap:8px;margin-left:auto;color:#f4fbff}
+.ft-me-id code{font-size:16px;color:#c6e5f9}
+.ft-me button{color:#c6e5f9}
+.ft-intro{margin:0 0 14px;color:var(--muted);font-size:14px;line-height:1.45}
+
+.ft-tabs{margin:0 0 16px}
+body[data-page=friends] .tabs.ft-tabs{gap:8px}
+
+.ft-toolbar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;margin:0 0 12px}
+.ft-toolbar .oe-field{margin:0}
+.ft-toolbar .oe-grow{flex:1;min-width:200px}
+.ft-dir{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.ft-dir button{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:99px;padding:6px 12px;font-size:13px}
+.ft-dir button.on{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+
+.ft-bulk{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#0a3040;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:0 0 12px}
+.ft-list{display:grid;grid-template-columns:1fr;gap:6px}
+@media (min-width:1000px){.ft-list{grid-template-columns:1fr 1fr;gap:8px 10px}}
+.ft-empty{background:var(--panel);border:1px dashed var(--line);border-radius:12px;padding:28px 18px;text-align:center;color:var(--muted)}
+.ft-empty strong{display:block;color:var(--ink);font-size:16px;margin:0 0 6px}
+
+.ft-card{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:6px 8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-height:52px}
+.ft-card.sel{border-color:var(--accent,#2db7e5);box-shadow:0 0 0 1px var(--accent,#2db7e5)}
+.ft-card .ft-check{margin:0}
+.ft-face{width:96px;height:64px;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:8px}
+.ft-card .ft-face{width:96px;height:64px}
+.ft-face .ms-pic,.ft-face .ms-pic-suit{width:100%;height:100%;overflow:hidden;border-radius:8px;display:block;background:#071e28}
+.ft-face .ms-pic img,.ft-face .ms-pic-suit img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}
+.ft-face .ms-pic-pilot,.ft-face .ms-pair-name{display:none}
+.ft-face .ms-pair{width:100%;height:100%;min-width:0;gap:0}
+.ft-faces{display:flex;align-items:center;gap:6px;flex:none}
+.ft-faces .ft-face{width:88px;height:60px}
+.ft-avatar{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(180deg,#13485c,#0a3040);border:1px solid #1a5f73;color:#2db7e5;font-family:var(--disp-font), "M PLUS 1p", sans-serif;font-weight:700;font-size:18px;letter-spacing:.04em}
+.ft-card .ft-avatar{width:64px;height:64px;font-size:18px;letter-spacing:0}
+.ft-body{min-width:0}
+.ft-card .ft-body{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0}
+.ft-who{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0}
+.ft-card .ft-who{flex:0 1 auto;flex-wrap:nowrap;align-items:baseline}
+.ft-name{font-weight:700;font-size:16px;color:var(--ink);cursor:pointer}
+.ft-card .ft-name{font-size:14px;line-height:1.2}
+.ft-name:hover{color:var(--accent,#2db7e5)}
+.ft-title{font-size:12px;color:var(--muted);margin:1px 0 4px}
+.ft-card .ft-title{display:inline;margin:0;font-size:11px;white-space:nowrap}
+.ft-id{display:flex;align-items:center;gap:6px;margin:2px 0 6px;font-size:13px;color:var(--muted)}
+.ft-card .ft-id{margin:0;font-size:12px;display:inline-flex;gap:4px}
+.ft-card .ft-id-k{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
+.ft-id code{font-size:13px;color:var(--ink)}
+.ft-card .ft-id code{font-size:12px}
+.ft-meta{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+.ft-card .ft-meta{flex:1 1 auto;min-width:min-content;gap:4px;flex-wrap:nowrap}
+.ft-chip{display:inline-flex;align-items:center;gap:4px;border-radius:99px;padding:2px 9px;font-size:12px;font-weight:600;border:1px solid var(--line);background:#071e28;color:#c6e5f9}
+.ft-card .ft-chip{padding:0 7px;height:20px;font-size:11px;gap:3px}
+.ft-chip.class{border-color:#1a5f73;color:#7fd4ef}
+.ft-chip.team{border-color:#2db7e5;color:#2db7e5}
+.ft-chip.level{border-color:#c9a227;color:#e6d48a}
+.ft-chip.stat{color:#c6e5f9}
+.ft-dates,.ft-stats{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:12px;color:var(--muted)}
+.ft-card .ft-dates,.ft-card .ft-stats{margin:0;font-size:11px;gap:6px;display:inline-flex;white-space:nowrap}
+.ft-stats b,.ft-chip.stat b{color:var(--ink);font-weight:600}
+.ft-chip.stat b{color:#c6e5f9}
+.ft-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.ft-acts .oe-text,.ft-acts button{font-size:13px}
+.ft-card .ft-acts{gap:2px;flex-shrink:0}
+.ft-card .ft-acts .oe-text,.ft-card .ft-acts button{font-size:12px;padding:2px 6px}
+.ft-badge{width:28px;height:28px;object-fit:contain;border-radius:4px}
+.ft-card .ft-badge{width:20px;height:20px}
+.ft-level-pic{height:28px;width:auto;max-width:90px;object-fit:contain}
+
+.ft-send{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:16px 0 0}
+.ft-send h3{margin:0 0 6px;font-size:16px}
+.ft-send .oe-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.ft-send input{flex:1;min-width:160px}
+
+.ft-codes{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:0 0 18px}
+.ft-code{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.ft-code h3{margin:0 0 8px;font-size:15px}
+.ft-code .oe-box{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.ft-code .oe-box .oe-field{flex:1;min-width:140px;margin:0}
+.ft-teams{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.ft-team{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.ft-team-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.ft-team-name{font-weight:700;font-size:17px;color:var(--ink)}
+.ft-lv{display:inline-flex;align-items:center;justify-content:center;min-width:52px;padding:4px 8px;border-radius:8px;color:#fff;font-weight:700;font-size:12px;letter-spacing:.03em}
+.ft-partner{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:center}
+.ft-team-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:auto}
+.ft-team-foot .oe-btn{margin-left:auto}
+
+.ft-edit .oe-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px}
+.ft-edit .oe-panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+
+@media (max-width:1024px){
+  .ft-codes{grid-template-columns:1fr}
+  .ft-teams{grid-template-columns:1fr}
+  .ft-me-id{margin-left:0}
+}
+@media (max-width:935px){
+  .ft-card{grid-template-columns:auto auto minmax(0,1fr);padding:6px 8px}
+  .ft-card .ft-acts{grid-column:3;justify-content:flex-end}
+}

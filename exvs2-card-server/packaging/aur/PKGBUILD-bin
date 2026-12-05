@@ -1,0 +1,74 @@
+# Maintainer: ServerOmega
+# Optional binary package: install a pre-built official tarball or AppImage.
+# This is a draft. Fill in source= and sha256sums= when a public linux-x64 archive exists.
+# Official releases include hook/XINPUT9_1_0.dll (compiled hook only). Do not point this at hook source, a game, or a secret path.
+#
+#   pkgver  — the Client version (no hyphens)
+#   _kind=tarball  — use exvs2-client-linux-x64.tar.gz (recommended)
+#   _kind=appimage — install the .AppImage under /opt and wrap it
+#
+# Local test with a tarball you already built:
+#   _src=/path/to/exvs2-client-linux-x64.tar.gz pkgver=0.0.1proto makepkg -f
+#     (see the source= fallback below)
+
+pkgname=exvs2-client-bin
+pkgver=0.0.1proto
+pkgrel=1
+pkgdesc="EXVS2 Client (pre-built official linux-x64 package)"
+arch=('x86_64')
+url="https://github.com/ServerOmega/exvs2-card-server"
+license=('GPL-3.0-or-later' 'OFL-1.1')
+depends=('glibc' 'zlib' 'krb5' 'openssl' 'icu' 'fontconfig' 'hicolor-icon-theme')
+optdepends=('webkit2gtk-4.1: built-in web UI window (without it the Client opens a window of your installed browser)')
+provides=('exvs2-client')
+conflicts=('exvs2-client')
+options=('!strip' '!debug')
+_kind=tarball
+# When a release exists, use:
+# source=("https://github.com/ServerOmega/exvs2-card-server/releases/download/v$pkgver/exvs2-client-linux-x64.tar.gz")
+# sha256sums=('0000000000000000000000000000000000000000000000000000000000000000')
+source=()
+sha256sums=()
+
+prepare() {
+  if [ -n "${_src:-}" ]; then
+    mkdir -p "$srcdir"
+    cp "$_src" "$srcdir/$(basename "$_src")"
+  elif [ ${#source[@]} -eq 0 ]; then
+    echo "Set _src to a tarball or AppImage, or fill in source= and sha256sums=." >&2
+    return 1
+  fi
+}
+
+package() {
+  local f
+  f="$(find "$srcdir" -maxdepth 2 -type f \( -name '*.tar.gz' -o -name '*.AppImage' \) | head -1)"
+  [ -n "$f" ] || { echo "no tarball or AppImage in srcdir" >&2; return 1; }
+  install -d "$pkgdir/opt/exvs2-client" "$pkgdir/usr/bin" \
+    "$pkgdir/usr/share/applications" "$pkgdir/usr/share/licenses/$pkgname"
+  case "$f" in
+    *.AppImage)
+      install -m 0755 "$f" "$pkgdir/opt/exvs2-client/EXVS2_Client.AppImage"
+      printf '%s\n' '#!/bin/sh' 'export EXVS2_PACKAGE=aur' \
+        'exec /opt/exvs2-client/EXVS2_Client.AppImage "$@"' \
+        > "$pkgdir/usr/bin/exvs2-client"
+      chmod 0755 "$pkgdir/usr/bin/exvs2-client"
+      ;;
+    *.tar.gz)
+      tar -xzf "$f" -C "$pkgdir/opt/exvs2-client" --strip-components=1
+      # refuse forbidden files if they were accidentally packed
+      # A stray hook DLL next to the exe is not the packaged layout (which is hook/XINPUT9_1_0.dll).
+      if [ -e "$pkgdir/opt/exvs2-client/XINPUT9_1_0.dll" ]; then
+        echo "refusing: the archive has XINPUT9_1_0.dll next to the Client; the official hook belongs in hook/" >&2
+        return 1
+      fi
+      echo pacman > "$pkgdir/opt/exvs2-client/package-kind"
+      printf '%s\n' '#!/bin/sh' 'export EXVS2_PACKAGE=aur' \
+        'export DOTNET_BUNDLE_EXTRACT_BASE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/exvs2-client/dotnet"' \
+        'mkdir -p "$DOTNET_BUNDLE_EXTRACT_BASE_DIR"' \
+        'exec /opt/exvs2-client/exvs2-client "$@"' \
+        > "$pkgdir/usr/bin/exvs2-client"
+      chmod 0755 "$pkgdir/usr/bin/exvs2-client"
+      ;;
+  esac
+}

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Leaderboards · EXVS2 Client</title><script src="/theme.js"></script><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/skins.css"><link rel="stylesheet" href="/parity.css"><link rel="stylesheet" href="/cardedit.css"><link rel="stylesheet" href="/cardplay.css"><script src="/app.js" defer></script><script src="/matchfilter.js" defer></script><script src="/leaderboard.js" defer></script></head>
+<body data-page="leaderboards"><header class="top"><a class="brand" href="/"><span class="logo">EX</span><span id="srvname">EXVS2 Client</span></a>
+<button type="button" id="play" class="play" data-op hidden>Play</button>
+<nav><a href="/home">Home</a><a href="/room">Current room</a><a href="/servers" data-op>Servers</a><a href="/players">Players</a><a href="/cabs" data-op>Cabs</a><a href="/settings" data-op>Settings</a></nav>
+<span id="who" class="who"></span></header>
+<div id="banner" class="banner" hidden></div>
+<aside class="side" aria-label="Player pages"><nav class="sidenav"><a href="/card">My card</a><a href="/history">Match history</a><a href="/friends">Friends</a><a href="/friends#teams">Teams</a><a href="/rooms">Custom rooms</a><a href="/replays" data-op>Replays</a><a href="/leaderboards">Leaderboards</a><a href="/stats">Stats</a></nav></aside>
+<main class="oe oe-play">
+<div class="oe-vscap">Leaderboards</div>
+<p class="muted">Local cards on this Client, and the community boards from the configured matchmaker when they are available.</p>
+<p id="lbmsg" class="banner warn" hidden></p>
+<section class="oe-vspanel">
+  <h3 class="oe-vstitle">This Client</h3>
+  <div class="oe-vscontent">
+    <div class="lb-boards">
+      <div class="lb-wide"><h4>Player level</h4><div class="scrollx"><table class="tbl"><thead><tr><th>Rank</th><th>Pilot</th><th>Prestige</th><th>Level</th><th>Exp</th><th>Wins</th><th>Losses</th><th>Favorite suit</th><th>Class</th><th>Suit rank</th></tr></thead><tbody id="levelrows"></tbody></table></div></div>
+      <div><h4>Class rate (solo)</h4><div class="scrollx"><table class="tbl"><thead><tr><th>Rank</th><th>Pilot</th><th>Class</th><th>Rate</th><th>W</th><th>L</th><th>Win rate</th></tr></thead><tbody id="solorows"></tbody></table></div></div>
+      <div><h4>Class rate (team)</h4><div class="scrollx"><table class="tbl"><thead><tr><th>Rank</th><th>Pilot</th><th>Class</th><th>Rate</th><th>W</th><th>L</th><th>Win rate</th></tr></thead><tbody id="teamrows"></tbody></table></div></div>
+    </div>
+  </div>
+</section>
+<section class="oe-vspanel" id="community">
+  <h3 class="oe-vstitle">Community boards</h3>
+  <div class="oe-vscontent">
+    <p id="commhint" class="muted"></p>
+    <div id="commboards"></div>
+  </div>
+</section>
+</main><footer>EXVS2 Client · card server, web UI and stand-in LM in one program</footer></body></html>

@@ -1,0 +1,893 @@
+"use strict";
+// Launcher parity pages (players, cabs, replays) and the My card hide switch. Loaded after app.js on every page.
+(() => {
+  // The nav is the shared one from app.js (renderNav); nothing is added here any more.
+  if (!$('link[href="/parity.css"]')) document.head.append(el("link", { rel: "stylesheet", href: "/parity.css" }));
+})();
+
+const STATE = { card_in: "Card in", searching: "Searching", in_match: "In a match", online: "Online", idle: "Idle" };
+// [2026-11-20 quality] bars + wired/Wi-Fi from the matchmaker's probes. [2026-11-22] No relay link-quality word:
+// only bars and the connection type are shown; the rating is still reported, never shown.
+// [2026-11-20 region] + the server's region chip
+const badges = r => el("span", { class: "badges" }, window.exvs2QIcon(r.bars, r.connection, r.rttMs), window.exvs2RegionChip?.(r.region), window.exvs2ViaChip?.(r.via));
+const ver = v => el("td", { class: "ver" + (!v || v === "unknown" ? " muted" : ""), text: v || "unknown" });
+// 2026-11-19 flair: numbers from the card, named from the operator's own labels file (no art, no shipped names)
+const CLASS = { 1: "Pilot", 2: "Valiant", 3: "Ace", 4: "Extreme" };
+const flair = (p, labels) => {
+  const suits = labels?.suits || {}, bad = labels?.badges || {};
+  const suit = p.favMsId ? (suits[String(p.favMsId)] || (window.exvs2SuitDisplay ? window.exvs2SuitDisplay(p.favMsId) : `MS #${p.favMsId}`)) : "—";
+  const badge = p.badgeId ? (bad[String(p.badgeId)] || `Badge #${p.badgeId}`) : "—";
+  const cls = CLASS[p.classId] ? CLASS[p.classId] + (p.grade >= 1 && p.grade <= 10 ? " " + p.grade : "") : "—";
+  return [el("td", { text: suit }), el("td", { text: badge }), el("td", { text: cls, translate: CLASS[p.classId] ? "no" : null })];
+};
+const emptyRow = (n, t) => el("tr", {}, el("td", { colspan: n, class: "muted", text: t }));
+
+// [2026-11-19] LM seat map (/api/lm/seats). Shared by Status (read-only) and Cabs (click a cab, then a free seat).
+// Same look as the old web UI / launcher "LM Seats" map: 4 x 4 tiles, each with the seat name, a coloured state word
+// (FREE green, TAKEN red, HELD amber, YOURS blue, FULL grey) and who is on it; the tile border takes the state colour
+// (inset highlight for YOURS and a picked cab; border stays 1px so tiles don't jump), FULL tiles are dimmed, and a legend with the same colours sits above the map.
+const SEATKIND = { free: "free", here: "yours", hub: "taken", elsewhere: "taken", held: "held" };
+const SEATWORD = { free: "FREE", taken: "TAKEN", held: "HELD", yours: "YOURS", full: "FULL" };
+const SEATLEGEND = {
+  free: "Nobody on it: you can pick it.",
+  taken: "A cab from another home is playing on it. It keeps its seat.",
+  held: "That home's relay dropped; the hub keeps the seat for about a minute.",
+  yours: "One of this PC's cabs.",
+  full: "Free, but the LM has no room for another cab.",
+};
+const seatTime = t => t ? new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+const seatKind = (s, full) => { const k = SEATKIND[s.state] || "full"; return k === "free" && full ? "full" : k; };
+const seatTip = (s, k) => {
+  const since = seatTime(s.sinceUtc), name = s.label;
+  const who = s.cab || s.home || "another home";
+  return k === "free" ? `${name} is free.` + (s.cab ? ` ${s.cab} is set to this seat but not connected.` : "") + (s.server ? ` Server: ${s.server}.` : "")
+    : k === "taken" ? `${name} is in use by ${who}${since ? " since " + since : ""}. The cab already playing keeps its seat.`
+    : k === "held" ? `${name} is held for ${who}, whose relay is reconnecting.`
+    : k === "yours" ? `${name}: ${s.cab || "your cab"}${since ? " (since " + since + ")" : ""}.` + (s.card ? ` Card: ${s.card}.` : "") + (s.server ? ` Server: ${s.server}.` : "") + (s.serverPending && s.serverNext ? ` Next start: ${s.serverNext}.` : "")
+    : `${name} is free, but the LM is full.`;
+};
+window.exvs2SeatLegend = box => {
+  if (!box || box.parentElement?.querySelector(":scope > .seatlegend")) return;
+  box.before(el("div", { class: "seatlegend", role: "list", "aria-label": "Seat colors" },
+    ...Object.keys(SEATWORD).map(k => el("span", { class: "seatchip s-" + k, role: "listitem", title: SEATLEGEND[k], text: SEATWORD[k] }))));
+};
+// [2026-11-19] The old web UI's LM card around the map: LM name with chips (built-in / relay, shared or not, you are
+// here), "N / M cabs · F free seats · shared", a fill bar (red when full), the legend sits above it like the old LmLegend, then the 4 x 4 tiles.
+const lmCardHead = (box, m, takenCount) => {
+  let head = box.parentElement && box.parentElement.querySelector(":scope > .lmhead");
+  if (!head) { head = el("div", { class: "lmhead" }); box.before(head); box.closest(".card, section")?.classList.add("lmcard"); }
+  const free = m.seats.filter(s => s.state === "free").length, max = m.maxCabs || m.seats.length;
+  const chip = (t, cls) => el("span", { class: "lmchip " + (cls || ""), text: t });
+  const here = m.seats.some(s => s.mine || (s.cab && s.state === "here"));
+  const bar = el("div", { class: "lmbar" + (free === 0 ? " full" : ""), role: "progressbar", "aria-valuemin": 0, "aria-valuemax": max, "aria-valuenow": takenCount }, el("i"));
+  bar.firstChild.style.width = Math.min(100, 100 * takenCount / Math.max(1, max)) + "%";
+  head.replaceChildren(
+    el("div", { class: "lmtitle" }, el("b", { text: m.lm || "LM" }), chip(m.mode === "relay" ? "Relay" : "Built-in", "info"), here ? chip("Your cab is here", "ok") : null,
+      el("span", { class: "lmcount", "data-mo-count": "lmcount-" + (m.lmId || m.lm || ""), text: `${takenCount} / ${max} cabs · ${free} free seat${free === 1 ? "" : "s"} · ${m.shared ? "shared" : "isolated"}` })),
+    bar);
+};
+const seatWho = (s, k) => s.state === "free" ? (s.cab ? s.cab + " (not connected)" : "")
+  : s.cab || (s.mine ? "Your card" : "") || s.home || (k === "taken" || k === "held" ? "Another home" : "");
+const seatFp = (s, opt, full) => {
+  const k = seatKind(s, full);
+  const extra = opt.cls ? opt.cls(s) : "";
+  const dis = !!(opt.click && opt.disabled && opt.disabled(s));
+  return [s.seat, s.state, k, s.taken, s.cab, s.cabId, s.card, s.mine, s.home, s.sinceUtc, s.label, extra, seatWho(s, k), dis, !!opt.click, s.server || "", s.serverPending ? 1 : 0, s.serverNext || ""].join("\x1f");
+};
+const seatServer = s => s.server ? (s.server + (s.serverPending && s.serverNext ? " → " + s.serverNext : "")) : "";
+const paintTile = (tile, s, opt, full) => {
+  const k = seatKind(s, full);
+  const extra = opt.cls ? opt.cls(s) : "";
+  const picked = /(?:^| )picked\b/.test(extra);
+  const who = seatWho(s, k);
+  tile.querySelector(".seatname").textContent = s.label;
+  tile.querySelector(".seatword").textContent = SEATWORD[k];
+  tile.querySelector(".seatwho").textContent = who || "\u00a0";
+  let cardEl = tile.querySelector(".seatcard");
+  if (s.card && s.cab) {
+    if (!cardEl) { cardEl = el("small", { class: "seatcard" }); tile.append(cardEl); }
+    cardEl.textContent = s.card; cardEl.dataset.pname = s.card;
+  } else if (cardEl) cardEl.remove();
+  let srvEl = tile.querySelector(".seatserver");
+  const srv = seatServer(s);
+  if (srv) {
+    if (!srvEl) { srvEl = el("small", { class: "seatserver" }); tile.append(srvEl); }
+    srvEl.textContent = srv;
+  } else if (srvEl) srvEl.remove();
+  tile.className = `seat s-${k} ${s.state}` + (s.mine ? " mine" : "") + (picked ? " picked" : "") + (extra ? " " + extra : "");
+  tile.dataset.seat = s.seat ?? "";
+  tile.dataset.state = k;
+  tile.title = seatTip(s, k);
+  if (opt.click) { tile.onclick = () => opt.click(s); tile.disabled = !!(opt.disabled && opt.disabled(s)); }
+};
+const makeTile = (s, opt, full) => {
+  const k = seatKind(s, full);
+  const extra = opt.cls ? opt.cls(s) : "";
+  const picked = /(?:^| )picked\b/.test(extra);
+  const who = seatWho(s, k);
+  const lines = [el("b", { class: "seatname", text: s.label }),
+    el("span", { class: "seatword", text: SEATWORD[k] }),
+    el("span", { class: "seatwho", text: who || "\u00a0" })];
+  if (s.card && s.cab) lines.push(el("small", { class: "seatcard", text: s.card, "data-pname": s.card }));
+  if (seatServer(s)) lines.push(el("small", { class: "seatserver", text: seatServer(s) }));
+  const cls = `seat s-${k} ${s.state}` + (s.mine ? " mine" : "") + (picked ? " picked" : "") + (extra ? " " + extra : "");
+  const attrs = { class: cls, "data-seat": s.seat ?? "", "data-state": k, title: seatTip(s, k) };
+  const tile = opt.click ? el("button", { type: "button", ...attrs, onclick: () => opt.click(s) }, ...lines) : el("div", attrs, ...lines);
+  if (opt.click && opt.disabled && opt.disabled(s)) tile.disabled = true;
+  return tile;
+};
+window.exvs2SeatMap = (box, m, opt = {}) => {
+  window.exvs2SeatLegend(box);
+  const takenCount = m.seats.filter(s => s.taken).length;
+  lmCardHead(box, m, takenCount);
+  const full = !!m.maxCabs && takenCount >= m.maxCabs;
+  const fp = m.seats.map(s => seatFp(s, opt, full)).join(";");
+  const wantBtn = !!opt.click;
+  const reuse = box.dataset.fp != null && box.children.length === m.seats.length
+    && [...box.children].every(n => n.classList.contains("seat") && (n.tagName === "BUTTON") === wantBtn);
+  if (reuse && box.dataset.fp === fp) {
+    if (opt.hub !== false) { const hub = $(opt.hubSel || "#seathub"); if (hub) { const msg = m.hub && m.hub.message; hub.hidden = !msg; hub.textContent = msg || ""; } }
+    return;
+  }
+  if (reuse) m.seats.forEach((s, i) => paintTile(box.children[i], s, opt, full));
+  else box.replaceChildren(...m.seats.map(s => makeTile(s, opt, full)));
+  box.dataset.fp = fp;
+  window.exvs2DecorateNames?.(box);   // [2026-11-20 quality] bars next to card names on taken seats
+  if (opt.hub !== false) {
+    const hub = $(opt.hubSel || "#seathub");
+    if (hub) { const msg = m.hub && m.hub.message; hub.hidden = !msg; hub.textContent = msg || ""; }
+  }
+};
+window.exvs2HubLms = (host, m, opt = {}) => {
+  if (!host) return;
+  const all = m.hubLms || [];
+  const refused = m.mode === "relay" && all.length && !all.some(l => l.joined);
+  const show = all.length > 1 || refused;
+  if (!show) { host.hidden = true; host.replaceChildren(); delete host.dataset.fp; return; }
+  host.hidden = false;
+  const others = all.filter(l => !l.joined);
+  const list = others.length ? others : all;
+  const fp = JSON.stringify(list.map(l => [l.id, l.name, l.description, l.joined, l.used, l.free, l.maxCabs, l.shared, l.isDefault, l.seats]));
+  if (host.dataset.fp === fp && host.children.length === list.length) {
+    list.forEach((l, i) => {
+      const box = host.children[i].querySelector(".seatmap");
+      if (box) window.exvs2SeatMap(box, { mode: m.mode, lm: l.name, lmId: l.id, shared: l.shared, maxCabs: l.maxCabs, seats: l.seats }, { hub: false });
+    });
+    return;
+  }
+  host.dataset.fp = fp;
+  host.replaceChildren(...list.map(l => {
+    const box = el("div", { class: "seatmap", "data-lmid": l.id || l.name || "" });
+    const intro = el("p", { class: "muted", text: (l.description || "") + (l.joined ? " (this PC is on this LM)" : "") });
+    if (!l.description && !l.joined) intro.hidden = true;
+    const actions = opt.switchLm && !l.joined
+      ? el("div", { class: "row" }, el("button", { type: "button", text: "Switch to this LM", onclick: () => opt.switchLm(l) }))
+      : null;
+    const card = el("section", { class: "card lmcard" }, intro, box, actions);
+    card._hubLm = l;
+    return card;
+  }));
+  for (const card of host.children) {
+    const l = card._hubLm;
+    window.exvs2SeatMap(card.querySelector(".seatmap"), { mode: m.mode, lm: l.name, lmId: l.id, shared: l.shared, maxCabs: l.maxCabs, seats: l.seats }, { hub: false });
+  }
+};
+if ((document.body?.dataset.page === "home" || document.body?.dataset.page === "index") && $("#seatmap")) {
+  const drawMap = async () => { try { const m = await api("/api/lm/seats"); window.exvs2SeatMap($("#seatmap"), m); window.exvs2HubLms($("#hublms"), m); } catch { } };
+  drawMap(); setInterval(drawMap, 5000);
+}
+
+pages.players = async () => {
+  // [2026-11-24] Counter tiles and the listed-server picker live here (the top-nav Players page), not on the Server browser.
+  if (status.operatorAccess) window.exvs2MountPlayerCounts($("#srvsum"));
+
+  let listed = [];
+  const fillPlayerPicker = () => {
+    const sel = $("#plserver"); if (!sel) return;
+    const cur = sel.value;
+    const keep = sel.options.length > 1 && (cur === "" || listed.some(s => s.id === cur));
+    const active = (listed.find(s => s.active) || listed[0] || {}).id || "";
+    const want = keep ? cur : active;
+    sel.replaceChildren(el("option", { value: "", text: "All servers" }), ...listed.map(s => el("option", { value: s.id, text: s.label + (s.active ? " (in use)" : "") })));
+    if ([...sel.options].some(o => o.value === want)) sel.value = want;
+    else sel.value = "";
+  };
+  const playerRow = (p, labels, serverLabel) => el("tr", {},
+    el("td", { text: p.name || "Unnamed player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null }),
+    el("td", { text: STATE[p.state] || p.state }),
+    el("td", { text: p.mode || "" }),
+    el("td", {}, badges(p)), ...flair(p, labels), ver(p.clientVersion), ver(p.gameVersion),
+    serverLabel != null ? el("td", { text: serverLabel }) : null);
+  const ensureLegend = () => {
+    if ($("#qlegend-players") || !window.exvs2BarsLegend) return;
+    const lg = window.exvs2BarsLegend(); lg.id = "qlegend-players";
+    $("#srvmsg")?.before(lg);
+  };
+  const paintRemote = (title, msg, nodes, showSrv) => {
+    if ($("#plsrvth")) $("#plsrvth").hidden = !showSrv;
+    $("#srvtitle").textContent = title;
+    $("#srvmsg").textContent = msg;
+    ensureLegend();
+    $("#remote").replaceChildren(...nodes);
+  };
+  const drawListed = async (id) => {
+    const showSrv = !id;
+    if (!listed.length) {
+      paintRemote("On the matchmaking server", "Add a server to see its players.", [], false);
+      return;
+    }
+    if (!showSrv) {
+      const s = listed.find(x => x.id === id);
+      if (!s) { paintRemote("On the matchmaking server", "Pick a server to see its players.", [], false); return; }
+      const r = await api(`/api/op/servers/${s.id}/players`);
+      if ($("#plserver") && $("#plserver").value !== s.id) return;
+      const title = "On the matchmaking server" + (s.label ? " · " + s.label : "") + (s.version ? " · v" + s.version : "");
+      const msg = r.message || (r.truncated ? "Showing the first players only." : "");
+      const ps = r.players || [];
+      const nodes = ps.length ? ps.map(p => playerRow(p, r.labels, null))
+        : [emptyRow(9, r.state === "online" ? "Nobody on this server right now." : "—")];
+      paintRemote(title, msg, nodes, false);
+      return;
+    }
+    const lists = await Promise.all(listed.map(s => api(`/api/op/servers/${s.id}/players`).then(r => ({ s, r })).catch(() => ({ s, r: null }))));
+    if ($("#plserver") && $("#plserver").value) return;
+    const out = [];
+    let labels = {}, msg = "", truncated = false, anyOnline = false;
+    for (const { s, r } of lists) {
+      if (!r) continue;
+      if (r.labels) Object.assign(labels, r.labels);
+      if (r.message) msg = r.message;
+      if (r.truncated) truncated = true;
+      if (r.state === "online") anyOnline = true;
+      for (const p of r.players || []) out.push(playerRow(p, r.labels || labels, s.label));
+    }
+    paintRemote("On the matchmaking server · all servers", msg || (truncated ? "Showing the first players only." : ""),
+      out.length ? out : [emptyRow(10, anyOnline ? "Nobody on these servers right now." : "—")], true);
+  };
+  const draw = async () => {
+    await window.exvs2LoadSuitNames?.();
+    const r = await api("/api/players");
+    $("#listoff").hidden = r.enabled;
+    $("#here").replaceChildren(...(r.here.length ? r.here.map(p => el("tr", {}, el("td", { text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null }), el("td", { text: STATE[p.state] || p.state }), el("td", {}, badges(p)), ...flair(p, r.labels), ver(p.clientVersion), ver(p.gameVersion)))
+      : [emptyRow(8, r.enabled ? "No cards in right now." : "Off.")]));
+    if (status.operatorAccess) {
+      try { listed = (await api("/api/op/servers")).servers || []; fillPlayerPicker(); } catch { listed = []; }
+      if (listed.length) { await drawListed($("#plserver") ? $("#plserver").value : (listed.find(s => s.active) || listed[0]).id); return; }
+    }
+    const s = r.server;
+    const rows = s?.players || [];
+    paintRemote("On the matchmaking server" + (s?.label ? " · " + s.label : "") + (s?.version ? " · v" + s.version : ""),
+      s ? (s.message || (s.truncated ? "Showing the first players only." : "")) : "",
+      rows.length ? rows.map(p => playerRow(p, r.labels, null))
+        : [emptyRow(9, s?.state === "online" ? "Nobody on the list right now." : "—")], false);
+  };
+  if (status.operatorAccess) {
+    const st = await api("/api/op/parity"); $("#plon").checked = st.playerList;
+    $("#plsave").addEventListener("click", e => busy(e.target, async () => { await api("/api/op/parity", { playerList: $("#plon").checked }); banner("Saved."); await draw(); }));
+    $("#plserver")?.addEventListener("change", () => draw().catch(err => banner(err.message, "bad")));
+  }
+  await draw(); setInterval(() => draw().catch(() => { }), 10000);
+};
+
+// [2026-12-04] Cabs sub-tabs: Game folders first (default), then Seat map, Cards in cabs, Multi-cab IPs, Arrange windows.
+// The 1-2-3 startup strip stays above the tabs. A URL hash (#seatmap, #folders, #cards, #ips) wins.
+function mountCabTabs() {
+  const bar = document.getElementById("cabtabs");
+  if (!bar || bar.dataset.ready) return;
+  bar.dataset.ready = "1";
+  const ids = ["seatmap", "folders", "cards", "ips", "arrange", "linux"];
+  const alias = { seatmap: "seatmap", seat: "seatmap", seats: "seatmap",
+    folders: "folders", folder: "folders", gamefolders: "folders", games: "folders",
+    cards: "cards", card: "cards", cabcards: "cards",
+    ips: "ips", ip: "ips", multicab: "ips", "multi-cab": "ips", "mc-ips": "ips",
+    arrange: "arrange", tile: "arrange", tiles: "arrange", windows: "arrange",
+    linux: "linux", proton: "linux", runners: "linux", gamescope: "linux", gamemode: "linux" };
+  const KEY = "exvs2.cabs.tab";
+  const fromHash = () => alias[(location.hash || "").replace(/^#/, "").toLowerCase()] || "";
+  // [2026-12-04] Game folders is the default: a plain /cabs opens it; a #hash picks another tab.
+  // ?cab=<folder id> (the Client window's per-cab Settings button) also opens Game folders on that cab.
+  const fromStore = () => "folders";
+  const apply = (id, writeHash) => {
+    if (!ids.includes(id)) id = "folders";
+    bar.querySelectorAll(".tab").forEach(b => {
+      const on = b.dataset.tab === id;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-selected", String(on));
+    });
+    document.querySelectorAll("[data-cabtab]").forEach(p => { p.hidden = p.dataset.cabtab !== id; });
+    try { localStorage.setItem(KEY, id); } catch { }
+    if (writeHash) {
+      const want = "#" + id;
+      if (location.hash !== want) history.replaceState(null, "", location.pathname + location.search + want);
+    }
+  };
+  bar.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => apply(b.dataset.tab, true)));
+  window.addEventListener("hashchange", () => apply(fromHash() || fromStore() || "folders", false));
+  apply(fromHash() || fromStore() || "folders", false);
+  window.exvs2ShowCabTab = id => apply(alias[id] || id, true);
+}
+
+// [2026-11-28] Linux launch (Cabs › Linux launch tab and each cab's Linux runner dialog): runners found on this PC,
+// environment variables (global, then per cab), GameMode and Gamescope. Shared pieces below.
+const lxEnvEditor = host => {
+  let rows = [];
+  const body = el("tbody");
+  const draw = () => {
+    body.replaceChildren(...rows.map((r, i) => el("tr", {},
+      el("td", { class: "k" }, el("input", { value: r.k, placeholder: "NAME", "aria-label": "Variable name", spellcheck: "false", autocomplete: "off", oninput: e => { r.k = e.target.value; host.dispatchEvent(new Event("input")); } })),
+      el("td", { class: "v" }, el("input", { value: r.v, placeholder: "value", "aria-label": "Value", spellcheck: "false", autocomplete: "off", oninput: e => { r.v = e.target.value; host.dispatchEvent(new Event("input")); } })),
+      el("td", { class: "x" }, el("button", { type: "button", class: "ghost small", text: "Remove", onclick: () => { rows.splice(i, 1); draw(); host.dispatchEvent(new Event("input")); } })))));
+    empty.hidden = rows.length > 0;
+  };
+  const empty = el("p", { class: "empty", text: "No variables yet." });
+  host.replaceChildren(el("table", {}, body), empty,
+    el("div", { class: "row" }, el("button", { type: "button", class: "ghost small", text: "Add variable", onclick: () => { rows.push({ k: "", v: "" }); draw(); body.querySelector("tr:last-child input")?.focus(); } })));
+  return {
+    set(obj) { rows = Object.entries(obj || {}).map(([k, v]) => ({ k, v })); draw(); },
+    get() {
+      const out = {};
+      for (const r of rows) {
+        const k = r.k.trim(); if (!k && !r.v.trim()) continue;
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) throw new Error("Environment names are letters, digits and _ (not starting with a digit).");
+        if (k in out) throw new Error(`${k} is in the list twice.`);
+        out[k] = r.v;
+      }
+      return out;
+    }
+  };
+};
+const lxGamescopeForm = host => {
+  const num = (label, key, max, ph) => { const i = el("input", { type: "number", min: "0", max: String(max), placeholder: ph || "Auto", "data-k": key }); return [el("label", {}, label, i), i]; };
+  const [lOw, ow] = num("Output width", "outputWidth", 16384), [lOh, oh] = num("Output height", "outputHeight", 16384);
+  const [lGw, gw] = num("Game width", "gameWidth", 16384), [lGh, gh] = num("Game height", "gameHeight", 16384);
+  const [lR, rr] = num("Refresh rate (Hz)", "refresh", 1000), [lS, sh] = num("Sharpness (0 sharpest – 20)", "sharpness", 20, "Default");
+  const win = el("select", {}, el("option", { value: "windowed", text: "Windowed" }), el("option", { value: "borderless", text: "Borderless window" }), el("option", { value: "fullscreen", text: "Fullscreen" }));
+  const filt = el("select", {}, el("option", { value: "", text: "Gamescope default" }), el("option", { value: "fsr", text: "FSR (AMD FidelityFX Super Resolution)" }), el("option", { value: "nis", text: "NIS (NVIDIA Image Scaling)" }),
+    el("option", { value: "linear", text: "Linear" }), el("option", { value: "nearest", text: "Nearest" }), el("option", { value: "pixel", text: "Pixel" }));
+  const extra = el("input", { placeholder: "e.g. --adaptive-sync --force-grab-cursor", spellcheck: "false", autocomplete: "off" });
+  host.classList.add("lx-gs");
+  host.replaceChildren(el("div", { class: "grid2" }, lOw, lOh, lGw, lGh, lR, el("label", {}, "Window", win), el("label", {}, "Upscale filter", filt), lS),
+    el("label", {}, "Extra gamescope options", extra),
+    el("p", { class: "hint", text: "Output is the window or screen size; Game is the size the game renders at (FSR or NIS upscales it to the output). Empty means automatic." }));
+  const n = i => i.value === "" ? null : Math.max(0, Math.round(+i.value) || 0);
+  return {
+    set(o) { o = o || {}; ow.value = o.outputWidth || ""; oh.value = o.outputHeight || ""; gw.value = o.gameWidth || ""; gh.value = o.gameHeight || ""; rr.value = o.refresh || ""; sh.value = o.sharpness ?? ""; win.value = o.window || "windowed"; filt.value = o.filter || ""; extra.value = o.extraArgs || ""; },
+    get(enabled) { return { enabled: !!enabled, outputWidth: n(ow), outputHeight: n(oh), gameWidth: n(gw), gameHeight: n(gh), refresh: n(rr), window: win.value, filter: filt.value || null, sharpness: n(sh), extraArgs: extra.value.trim() || null }; }
+  };
+};
+let lxScan = null;
+const lxRunners = async refresh => (lxScan = await api("/api/op/linux/runners" + (refresh ? "?refresh=true" : "")));
+const lxToolState = (pill, tool) => { pill.textContent = tool && tool.available ? "Installed" : "Not installed"; pill.className = "pill " + (tool && tool.available ? "ok" : "warn"); };
+const lxRunnerLabel = r => r.name + (r.version && !r.name.includes(r.version) ? " · " + r.version : "") + " — " + r.source;
+
+pages.cabs = async () => {
+  mountCabTabs();
+  if (!status.operatorAccess) return banner("Operator only.", "warn");
+  let data, cur = null, ed = null;
+  const draw = async () => {
+    data = await api("/api/op/cabs");
+    const lmOk = data.lm.ready, lmDot = lmOk ? "ok" : data.lm.mode === "off" ? "off" : "warn";
+    $("#order")?.replaceChildren(
+      el("div", { class: "light" }, el("i", { class: "dot " + (data.cardServer ? "ok" : "bad"), "aria-hidden": "true" }), el("div", {}, el("b", { text: "1 · Card server" }), el("span", { text: data.cardServer ? "Running" : "Not running" }))),
+      el("div", { class: "light" }, el("i", { class: "dot " + lmDot, "aria-hidden": "true" }), el("div", {}, el("b", { text: "2 · LM / relay" }), el("span", { text: lmOk ? "Ready" : data.lm.mode === "off" ? "Built-in LM is Off: cabs will have no LM unless one is running elsewhere" : "Starts before the cabs" }))),
+      el("div", { class: "light" }, el("i", { class: "dot off", "aria-hidden": "true" }), el("div", {}, el("b", { text: "3 · Cabs" }), el("span", { text: `${data.cabs.filter(c => c.running).length} running` }))));
+    const split = $("#matchsplit");
+    if (split) { split.hidden = !data.matchSplitWarning; split.textContent = data.matchSplitWarning || ""; }
+    drawRows();
+    if (lastMap && $("#seatmap")) paint();
+  };
+  window.exvs2RefreshFolders = draw;
+  // ---- rows: built once per cab (keyed by its stable id) and then only updated in place.
+  // [2026-11-19] The seat options kept appearing and disappearing: each poll rebuilt the seat <select> whenever the taken
+  // seats changed (the LM's live seat list comes and goes as cabs connect). Now the select and its 16 options are made
+  // once; a poll only updates option labels / disabled flags in place, never the selection while it's focused, and the
+  // State badge and the Play/Stop toggle are updated in place too.
+  const rows = new Map();   // id -> { tr, cells..., seat: { sel, change, undo } | null }
+  const seats = {};         // name -> last seat-check result
+  // [2026-11-20] A cab being stopped shows its own progress (several cabs stop at the same time).
+  const stopOf = c => (data && data.stops && data.stops[c.id]) || null;
+  const stateOf = c => {
+    const s = stopOf(c);
+    if (s && s.phase === "closing") return ["warn", "Closing…"];
+    if (s && s.phase === "force-closing") return ["warn", "Ending (didn't close)…"];
+    if (s && s.phase === "failed" && c.running) return ["bad", "Didn't close"];
+    return c.exists === false ? ["bad", "Folder missing"] : !c.exeFound ? ["bad", "Game exe not found"] : c.running ? ["ok", "Running"] : c.starting ? ["", "Starting…"] : ["", "Stopped"];
+  };
+  const setState = (r, c) => {
+    const [cls, text] = stateOf(c);
+    if (setText(r.pill, text)) r.pill.className = "pill" + (cls ? " " + cls : "");
+    if (r.toggle.dataset.busy) return;
+    const on = !!c.running;
+    setText(r.toggle, on ? "Stop" : "Play");
+    r.toggle.className = on ? "danger cabtoggle" : "cabtoggle";
+    r.toggle.disabled = !c.exeFound || (!on && !!c.starting);
+    r.toggle.title = on ? `Close only ${c.name} (its own process)` : (c.startWithoutLm ? `Start only ${c.name} (card server first; no LM)` : `Start only ${c.name} (card server and LM first)`);
+    r.pick.disabled = !c.exeFound;
+    if (document.activeElement !== r.pick && !r.pick.dataset.saving) r.pick.checked = c.launchWithPlay !== false;
+    if (r.nolm) {
+      r.nolm.disabled = !c.exeFound;
+      if (document.activeElement !== r.nolm && !r.nolm.dataset.saving) r.nolm.checked = !!c.startWithoutLm;
+    }
+  };
+  let padCancel = null;
+  const syncPad = (r, c) => {
+    if (!r.pad) return;
+    const known = c.useGamePad === 0 || c.useGamePad === 1;
+    r.pad.disabled = !known || !!c.running;
+    r.pad.title = known
+      ? "Test menu Gamepad (useGamePad). When off, pads do nothing in game."
+      : "No Gamepad (useGamePad) setting in this cab's test menu.";
+    if (document.activeElement !== r.pad && !r.pad.dataset.saving) r.pad.checked = known && c.useGamePad === 1;
+    setText(r.padLabel, !known ? " —" : c.useGamePad === 1 ? " On" : " Off");
+  };
+  const previewPad = r => busy(r.pad, async () => {
+    const on = r.pad.checked;
+    r.pad.dataset.saving = "1";
+    try {
+      const p = await api("/api/op/games/preview", { name: r.id, edit: { useGamePad: on, battleModeOnline: false } });
+      if (p.running) { r.pad.checked = !on; banner(`${r.name} is running. Close it, then change Gamepad play.`, "warn"); return; }
+      if (!p.id) { r.pad.checked = !on; banner(p.notes.join(" ") || "Nothing to change.", "warn"); return; }
+      padCancel = () => { r.pad.checked = !on; delete r.pad.dataset.saving; };
+      ed.showPreview(p);
+    } finally { if (!padCancel) delete r.pad.dataset.saving; }
+  });
+  const makeRow = c => {
+    const r = { name: c.name };
+    // [2026-11-19] Item 28: the row's tick is the saved "start with Play" choice (per folder id, shared with the Client
+    // window). The top Play button and "Start ticked cabs" both use it; it saves at once.
+    r.pick = el("input", { type: "checkbox", value: c.id || c.name, "aria-label": `Start ${c.name} with Play all`, title: "This cab starts when you press the main Play button at the top. Ticked cabs launch together.", onchange: () => {
+      r.pick.dataset.saving = "1";
+      busy(null, async () => { try { await api("/api/op/cabs/launch-with-play", { name: r.id, on: r.pick.checked });
+        banner(r.pick.checked ? `${r.name} starts with Play all.` : `${r.name} no longer starts with Play all (its own Play still works).`); } finally { delete r.pick.dataset.saving; } }); } });
+    r.nolm = el("input", { type: "checkbox", "aria-label": `Start ${c.name} without an LM`, title: "Start this cab without the Client starting or waiting for any LM. The game looks for an LM at boot and typically shows an LM error; online matchmaking and LM features will not be available.", onchange: () => {
+      r.nolm.dataset.saving = "1";
+      busy(null, async () => { try { await api("/api/op/cabs/start-without-lm", { name: r.id, on: r.nolm.checked });
+        banner(r.nolm.checked ? `${r.name} starts without an LM.` : `${r.name} no longer starts without an LM.`); } finally { delete r.nolm.dataset.saving; } }); } });
+    r.pill = el("span", { class: "pill" });
+    r.toggle = el("button", { type: "button", class: "cabtoggle", "aria-label": "Play or stop " + c.name, onclick: () => toggleCab(r) });
+    r.settings = el("button", { type: "button", class: "ghost", "aria-expanded": "false", text: "Settings", onclick: ev => { ev.stopPropagation(); openSettings(r.id); } });
+    r.remove = el("button", { type: "button", class: "ghost", text: "Remove", title: "Remove this folder from the Client. Game files are not touched.", onclick: ev => { ev.stopPropagation(); if (r.c && r.c.running) { banner("Stop " + r.name + " first, then remove it.", "warn"); return; } busy(ev.target, async () => { if (await removeGameFolder(r.id, r.name)) await draw(); }); } });
+    r.seatBox = el("div", { class: "seatbox" });
+    r.title = el("b", { class: "cabname" }); r.path = el("div", { class: "muted cabpath" });
+    r.runner = el("td", { class: "c-run" });
+    r.pad = el("input", { type: "checkbox", "aria-label": "Gamepad play for " + c.name, onchange: () => previewPad(r) });
+    r.padLabel = el("span");
+    r.padBox = el("td", {}, el("label", { class: "check", title: "Test menu Gamepad (useGamePad). When off, pads do nothing in game." }, r.pad, r.padLabel));
+    r.server = el("td", { class: "cabsrv" });
+    r.tr = el("tr", { "data-cab": c.id || c.name }, el("td", {}, r.pick), el("td", {}, r.nolm), el("td", {}, r.title, r.path), el("td", {}, el("div", { class: "cabstate" }, r.pill, r.toggle)), r.server, r.padBox, el("td", { class: "acts" }, el("span", { class: "actrow" }, r.settings, r.remove)), el("td", { class: "c-seat" }, r.seatBox), r.runner);
+    return r;
+  };
+  const drawRows = () => {
+    const tbody = $("#cabrows");
+    if (!(data?.cabs || []).length) { rows.clear(); tbody.replaceChildren(emptyRow(9, "No game folders yet. Press Add folder.")); return; }
+    const key = c => c.id || c.name;
+    const want = data.cabs.map(key);
+    for (const k of [...rows.keys()]) if (!want.includes(k)) rows.delete(k);
+    const order = data.cabs.map(c => {
+      let r = rows.get(key(c));
+      if (!r) { r = makeRow(c); rows.set(key(c), r); }
+      r.id = key(c); r.name = c.name; r.c = c;
+      if (r.title.textContent !== c.name) { r.title.textContent = c.name; r.title.title = c.name; }
+      if (r.path.textContent !== c.path) { r.path.textContent = c.path; r.path.title = c.path; }   // [2026-11-22] one line, full path on hover
+      const runnerSig = data.windows ? "windows" : [c.runner, c.runnerLabel, c.runnerPath].join("\0");
+      if (r.runnerSig !== runnerSig) {
+        r.runnerSig = runnerSig;
+        if (data.windows) r.runner.replaceChildren(el("span", { class: "muted", text: "Windows" }));
+        else {
+          const kind = c.runner === "proton" ? "Proton" : c.runner === "umu" ? "umu-run" : "Wine";
+          const label = c.runnerLabel || kind;
+          const tip = c.runnerPath ? label + "\n" + c.runnerPath : label + " — open Linux runner settings";
+          r.runner.replaceChildren(el("button", { type: "button", class: "ghost runpick", onclick: () => openProfile(r.c), text: label, title: tip, translate: "no", "aria-label": "Linux runner for " + c.name + ": " + label }));
+        }
+      }
+      setState(r, c);
+      const mv = (data.match && data.match[key(c)]) || {};
+      const def = data.matchDefault || {};
+      const fallback = def.set === false ? "Client default (not set)" : (def.label ? `Client default (${def.label})` : "Client default");
+      const label = mv.liveLabel || mv.label || fallback;
+      const srvText = label + (mv.pending ? " (next start: " + mv.label + ")" : "");
+      if (setText(r.server, srvText)) r.server.title = mv.note ? srvText + "\n" + mv.note : srvText;
+      syncPad(r, c);
+      const open = !!(ed && ed.openId === key(c));
+      setText(r.settings, open ? "Close" : "Settings");
+      r.settings.setAttribute("aria-expanded", String(open));
+      r.remove.hidden = false;
+      r.remove.disabled = !!c.running;
+      r.remove.title = c.running ? ("Stop " + c.name + " first, then remove it.") : "Remove this folder from the Client. Game files are not touched.";
+      refreshSeat(c, r);
+      return r.tr;
+    });
+    // Re-attach only if the order or membership changed, so focused controls aren't detached.
+    const now = [...tbody.children];
+    if (now.length !== order.length || now.some((n, i) => n !== order[i])) tbody.replaceChildren(...order);
+    bindRemoveMissing($("#rmmissing"), data.cabs, draw);
+  };
+  // [2026-11-20] Only this row's button is disabled while it stops; other cabs can be stopped at the same time.
+  const toggleCab = r => busy(r.toggle, async () => {
+    const stop = r.toggle.classList.contains("danger");   // [i18n] the label may be translated
+    if (stop && !confirm(`Stop ${r.name}? Only this cab's own program is closed. A game in progress on it is lost.`)) return;
+    // Re-check live running state so a stale Stop never starts this cab (and a stale Play never stops it).
+    await draw();
+    const now = r.toggle.classList.contains("danger");
+    if (now !== stop) return;
+    r.toggle.dataset.busy = "1"; setText(r.toggle, stop ? "Stopping…" : "Starting…");
+    const tick = stop ? setInterval(() => draw().catch(() => { }), 700) : 0;
+    try {
+      if (stop) { const x = await api("/api/op/cabs/stop", { name: r.id }); banner(x.message); $("#cabout")?.replaceChildren(...x.steps.map(t => el("li", { text: `${r.name}: ${t}` }))); }
+      else { const x = await api("/api/op/cabs/play-one", { name: r.id }); playBanner([x.result], `${x.result.name}: ${x.result.message}`, x.result.started ? "" : "warn"); }
+    } finally { clearInterval(tick); delete r.toggle.dataset.busy; await draw(); }
+  });
+  // [2026-11-28] translated text with {0}-style placeholders (the English text is in the table too)
+  const L = (key, fb, ...a) => { try { if (window.t) return window.t(key, ...a); } catch { } return fb.replace(/\{(\d+)\}/g, (m, i) => a[+i] ?? m); };
+  // ---- Change seat cab: one select with 16 options, made once per row ----
+  // [2026-11-28] a seat that another one of this PC's cabs is set to can be picked too: that swaps the two cabs' seats.
+  const cabNameOf = id => (data?.cabs || []).find(c => cabKey(c) === id)?.name || id;
+  const seatLabel = (n, k) => `Seat ${n}` + (n === k.currentSeat ? " (now)" : k.seatOwners?.[n] ? ` (swap with ${cabNameOf(k.seatOwners[n])})` : k.takenSeats.includes(n) ? " (taken)" : "");
+  const makeSeat = (r) => {
+    const sel = el("select", { "aria-label": "New seat for " + r.name }, ...Array.from({ length: 16 }, (_, i) => el("option", { value: i + 1, text: `Seat ${i + 1}` })));
+    const change = el("button", { class: "ghost", onclick: () => openSeat(r.c, +sel.value), text: "Change seat…", title: "Change seat…" });
+    const undo = el("button", { class: "ghost", onclick: () => openSeat(r.c, null), text: "Undo" });
+    r.seat = { sel, change, undo, current: undefined };
+    r.seatBox.replaceChildren(sel, change, undo);
+  };
+  const applySeat = (r, k) => {
+    if (!r.seat) makeSeat(r);
+    const { sel, change } = r.seat;
+    [...sel.options].forEach((o, i) => {
+      const n = i + 1, t = seatLabel(n, k), dis = k.takenSeats.includes(n) && n !== k.currentSeat && !k.seatOwners?.[n];
+      setText(o, t);
+      if (o.disabled !== dis) o.disabled = dis;
+    });
+    // Move the selection only when the cab's own seat changed and nobody is using the picker.
+    if (r.seat.current !== k.currentSeat && document.activeElement !== sel) { if (k.currentSeat) sel.value = String(k.currentSeat); r.seat.current = k.currentSeat; }
+    change.disabled = k.currentSeat == null;
+  };
+  const refreshSeat = (c, r) => {
+    if (!r.seat && seats[c.name]) applySeat(r, seats[c.name]);   // last known seat right away, no empty cell
+    api("/api/op/cabs/seat-check?name=" + encodeURIComponent(c.id || c.name)).then(k => {
+      if (!k || !Array.isArray(k.takenSeats)) return;              // keep the last known seat on a partial answer
+      seats[c.name] = k;
+      applySeat(r, k);
+    }).catch(err => { if (!r.seat) r.seatBox.replaceChildren(el("span", { class: "muted", text: err.message })); });   // a failed poll keeps the last known seat
+  };
+  let seatReq = null;
+  const cabKey = c => c.id || c.name;
+  // [2026-11-28] k = the restart check, ks = the save-only check, sw = { restart, save } for a swap. Two buttons:
+  // "Change and restart" (close, write, start) and "Change and save" (write only: never closes or starts the game).
+  const fillSeatDialog = (c, k, seat, ks, sw) => {
+    const swap = !!(seat && k.swapWith && sw);
+    seatReq = { name: c.name, seat, with: swap ? k.swapWith : null };
+    const R = swap ? sw.restart : k, S = swap ? sw.save : (ks || k);
+    const pcb = n => `PCB_${String(n - 1).padStart(2, "0")}`;
+    if (swap) {
+      const other = k.swapWithName || cabNameOf(k.swapWith);
+      $("#seattitle").textContent = L("extra.seat_swap_title", "Swap seats: {0} and {1}", c.name, other);
+      $("#seatwhat").textContent = L("extra.seat_swap_what", "{0}: seat {1} → {2} ({3}). {4}: seat {2} → {1} ({5}).", c.name, k.currentSeat ?? "?", seat, pcb(seat), other, pcb(k.currentSeat ?? 1));
+    } else {
+      $("#seattitle").textContent = seat ? `${c.name}: seat ${k.currentSeat ?? "?"} → ${seat}` : `${c.name}: undo the last seat change`;
+      $("#seatwhat").textContent = seat ? `Close ${c.name}, set TERMINAL No. to ${seat} (PCB_${String(seat - 1).padStart(2, "0")}), then start it again.` : `Close ${c.name}, put back its files from before the last Game folders save (the seat change), then start it again.`;
+    }
+    $("#seatwarn").replaceChildren(...R.warnings.map(w => el("li", { text: w }))); $("#seatwarn").hidden = !R.warnings.length;
+    const refused = S.refused || R.refused || "";
+    $("#seatrefused").hidden = !refused; $("#seatrefused").textContent = refused;
+    $("#seatgo").disabled = !!R.refused;
+    $("#seatgo").textContent = R.warnings.length ? L("extra.seat_go_anyway", "Close it and change anyway") : seat ? L("extra.seat_btn_restart", "Change and restart") : "Undo and restart";
+    const save = $("#seatsave"); save.hidden = !seat; save.disabled = !!S.refused;
+    $("#seatsavehint").hidden = !seat; $("#seatswaphint").hidden = !swap;
+  };
+  const openSeat = async (c, seat, opt = {}) => {
+    const q = "/api/op/cabs/seat-check?name=" + encodeURIComponent(c.name) + (seat ? "&seat=" + seat : "");
+    const [k, ks] = await Promise.all([api(q), seat ? api(q + "&save=true") : Promise.resolve(null)]);
+    let sw = null;
+    if (seat && k.swapWith) {
+      const sq = "/api/op/cabs/seat-swap-check?a=" + encodeURIComponent(c.name) + "&b=" + encodeURIComponent(k.swapWith);
+      const [r1, r2] = await Promise.all([api(sq), api(sq + "&save=true")]);
+      sw = { restart: r1, save: r2 };
+    }
+    fillSeatDialog(c, k, seat, ks, sw);
+    if ($("#seatcabwrap")) $("#seatcabwrap").hidden = !opt.showCabPick;
+    if (!$("#seatdlg").open) $("#seatdlg").showModal();
+  };
+  const defaultCabForSeat = seat => {
+    const cabs = data?.cabs || [];
+    const onSeat = id => (lastMap?.cabs || []).some(x => (x.id || x.name) === id && x.seat === seat)
+      || (lastMap?.seats || []).some(s => s.seat === seat && (s.cabId === id || s.cab === id));
+    const notOn = c => !onSeat(cabKey(c));
+    return cabs.find(c => !c.running && notOn(c)) || cabs.find(notOn) || cabs[0];
+  };
+  const openSeatPick = async seat => {
+    const cabs = data?.cabs || [];
+    const wrap = $("#seatcabwrap"), sel = $("#seatcab");
+    wrap.hidden = false;
+    sel.replaceChildren(...cabs.map(c => el("option", { value: cabKey(c), text: c.name + (c.running ? " (running)" : "") })));
+    const preferred = defaultCabForSeat(seat);
+    sel.value = cabKey(preferred);
+    sel.onchange = () => { const c = cabs.find(x => cabKey(x) === sel.value); if (c) openSeat(c, seat, { showCabPick: true }); };
+    await openSeat(preferred, seat, { showCabPick: true });
+  };
+  // ---- seat map: click a free seat (one cab = one click; several = cab dropdown), or click a cab first, then a free seat
+  let picked = null, lastMap = null, mapSeq = 0;
+  const pickHint = () => { const h = $("#seatpick"); h.hidden = !picked; h.textContent = picked ? L("extra.seat_pick_hint_swap", "Moving {0}: click a free seat to move there, or another cab's seat to swap with it. Click it again to cancel.", picked.name) : ""; };
+  const mapOpts = () => {
+    const takenCount = lastMap.seats.filter(x => x.taken).length;
+    const lmFull = !!lastMap.maxCabs && takenCount >= lastMap.maxCabs;
+    return {
+      cls: s => (picked && s.cabId === picked.id ? "picked" : "") + (picked && (!s.taken || s.cabId) && s.cabId !== picked.id ? " target" : ""),
+      disabled: s => {
+        if (picked) return s.taken && !s.cabId;
+        if (s.cabId) return false;
+        if (!s.taken && s.seat != null && (data?.cabs || []).length && seatKind(s, lmFull) !== "full") return false;
+        return true;
+      },
+      click: s => {
+        if (!picked) {
+          if (s.cabId) { picked = { id: s.cabId, name: s.cab }; pickHint(); paint(); return; }
+          if (!s.taken && s.seat != null && (data?.cabs || []).length) {
+            if ((data?.cabs || []).length === 1) { openSeat(data.cabs[0], s.seat); return; }
+            openSeatPick(s.seat); return;
+          }
+          return;
+        }
+        if (s.cabId === picked.id) { picked = null; pickHint(); paint(); return; }
+        if ((s.taken && !s.cabId) || s.seat == null) return banner(`Seat ${s.seat ?? "?"} is taken.`, "warn");
+        const c = (data?.cabs || []).find(x => (x.id || x.name) === picked.id) || { name: picked.name, id: picked.id };
+        picked = null; pickHint(); paint();
+        openSeat(c, s.seat);
+      },
+    };
+  };
+  const paint = () => {
+    if (!lastMap) return;
+    $("#seatlm").textContent = lastMap.lm ? "· " + lastMap.lm + (lastMap.mode === "relay" ? (lastMap.shared ? " (hub, shared)" : " (hub)") : "") : "";
+    window.exvs2SeatMap($("#seatmap"), lastMap, mapOpts());
+    window.exvs2HubLms($("#hublms"), lastMap, {
+      switchLm: async l => {
+        if (!confirm(`Switch this relay to ${l.name || l.id}? The Client will rejoin that LM (cabs are not restarted).`)) return;
+        try { await apiConfirm("/api/op/lm/switch", { lm: l.id || l.name || "" }); banner("Switching to " + (l.name || l.id) + "…"); await drawMap(); }
+        catch (e) { if (e.code !== "cancelled") banner(e.message, "bad"); }
+      },
+    });
+  };
+  const drawMap = async () => {
+    if (!$("#seatmap")) return;
+    const seq = ++mapSeq;
+    try {
+      const m = await api("/api/lm/seats");
+      if (seq !== mapSeq) return;
+      lastMap = m; paint();
+    } catch (e) {
+      if (seq !== mapSeq) return;
+      $("#seatmap").replaceChildren(el("p", { class: "muted", text: e.message }));
+    }
+  };
+  setInterval(() => { if (!$("#seatdlg").open) drawMap(); }, 5000);
+  // [2026-11-22] /cabs?cab=<folder id> (the Client window's per-cab Settings button): show that cab's row.
+  const wantCab = new URLSearchParams(location.search).get("cab");
+  if (wantCab) setTimeout(async () => {
+    const r = rows.get(wantCab); if (r && r.tr) r.tr.classList.add("cab-focus");
+    try { if (!ed.openId) await openSettings(wantCab); } catch { }
+  }, 300);
+  $("#seatcancel").addEventListener("click", () => $("#seatdlg").close());
+  // [2026-11-28] "Change and restart" (seatgo) and "Change and save" (seatsave): the same request, save = true writes only.
+  const runSeat = save => async e => {
+    const btns = [$("#seatgo"), $("#seatsave")], was = btns.map(x => x.disabled);
+    await busy(e.target, async () => {
+      btns.forEach(x => x.disabled = true);
+      try {
+        const q = seatReq;
+        banner(save ? L("extra.seat_saving", "Saving {0}… (the game is not started or restarted)", q.name) : `Working on ${q.name}… closing it, changing the seat, starting it again.`);
+        const r = q.with ? await api("/api/op/cabs/seat-swap", { name: q.name, with: q.with, save })
+          : q.seat ? await api("/api/op/cabs/seat", { name: q.name, seat: q.seat, save })
+            : await api("/api/op/cabs/seat-undo", { name: q.name });
+        $("#seatdlg").close();
+        $("#cabout")?.replaceChildren(...r.steps.map(x => el("li", { text: `${q.name}: ${x}` })));
+        banner(r.message, r.ok ? "" : "bad"); await draw();
+      } finally { btns.forEach((x, i) => x.disabled = was[i]); }
+    });
+  };
+  $("#seatgo").addEventListener("click", runSeat(false));
+  $("#seatsave").addEventListener("click", runSeat(true));
+  // [2026-11-28] Linux runner dialog: runner dropdown (found on this PC, or a custom path), the cab's own variables,
+  // Extra DLL overrides, GameMode / Gamescope (global or this cab's own), and a preview of the command Start runs.
+  const penv = lxEnvEditor($("#penv")), pgs = lxGamescopeForm($("#pgs"));
+  let profSaved = null;
+  const fillRunners = (keepPath, real) => {
+    const sel = $("#prunner"), list = (lxScan && lxScan.runners) || [];
+    const groups = [["proton", "Proton"], ["wine", "Wine"], ["umu", "umu-run"]].map(([k, label]) => {
+      const opts = list.map((r, i) => [r, i]).filter(([r]) => r.kind === k).map(([r, i]) => el("option", { value: String(i), text: lxRunnerLabel(r), translate: "no" }));
+      return opts.length ? el("optgroup", { label }, ...opts) : null;
+    }).filter(Boolean);
+    sel.replaceChildren(...groups, el("option", { value: "custom", text: "Custom path…" }));
+    const path = (keepPath || "").replace(/\/+$/, "");
+    const hit = list.findIndex(r => r.kind === $("#pkind").value && (r.path.replace(/\/+$/, "") === path || (real && r.real === real)));
+    sel.value = hit >= 0 ? String(hit) : "custom";
+    $("#prunnerhint").textContent = list.length ? `Found ${list.length} runner(s) on this PC. Pick one, or Custom path to type your own.` : "No Steam Proton or Wine was found. Install one (or Steam), press Refresh, or type a custom path.";
+  };
+  const wrapHint = () => {
+    const gm = lxScan && lxScan.gameMode, gs = lxScan && lxScan.gamescope;
+    $("#pgm").querySelector('option[value="on"]').textContent = gm && gm.available ? "On" : "On (gamemoderun isn't installed)";
+    $("#pgsmode").querySelector('option[value="on"]').textContent = gs && gs.available ? "On, with this cab's options" : "On, with this cab's options (gamescope isn't installed)";
+    const parts = [];
+    if (!(gm && gm.available)) parts.push("GameMode isn't installed: install the gamemode package to use it.");
+    if (!(gs && gs.available)) parts.push("Gamescope isn't installed: install the gamescope package to use it.");
+    $("#pwraphint").textContent = parts.join(" ");
+    $("#pgs").hidden = $("#pgsmode").value !== "on";
+  };
+  const readProfile = () => {
+    const gsMode = $("#pgsmode").value, gm = $("#pgm").value;
+    return { kind: $("#pkind").value, runnerPath: val("ppath") || null, prefixPath: val("pprefix") || null, steamClientPath: val("psteam") || null,
+      env: penv.get(), reuseShim: profSaved ? profSaved.reuseShim !== false : true,
+      extraDllOverrides: val("pdll") || null, gameMode: gm === "" ? null : gm === "on",
+      gamescope: gsMode === "" ? null : pgs.get(gsMode === "on") };
+  };
+  let pvTimer = 0, pvSeq = 0;
+  const preview = () => {
+    if (!$("#ppreview").open || !cur) return;
+    clearTimeout(pvTimer);
+    pvTimer = setTimeout(async () => {
+      const seq = ++pvSeq;
+      try {
+        const r = await api("/api/op/cabs/launch-preview", { name: cur.id || cur.name, linux: readProfile() });
+        if (seq !== pvSeq) return;
+        $("#pcmd").textContent = r.command + (r.env && r.env.length ? "\n\n" + r.env.map(x => x.name + "=" + x.value).join("\n") : "");
+        $("#pnotes").replaceChildren(...(r.notes || []).map(t => el("li", { text: t })));
+      } catch (e) { if (seq === pvSeq) { $("#pcmd").textContent = ""; $("#pnotes").replaceChildren(el("li", { text: e.message })); } }
+    }, 250);
+  };
+  $("#profdlg").addEventListener("input", preview);
+  $("#profdlg").addEventListener("change", preview);
+  $("#ppreview").addEventListener("toggle", preview);
+  $("#pgsmode").addEventListener("change", wrapHint);
+  $("#prunner").addEventListener("change", () => {
+    const v = $("#prunner").value; if (v === "custom") return;
+    const r = lxScan.runners[+v]; if (!r) return;
+    $("#pkind").value = r.kind; $("#ppath").value = r.path;
+    if (r.kind === "proton" && r.steamRoot) $("#psteam").value = r.steamRoot;
+  });
+  $("#ppath").addEventListener("input", () => { $("#prunner").value = "custom"; });
+  $("#pkind").addEventListener("change", () => fillRunners(val("ppath")));
+  $("#prefresh").addEventListener("click", e => busy(e.target, async () => { await lxRunners(true); fillRunners(val("ppath")); wrapHint(); }));
+  const openProfile = async c => {
+    cur = c; const p = await api("/api/op/cabs/profile?name=" + encodeURIComponent(c.name)); const l = p.linux || {};
+    profSaved = l;
+    $("#profname").textContent = c.name; $("#pkind").value = l.kind || "wine"; $("#ppath").value = l.runnerPath || ""; $("#pprefix").value = l.prefixPath || ""; $("#psteam").value = l.steamClientPath || "";
+    penv.set(l.env); $("#pdll").value = l.extraDllOverrides || "";
+    $("#pgm").value = l.gameMode == null ? "" : l.gameMode ? "on" : "off";
+    $("#pgsmode").value = l.gamescope == null ? "" : l.gamescope.enabled ? "on" : "off";
+    pgs.set(l.gamescope || {});
+    $("#pcmd").textContent = ""; $("#pnotes").replaceChildren();
+    try { if (!lxScan) await lxRunners(false); } catch { lxScan = { runners: [] }; }
+    fillRunners(l.runnerPath, p.runnerReal); wrapHint();
+    $("#profdlg").showModal();
+  };
+  $("#pcancel").addEventListener("click", () => $("#profdlg").close());
+  $("#psave").addEventListener("click", e => busy(e.target, async () => {
+    // envEdited: the editor showed every saved variable (AMD fix WINEDLLOVERRIDES, the shim's LD_PRELOAD...), so its list is the whole list.
+    await api("/api/op/cabs/profile", { name: cur.name, linux: readProfile(), envEdited: true });
+    $("#profdlg").close(); banner("Saved."); draw();
+  }));
+  // [2026-11-28] Cabs › Linux launch tab (Linux only): what was found, global variables, GameMode, Gamescope.
+  const lxEnv = lxEnvEditor($("#lx-env")), lxGs = lxGamescopeForm($("#lx-gs"));
+  const lxDraw = () => {
+    const sc = lxScan || { runners: [] };
+    $("#lx-found").textContent = sc.runners.length ? `Found ${sc.runners.length} runner(s) in ${(sc.steamRoots || []).length} Steam folder(s), PATH, Lutris and Bottles.` : "No Steam Proton or Wine was found. Install one (or Steam), then press Refresh.";
+    $("#lx-runners").replaceChildren(...sc.runners.map(r => el("tr", {},
+      el("td", { translate: "no", text: r.name }), el("td", { text: r.kind === "proton" ? "Proton" + (r.flavor && r.flavor !== "Valve" ? " · " + r.flavor : "") : r.kind === "umu" ? "umu-run" : "Wine" }),
+      el("td", { translate: "no", text: r.version || "—" }), el("td", { text: r.source }), el("td", { class: "path", translate: "no", text: r.path }))));
+    const tool = (name, t, pkg) => el("div", { class: "lx-tool" }, el("b", { text: name }), el("span", { class: "pill " + (t && t.available ? "ok" : "warn"), text: t && t.available ? "Installed" : "Not installed" }),
+      el("small", { translate: "no", text: t && t.available ? t.path + (t.version ? " · " + t.version : "") : "" }),
+      t && t.available ? null : el("small", { text: `Install the ${pkg} package from your distribution to use it.` }));
+    $("#lx-tools").replaceChildren(tool("GameMode (Feral)", sc.gameMode, "gamemode"), tool("Gamescope", sc.gamescope, "gamescope"));
+    lxToolState($("#lx-gmstate"), sc.gameMode); lxToolState($("#lx-gsstate"), sc.gamescope);
+    $("#lx-gm").disabled = !(sc.gameMode && sc.gameMode.available) && !$("#lx-gm").checked;
+    $("#lx-gson").disabled = !(sc.gamescope && sc.gamescope.available) && !$("#lx-gson").checked;
+  };
+  const lxLoad = async refresh => {
+    const g = await api("/api/op/linux/global");
+    lxEnv.set(g.env); $("#lx-gm").checked = !!g.gameMode; $("#lx-gson").checked = !!(g.gamescope && g.gamescope.enabled); lxGs.set(g.gamescope);
+    try { await lxRunners(refresh); } catch (e) { lxScan = { runners: [] }; $("#lx-msg").textContent = e.message; }
+    lxDraw();
+  };
+  $("#lx-refresh").addEventListener("click", e => busy(e.target, async () => { await lxRunners(true); lxDraw(); }));
+  $("#lx-save").addEventListener("click", e => busy(e.target, async () => {
+    await api("/api/op/linux/global", { env: lxEnv.get(), gameMode: $("#lx-gm").checked, gamescope: lxGs.get($("#lx-gson").checked) });
+    $("#lx-msg").textContent = "Saved. Takes effect the next time each cab starts."; banner("Saved.");
+  }));
+  // Same folder settings panel as Game folders (Network, Graphics, Dev menu, Controls, Preview / save / undo).
+  const openSettings = async id => {
+    if (!ed.data) await ed.load();
+    ed.toggle(id);
+    drawRows();
+    ed.render();
+  };
+  ed = bindFolderSettings({ modal: true, onClose: () => drawRows(), afterChange: async () => { await draw(); if (window.exvs2RefreshLinked) await window.exvs2RefreshLinked(); } });
+  ed.wirePreview();
+  bindAddFolder({ afterAdd: async () => { await draw(); if (window.exvs2RefreshLinked) await window.exvs2RefreshLinked(); } });
+  $("#pvok")?.addEventListener("click", () => { padCancel = null; for (const r of rows.values()) if (r.pad) delete r.pad.dataset.saving; }, true);
+  $("#preview")?.addEventListener("close", () => { if (padCancel) { const fn = padCancel; padCancel = null; fn(); } });
+  await draw();
+  if ($("#seatmap")) await drawMap();
+  // [2026-11-28] Linux launch tab: Linux only (Windows starts the exe itself).
+  if (!data.windows && $("#cabtab-btn-linux")) { $("#cabtab-btn-linux").hidden = false; lxLoad(false).catch(e => { if ($("#lx-msg")) $("#lx-msg").textContent = e.message; }); }
+  else if ((location.hash || "").replace(/^#/, "") in { linux: 1, proton: 1, runners: 1, gamescope: 1, gamemode: 1 } && window.exvs2ShowCabTab) window.exvs2ShowCabTab("seatmap");
+  if ($("#extlm")) $("#extlm").checked = data.externalLm;
+  if ($("#delay")) { $("#delay").value = data.delaySeconds; $("#delay").addEventListener("change", () => busy(null, () => api("/api/op/parity", { cabDelaySeconds: +$("#delay").value || 0 }))); }
+  $("#selall").addEventListener("click", () => busy(null, async () => { for (const r of rows.values()) if (!r.pick.disabled && !r.pick.checked) {
+    r.pick.checked = true; await api("/api/op/cabs/launch-with-play", { name: r.id, on: true }); } banner("All cabs start with Play."); }));
+  // [2026-12-04] Stop all cabs: every running cab at the same time (force-quit of each cab's process tree);
+  // the rows show each cab's own progress while it runs.
+  $("#stopall")?.addEventListener("click", e => busy(e.target, async () => {
+    const on = [...rows.values()].filter(r => r.toggle.classList.contains("danger"));
+    if (!on.length) return banner("No cab is running.", "warn");
+    if (!confirm(`Stop all ${on.length} running cab(s) at once? Each cab is force-quit; a match in progress on them is lost. The card server and LM keep running.`)) return;
+    on.forEach(r => { r.toggle.dataset.busy = "1"; r.toggle.disabled = true; setText(r.toggle, "Stopping…"); });
+    const tick = setInterval(() => draw().catch(() => { }), 700);
+    try {
+      const r = await api("/api/op/cabs/stop-all", {});
+      $("#cabout")?.replaceChildren(...(r.results || []).map(x => el("li", { class: x.ok ? "" : "bad", text: `${x.name}: ${x.message}` })));
+      banner((r.results || []).length ? (r.results.every(x => x.ok) ? `Stopped ${r.results.length} cab(s).` : "Some cabs didn't close (see the list).") : "No cab was running.", (r.results || []).some(x => !x.ok) ? "warn" : "");
+    } finally { clearInterval(tick); on.forEach(r => delete r.toggle.dataset.busy); await draw(); }
+  }));
+  $("#startcabs").addEventListener("click", e => busy(e.target, async () => {
+    const names = [...rows.values()].filter(r => r.pick.checked).map(r => r.pick.value);
+    if (!names.length) return banner("Tick the cabs to start (the ticks are also what the Play button starts).", "warn");
+    const withoutLm = !!$("#nolm")?.checked;
+    banner(withoutLm ? "Starting… card server first, then each cab (no LM)." : "Starting… card server and LM first, then each cab.");
+    let r = await api("/api/op/cabs/start", { names, externalLm: !!$("#extlm")?.checked, withoutLm });
+    // [2026-11-27 plan §9.4] a cab held back for an unknown hook DLL: warn, ask, and start it again only after approval
+    const held = r.results.filter(x => !x.started && (x.message || "").startsWith("Not started: its XINPUT9_1_0.dll isn't a known EXVS2 hook"));
+    const approved = [];
+    for (const x of held) {
+      const row = [...rows.values()].find(q => q.pick.value === x.name || q.name === x.name);
+      if (!confirm(`${x.name}: the hook DLL (XINPUT9_1_0.dll) in this cab folder isn't a known EXVS2 hook build. The game loads it with full access to your PC. Approve it and start the cab only if you know where it came from.`)) continue;
+      await api("/api/op/cabs/hook-approve", { name: row ? row.pick.value : x.name, on: true }); approved.push(row ? row.pick.value : x.name);
+    }
+    if (approved.length) {
+      const again = await api("/api/op/cabs/start", { names: approved, externalLm: !!$("#extlm")?.checked, withoutLm });
+      r = { results: r.results.map(x => again.results.find(y => y.name === x.name) || x) };
+    }
+    $("#cabout")?.replaceChildren(...r.results.map(x => el("li", { class: x.started ? "" : "muted", text: `${x.name}: ${x.message}` })));
+    banner(r.results.some(x => x.started) ? "Done. Watch the cab windows." : "No cab was started.", r.results.some(x => x.started) ? "" : "warn");
+    await draw();
+  }));
+  setInterval(() => draw().catch(() => { }), 5000);
+};
+
+// [2026-11-19] Per replay: Download (read-only) and Copy to another game folder (preview, backup, refused while that cab runs).
+const replayActs = (folder, file, others) => {
+  const q = `folder=${encodeURIComponent(folder)}&file=${encodeURIComponent(file)}`;
+  const to = el("select", { "aria-label": "Copy to" }, ...others.map(n => el("option", { value: n, text: n })));
+  const copy = el("button", { type: "button", class: "ghost", text: "Copy to…", disabled: !others.length, onclick: e => busy(e.target, async () => {
+    const body = { from: folder, to: to.value, file };
+    const pv = await api("/api/op/replays/copy", body);
+    if (pv.plan.targetHasSame) return banner(pv.plan.note);
+    if (!confirm(`Copy ${file} into ${to.value}?\n\n${pv.plan.note}`)) return;
+    const r = await api("/api/op/replays/copy", Object.assign({ apply: true }, body));
+    banner(r.copied ? `Copied to ${to.value}. A backup of anything replaced is in data/replay-backups.` : r.plan.note); }) });
+  return el("div", { class: "row" }, el("a", { class: "button ghost", href: "/api/replays/download?" + q, download: file, text: "Download" }), others.length ? to : null, others.length ? copy : null);
+};
+// [2026-11-22] The Replays page itself (tabs, filters, search, uploads) is replays.js; it uses replayActs for Download / Copy to.
+window.exvs2ReplayActs = replayActs;
+
+// My card: the player-list hide switch, separate from the leaderboard one. Only the card's owner can change it.
+if (document.body?.dataset.page === "card") {
+  const mine = $("#mine");
+  if (mine) {
+    // [2026-11-22] Shown is the default: the box starts ticked, and only an explicit hide from the card's owner
+    // (data/playerlist-hidden.json) unticks it.
+    const box = el("input", { type: "checkbox", id: "plshow", checked: true });
+    const sec = el("section", { class: "card", id: "plcard", hidden: true }, el("h2", { text: "Player list" }),
+      el("label", { class: "check" }, box, "Show me on the player list"),
+      el("p", { class: "hint", text: "Others see your pilot name and connection badges only. This is separate from the leaderboard name setting." }));
+    const host = $("#plcard-host") || mine.parentNode;
+    if (host && host !== mine.parentNode) host.append(sec); else mine.after(sec);
+    const load = async () => { try { const s = await api("/api/card/playerlist"); box.checked = !s.hidden; sec.hidden = false; } catch { sec.hidden = true; } };
+    box.addEventListener("change", () => busy(box, async () => { await api("/api/card/playerlist", { hidden: !box.checked }); banner(box.checked ? "You show on the player list." : "You're hidden from the player list."); }));
+    new MutationObserver(() => { if (!mine.hidden) load(); else sec.hidden = true; }).observe(mine, { attributes: true, attributeFilter: ["hidden"] });
+    // A card switch can keep #mine visible; reload so the box never shows the previous card's setting.
+    document.addEventListener("exvs2:editor", () => { if (!mine.hidden) load(); });
+    if (!mine.hidden) load();
+    // Uploaded replays/screenshots live on Replays, not in Player settings.
+
+  }
+}

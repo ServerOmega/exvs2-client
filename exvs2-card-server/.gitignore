@@ -1,0 +1,77 @@
+# Build output
+bin/
+obj/
+/artifacts/
+/publish/
+*.exe
+*.dll
+*.so
+*.pdb
+
+# IDE / OS
+.vs/
+.idea/
+*.user
+*.suo
+*.swp
+.DS_Store
+Thumbs.db
+
+# User secrets, keys, local config
+*.pem
+*.key
+*.pfx
+*.p12
+appsettings.*.local.json
+*.env
+.env
+.env.*
+
+# Packet captures and raw traces — these can contain card identifiers
+# and must never be committed. See docs/CLEAN-ROOM.md.
+*.pcap
+*.pcapng
+*.cap
+*.etl
+captures/
+/spec-private/
+
+# Databases and local data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Admin API token files — live in the server data directory, never committed.
+*.token
+admin-token
+
+# Prototype data directory (admin token, audit log)
+proto-data/
+audit.jsonl
+
+# Card server data directory (database, admin token, tag secret, logs, backups, exports/imports)
+/data/
+**/data/cardserver.db*
+tag.secret
+*.secret
+exports/
+imports/
+backups/
+logs/
+*.jsonl
+!docs/**/*.jsonl
+cardserver.json
+!config/cardserver.example.json
+server.json
+
+# Private exe patch files (operator-supplied). Never commit offsets, bytes, or hashes of official binaries.
+/patches/
+**/*.exvs2patch.json
+
+# Captured game-data tables (suit lists, rates, thresholds). Live next to the program as
+# data/gamedata-defaults.json, never in the repository. See docs/EVENT-MODE.md.
+**/gamedata-defaults.json
+**/observed-game-tables.json
+src/Exvs2.CardServer.Core/Game/Tables/

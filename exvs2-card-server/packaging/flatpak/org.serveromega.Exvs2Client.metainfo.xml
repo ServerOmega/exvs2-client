@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.serveromega.Exvs2Client</id>
+  <name>EXVS2 Client</name>
+  <summary>Card server, web UI and stand-in LM for Extreme Vs. 2 Infinite Boost</summary>
+  <metadata_license>FSFAP</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer_name>ServerOmega</developer_name>
+  <description>
+    <p>
+      A clean-room Client for Mobile Suit Gundam: Extreme Vs. 2 Infinite Boost.
+      It runs the card server, the web UI, and a stand-in LM on this computer, and
+      can start game cabs through Wine, Proton or umu. It does not include the
+      game, hook files, or arcade security keys. You need your own legally obtained
+      game data.
+    </p>
+  </description>
+  <launchable type="desktop-id">org.serveromega.Exvs2Client.desktop</launchable>
+  <url type="homepage">https://github.com/ServerOmega/exvs2-card-server</url>
+  <categories>
+    <category>Game</category>
+  </categories>
+  <recommends>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </recommends>
+  <content_rating type="oars-1.1"/>
+</component>

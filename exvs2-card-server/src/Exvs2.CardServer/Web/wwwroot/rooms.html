@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Custom rooms · EXVS2 Client</title><script src="/theme.js"></script><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/skins.css"><link rel="stylesheet" href="/cardedit.css"><script src="/app.js" defer></script><script src="/rooms.js" defer></script></head>
+<body data-page="rooms"><header class="top"><a class="brand" href="/"><span class="logo">EX</span><span id="srvname">EXVS2 Client</span></a>
+<button type="button" id="play" class="play" data-op hidden>Play</button>
+<nav><a href="/home">Home</a><a href="/room">Current room</a><a href="/servers" data-op>Servers</a><a href="/players">Players</a><a href="/cabs" data-op>Cabs</a><a href="/settings" data-op>Settings</a></nav>
+<span id="who" class="who"></span></header>
+<div id="banner" class="banner" hidden></div>
+<aside class="side" aria-label="Player pages"><nav class="sidenav"><a href="/card">My card</a><a href="/history">Match history</a><a href="/friends">Friends</a><a href="/friends#teams">Teams</a><a href="/rooms">Custom rooms</a><a href="/replays" data-op>Replays</a><a href="/leaderboards">Leaderboards</a><a href="/stats">Stats</a></nav></aside>
+<main>
+<h1>Custom rooms</h1>
+<section class="card" id="login"><h2>Sign in with your card</h2><p class="muted">Rooms belong to a card, so only you can make, join or close them. The operator can't.</p>
+<p id="zerocards" class="hint" hidden></p><div id="localcards" class="localcards"></div><p id="nocards" class="hint" hidden></p>
+<form id="cardform" class="row"><input id="ac" autocomplete="off" inputmode="numeric" spellcheck="false" placeholder="Access code" aria-label="Access code"><input id="acpin" type="password" autocomplete="new-password" spellcheck="false" placeholder="PIN (if you set one)" aria-label="Card PIN"><button>Sign in</button></form>
+<p class="hint">Just your card's access code (20 digits; accessCode in card.ini). Or sign in on <a href="/card">My card</a> first.</p></section>
+<div id="roomsui" hidden>
+<p class="muted">Make a room and share its code, or join with a friend's code. Making or joining also picks the room for your cab, so you can go to Custom Match on the cabinet (picking a room on the LM still works and overrides this). If you are in more than one room, press Use this room. Rooms close at the daily reset. Times use this PC's clock.</p>
+<p class="hint" id="roomsclock"></p>
+<div id="roomsmsg" class="banner warn" hidden></div>
+<section class="card" id="joinsec"><h2>Join a room</h2>
+<form id="roomjoin" class="row"><input id="roomcode" class="roomcode-in" autocomplete="off" spellcheck="false" placeholder="Room code" aria-label="Room code" maxlength="13"><button>Join</button></form>
+<p class="hint">Six letters or digits; a dash is fine (for example ABC-DEF).</p></section>
+<div class="rooms-cols">
+<section class="card" id="makesec"><h2>Make a room</h2>
+<p class="hint">Room name is shown on the cab's card-touch screen (about 12 Japanese or 36 English characters). Leave it empty to use the room code.</p>
+<form id="roomform" class="grid2">
+<label>Room name <input autocomplete="off" id="rname" maxlength="36" placeholder="Optional"></label>
+<label>Room type <select id="rkind"><option value="private" selected>Private (listed on the LM, up to 7)</option><option value="public">Public (the LM's single public slot)</option></select></label>
+<label>Mode <select id="rmode"><option value="solo" selected>Solo (shuffle)</option><option value="team">Team</option><option value="mix">Mix</option></select></label>
+<label>Max players <input autocomplete="off" id="rlimit" type="number" min="2" max="64" value="32"></label>
+<label>Opens <input autocomplete="off" id="ropens" type="time"><span class="hint">Empty = now</span></label>
+<label>Closes <input autocomplete="off" id="rcloses" type="time"><span class="hint">Empty = daily reset</span></label>
+<label>Class from <select id="rcmin"><option value="1" selected translate="no">Pilot</option><option value="2" translate="no">Valiant</option><option value="3" translate="no">Ace</option><option value="4" translate="no">Extreme</option></select></label>
+<label>Class to <select id="rcmax"><option value="1" translate="no">Pilot</option><option value="2" translate="no">Valiant</option><option value="3" translate="no">Ace</option><option value="4" selected translate="no">Extreme</option></select></label>
+<label>Win rate from <input autocomplete="off" id="rwlow" type="number" min="0" max="100" value="0"></label>
+<label>Win rate to <input autocomplete="off" id="rwhigh" type="number" min="0" max="100" value="100"></label>
+<label>Fes rule <select id="rfes"></select></label>
+<label>Comment <select id="rcomment"></select></label>
+<label class="check" id="rrulelab"><input type="checkbox" id="rrule"> Unit setting rule (shown as ON on the LM)</label>
+<p class="hint" id="rrulehint">The LM only shows this; no unit list is sent, so every unit stays usable.</p>
+<details id="radv"><summary>Experimental (cab side)</summary>
+<p class="hint">Read by the cab from the room, not shown on the LM. Untested in real matches.</p>
+<label>Battle timer (seconds) <input autocomplete="off" id="rtimer" type="number" min="0" max="999" value="0"><span class="hint">0 = normal</span></label>
+<label class="check"><input type="checkbox" id="rrevenge"> Rematch</label>
+<label class="check"><input type="checkbox" id="rrandom"> Random stage only</label>
+</details>
+<div class="row end"><button>Make room</button></div>
+</form></section>
+<section class="card" id="today"><div class="row spread"><h2>Today's rooms</h2><button type="button" class="ghost" id="roomsrefresh">Refresh</button></div>
+<div id="roomlist"></div></section>
+</div>
+<p class="hint">Back to <a href="/card">My card</a>.</p>
+</div>
+</main>
+<footer>EXVS2 Client · card server, web UI and stand-in LM in one program</footer></body></html>

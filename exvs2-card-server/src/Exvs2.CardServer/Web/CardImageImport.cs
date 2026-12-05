@@ -1,0 +1,307 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using Exvs2.CardServer.Http;
+
+namespace Exvs2.CardServer.Web;
+
+/// <summary>
+/// [2026-11-21] Copies pictures and name lists from an old card server wwwroot into the Client's data folder
+/// (data/pictures), so Current room, the post-match summary and the card editor keep working if the old folder
+/// is moved. Only image files under images/ and JSON under data/ are copied; nothing executable. Re-import updates
+/// changed files. The import lives only on this PC and is never shipped.
+/// </summary>
+public static class CardImageImport
+{
+    public const string FolderName = "pictures", ManifestName = "import.json";
+    private static readonly ConcurrentDictionary<string, ImportJob> Jobs = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
+
+    public static string PathOf(string dataDir) => Path.Combine(dataDir, FolderName);
+    public static string? Root(ClientRuntime rt) => CardImages.Normalize(PathOf(rt.Config.DataDir));
+
+    public static ImportManifest? ReadManifest(string dataDir)
+    {
+        var f = Path.Combine(PathOf(dataDir), ManifestName);
+        if (!File.Exists(f)) return null;
+        try { return JsonSerializer.Deserialize<ImportManifest>(File.ReadAllText(f), Json); }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>Null when the folder is a usable wwwroot (has images/, data/ and data/MobileSuits.json).</summary>
+    public static string? Validate(string? path, out string? root)
+    {
+        root = CardImages.Normalize(path);
+        if (root is null) return "No images or data folder there. Pick the old card server's folder, its wwwroot, or its images folder.";
+        if (!CardImages.HasArea(root, "images") || !CardImages.HasArea(root, "data"))
+            return "That folder needs both an images folder and a data folder (the old card server's wwwroot).";
+        if (CardImages.Resolve(root, "data", "MobileSuits.json", new[] { ".json" }) is null)
+            return "There's no data/MobileSuits.json there, so it doesn't look like a card server wwwroot.";
+        return null;
+    }
+
+    public static IReadOnlyList<object> CandidateList(ClientRuntime rt)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<object>();
+        foreach (var raw in CardImages.Candidates(rt))
+        {
+            if (Validate(raw, out var n) is not null || n is null || !seen.Add(n)) continue;
+            list.Add(new { path = n, label = n });
+        }
+        return list;
+    }
+
+    public static ImportResult Preview(string? folder)
+    {
+        var err = Validate(folder, out var src);
+        if (err is not null || src is null) throw new ApiException(400, "path", err ?? "Pick a wwwroot folder.");
+        var files = ListFiles(src);
+        var categories = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var result = new ImportResult { Source = src, Total = files.Count, Finished = true };
+        foreach (var f in files)
+        {
+            if (Classify(f) == "skipped") { result.Skipped++; if (result.SkipReasons.Count < 20) result.SkipReasons.Add(f.Rel + ": skipped (unreadable, too large, a link out, or not a regular file)"); }
+            else { result.Copied++; categories[f.Category] = categories.GetValueOrDefault(f.Category) + 1; }
+        }
+        result.Categories = categories;
+        result.DoneFiles = result.Copied + result.Skipped;
+        return result;
+    }
+
+    public static ImportResult Run(ClientRuntime rt, string? folder, IProgress<ImportResult>? progress = null)
+    {
+        var err = Validate(folder, out var src);
+        if (err is not null || src is null) throw new ApiException(400, "path", err ?? "Pick a wwwroot folder.");
+        var dest = PathOf(rt.Config.DataDir);
+        if (SamePath(src, dest)) throw new ApiException(400, "path", "That is already this Client's imported pictures folder.");
+        Directory.CreateDirectory(dest);
+        var files = ListFiles(src);
+        var result = new ImportResult { Running = true, Source = src, Destination = dest, Total = files.Count };
+        progress?.Report(result.Copy());
+        var categories = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in files)
+        {
+            var to = DestPath(dest, f.Area, f.RelUnderArea);
+            try
+            {
+                var kind = to is null ? "skipped" : CopyOne(f.Full, to, f.Max, f.AreaDir);
+                if (kind == "skipped") { result.Skipped++; if (result.SkipReasons.Count < 20) result.SkipReasons.Add(f.Rel + ": skipped (unreadable, too large, a link out, or not a regular file)"); }
+                else
+                {
+                    if (kind == "copied") result.Copied++;
+                    else if (kind == "updated") result.Updated++;
+                    else result.Unchanged++;
+                    categories[f.Category] = categories.GetValueOrDefault(f.Category) + 1;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                result.Skipped++;
+                if (result.SkipReasons.Count < 20) result.SkipReasons.Add(f.Rel + ": " + ex.Message);
+            }
+            result.DoneFiles = result.Copied + result.Updated + result.Unchanged + result.Skipped;
+            if (result.DoneFiles % 25 == 0 || result.DoneFiles == result.Total) progress?.Report(result.Copy());
+        }
+        result.Categories = categories;
+        result.Running = false;
+        result.Finished = true;
+        result.ImportedAt = DateTimeOffset.UtcNow;
+        var man = new ImportManifest
+        {
+            Source = src, ImportedAt = result.ImportedAt.Value, Copied = result.Copied, Updated = result.Updated,
+            Unchanged = result.Unchanged, Skipped = result.Skipped, Categories = categories,
+        };
+        AtomicSettings.Write(Path.Combine(dest, ManifestName), JsonSerializer.Serialize(man, Json), backup: false);
+        CardImages.Invalidate();
+        progress?.Report(result.Copy());
+        rt.Log.Info("images", $"Imported pictures from {src}: {result.Copied} new, {result.Updated} updated, {result.Unchanged} already current, {result.Skipped} skipped.");
+        return result;
+    }
+
+    public static ImportResult Remove(ClientRuntime rt)
+    {
+        var dest = PathOf(rt.Config.DataDir);
+        if (Directory.Exists(dest))
+        {
+            try { Directory.Delete(dest, true); }
+            catch (IOException ex) { throw new ApiException(500, "images", "Couldn't remove the imported pictures: " + ex.Message); }
+        }
+        if (CardImages.Normalize(rt.Settings.ImageFolder) is { } set && SamePath(set, dest))
+        {
+            rt.Settings.ImageFolder = "";
+            rt.Settings.Save(rt.Config.DataDir);
+        }
+        CardImages.Invalidate();
+        rt.Log.Info("images", "Removed imported pictures.");
+        return new ImportResult { Finished = true, Removed = true };
+    }
+
+    public static ImportResult? Job(ClientRuntime rt) => Jobs.TryGetValue(rt.Config.DataDir, out var j) ? j.Snapshot : null;
+
+    public static ImportResult Start(ClientRuntime rt, string? folder)
+    {
+        var err = Validate(folder, out _);
+        if (err is not null) throw new ApiException(400, "path", err);
+        if (folder is { Length: > 0 } && !Path.IsPathFullyQualified(folder.Trim().Trim('"')))
+            throw new ApiException(400, "path", "Use the full path of the old card server's folder, its wwwroot, or its images folder.");
+        var key = rt.Config.DataDir;
+        var job = new ImportJob();
+        if (Jobs.TryGetValue(key, out var cur) && cur.Snapshot.Running)
+            throw new ApiException(409, "busy", "An import is already running.");
+        Jobs[key] = job;
+        job.Task = Task.Run(() =>
+        {
+            try { job.Update(Run(rt, folder, new Progress<ImportResult>(job.Update))); }
+            catch (Exception ex)
+            {
+                var snap = job.Snapshot;
+                snap.Running = false; snap.Finished = true;
+                snap.Error = ex is ApiException a ? a.Message : "Import failed: " + ex.Message;
+                job.Update(snap);
+            }
+        });
+        return job.Snapshot;
+    }
+
+    internal static async Task Wait(ClientRuntime rt, TimeSpan? timeout = null)
+    {
+        if (!Jobs.TryGetValue(rt.Config.DataDir, out var j) || j.Task is null) return;
+        var t = timeout ?? TimeSpan.FromSeconds(60);
+        if (await Task.WhenAny(j.Task, Task.Delay(t)) != j.Task) throw new TimeoutException("Picture import did not finish in time.");
+        await j.Task;
+    }
+
+    private readonly record struct Found(string Rel, string Area, string RelUnderArea, string Full, string AreaDir, string Category, long Max);
+
+    private static List<Found> ListFiles(string srcRoot)
+    {
+        var files = new List<Found>();
+        Add(srcRoot, "images", CardImages.ImageExt, CardImages.MaxImageBytes, files);
+        Add(srcRoot, "data", new[] { ".json" }, CardImages.MaxJsonBytes, files);
+        return files;
+    }
+
+    private static void Add(string srcRoot, string area, string[] ext, long max, List<Found> files)
+    {
+        var fromDir = Path.Combine(srcRoot, area);
+        if (!Directory.Exists(fromDir)) return;
+        var baseDir = Path.GetFullPath(fromDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System };
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        foreach (var file in Directory.EnumerateFiles(fromDir, "*", opts))
+        {
+            string full;
+            try { full = Path.GetFullPath(file); } catch { continue; }
+            if (!full.StartsWith(baseDir, cmp)) continue;
+            var relUnder = full[baseDir.Length..].Replace('\\', '/');
+            if (relUnder.Split('/').Any(p => p is "." or ".." || p.Length == 0 || p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)) continue;
+            if (!ext.Contains(Path.GetExtension(full), StringComparer.OrdinalIgnoreCase)) continue;
+            files.Add(new Found(area + "/" + relUnder, area, relUnder, full, fromDir, Category(area, relUnder), max));
+        }
+    }
+
+    private static string Category(string area, string rel)
+    {
+        if (!string.Equals(area, "images", StringComparison.OrdinalIgnoreCase)) return "data";
+        var slash = rel.IndexOf('/');
+        return slash <= 0 ? "other" : rel[..slash];
+    }
+
+    private static string? DestPath(string destRoot, string area, string relUnder)
+    {
+        var destArea = Path.GetFullPath(Path.Combine(destRoot, area));
+        var dest = Path.GetFullPath(Path.Combine(destArea, relUnder.Replace('/', Path.DirectorySeparatorChar)));
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var baseDir = destArea.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return dest.StartsWith(baseDir, cmp) ? dest : null;
+    }
+
+    private static string Classify(Found f) => CopyKind(f.Full, f.Max, f.AreaDir, writeTo: null);
+
+    private static string CopyOne(string from, string to, long max, string areaDir) => CopyKind(from, max, areaDir, to);
+
+    private static string CopyKind(string from, long max, string areaDir, string? writeTo)
+    {
+        FileInfo fi;
+        try { fi = new FileInfo(from); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "skipped"; }
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var areaBase = Path.GetFullPath(areaDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        try
+        {
+            if (fi.LinkTarget is not null)
+            {
+                var target = fi.ResolveLinkTarget(true)?.FullName;
+                if (target is null || !Path.GetFullPath(target).StartsWith(areaBase, cmp)) return "skipped";
+                from = target;
+                fi = new FileInfo(from);
+            }
+        }
+        catch (IOException) { return "skipped"; }
+        if (!fi.Exists || (fi.Attributes & FileAttributes.Directory) != 0 || fi.Length > max) return "skipped";
+        if (writeTo is null) return "copied";
+        Directory.CreateDirectory(Path.GetDirectoryName(writeTo)!);
+        if (File.Exists(writeTo))
+        {
+            var di = new FileInfo(writeTo);
+            if (di.Length == fi.Length && di.LastWriteTimeUtc >= fi.LastWriteTimeUtc) return "unchanged";
+            File.Copy(from, writeTo, overwrite: true);
+            return "updated";
+        }
+        File.Copy(from, writeTo, overwrite: false);
+        return "copied";
+    }
+
+    private static bool SamePath(string a, string b)
+    {
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return string.Equals(
+            Path.GetFullPath(a).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            Path.GetFullPath(b).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), cmp);
+    }
+
+    private sealed class ImportJob
+    {
+        private readonly object Gate = new();
+        public ImportResult Snapshot { get; private set; } = new() { Running = true };
+        public Task? Task { get; set; }
+        public void Update(ImportResult r) { lock (Gate) Snapshot = r.Copy(); }
+    }
+}
+
+public sealed class ImportManifest
+{
+    public string? Source { get; set; }
+    public DateTimeOffset ImportedAt { get; set; }
+    public int Copied { get; set; }
+    public int Updated { get; set; }
+    public int Unchanged { get; set; }
+    public int Skipped { get; set; }
+    public Dictionary<string, int> Categories { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+public sealed class ImportResult
+{
+    public bool Running { get; set; }
+    public bool Finished { get; set; }
+    public bool Removed { get; set; }
+    public string? Error { get; set; }
+    public string? Source { get; set; }
+    public string? Destination { get; set; }
+    public int Total { get; set; }
+    public int DoneFiles { get; set; }
+    public int Copied { get; set; }
+    public int Updated { get; set; }
+    public int Unchanged { get; set; }
+    public int Skipped { get; set; }
+    public DateTimeOffset? ImportedAt { get; set; }
+    public Dictionary<string, int> Categories { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<string> SkipReasons { get; set; } = new();
+    public ImportResult Copy() => new()
+    {
+        Running = Running, Finished = Finished, Removed = Removed, Error = Error, Source = Source, Destination = Destination,
+        Total = Total, DoneFiles = DoneFiles, Copied = Copied, Updated = Updated, Unchanged = Unchanged, Skipped = Skipped,
+        ImportedAt = ImportedAt, Categories = new Dictionary<string, int>(Categories, StringComparer.OrdinalIgnoreCase),
+        SkipReasons = new List<string>(SkipReasons),
+    };
+}

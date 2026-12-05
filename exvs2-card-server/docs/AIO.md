@@ -1,0 +1,105 @@
+# EXVS2 Client and EXVS2 Server
+
+Decision 2026-11-18. Two programs that share libraries:
+
+| Program | Who runs it | What is inside |
+|---|---|---|
+| **EXVS2 Client** (`exvs2-client`, `client.exe`) | Players, on the cab PC | Card server, web UI, built-in stand-in LM (Local / Relay / Off), launcher features (game folders, controls, display, IPs, serial, battleMode), Discord presence, notifications, one window + log |
+| **EXVS2 Server** (`exvs2-server`, `server.exe`, planned) | Hosts, on a VPS or home PC | Matchmaking server + stand-in LM hubs, setup pages, reachability checks |
+
+`exvs2-card-server` (the headless CLI) stays: `serve` for a plain card server, `client` for the Client without a
+window, and the operator commands (`import-legacy`, `admin`, ...).
+
+## Client
+
+- One process: card server (game port, default 28080, plain HTTP as the cab expects), web UI on the same port
+  (`GET`/`HEAD` and `/api/*`; the cab only POSTs protobuf), admin API 127.0.0.1:28105, owner API 127.0.0.1:28106.
+- LM module (`src/Exvs2.CardServer.Local/Lm`): embeds the stand-in library (`RelayNode`; empty hub = local only).
+  Modes switch without a restart. Before starting it listens for another LM on the LAN and turns itself Off with a
+  message if one is found; a per-LAN-IP lock is shared with the standalone stand-in and relay. With `lanIp` set to
+  `auto`, the built-in LM never binds an address used as a cab's `config.ini` IpAddress (that cab would fail to
+  connect and show 21-01). It prefers the address already in that folder's `lmnfig.ini` when it is assigned to this
+  PC; otherwise a free local address on the same subnet; otherwise it stays in Error and tells you to add an extra
+  IPv4 address to the adapter. The status line says which address was chosen and why. A manually set `lanIp` that
+  matches a cab IP is still used, but a warning is logged.
+- Window (`src/Exvs2.Client`, Avalonia, WinExe, no console): kept small on purpose. Lights for Card server / LM /
+  Matchmaking, buttons Play, Open web UI, Setup, Start/Stop LM, Restart card server, a seat picker per cab
+  ("Change seat and restart", "Undo"), filterable log with Copy, closes to the tray. Every setting (controls,
+  graphics, IPs, serials, servers, Discord, notifications) lives in the web UI; the old Controls…/Updates…/Start
+  cabs… windows were removed.
+- Restart card server (Home and the Status page, operators only): restarts only the card server inside this
+  program; the LM, relay and cabs keep running. The confirm dialog warns when a cab is running, cabs are connected to
+  the LM, or a match looks active (a card came in within 15 minutes and no result since). Logged with what was running.
+- Matchmaking server switch is live (Servers page, Setup, tag secrets): the URL, label and tag secret are swapped at
+  runtime, no card server restart. While a cab is queued or in a match the switch is held as pending ("switches when
+  the current match ends") and applied after the next result or once nothing is busy; "Switch now anyway" applies it
+  at once. Each server keeps its own tag secret and only the active server's is sent. Logged without secrets. Cabs
+  read the matchmaking address at boot (RegisterPcb), so a running cab uses the new server from its next start.
+- Change seat and restart cab (Cabs page and Home): confirm (warns if that cab is queued or in a match;
+  refuses a seat another cab uses, the same seat, or when the card server or LM isn't running) → close only that cab's
+  exact exe (graceful close first, exact-PID kill as fallback; V29 and V29_P2 are separate) → wait for it to exit →
+  back up and write `29\testmode_pcb.json` TERMINAL No. (battleMode untouched) → start it again from its folder.
+  Every step is logged. Undo puts the backup back and restarts the cab the same way.
+- `--headless`, or no `DISPLAY`/`WAYLAND_DISPLAY` on Linux: no window, log to the terminal.
+- Single instance per data folder (`data/client.lock`) plus a busy-port check (the old card server on 28080 is
+  reported clearly).
+- First run opens `/setup` in the browser (a 13-step wizard). One step imports cards from the old card server (preview, backup, undo; see [OLD-DB-IMPORT.md](OLD-DB-IMPORT.md)). After Game folders, optional Cab settings and Controller steps reuse the Cabs and Controls editors (preview and backup before writing; refused while a cab is running).
+- Settings: `data/client.json` (+ `cardserver.json` for the matchmaking URL); secrets in their own owner-only files.
+- Updates: Stable (default) or Beta channel from GitHub Releases; Ask (default), Auto or Off. Signed + checksummed,
+  installs only when no cab is busy (including cabs started from the Cabs page, an exe being patched, a game-folder
+  save, or a card import), keeps the previous version so one click goes back to it. The installer only swaps program files:
+  it never touches the private patches folder or data/. See [RELEASES.md](RELEASES.md) and the Updates page.
+- Exe patches (operator web page): applies private patch files the operator keeps on this PC. No patch data is
+  shipped. The cab-is-running check uses the same exact-path rule as cab launching. See [EXE-PATCHES.md](EXE-PATCHES.md).
+- Launcher parity: a Play button on the web toolbar and in the window, and the Cabs page, start configured cabs
+  in order after the card server and LM (skipping any that are already running; never closing or restarting one),
+  a Players page with an owner-only hide switch, and a read-only Replays browser. Play is operator / this-PC only.
+  See [spec/PARITY.md](spec/PARITY.md).
+- Game folders: on this PC (loopback operator), Add folder can open a native folder picker (owned by the Client's web UI window, or a tiny helper window in browser mode).
+  From another device the path is typed. Headless builds keep the typed path box.
+- Versions (2026-11-19): the window title and a line under the server name show this Client's version (semver +
+  short git commit, e.g. `0.0.1-proto+993b916`), the game version and the matchmaking server's version. The web UI
+  shows the same on the Status page (Versions card), in every page footer, a Version column on Servers, and Client /
+  Game columns on Players. Presence sent to the matchmaker carries `clientVersion` (`exvs2-client/<version>`) and
+  `gameVersion`; requests to matchmaking servers send `User-Agent: exvs2-client/<version>`. Older matchmakers ignore
+  the new fields, and players from older Clients show as "unknown". The game version is **`IB-1.13-b106547`**
+  (IB 1.13, build 106547, as the test menu shows for `vsac29_Release.exe`; other exe numbers report `vNN`) (override with `"gameVersion"` in `data/client-parity.json` or
+  `POST /api/op/parity {"gameVersion":"…"}`, `""` = automatic). TODO: the game itself reports `m_GameVersion`
+  (major/minor/micro) with replay/result data (ReplayStore parses it); check that its 13.x maps to 1.13 and use it
+  once read.
+- Player flair (2026-11-19): presence also sends the card's `classId` (solo class; team only when solo is 0) and
+  optional `grade`, `favMsId` (first non-zero favorite slot, not LoadCard's Triad partner suit) and `badgeId`. A hidden
+  player sends none of it (and is left off the list). The Players page shows Favorite suit, Badge and Class/Grade for
+  this Client's cards and the matchmaker's list. Names come from `data/playerlist-labels.json` (created empty; text
+  only, `{"suits":{"1234":"name"},"badges":{"12":"name"}}`), else `MS #id` / `Badge #id`. No art or game names ship.
+
+## Platforms
+
+Builds: win-x64, linux-x64, linux-arm64 (self-contained). Everything above runs natively on Linux. Game-specific
+parts on Linux treat the game as a Proton/Wine process (like exvs2-launcher-linux): the "cab is running" check reads
+`/proc/*/cmdline` and maps `Z:\` paths; Discord presence uses the `discord-ipc-N` Unix socket. Windows-only or
+Windows-different parts are listed in the build report and kept behind `OperatingSystem.IsWindows()` checks.
+
+## Ports (defaults)
+
+| Port | Use |
+|---|---|
+| 28080/tcp | card server + web UI (LAN) |
+| 28105/tcp | admin API (loopback) |
+| 28106/tcp | owner API (loopback) |
+| 49000/udp, 48000/udp | stand-in LM discovery / session (LAN) |
+
+## Web-UI-only Client (2026-12-01)
+
+- The desktop Client has no window of its own any more. Everything it showed is on **Home** (`/home`, operator on this
+  PC only): versions, the Card server / Live Monitor / Matchmaking lights, the master list, Play, Open in browser,
+  Start / Stop LM, Arrange cabs, Restart card server, LM IP…, Port…, the startup options, one row per cab (Start with
+  Play, Play / Stop / Force stop, seat, Change seat and restart, Undo, Settings) and the live log (filter, level, Copy).
+- The built-in web view window is the main window. It opens Home at start (Settings › This PC › Open the web UI when
+  the Client starts), has no top bar, and shows Back / Reload / Open in browser at the foot of the sidebar (only in that
+  window; Alt+Left, F5 and Ctrl+R work too). Every page of this web UI, Current room included, opens in it; other sites
+  open in the default browser.
+- Closing the window keeps the Client running in the tray (Settings › This PC, on by default); with that off, closing it
+  quits. The tray menu: Open EXVS2 Client, Open in browser, Quit EXVS2 Client.
+- If the web view can't start, or Settings picks "My default browser", Home opens in the browser instead. `--headless`
+  and `--no-browser` are unchanged. `--screenshot` is gone (there is no window to capture).

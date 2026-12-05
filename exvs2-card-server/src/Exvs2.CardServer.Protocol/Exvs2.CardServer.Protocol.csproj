@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Exvs2.CardServer.Protocol</RootNamespace>
+    <!-- Generated code from the game's schema: keep its warnings out of TreatWarningsAsErrors. -->
+    <NoWarn>$(NoWarn);CS8981;CS0612;CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" Version="3.28.3" />
+    <PackageReference Include="Grpc.Tools" Version="2.67.0" PrivateAssets="All" />
+  </ItemGroup>
+  <ItemGroup>
+    <Protobuf Include="Proto/game_server_nue.proto" GrpcServices="None" Access="Public" />
+  </ItemGroup>
+</Project>
