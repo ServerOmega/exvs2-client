@@ -4113,6 +4113,7 @@ pages.card = async () => {
   });
   const drawPicks = async () => {
     const host = $("#card-picks"); if (!host) return;
+    if (!drawPicks._timer) drawPicks._timer = setInterval(() => { if (!document.hidden && $("#card-picks")) drawPicks().catch(() => { }); }, 3000);
     let choices = { cabs: [], saved: [] }, haveChoices = false;
     try { choices = await api("/api/card/choices"); haveChoices = true; } catch { }
     const recents = loadRecents(haveChoices ? choices : null);

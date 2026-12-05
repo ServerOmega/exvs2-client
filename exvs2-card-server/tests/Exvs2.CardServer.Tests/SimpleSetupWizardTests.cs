@@ -54,6 +54,12 @@ public class SimpleSetupWizardTests
         var step = Step(html, "card");
         Assert.Contains("name=\"cardmode\" value=\"new\" checked", step);
         Assert.Contains("name=\"cardmode\" value=\"import\"", step);
+        Assert.Contains("id=\"s-cardname\"", step);
+        Assert.Contains("placeholder=\"Optional\"", step);
+        Assert.Contains("Leave this blank if you want to name it later.", step);
+        Assert.True(SetupWizard.Validate("card", new Dictionary<string, string?> { ["s-cardname"] = "Nice Nature" }, true, true, 1).Count == 0);
+        Assert.True(SetupWizard.Validate("card", new Dictionary<string, string?> { ["s-cardname"] = "" }, true, true, 1).Count == 0);
+        Assert.True(SetupWizard.Validate("card", new Dictionary<string, string?> { ["s-cardname"] = new string('x', 41) }, true, true, 1).ContainsKey("s-cardname"));
         Assert.Contains("id=\"s-cardimport\" hidden", step);
         Assert.Contains("id=\"imppreview\"", step);
         // pictures stay visible on New card: the section is after the hidden import panel, not inside it

@@ -626,4 +626,58 @@ public class CardVaultTests : IDisposable
         Assert.Equal("That isn't a card backup file.", Assert.Throws<CardBackupFile.BackupException>(() => CardBackupFile.Read("not-json"u8.ToArray(), null)).Message);
         Assert.Equal("That isn't a card backup file.", Assert.Throws<CardBackupFile.BackupException>(() => CardBackupFile.Read(Array.Empty<byte>(), null)).Message);
     }
+
+    [Fact]
+    public void TryAdoptPilotName_sets_a_default_label_and_keeps_a_custom_one()
+    {
+        var vault = new CardVault(Data);
+        var a = CardIdentity.Generate();
+        vault.Remember(a, CardVault.Sources.NewRandom, label: "Cab 1 card");
+        Assert.True(CardVault.IsDefaultLabel("Cab 1 card"));
+        Assert.True(CardVault.IsDefaultLabel("Card •••• 5458"));
+        Assert.True(CardVault.IsDefaultLabel("PILOT"));
+        Assert.False(CardVault.IsDefaultLabel("Nice Nature"));
+        Assert.False(vault.TryAdoptPilotName(CardVault.UidOf(a), "PILOT"));
+        Assert.Equal("Cab 1 card", vault.Find(a)!.Label);
+        Assert.True(vault.TryAdoptPilotName(CardVault.UidOf(a), "Amuro"));
+        Assert.Equal("Amuro", vault.Find(a)!.Label);
+        Assert.False(vault.TryAdoptPilotName(CardVault.UidOf(a), "Char"));
+        Assert.Equal("Amuro", vault.Find(a)!.Label);
+
+        var b = CardIdentity.Generate();
+        vault.Remember(b, CardVault.Sources.NewRandom, label: "Nice Nature");
+        Assert.False(vault.TryAdoptPilotName(CardVault.UidOf(b), "Amuro"));
+        Assert.Equal("Nice Nature", vault.Find(b)!.Label);
+        Assert.Equal("Nice Nature", ClientCardSwitch.PreferredName("PILOT", vault.Find(b)!.Label));
+        Assert.Equal("Amuro", ClientCardSwitch.PreferredName("Amuro", vault.Find(a)!.Label));
+    }
+
+    [Fact]
+    public void Setup_card_name_is_applied_to_the_first_new_card_and_a_blank_keeps_the_default()
+    {
+        static string Cab(string root, string name)
+        {
+            var p = Path.Combine(root, name);
+            Directory.CreateDirectory(p);
+            File.WriteAllText(Path.Combine(p, "vsac29_Release.exe"), "x");
+            File.WriteAllText(Path.Combine(p, "config.ini"), "[server]\nIpAddress=127.0.0.1\n");
+            return p;
+        }
+        var g = new GameFolderService(Data, new Busy());
+        var a = g.Add(Cab(_root, "setup-cab1"), "Cab 1");
+        var b = g.Add(Cab(_root, "setup-cab2"), "Cab 2");
+
+        g.ApplySetupCardName("Nice Nature");
+        var first = g.CabCards.Identity(a.Id) ?? throw new InvalidOperationException("first card was not minted");
+        Assert.Equal("Nice Nature", g.Vault.Find(first)!.Label);
+        Assert.False(g.Vault.TryAdoptPilotName(CardVault.UidOf(first), "Amuro"));
+        Assert.Equal("Nice Nature", g.Vault.Find(first)!.Label);
+
+        g.ApplySetupCardName("");
+        Assert.Equal("Nice Nature", g.Vault.Find(first)!.Label);
+        var second = g.CabCards.Identity(b.Id)!;
+        Assert.True(CardVault.IsDefaultLabel(g.Vault.Find(second)!.Label));
+        Assert.True(g.Vault.TryAdoptPilotName(CardVault.UidOf(second), "Kamille"));
+        Assert.Equal("Kamille", g.Vault.Find(second)!.Label);
+    }
 }

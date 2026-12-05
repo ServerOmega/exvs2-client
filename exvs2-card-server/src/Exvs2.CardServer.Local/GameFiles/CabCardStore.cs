@@ -130,6 +130,16 @@ public sealed class CabCardStore
     }
 
     /// <summary>Mint a unique Client card when this folder has none. Null when one is already stored or the id is bad.</summary>
+    /// <summary>Optional name for the next minted Client card (from Setup). Used once, then cleared.</summary>
+    public string? NextMintLabel { get; set; }
+
+    public string? TakeMintLabel()
+    {
+        var s = string.IsNullOrWhiteSpace(NextMintLabel) ? null : CardVault.CleanLabel(NextMintLabel);
+        NextMintLabel = null;
+        return string.IsNullOrEmpty(s) ? null : s;
+    }
+
     public string? EnsureMinted(string folderId, Func<CardIdentity, bool>? taken = null)
     {
         if (!OkId(folderId)) throw new GameFolderException("No game folder with that name.");
@@ -138,7 +148,7 @@ public sealed class CabCardStore
             var list = LoadMeta();
             if (list.Any(e => e.FolderId == folderId) && ReadSecret(SecretPath(folderId)) is not null) return null;
             var card = CardIdentity.Generate(c => (taken?.Invoke(c) ?? false) || TakenLocked(list, c, folderId));
-            Keep(card, CardVault.Sources.NewRandom, folderId, CabName(folderId) + " card");
+            Keep(card, CardVault.Sources.NewRandom, folderId, TakeMintLabel() ?? (CabName(folderId) + " card"));
             WriteSecret(SecretPath(folderId), card);
             list.RemoveAll(e => e.FolderId == folderId);
             list.Add(new Entry { FolderId = folderId, UseClientCard = true, Linked = false, Created = DateTimeOffset.UtcNow, Masked = card.Masked });

@@ -413,6 +413,11 @@ public static class ClientWeb
                 if (ClientRuntime.PlainHttpRisk(riskUrl) is null && !masterRisk)
                     errors.Remove("s-plainhttp");
             }
+            if (errors.Count == 0 && (SetupWizard.Resolve(b.Step) == "card") && (string.IsNullOrEmpty(F("cardmode")) || F("cardmode") == "new"))
+            {
+                try { rt.Games.ApplySetupCardName(F("s-cardname")); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { }
+            }
             return Ok(new
             {
                 ok = errors.Count == 0, step = SetupWizard.Resolve(b.Step), errors,

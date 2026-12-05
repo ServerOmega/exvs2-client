@@ -213,6 +213,7 @@ public static class SetupWizard
                     var msg = CardImageImport.Validate(path, out _);
                     if (msg is not null) err[V("s-picpath").Length > 0 ? "s-picpath" : "picpath"] = msg;
                 }
+                if (V("s-cardname").Length > 40) err["s-cardname"] = "Keep the card name to 40 characters or fewer.";
                 break;
             }
             case "match":

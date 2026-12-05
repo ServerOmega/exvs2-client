@@ -95,7 +95,7 @@ public sealed class CardVault
 
     static string NewId() => Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant();
 
-    static string CleanLabel(string? s)
+    public static string CleanLabel(string? s)
     {
         var t = new string((s ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
         return t.Length > 40 ? t[..40] : t;
@@ -232,6 +232,33 @@ public sealed class CardVault
     /// <summary>The default in-game name is not a name the player chose.</summary>
     public static bool IsPlaceholderName(string? name) =>
         string.IsNullOrWhiteSpace(name) || name.Trim().Equals("PILOT", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Empty, the default in-game name, or a label the Client made up (cab card, "Card •••• xxxx").</summary>
+    public static bool IsDefaultLabel(string? label)
+    {
+        var s = (label ?? "").Trim();
+        if (s.Length == 0 || IsPlaceholderName(s) || GenericLabel(s)) return true;
+        if (s.Equals("Card", StringComparison.OrdinalIgnoreCase) || s.Equals("New card", StringComparison.OrdinalIgnoreCase)) return true;
+        if (s.StartsWith("Card ", StringComparison.OrdinalIgnoreCase) && (s.Contains('•') || s.Contains("....", StringComparison.Ordinal) || s.Contains("••••", StringComparison.Ordinal))) return true;
+        return false;
+    }
+
+    /// <summary>Sets the list name from the first real pilot name, only when the current label is still a default.
+    /// A name the player typed is never replaced. Later in-game name changes are ignored once a real label is set.</summary>
+    public bool TryAdoptPilotName(string? uid, string? pilotName)
+    {
+        var name = CleanLabel(pilotName);
+        if (string.IsNullOrEmpty(uid) || name.Length == 0 || IsPlaceholderName(name)) return false;
+        lock (_gate)
+        {
+            var list = Load();
+            var e = list.FirstOrDefault(x => x.Uid == uid);
+            if (e is null || !IsDefaultLabel(e.Label)) return false;
+            e.Label = name;
+            Save(list);
+            return true;
+        }
+    }
 
     public static bool GenericLabel(string? label)
     {

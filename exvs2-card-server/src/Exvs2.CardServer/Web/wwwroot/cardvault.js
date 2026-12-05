@@ -126,6 +126,7 @@
     const u = $("#cv-showunused"); if (u) u.addEventListener("change", e => { showUnused = e.target.checked; if (lastView) draw(lastView); });
     $("#cv-export").addEventListener("click", e => busy(e.target, () => exportFile(e.target)));
     $("#cv-import").addEventListener("click", e => busy(e.target, importFile));
+    setInterval(() => { if (!document.hidden && $("#cv-cards") && !$("#cv-cards").closest("[hidden]")) load().catch(() => { }); }, 3000);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();

@@ -531,6 +531,36 @@ public sealed class GameFolderService
         return false;
     }
 
+    /// <summary>Optional name from Setup's new-card step. Applied to the first new Client card (or an existing one
+    /// whose label is still a default). A typed name is treated as chosen by the player, so first-registration
+    /// auto-naming will not replace it. Blank leaves the default label, which a first pilot name can replace.</summary>
+    public void ApplySetupCardName(string? name)
+    {
+        var label = CardVault.CleanLabel(name);
+        if (label.Length == 0)
+        {
+            CabCards.NextMintLabel = null;
+            return;
+        }
+        var first = List().FirstOrDefault();
+        if (first is not null && CabCards.Identity(first.Id) is { } have)
+        {
+            if (Vault.Find(have) is { } row && CardVault.IsDefaultLabel(row.Label))
+            {
+                Vault.Rename(row.Id, label);
+                _log?.Info("gamefolders", "'" + first.Name + "': the new card was named from Setup.");
+            }
+            CabCards.NextMintLabel = null;
+            return;
+        }
+        CabCards.NextMintLabel = label;
+        if (first is not null && CabCards.Get(first.Id) is null)
+        {
+            var n = MintClientCard(first);
+            if (n is not null) { _log?.Info("gamefolders", "'" + first.Name + "': " + n); LastCardNote = n; }
+        }
+    }
+
     string? MintClientCard(GameFolderEntry e, Func<CardIdentity, bool>? taken = null)
     {
         if (_running.RunningIn(e.Path) is { } why)

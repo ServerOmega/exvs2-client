@@ -22,6 +22,9 @@ public sealed class CardStore
 
     public Database Database => _db;
 
+    /// <summary>After a committed update: the card's server uid and current player name (may be unchanged).</summary>
+    public Action<string, string>? NameSaved { get; set; }
+
     // ---- [2026-11-23] change counter for caches of card names / keys (Stats/PlayerProfiles) ----
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> Versions = new(StringComparer.OrdinalIgnoreCase);
     private static string VKey(string? path) => string.IsNullOrEmpty(path) ? "" : System.IO.Path.GetFullPath(path);
@@ -251,7 +254,9 @@ public sealed class CardStore
             using var tx = c.BeginTransaction();
             var card = One(c, tx, "card_id = $i", ("$i", cardId)) ?? throw new KeyNotFoundException("No such card.");
             if (!change(card)) return card;
-            try { Write(c, tx, card, card.Revision); tx.Commit(); Changed(); return card; }
+            try { Write(c, tx, card, card.Revision); tx.Commit(); Changed();
+                try { NameSaved?.Invoke(card.Uid, card.Name); } catch (Exception) { }
+                return card; }
             catch (ConcurrencyException) when (attempt < 3) { }
         }
     }

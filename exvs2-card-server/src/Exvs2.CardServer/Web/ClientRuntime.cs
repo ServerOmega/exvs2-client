@@ -926,6 +926,14 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
                 catch (Exception) { }
             });
         }
+        if (Server?.Context.Cards is { } cards)
+        {
+            cards.NameSaved = (uid, name) =>
+            {
+                try { if (Games.Vault.TryAdoptPilotName(uid, name)) Log.Info("cards", "A new card's list name was set from its first pilot name."); }
+                catch (Exception) { }
+            };
+        }
     }
 
     /// <summary>[2026-11-30] Mint a Client-owned card for listed folders that have none, while those cabs are closed. Never writes card.ini.</summary>
