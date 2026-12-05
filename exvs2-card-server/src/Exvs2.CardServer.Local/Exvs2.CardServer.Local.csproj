@@ -50,4 +50,13 @@
     <!-- [2026-11-28] the Linux socket shim's source, so a Client that wasn't packaged with the .so can build it on first use -->
     <EmbeddedResource Include="../../native/linux/exvs2reuse/exvs2reuse.c" LogicalName="exvs2reuse.c" />
   </ItemGroup>
+  <!-- [2026-12-05 0.1.0-pre.4] Release builds carry a copy of the official hook DLL (-p:ShippedHookDll=path, never committed).
+       An in-app update only replaces program files, so a Client updated from an older build still has the older hook in
+       hook\; on start, ShippedHookRefresh puts this copy there (only when its SHA-256 matches CurrentHookDllSha256). -->
+  <ItemGroup Condition="'$(ShippedHookDll)' != ''">
+    <EmbeddedResource Include="$(ShippedHookDll)" LogicalName="shipped-hook/XINPUT9_1_0.dll" />
+  </ItemGroup>
+  <Target Name="Exvs2CheckShippedHookDll" BeforeTargets="BeforeBuild" Condition="'$(ShippedHookDll)' != ''">
+    <Error Condition="!Exists('$(ShippedHookDll)')" Text="ShippedHookDll points to $(ShippedHookDll), which does not exist." />
+  </Target>
 </Project>

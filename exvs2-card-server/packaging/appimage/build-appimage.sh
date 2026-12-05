@@ -62,7 +62,7 @@ for P in src/Exvs2.Client src/Exvs2.CardServer; do
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
     -p:EnableCompressionInSingleFile=true \
     -p:Version="${VERSION%%+*}" -p:InformationalVersion="$VERSION" \
-    -p:DebugType=embedded --nologo -o "$PUB"
+    -p:DebugType=embedded ${SHIPPED_HOOK_DLL:+"-p:ShippedHookDll=$SHIPPED_HOOK_DLL"} --nologo -o "$PUB"
 done
 
 # AppDir layout

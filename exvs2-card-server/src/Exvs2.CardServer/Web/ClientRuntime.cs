@@ -649,6 +649,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         _monitor = MonitorAsync();
         if (!Headless) _ = Task.Run(() => MasterCounts.RunAsync(_cts.Token));
         Parity.Start();
+        // [2026-12-05] an in-app update keeps the old hook folder; bring it up to this build's hook before pushing it to cabs
+        if (Exvs2.CardServer.Local.GameFiles.ShippedHookRefresh.Run(Hooks.ShippedDirectory, Config.DataDir) is { } hookNote) Log.Info("hook", hookNote);
         PrepareShippedHooks();
         // [2026-11-24] Start LM when the Client starts is on by default. Off leaves the LM stopped until Start LM is used.
         if (Settings.StartLmOnStart)
