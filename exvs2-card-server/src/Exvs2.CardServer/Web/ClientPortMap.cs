@@ -83,6 +83,8 @@ public sealed class ClientPortMap : IAsyncDisposable
     private IReadOnlyList<RunningCab> ScanProcesses()
     {
         var folders = _rt.Games.List();
+        // [2026-12-06 perf] No game folders: no cab can be one of ours, so the process list isn't read.
+        if (folders.Count == 0) { _seen.Clear(); return Array.Empty<RunningCab>(); }
         var byExe = new Dictionary<string, GameFolderEntry>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         foreach (var g in folders) byExe[CabRunningCheck.Norm(Path.Combine(g.Path, CabRunningCheck.CabExe))] = g;
         var list = new List<RunningCab>();
