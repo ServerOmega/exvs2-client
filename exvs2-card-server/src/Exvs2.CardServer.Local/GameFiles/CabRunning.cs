@@ -116,16 +116,40 @@ public sealed class CabRunningCheck : ICabRunningCheck
             yield break;
         }
         if (!Directory.Exists("/proc")) yield break;
+        // [2026-12-06 perf] The /proc command lines are reused for half a second, like the Windows list above: the crash watcher
+        // asks twice a second (cab and LM) and the router port check, the status answer and page loads ask too, and every ask
+        // read the cmdline file of every process on the PC. The folder is still read fresh, and a process that ended is skipped.
+        foreach (var (pid, args) in LinuxProcessArgs())
+        {
+            var exe = args.FirstOrDefault(a => fileNameMatches(LastSegment(a)));
+            if (exe is null) continue;
+            var d = "/proc/" + pid.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (!Directory.Exists(d)) continue;   // ended since the list was made
+            var folder = FolderOf(exe, () => { try { return new DirectoryInfo(Path.Combine(d, "cwd")).LinkTarget; } catch { return null; } }, WineDrive(d));
+            yield return new RunningExe(pid, folder is null ? null : Path.Combine(folder, LastSegment(exe)));
+        }
+    }
+
+    private static long _linuxListAt;
+    private static (int Pid, string[] Args)[]? _linuxList;
+
+    private static (int Pid, string[] Args)[] LinuxProcessArgs()
+    {
+        lock (WinListMu)
+        {
+            if (_linuxList is not null && System.Diagnostics.Stopwatch.GetElapsedTime(_linuxListAt) < ProcessListFor) return _linuxList;
+        }
+        var list = new List<(int, string[])>();
         foreach (var d in Directory.EnumerateDirectories("/proc"))
         {
             if (!int.TryParse(Path.GetFileName(d), out var pid)) continue;
             string[] args;
             try { args = File.ReadAllText(Path.Combine(d, "cmdline")).Split('\0', StringSplitOptions.RemoveEmptyEntries); } catch { continue; }
-            var exe = args.FirstOrDefault(a => fileNameMatches(LastSegment(a)));
-            if (exe is null) continue;
-            var folder = FolderOf(exe, () => { try { return new DirectoryInfo(Path.Combine(d, "cwd")).LinkTarget; } catch { return null; } }, WineDrive(d));
-            yield return new RunningExe(pid, folder is null ? null : Path.Combine(folder, LastSegment(exe)));
+            if (args.Length > 0) list.Add((pid, args));
         }
+        var arr = list.ToArray();
+        lock (WinListMu) { _linuxList = arr; _linuxListAt = System.Diagnostics.Stopwatch.GetTimestamp(); }
+        return arr;
     }
 
     private sealed class ProcessGoneException : Exception { }
@@ -137,7 +161,7 @@ public sealed class CabRunningCheck : ICabRunningCheck
     public static TimeSpan ProcessListFor { get; set; } = TimeSpan.FromMilliseconds(500);
 
     /// <summary>Forget the remembered process list (a cab was just started or stopped by the Client).</summary>
-    public static void ForgetProcessList() { lock (WinListMu) _winList = null; }
+    public static void ForgetProcessList() { lock (WinListMu) { _winList = null; _linuxList = null; } }
 
     private static (int Pid, string Name)[] WindowsProcessNames()
     {
