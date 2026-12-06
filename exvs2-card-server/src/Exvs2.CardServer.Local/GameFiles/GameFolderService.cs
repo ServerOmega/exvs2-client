@@ -703,6 +703,44 @@ public sealed class GameFolderService
     }
 
     /// <summary>
+    /// [2026-12-06] If this cab still has the display values an earlier Client wrote (1080p borderless with the
+    /// frame limit on) and a .bak-web- copy of the earlier values is in the folder, put those display keys back
+    /// once. Skipped while the cab is running, when the file is missing, or after this has already run for the
+    /// folder. Returns <see cref="DisplayRestore.Notice"/> when the file was written, otherwise null. Failures
+    /// are logged and left as they are; they do not block a launch.
+    /// </summary>
+    public string? RestoreForcedDisplay(string name)
+    {
+        var e = Find(name);
+        if (_running.RunningIn(e.Path) is not null) return null;
+        try
+        {
+            var notice = DisplayRestore.TryRestore(e.Path, e.Id, DisplayRestoreMarkerPath(), _now());
+            if (notice is not null) _log?.Info("gamefolders", $"'{e.Name}': {notice}");
+            return notice;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log?.Warn("gamefolders", $"'{e.Name}': couldn't put display settings back ({ex.GetType().Name}).");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// [2026-12-06] Run <see cref="RestoreForcedDisplay"/> for every listed, closed cab. Safe at every Client start.
+    /// </summary>
+    public void RestoreForcedDisplayAll()
+    {
+        foreach (var e in List().Where(f => !IsMissing(f)))
+        {
+            try { RestoreForcedDisplay(e.Id); }
+            catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private string DisplayRestoreMarkerPath() => System.IO.Path.Combine(_dataDirForCards, DisplayRestore.MarkerName);
+
+    /// <summary>
     /// Drop a folder from the Client list only (gamefolders.json). Never deletes, unlinks, or otherwise
     /// changes anything inside the cab directory, including data/mods junctions or symlinks.
     /// </summary>

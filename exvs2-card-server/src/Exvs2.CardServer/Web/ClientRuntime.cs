@@ -727,6 +727,10 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         // [2026-12-05] an in-app update keeps the old hook folder; bring it up to this build's hook before pushing it to cabs
         if (Exvs2.CardServer.Local.GameFiles.ShippedHookRefresh.Run(Hooks.ShippedDirectory, Config.DataDir) is { } hookNote) Log.Info("hook", hookNote);
         PrepareShippedHooks();
+        // [2026-12-06] Put back display settings an earlier Client overwrote, when a backup of the old values is still there.
+        try { Games.RestoreForcedDisplayAll(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { Log.Warn("gamefolders", "Couldn't put display settings back: " + ex.GetType().Name); }
         // [2026-11-24] Start LM when the Client starts is on by default. Off leaves the LM stopped until Start LM is used.
         if (ServerProfile)
             Log.Info("lm", "Card server inside the EXVS2 Server package: no LM here (the Server's LM / relay hub module is separate).");
