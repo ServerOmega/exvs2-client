@@ -15,7 +15,7 @@ public sealed record HookDllOptions(bool DllPresent, bool IniPresent, bool Enabl
 /// [2026-11-20] The hook DLL's switches per game folder, for the Exe patches page. The DLL reads
 /// <c>xinput-hook.ini</c> next to the exe once at start. The three in-memory patches
 /// (<c>PairKeepSearching, FreePlayNoEnd, DynamicInputDelay</c>) and <c>Enabled</c>/<c>Log</c> default on if missing.
-/// Newer netcode and overlay switches default off. This only writes that ini (backed up first)
+/// Newer netcode switches and the ping overlay default off. This only writes that ini (backed up first)
 /// and, on request, copies the DLL that ships with this Client into a folder; never while that cab runs. The DLL itself
 /// verifies the exact original bytes of every site before it writes anything in memory, and logs to xinput-hook.log.
 /// </summary>
@@ -53,7 +53,7 @@ public sealed class HookDllSettings
 
     /// <summary>
     /// Every other ini key the hook DLL reads, with its built-in default and a one-line note. Kind is "onoff", "int" or "text".
-    /// These are switches, not the three in-memory patches in <see cref="Known"/>. New netcode/overlay keys default off.
+    /// These are switches, not the three in-memory patches in <see cref="Known"/>. New netcode and ping overlay keys default off.
     /// </summary>
     public static readonly (string Key, string Label, string Note, string Default, string Kind)[] Extra =
     {
@@ -129,15 +129,11 @@ public sealed class HookDllSettings
         ("WindowScaleWidth", "Window width (pixels)", "Width of the game window in pixels while the game itself stays at 1080p. 0 = off (the window follows the game resolution).", "0", "int"),
         ("WindowScaleHeight", "Window height (pixels)", "Height of the game window in pixels while the game itself stays at 1080p. 0 = off.", "0", "int"),
         ("RenderScale", "3D render scale (%)", "3D scene resolution as a percent of 1080p, 50-100. 100 = full quality (off). The HUD stays at 1080p. Built-in default is 100.", "100", "int"),
-        ("Overlay", "Network overlay", "A see-through in-game panel of peer ping, jitter, delay and stalls. Off by default. Ctrl+Shift+OverlayKey shows or hides it.", "0", "onoff"),
-        ("OverlayShow", "Overlay visible at start", "When the overlay is on, show it from the start of a battle (1) or hide it until the hotkey (0). Built-in default is 1.", "1", "onoff"),
-        ("OverlayKey", "Overlay hotkey", "The function key used with Ctrl+Shift to show or hide the overlay. Built-in default is F10.", "F10", "text"),
-        ("OverlayPos", "Overlay position", "Corner for the overlay: tl, tr, bl or br. Built-in default is tl.", "tl", "text"),
         // [2026-11-27 ping overlay] In-game ping overlay drawn by the hook itself into the game's own frame (D3D12 Present
-        // hook), replacing the separate Overlay window when it works. Needs the hook build that adds PingOverlay; older hooks
+        // hook). Needs the hook build that adds PingOverlay; older hooks
         // ignore these keys. Master switch off by default; when it is off the hook installs nothing for it.
-        ("PingOverlay", "In-game ping overlay", "Draws ping (and, by profile, FPS or every netcode number) inside the game picture, not in a separate window. If its hook can't be set up safely the cab plays normally with no overlay. Off by default; needs the hook build with PingOverlay.", "0", "onoff"),
-        ("PingOverlayProfile", "Ping overlay: start profile", "What the overlay shows first: simple (ping only), fps (ping + FPS) or all (every number the Overlay window shows). Built-in default is simple.", "simple", "choice"),
+        ("PingOverlay", "In-game ping overlay", "Draws ping (and, by profile, FPS or every netcode number) inside the game picture. If its hook cannot be set up safely the cab plays normally with no overlay. Off by default; needs the hook build with PingOverlay.", "0", "onoff"),
+        ("PingOverlayProfile", "Ping overlay: start profile", "What the overlay shows first: simple (ping only), fps (ping + FPS) or all (every number: delay, FPS, frame time, stalls, switches and per-peer details). Built-in default is simple.", "simple", "choice"),
         ("PingOverlayKey", "Ping overlay: hotkey", "Key that changes the overlay (no Ctrl/Shift/Alt; only while this cab's window is in front). Built-in default is F10.", "F10", "choice"),
         ("PingOverlayKeyMode", "Ping overlay: hotkey mode", "cycle: each press goes Simple > Ping+FPS > All > hidden > Simple. toggle: each press hides or shows the start profile. Built-in default is cycle.", "cycle", "choice"),
         ("PingOverlayShow", "Ping overlay: visible at start", "1 shows the start profile as soon as the cab starts; 0 keeps it hidden until the hotkey. Built-in default is 1.", "1", "onoff"),
@@ -258,15 +254,10 @@ public sealed class HookDllSettings
         ["PingProfileHigh.AgreedStartDelayMargin"] = "1",
     };
 
-    /// <summary>[2026-12-02] Overlay defaults as the user's cabs ran them with the delay-netcode hook: the separate
-    /// network overlay on (top left, Ctrl+Shift+F10), the newer in-game ping overlay off. Players can still hide or
-    /// change the overlay on Exe patches without unlocking netcode.</summary>
+    /// <summary>[2026-12-02] Ping overlay defaults for a new ini (the in-game ping overlay is off). Players can still change
+    /// the overlay on Exe patches without unlocking netcode.</summary>
     public static readonly IReadOnlyDictionary<string, string> OverlayDefaults = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["Overlay"] = "1",
-        ["OverlayShow"] = "1",
-        ["OverlayKey"] = "F10",
-        ["OverlayPos"] = "tl",
         ["PingOverlay"] = "0",
         ["PingOverlayProfile"] = "simple",
         ["PingOverlayKey"] = "F10",
@@ -315,6 +306,10 @@ public sealed class HookDllSettings
         ["RenderScale"] = (50, 100),
         ["LmDiscoveryAltPort"] = (0, 65535),
     };
+
+    /// <summary>Hook ini keys of the old separate overlay window. The hook no longer reads them; the Client removes them (with their
+    /// comment line) from a cab's xinput-hook.ini the next time it writes that file.</summary>
+    public static readonly string[] RetiredKeys = { "Overlay", "OverlayShow", "OverlayKey", "OverlayPos" };
 
     /// <summary>The ping overlay keys that the Patches page can set on every cab at once.</summary>
     public static readonly string[] PingOverlayKeys = Extra.Select(k => k.Key).Where(k => k.StartsWith("PingOverlay", StringComparison.Ordinal)).ToArray();
@@ -419,6 +414,7 @@ public sealed class HookDllSettings
         var before = CabFileIo.ReadShared(ini);
         var doc = before is null ? IniText.Parse(Encoding.ASCII.GetBytes(DefaultIni(lockNetcode: LockNetcode))) : IniText.Parse(before);
         doc.Set(Section, key, value);
+        DropRetiredKeys(doc);
         var after = doc.ToBytes();
         if (before is not null)
         {
@@ -527,9 +523,11 @@ public sealed class HookDllSettings
     /// <summary>
     /// Adds any missing hook ini keys at their built-in defaults, with a one-line comment, using the file's
     /// existing line endings when it already has some (new files are CRLF). Existing values are not changed.
+    /// Keys the hook no longer reads (<see cref="RetiredKeys"/>) are removed with their comment line, unless
+    /// <paramref name="dropRetired"/> is false (a kept test hook may still read them).
     /// The previous ini is renamed first when anything is added. True when the file changed.
     /// </summary>
-    public bool EnsureIniKeys(string folder)
+    public bool EnsureIniKeys(string folder, bool dropRetired = true)
     {
         folder = Path.GetFullPath(folder);
         Directory.CreateDirectory(folder);
@@ -549,12 +547,21 @@ public sealed class HookDllSettings
         if (LockNetcode)
             foreach (var (k, v) in NetcodeProfile)
                 if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) changed |= doc.Set(Section, k, v);
+        if (dropRetired) changed |= DropRetiredKeys(doc);
         if (!changed) return false;
         Catalog?.Snapshot(folder, path, force: false, move: false, note: "Before hook ini keys added");
         var bak = BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture));
         File.Move(path, bak);
         File.WriteAllBytes(path, doc.ToBytes());
         return true;
+    }
+
+    /// <summary>Removes <see cref="RetiredKeys"/> and the "; Key: ..." comment above each. True when the document changed.</summary>
+    static bool DropRetiredKeys(IniText doc)
+    {
+        var changed = false;
+        foreach (var k in RetiredKeys) changed |= doc.RemoveWithComment(Section, k);
+        return changed;
     }
 
     /// <summary>
@@ -606,7 +613,7 @@ public sealed class HookDllSettings
                         tail = switches is null || switches.Values.All(v => v) ? $" Wrote {IniName} with every patch on." : $" Wrote {IniName} with {OnText(switches)}.";
                     }
                     else
-                        tail = EnsureIniKeys(folder)
+                        tail = EnsureIniKeys(folder, dropRetired: false)
                             ? $" Missing {IniName} keys were added at their built-in defaults (existing values were kept)."
                             : $" Your {IniName} switches were kept.";
                     if (EnsureFrametimingIni(folder))

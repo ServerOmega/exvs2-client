@@ -321,7 +321,8 @@ public class SetupWizardTests
         Assert.Equal(2, Regex.Matches(step, "Default: on").Count);
         Assert.Contains("id=\"s-hk-DynamicInputDelay\" checked disabled", step);
         Assert.Contains("Same for every player", step); Assert.Contains("Always on", step);
-        Assert.Contains("Network overlay: on, top left", step);
+        Assert.DoesNotContain("Network overlay", step);
+        Assert.DoesNotContain("Ctrl+Shift+F10", step);
         Assert.DoesNotContain("XBoost", step);
         Assert.Contains("id=\"s-exepatches\"", step); Assert.Contains("Not applied by Setup", step);
         Assert.Contains("The original exe is backed up automatically first", step);

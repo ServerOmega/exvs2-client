@@ -28,9 +28,9 @@ public class HookPingOverlayTests
         foreach (var k in HookDllSettings.Extra.Where(x => x.Kind == "choice"))
             Assert.Contains(k.Default, HookDllSettings.Choices[k.Key]);
         Assert.All(HookDllSettings.Choices.Keys, k => Assert.Equal("choice", HookDllSettings.Extra.Single(x => x.Key == k).Kind));
-        // the older Overlay window keys are untouched
-        Assert.Contains("\r\nOverlay=1\r\n", ini);
-        Assert.Contains("\r\nOverlayKey=F10\r\n", ini);
+        // the old Overlay window keys are gone (see RetiredOverlayKeysTests)
+        Assert.DoesNotContain("\r\nOverlay=", ini);
+        Assert.DoesNotContain("\r\nOverlayKey=", ini);
     }
 
     [Fact]

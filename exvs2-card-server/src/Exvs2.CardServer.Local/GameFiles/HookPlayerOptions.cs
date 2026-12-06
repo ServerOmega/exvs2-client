@@ -20,7 +20,7 @@ public static class HookPlayerOptions
         new("fixes", "Fixes", "Quality-of-life fixes the hook can apply. Defaults are safe for new players."),
         new("play", "Play", "Optional mods for how a session plays. All start off except free play."),
         new("visual", "Visual", "Frame timing for a slow GPU."),
-        new("overlay", "Overlays", "Drawn by the hook inside the game picture. Off by default except the older network overlay, which starts on."),
+        new("overlay", "Overlays", "Drawn by the hook inside the game picture. Off by default."),
         new("advanced", "Advanced", "Less common options. Leave these unless you need them."),
     };
 
@@ -69,7 +69,7 @@ public static class HookPlayerOptions
             "Evens out a slow GPU by skipping some presents when the cab falls behind; game logic stays at 60. Online it only skips when that is safe, and otherwise just logs. Uses exvs2-frametiming.ini. On by default.", "onoff", "1"),
 
         new("PingOverlay", "overlay", "In-game ping overlay",
-            "Draws ping (and, by profile, FPS or every netcode number) inside the game picture, not in a separate window. Off by default.", "onoff", "0"),
+            "Draws ping (and, by profile, FPS or every netcode number) inside the game picture. Off by default.", "onoff", "0"),
         new("PingOverlayProfile", "overlay", "Start profile",
             "What the overlay shows first.", "choice", "simple", Parent: "PingOverlay",
             Options: new[] { "simple", "fps", "all" },
@@ -95,14 +95,6 @@ public static class HookPlayerOptions
             "Text size in percent of the automatic size, 50–300.", "int", "100", Parent: "PingOverlay"),
         new("PingOverlayOpacity", "overlay", "Background (%)",
             "Opacity of the dark panel behind the text, 0–100 (0 = text only). 50 and up is a solid panel.", "int", "100", Parent: "PingOverlay"),
-        new("Overlay", "overlay", "Network overlay (older)",
-            "A see-through in-game panel of peer ping, jitter, delay and stalls. Press Ctrl+Shift and the hotkey to show or hide it.", "onoff", "1"),
-        new("OverlayShow", "overlay", "Network overlay visible at start",
-            "When the older network overlay is on, show it from the start of a battle, or hide it until the hotkey.", "onoff", "1", Parent: "Overlay"),
-        new("OverlayKey", "overlay", "Network overlay hotkey",
-            "The function key used with Ctrl+Shift to show or hide the older network overlay.", "text", "F10", Parent: "Overlay"),
-        new("OverlayPos", "overlay", "Network overlay position",
-            "Corner for the older network overlay: tl, tr, bl or br.", "text", "tl", Parent: "Overlay"),
 
         new("Log", "advanced", "Write xinput-hook.log",
             "Writes xinput-hook.log in the cab folder when the cab starts.", "onoff", "1"),
