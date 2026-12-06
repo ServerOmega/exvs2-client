@@ -19,8 +19,9 @@ public interface IProcessProbe
     /// <summary>The exit code of a tracked process that has ended, or null when it can't be told. Releases the handle.</summary>
     int? ExitCode(int pid);
     /// <summary>
-    /// Windows only: the exception code from the Application Error (event 1000) record for this process, or null.
-    /// Never returns offsets or module details.
+    /// Windows only: the exception code from the Application Error (event 1000) record for this process, or
+    /// <see cref="CabWatch.HangExitCode"/> when the Application Hang (event 1002) record says Windows closed it because it
+    /// stopped responding, or null. Never returns offsets or module details.
     /// </summary>
     Task<uint?> CrashCodeAsync(int pid, string exePath, DateTime exitedUtc, CancellationToken ct);
 }
@@ -34,6 +35,9 @@ public interface IProcessProbe
 public sealed class CabWatch : IAsyncDisposable
 {
     public const string LmExe = "vsac29_Release_LM.exe";
+    /// <summary>[2026-12-06] The exit code Windows gives a program it closed because it stopped responding (STATUS_APPLICATION_HANG,
+    /// "Not Responding"). It is a freeze, not a crash, so the log says "stopped responding".</summary>
+    public const uint HangExitCode = 0xCFFFFFFFu;
     private readonly Func<IReadOnlyList<GameFolderEntry>> _folders;
     private readonly LogFeed _log;
     private readonly IProcessProbe _probe;
@@ -122,6 +126,9 @@ public sealed class CabWatch : IAsyncDisposable
             // A force-end can race with the crash lookup after a close request. Prefer the later force-end mark.
             if (ClientEnded.Take(pid, _utcNow()) is { } later) mine = later;
             Report(info.Label, at, code, crash, mine);
+            // [2026-12-06] A cab that left with a non-zero code (or a crash or freeze): add what its hook log and live file said last.
+            if (!isLm && mine is null && (crash is not null || code is { } nz && nz != 0))
+                foreach (var line in HookExitContext.Lines(Path.GetDirectoryName(info.Path) ?? "")) _log.Info("cabs", $"{info.Label}: {line}");
         }
     }
 
@@ -129,14 +136,18 @@ public sealed class CabWatch : IAsyncDisposable
     {
         var when = TimeZoneInfo.ConvertTimeFromUtc(atUtc, _tz).ToString("h:mm tt", CultureInfo.InvariantCulture);
         var shown = crash is { } c ? "0x" + c.ToString("X8", CultureInfo.InvariantCulture) : code is { } x ? Code(x) : null;
+        // [2026-12-06] Windows closed it because it stopped responding (event 1002 or exit code 0xCFFFFFFF): a freeze, not a crash.
+        var hung = crash == HangExitCode || (crash is null && code is { } h && unchecked((uint)h) == HangExitCode);
         // [2026-11-22] Stops the Client did itself (Stop, Stop all, seat change, LM stop) are not crashes.
         if (mine == ClientEnded.How.Ended) { _log.Info("cabs", $"{label} was ended by the Client at {when} (it didn't close in time)."); return; }
         if (mine == ClientEnded.How.AskedToClose)
         {
-            if (crash is not null) _log.Warn("cabs", $"{label} crashed while the Client was closing it at {when}, exit code {shown}.");
+            if (hung) _log.Warn("cabs", $"{label} stopped responding while the Client was closing it at {when}.");
+            else if (crash is not null) _log.Warn("cabs", $"{label} crashed while the Client was closing it at {when}, exit code {shown}.");
             else _log.Info("cabs", $"{label} was closed by the Client at {when}" + (code is { } e && e != 0 ? $" (exit code {Code(e)})." : "."));
             return;
         }
+        if (hung) { _log.Error("cabs", $"{label} stopped responding and Windows closed it at {when}."); return; }
         var isCrash = crash is not null || code is { } k && unchecked((uint)k) >= 0xC0000000u;
         if (isCrash) _log.Error("cabs", $"{label} crashed at {when}, exit code {shown}.");
         else if (code is { } n && n != 0) _log.Error("cabs", $"{label} exited unexpectedly at {when}, exit code {shown}.");
@@ -152,7 +163,7 @@ public sealed class CabWatch : IAsyncDisposable
     }
 }
 
-/// <summary>Real OS probe. Windows: keeps a process handle to read the exit code; reads event 1000 with wevtutil.</summary>
+/// <summary>Real OS probe. Windows: keeps a process handle to read the exit code; reads events 1000 (crash) and 1002 (hang) with wevtutil.</summary>
 public sealed class OsProcessProbe : IProcessProbe
 {
     private readonly Dictionary<int, Process> _handles = new();
@@ -187,7 +198,7 @@ public sealed class OsProcessProbe : IProcessProbe
         for (var i = 0; i < 4; i++)
         {
             await Task.Delay(TimeSpan.FromSeconds(1.5), ct);
-            var text = await RunAsync("wevtutil", "qe Application /q:\"*[System[Provider[@Name='Application Error'] and (EventID=1000) and TimeCreated[timediff(@SystemTime) <= 300000]]]\" /f:text /rd:true /c:10", ct);
+            var text = await RunAsync("wevtutil", "qe Application /q:\"*[System[((Provider[@Name='Application Error'] and EventID=1000) or (Provider[@Name='Application Hang'] and EventID=1002)) and TimeCreated[timediff(@SystemTime) <= 300000]]]\" /f:text /rd:true /c:10", ct);
             if (text is not null && AppErrorParser.Find(text, pid, exePath) is { } code) return code;
         }
         return null;
@@ -208,17 +219,30 @@ public sealed class OsProcessProbe : IProcessProbe
     }
 }
 
-/// <summary>Reads only the exception code from Application Error (event 1000) text, matched by process id and exe path.</summary>
+/// <summary>Reads only the exception code from Application Error (event 1000) text, matched by process id and exe path.
+/// An Application Hang (event 1002) record for that process gives <see cref="CabWatch.HangExitCode"/>.</summary>
 public static partial class AppErrorParser
 {
     [GeneratedRegex(@"Exception code:\s*0x([0-9a-fA-F]{1,8})")] private static partial Regex CodeRx();
     [GeneratedRegex(@"Faulting process id:\s*0x([0-9a-fA-F]+)")] private static partial Regex PidRx();
     [GeneratedRegex(@"Faulting application path:\s*(.+)")] private static partial Regex PathRx();
+    // Application Hang (1002): "Process ID: 1a2c" (hex, no 0x) and "Application Path: C:\...".
+    [GeneratedRegex(@"(?<![A-Za-z])Process ID:\s*(?:0x)?([0-9a-fA-F]+)")] private static partial Regex HangPidRx();
+    [GeneratedRegex(@"(?<![A-Za-z])Application Path:\s*(.+)")] private static partial Regex HangPathRx();
+    [GeneratedRegex(@"Event ID:\s*1002\b|Source:\s*Application Hang")] private static partial Regex HangRx();
 
     public static uint? Find(string text, int pid, string exePath)
     {
         foreach (var block in text.Split("Event[", StringSplitOptions.RemoveEmptyEntries))
         {
+            if (HangRx().IsMatch(block))
+            {
+                var hp = HangPidRx().Match(block);
+                if (!hp.Success || !int.TryParse(hp.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hid) || hid != pid) continue;
+                var hpath = HangPathRx().Match(block);
+                if (hpath.Success && !ExactExeRunningCheck.SameExe(hpath.Groups[1].Value.Trim(), exePath)) continue;
+                return CabWatch.HangExitCode;
+            }
             var p = PidRx().Match(block);
             if (!p.Success || !int.TryParse(p.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var id) || id != pid) continue;
             var path = PathRx().Match(block);
@@ -228,4 +252,66 @@ public static partial class AppErrorParser
         }
         return null;
     }
+}
+
+/// <summary>
+/// [2026-12-06] What to add to the log when a cab leaves with a non-zero code: the last few lines of the hook log from its latest
+/// run, and the game phase from xinput-hook-live.json. Read-only; short lines only; nothing from the card or the network.
+/// </summary>
+public static class HookExitContext
+{
+    public const int MaxLines = 5, MaxLineChars = 160;
+    private const int TailBytes = 16 * 1024;
+
+    /// <summary>Plain log lines for this cab folder, or none when the cab has no hook log.</summary>
+    public static IReadOnlyList<string> Lines(string folder)
+    {
+        var res = new List<string>();
+        try
+        {
+            var log = Path.Combine(folder, "xinput-hook.log");
+            if (File.Exists(log))
+            {
+                var tail = TailLines(log);
+                if (tail.Count > 0) res.Add("last hook log lines: " + string.Join(" | ", tail));
+            }
+            var live = Path.Combine(folder, "xinput-hook-live.json");
+            if (File.Exists(live) && Phase(File.ReadAllText(live)) is { } ph) res.Add("game phase when it stopped: " + PhaseName(ph));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
+        return res;
+    }
+
+    /// <summary>The last non-empty lines of the hook log's latest run (after its newest "xinput-hook ... pid N" header), each cut short.</summary>
+    public static List<string> TailLines(string path)
+    {
+        string text;
+        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            var start = Math.Max(0, fs.Length - TailBytes);
+            fs.Seek(start, SeekOrigin.Begin);
+            using var sr = new StreamReader(fs, System.Text.Encoding.UTF8);
+            text = sr.ReadToEnd();
+            if (start > 0) { var nl = text.IndexOf('\n'); if (nl >= 0) text = text[(nl + 1)..]; }
+        }
+        var all = text.Split('\n').Select(l => l.Trim('\r', ' ', '\t')).Where(l => l.Length > 0).ToList();
+        var hdr = all.FindLastIndex(l => Regex.IsMatch(l, @"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d xinput-hook .* pid \d+$"));
+        if (hdr >= 0) all = all.GetRange(hdr, all.Count - hdr);
+        return all.Skip(Math.Max(0, all.Count - MaxLines)).Select(l => l.Length > MaxLineChars ? l[..MaxLineChars] + "…" : l).ToList();
+    }
+
+    public static int? Phase(string json)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object && doc.RootElement.TryGetProperty("phase", out var p) && p.TryGetInt32(out var v) ? v : null;
+    }
+
+    public static string PhaseName(int phase) => phase switch
+    {
+        0 => "0 (menus or searching)",
+        2 or 3 => phase.ToString(CultureInfo.InvariantCulture) + " (versus screen)",
+        4 => "4 (in battle)",
+        >= 5 and <= 7 => phase.ToString(CultureInfo.InvariantCulture) + " (result screen)",
+        _ => phase.ToString(CultureInfo.InvariantCulture),
+    };
 }
