@@ -10,7 +10,8 @@ namespace Exvs2.CardServer.Web;
 /// [2026-12-06 room data] Suit names for every suit id, whatever this PC has. In order (later wins): names learned from
 /// the matchmakers this Client uses (GET /tag/room/suit-names) and from other players' shared reports
 /// (data/suit-names-learned.json), the image folder's data/MobileSuits.json, and the operator's own labels
-/// (data/playerlist-labels.json). Text only; no names are bundled with the Client. "MS #id" only when nobody knows it.
+/// (data/playerlist-labels.json). The list built into the Client (wwwroot/suit-names.json, id and English name only) is
+/// the last fallback under all of those. "MS #id" only when nobody knows it.
 /// </summary>
 public static class SuitNames
 {
@@ -19,10 +20,26 @@ public static class SuitNames
     private static readonly object Gate = new();
     private static readonly ConcurrentDictionary<string, (DateTime Stamp, long Len, Dictionary<string, string> Names)> CatalogCache = new(StringComparer.Ordinal);
 
+    private static Dictionary<string, string>? _bundled;
+
+    /// <summary>The names built into this Client (id → name).</summary>
+    public static IReadOnlyDictionary<string, string> Bundled()
+    {
+        if (_bundled is not null) return _bundled;
+        try
+        {
+            if (ClientWeb.Asset("suit-names.json") is { } b)
+                return _bundled = FlairLabels.Parse(System.Text.Encoding.UTF8.GetString(b)).Suits.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+        }
+        catch (Exception) { }
+        return _bundled = new Dictionary<string, string>(StringComparer.Ordinal);
+    }
+
     /// <summary>Every known name (id → name).</summary>
     public static Dictionary<string, string> All(ClientRuntime rt)
     {
-        var d = new Dictionary<string, string>(Learned(rt.Config.DataDir), StringComparer.Ordinal);
+        var d = new Dictionary<string, string>(Bundled(), StringComparer.Ordinal);
+        foreach (var kv in Learned(rt.Config.DataDir)) d[kv.Key] = kv.Value;
         try
         {
             if (CardImages.ResolveServed(rt, "data", "MobileSuits.json", new[] { ".json" }) is { } file)

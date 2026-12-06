@@ -180,6 +180,39 @@ public class RoomSharedDataTests
     }
 
     [Fact]
+    public void Bundled_suit_names_are_small_and_cover_the_catalog_without_any_image_folder()
+    {
+        var raw = ClientWeb.Asset("suit-names.json")!;
+        Assert.InRange(raw.Length, 1000, 20_000);   // id and name only
+        var json = System.Text.Encoding.UTF8.GetString(raw);
+        Assert.DoesNotContain("Pilot", json);
+        Assert.DoesNotContain("Series", json);
+        var names = SuitNames.Bundled();
+        Assert.True(names.Count > 250);
+        Assert.Equal("TX-ff104 Alyzeus", SuitNames.Label(names, 334));
+        Assert.Equal("MS #99999", SuitNames.Label(names, 99999));
+        // the image folder's catalog, then the user's labels, win over the bundled list
+        var dir = Directory.CreateTempSubdirectory("rhc-bundled-").FullName;
+        try
+        {
+            SuitNames.Learn(dir, new[] { KeyValuePair.Create("334", "Learned name"), KeyValuePair.Create("99998", "Only learned") });
+            var merged = new Dictionary<string, string>(SuitNames.Bundled(), StringComparer.Ordinal);
+            foreach (var kv in SuitNames.Learned(dir)) merged[kv.Key] = kv.Value;
+            Assert.Equal("Only learned", SuitNames.Label(merged, 99998));   // learned adds ids the list lacks
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public async Task Suit_names_endpoint_answers_with_the_bundled_list_when_no_image_folder_is_set()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        var all = SuitNames.All(c.Rt);
+        Assert.Equal("TX-ff104 Alyzeus", all["334"]);
+    }
+
+    [Fact]
     public void Pages_use_shared_data_and_plain_ping_labels()
     {
         var room = System.Text.Encoding.UTF8.GetString(ClientWeb.Asset("room.js")!);
