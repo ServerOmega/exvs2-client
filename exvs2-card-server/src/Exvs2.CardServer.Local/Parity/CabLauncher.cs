@@ -414,6 +414,10 @@ public sealed class CabLauncher
                 try { displayNote = _games.EnsureSafeDisplay(g.Id); }
                 catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException)
                 { receipts.Add(new(g.Name, false, "Didn't start: " + ex.Message)); continue; }
+                string? netNote = null;
+                try { netNote = _games.EnsureNetworkConfig(g.Id); }
+                catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException)
+                { receipts.Add(new(g.Name, false, "Didn't start: " + ex.Message)); continue; }
                 var linux = ProfileFor(g, profiles, all);
                 CabLaunch.PrefixPrepare prefix = new(null, null);
                 try
@@ -453,6 +457,7 @@ public sealed class CabLauncher
                     if (prefix.Note is { Length: > 0 } pn) msg += " " + pn;   // [2026-11-28] a copied prefix that lost its links was moved aside
                     if (plan.Notes.Count > 0) msg += " " + string.Join(" ", plan.Notes);   // [2026-11-28] a GameMode / gamescope that isn't installed
                     if (displayNote is { Length: > 0 }) msg += " " + displayNote;
+                    if (netNote is { Length: > 0 }) msg += " " + netNote;
                     receipts.Add(new(g.Name, true, msg));
                     first = false;
                 }

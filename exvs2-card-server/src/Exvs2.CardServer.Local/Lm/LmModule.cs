@@ -1118,12 +1118,26 @@ public sealed partial class LmModule : IAsyncDisposable
             Set(LmState.Running, $"{label} is already running. Cabs use LM IP {ip ?? "(set in that program's settings)"}.");
             return;
         }
+        string? netNote = null;
+        if (s.Mode == LmMode.Official)
+        {
+            var workDir = workOverride ?? (Path.GetDirectoryName(exe) ?? "");
+            try { netNote = ConfigConflictFix.TryFix(Path.Combine(workDir, GameFolderService.LmIni), forLm: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Set(LmState.Error, ConfigConflictFix.LmWriteFailed, "error");
+                return;
+            }
+            if (netNote is not null) _log.Info("lm", netNote);
+        }
         try
         {
             var work = workOverride ?? (Path.GetDirectoryName(exe) ?? "");
             _exePid = ExeHost.Start(exe, work, args);
             ExeReadyAt = DateTimeOffset.UtcNow;
-            Set(LmState.Running, $"{label} started. Cabs use LM IP {ip ?? "(set in that program's settings)"}.");
+            var started = $"{label} started. Cabs use LM IP {ip ?? "(set in that program's settings)"}.";
+            if (netNote is { Length: > 0 }) started += " " + netNote;
+            Set(LmState.Running, started);
         }
         catch (Exception ex)
         {
