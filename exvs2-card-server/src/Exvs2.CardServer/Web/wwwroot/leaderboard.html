@@ -9,9 +9,10 @@
 <aside class="side" aria-label="Player pages"><nav class="sidenav"><a href="/card">My card</a><a href="/history">Match history</a><a href="/friends">Friends</a><a href="/friends#teams">Teams</a><a href="/rooms">Custom rooms</a><a href="/replays" data-op>Replays</a><a href="/leaderboards">Leaderboards</a><a href="/stats">Stats</a></nav></aside>
 <main class="oe oe-play">
 <div class="oe-vscap">Leaderboards</div>
-<p class="muted">Local cards on this Client, and the community boards from the configured matchmaker when they are available.</p>
+<p class="muted">Community boards from the configured matchmaker (the default), a combined board of every server on the master list, and this Client's own cards on the This Client tab. Community boards only count confirmed online matches.</p>
 <p id="lbmsg" class="banner warn" hidden></p>
-<section class="oe-vspanel">
+<div class="tabs" id="lbtabs" role="tablist" aria-label="Leaderboard sections"><button type="button" class="tab on" role="tab" data-tab="community" data-i18n="extra.lb_tab_community">Community</button><button type="button" class="tab" role="tab" data-tab="client" data-i18n="common.this_client">This Client</button></div>
+<section class="oe-vspanel" data-lbtab="client" hidden>
   <h3 class="oe-vstitle">This Client</h3>
   <div class="oe-vscontent">
     <div class="lb-boards">
@@ -21,7 +22,7 @@
     </div>
   </div>
 </section>
-<section class="oe-vspanel" id="community">
+<section class="oe-vspanel" id="community" data-lbtab="community">
   <h3 class="oe-vstitle">Community boards</h3>
   <div class="oe-vscontent">
     <p id="commhint" class="muted"></p>
