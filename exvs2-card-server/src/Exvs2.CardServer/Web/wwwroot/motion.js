@@ -162,7 +162,107 @@
 
 
   // ---- menu cursor: a glowing frame that follows the hovered or current sidenav link (row on phones) ----
+  // The frame is a sibling of the links so it can sit on clipped (angled or notched) buttons: a rectangle
+  // around the border box poked out of those cuts. The outline follows the link's clip-path when it has one.
+  // Placement is updated on every pass, resize, scroll and font load (not only the first time), so a later
+  // layout change cannot leave the frame behind.
+  const cursorBound = new WeakSet();
+  let cursorLayoutBound = false;
+  function bindCursorLayout() {
+    if (cursorLayoutBound) return;
+    cursorLayoutBound = true;
+    window.addEventListener("resize", queue);
+    window.visualViewport?.addEventListener("resize", queue);
+    window.addEventListener("exvs2:skin", queue);
+    if (document.fonts) {
+      document.fonts.ready.then(() => queue());
+      document.fonts.addEventListener?.("loadingdone", queue);
+    }
+  }
+  function cssLen(tok, basis) {
+    tok = (tok || "").trim();
+    if (!tok) return 0;
+    const calc = /^calc\((.+)\)$/i.exec(tok);
+    if (calc) {
+      const m = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))(%|px)\s*([+-])\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+))(%|px)$/.exec(calc[1].trim());
+      if (!m) return 0;
+      const a = parseFloat(m[1]) * (m[2] === "%" ? basis / 100 : 1);
+      const b = parseFloat(m[4]) * (m[5] === "%" ? basis / 100 : 1);
+      return m[3] === "-" ? a - b : a + b;
+    }
+    if (tok.endsWith("%")) return parseFloat(tok) / 100 * basis;
+    return parseFloat(tok) || 0;
+  }
+  function readLens(s) {
+    const out = [];
+    let i = 0;
+    s = s.trim();
+    while (i < s.length && out.length < 2) {
+      while (s[i] === " ") i++;
+      if (i >= s.length) break;
+      if (/^calc\(/i.test(s.slice(i))) {
+        let j = s.indexOf("(", i), depth = 0;
+        do { if (s[j] === "(") depth++; else if (s[j] === ")") depth--; j++; } while (j < s.length && depth > 0);
+        out.push(s.slice(i, j));
+        i = j;
+      } else {
+        const m = /^[^\s]+/.exec(s.slice(i));
+        if (!m) break;
+        out.push(m[0]);
+        i += m[0].length;
+      }
+    }
+    return out;
+  }
+  function polygonPoints(clip, w, h) {
+    const m = /^polygon\((.+)\)$/i.exec((clip || "").trim());
+    if (!m) return null;
+    const pts = [];
+    for (const part of m[1].split(",")) {
+      const bits = readLens(part);
+      if (bits.length < 2) return null;
+      const x = cssLen(bits[0], w), y = cssLen(bits[1], h);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+      pts.push([Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
+    }
+    return pts.length >= 3 ? pts : null;
+  }
+  function drawCursorShape(cur, clip, w, h) {
+    const pts = polygonPoints(clip, w, h);
+    const key = pts ? clip + "@" + w + "x" + h : "";
+    if (cur.dataset.moClip === key) return;
+    cur.dataset.moClip = key;
+    const old = cur.querySelector(":scope > svg.mo-shape");
+    if (old) old.remove();
+    if (!pts) { cur.classList.remove("is-shaped"); return; }
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "mo-shape");
+    svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("aria-hidden", "true");
+    const poly = document.createElementNS(NS, "polygon");
+    poly.setAttribute("points", pts.map(p => p[0] + "," + p[1]).join(" "));
+    poly.setAttribute("fill", "none");
+    poly.setAttribute("stroke", "currentColor");
+    poly.setAttribute("stroke-width", "2");
+    poly.setAttribute("stroke-linejoin", "miter");
+    poly.setAttribute("vector-effect", "non-scaling-stroke");
+    svg.append(poly);
+    cur.append(svg);
+    cur.classList.add("is-shaped");
+    cur.style.setProperty("--mo-clip", clip);
+  }
+  function cursorOffset(nav, a) {
+    if (a.offsetParent === nav) return { x: a.offsetLeft, y: a.offsetTop, w: a.offsetWidth, h: a.offsetHeight };
+    const nr = nav.getBoundingClientRect(), ar = a.getBoundingClientRect();
+    const cs = getComputedStyle(nav);
+    const bl = parseFloat(cs.borderLeftWidth) || 0;
+    const bt = parseFloat(cs.borderTopWidth) || 0;
+    return { x: ar.left - nr.left - bl + nav.scrollLeft, y: ar.top - nr.top - bt + nav.scrollTop, w: ar.width, h: ar.height };
+  }
   function navCursor(scope) {
+    bindCursorLayout();
     for (const nav of scope.querySelectorAll(".sidenav")) {
       let cur = nav.querySelector(":scope > .mo-cursor");
       if (!cur) {
@@ -170,20 +270,26 @@
         cur.className = "mo-cursor";
         cur.setAttribute("aria-hidden", "true");
         nav.prepend(cur);
-        const go = a => placeCursor(nav, cur, a);
+      }
+      if (!cursorBound.has(nav)) {
+        cursorBound.add(nav);
+        const go = a => { const c = nav.querySelector(":scope > .mo-cursor"); if (c) placeCursor(nav, c, a); };
         nav.addEventListener("pointerover", e => { const a = e.target.closest?.("a"); if (a && nav.contains(a)) go(a); });
         nav.addEventListener("focusin", e => { const a = e.target.closest?.("a"); if (a && nav.contains(a)) go(a); });
-        nav.addEventListener("pointerleave", () => placeCursor(nav, cur, nav.querySelector("a.on")));
+        nav.addEventListener("pointerleave", () => go(nav.querySelector("a.on")));
+        nav.addEventListener("scroll", () => go(nav.querySelector("a:hover, a:focus-visible, a.on")), { passive: true });
       }
-      if (!cur.classList.contains("is-on")) placeCursor(nav, cur, nav.querySelector("a:hover, a:focus-visible, a.on"));
+      placeCursor(nav, cur, nav.querySelector("a:hover, a:focus-visible, a.on"));
     }
   }
   function placeCursor(nav, cur, a) {
-    if (!a || level() === "off") { cur.classList.remove("is-on"); return; }
-    const nr = nav.getBoundingClientRect(), ar = a.getBoundingClientRect();
-    cur.style.width = Math.max(0, ar.width) + "px";
-    cur.style.height = Math.max(0, ar.height) + "px";
-    cur.style.transform = "translate(" + (ar.left - nr.left + nav.scrollLeft) + "px," + (ar.top - nr.top + nav.scrollTop) + "px)";
+    if (!a || level() === "off") { cur.classList.remove("is-on"); cur.classList.remove("is-shaped"); return; }
+    const box = cursorOffset(nav, a);
+    cur.style.width = Math.max(0, box.w) + "px";
+    cur.style.height = Math.max(0, box.h) + "px";
+    cur.style.transform = "translate(" + box.x + "px," + box.y + "px)";
+    const clip = (typeof getComputedStyle === "function") ? getComputedStyle(a).clipPath : "";
+    drawCursorShape(cur, clip, Math.max(0, box.w), Math.max(0, box.h));
     cur.classList.add("is-on");
   }
 
@@ -236,5 +342,5 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 
   // for tests and the Settings preview
-  window.exvs2MotionFx = { level, pass, ripple, finishCounts, counting: () => tweens.size, makeRadar };
+  window.exvs2MotionFx = { level, pass, ripple, finishCounts, counting: () => tweens.size, makeRadar, cssLen, polygonPoints };
 })();
