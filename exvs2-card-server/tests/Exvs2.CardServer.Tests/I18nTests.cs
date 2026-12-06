@@ -127,7 +127,7 @@ public class I18nTests
         var js = Text("i18n.js");
         Assert.Contains("[A-Za-z]\\{(\\d+)\\}", js);
         Assert.Contains("var PLURAL = /^(?:e?s)?(?: (?:is|are|was|were|has|have))?$/;", js);
-        Assert.Contains("if (pats[i].suffix[n] && PLURAL.test(a)) { args[n] = \"\"; continue; }", js);
+        Assert.Contains("if (p.suffix[n] && PLURAL.test(a)) { args[n] = \"\"; continue; }", js);
         var plural = new Regex(@"^(?:e?s)?(?: (?:is|are|was|were|has|have))?$");
         foreach (var a in new[] { "", "s", "es", "s are", " is", " has" }) Assert.Matches(plural, a);
         foreach (var a in new[] { "2", "Pilot", "s of" }) Assert.DoesNotMatch(plural, a);
@@ -205,5 +205,66 @@ public class I18nTests
         Assert.Equal("Stand-in · Local LM (built-in, default)", Table("en")["settings.stand_in_local_lm_built"]);
         Assert.Equal("Stand-in · Relay to a hub (built-in)", Table("en")["settings.stand_in_relay_to_a"]);
         Assert.Equal("Stand-in LM · {0}", Table("en")["app.stand_in_lm_x"]);
+    }
+
+    [Fact]
+    public void Long_settings_hints_do_not_hang_placeholder_lookup()
+    {
+        // Switching language runs every text node through the placeholder regexes in i18n.js. Settings has long hints
+        // (the Client window / web view paragraph is one) that are not exact table entries; without skipping patterns
+        // whose required literals are missing, one paragraph took several seconds and froze the web UI.
+        var js = Text("i18n.js");
+        Assert.Contains(@"var lits = v.split(/\{\d+\}/).filter(function (p) { return p.length >= 2; });", js);
+        Assert.Contains("if (s.indexOf(p.lits[li]) < 0) { miss = true; break; }", js);
+        Assert.Contains("WebView2 on Windows, WebKitGTK on Linux", Text("settings.html"));
+
+        var en = Table("en");
+        var exact = new HashSet<string>();
+        var pats = new List<(string[] Lits, Regex Re, string Key)>();
+        foreach (var (key, raw) in en)
+        {
+            var v = Regex.Replace(raw, @"\s+", " ").Trim();
+            if (v.Length == 0) continue;
+            if (!Regex.IsMatch(v, @"\{\d+\}"))
+            {
+                exact.Add(v);
+                continue;
+            }
+            if (Regex.Replace(v, @"\{\d+\}", "").Trim().Length < 2) continue;
+            // Same escape set as i18n.js (not .NET Regex.Escape, which also escapes { }).
+            var escaped = Regex.Replace(v, @"[.*+?^$()|[\]\\]", m => "\\" + m.Value);
+            var pattern = "^" + Regex.Replace(escaped, @"\\?\{(\d+)\\?\}", "(.*?)") + "$";
+            try { pats.Add((Regex.Split(v, @"\{\d+\}").Where(part => part.Length >= 2).ToArray(), new Regex(pattern, RegexOptions.CultureInvariant), key)); }
+            catch (ArgumentException) { }
+        }
+
+        bool Matches(string src, out string? key)
+        {
+            key = null;
+            var s = Regex.Replace(src, @"\s+", " ").Trim();
+            if (exact.Contains(s)) { key = ""; return true; }
+            foreach (var p in pats)
+            {
+                var miss = false;
+                foreach (var lit in p.Lits) if (s.IndexOf(lit, StringComparison.Ordinal) < 0) { miss = true; break; }
+                if (miss) continue;
+                if (!p.Re.IsMatch(s)) continue;
+                key = p.Key;
+                return true;
+            }
+            return false;
+        }
+
+        Assert.True(Matches("Team 1s", out var teamKey));
+        Assert.Equal("common.team_x_x", teamKey);
+        Assert.True(Matches("3 / 16 cabs", out var cabsKey));
+        Assert.Equal("extra.x_of_x_cabs", cabsKey);
+
+        var chunks = Regex.Matches(Text("settings.html"), @">([^<]{2,})<").Select(m => m.Groups[1].Value).ToList();
+        chunks.Add(new string('A', 2000));
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var chunk in chunks) Matches(chunk, out _);
+        sw.Stop();
+        Assert.True(sw.ElapsedMilliseconds < 250, $"placeholder lookup over Settings text took {sw.ElapsedMilliseconds} ms");
     }
 }
