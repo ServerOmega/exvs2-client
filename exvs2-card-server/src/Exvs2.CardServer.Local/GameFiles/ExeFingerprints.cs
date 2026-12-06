@@ -38,14 +38,15 @@ public static class ExeFingerprints
 
     /// <summary>[2026-11-19] Our XINPUT9_1_0.dll hook (in-memory patches; the exe on disk stays original). Hash only.</summary>
     public const string HookDllName = "XINPUT9_1_0.dll";
-    /// <summary>[2026-12-06 local test build] The hook this test build ships: 1.3.4 with spike hold plus native resolution, the sharp ping overlay, the launch flash fix and the loading-hitch log (private test hook, not a release). The release hook (1.3.4 with spike hold: a raised input delay is held after a
-    /// late input; release build). A newer one comes through the signed allowed-hooks list or a newer Client.</summary>
-    public const string CurrentHookDllSha256 = "6b2c8fedc777a012f451c88ebbdea2b46fa427a17a7996f95dc000fd472534e8";
-    /// <summary>[2026-12-06] Hook 1.3.4 with spike hold (the release hook of queue/next-build). Still official here so a cab that has
-    /// it can play online; Play replaces it with the bundled test hook when the cab is closed.</summary>
+    /// <summary>[0.1.0-pre.5] The hook this Client ships: 1.3.5 (release build). It is 1.3.4 with spike hold (a raised input delay is
+    /// held after a late input) plus the sharper in-game ping overlay with its new defaults, the optional "No fullscreen flash at
+    /// launch" fix and an optional loading-timings log. A newer one comes through the signed allowed-hooks list or a newer Client.</summary>
+    public const string CurrentHookDllSha256 = "d8dde2547bc41a09c7aac7e3265f04809c342c9f4bf702097bc5d8382d7c1536";
+    /// <summary>[2026-12-06] Hook 1.3.4 with spike hold (test builds before 0.1.0-pre.5). Still official so a cab that has it can play
+    /// online; Play replaces it with the bundled hook when the cab is closed.</summary>
     public const string Hook134Hold1Sha256 = "630cac06b2ca68316e5d98987b0a51a46dc5d0aec330fdc6be0e603ba02871ac";
     /// <summary>[2026-12-06] Hook 1.3.4 without spike hold. Still official so a cab that still has it can play online. Play still
-    /// replaces it with the bundled hook (1.3.4 with spike hold) when the cab is closed.</summary>
+    /// replaces it with the bundled hook when the cab is closed.</summary>
     public const string Hook134Sha256 = "01feffe80a49ae477bf58ffb454cbf6ee5e34a5c1ee1c4748d8dbecb3176407f";
     /// <summary>[2026-12-06] Hook 1.3.3. Still official so a cab that still has it can play online. Play still replaces it with the
     /// bundled hook when the cab is closed.</summary>

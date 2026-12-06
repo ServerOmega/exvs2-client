@@ -7,6 +7,6 @@
     <Company>ServerOmega</Company>
     <Product>EXVS2 Card Server</Product>
     <Copyright>Copyright (c) 2026 ServerOmega. Licensed under GPL-3.0-or-later.</Copyright>
-    <Version>0.1.0-pre.4</Version>
+    <Version>0.1.0-pre.5</Version>
   </PropertyGroup>
 </Project>

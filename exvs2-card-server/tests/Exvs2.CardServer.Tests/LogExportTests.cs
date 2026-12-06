@@ -350,12 +350,15 @@ public class LogExportTests : IDisposable
     public void HookIdentity_labels_official_and_custom_builds()
     {
         ClientLogExport.HookIdentity(ExeFingerprints.CurrentHookDllSha256, null, null, out var label, out var kind);
+        Assert.Equal("1.3.5", label);
+        Assert.Equal("official", kind);
+        Assert.Equal("1.3.5", ClientLogExport.OfficialHookVersion);
+
+        // 1.3.4 with and without spike hold are still official and keep their own public version
+        ClientLogExport.HookIdentity(ExeFingerprints.Hook134Sha256, null, null, out label, out kind);
         Assert.Equal("1.3.4", label);
         Assert.Equal("official", kind);
-        Assert.Equal("1.3.4", ClientLogExport.OfficialHookVersion);
-
-        // earlier 1.3.4 (without spike hold) is still official and keeps the same public version
-        ClientLogExport.HookIdentity(ExeFingerprints.Hook134Sha256, null, null, out label, out kind);
+        ClientLogExport.HookIdentity(ExeFingerprints.Hook134Hold1Sha256, null, null, out label, out kind);
         Assert.Equal("1.3.4", label);
         Assert.Equal("official", kind);
 
@@ -375,7 +378,7 @@ public class LogExportTests : IDisposable
         Assert.Equal("official", kind);
 
         ClientLogExport.HookIdentity("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", null, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", out label, out kind);
-        Assert.Equal("1.3.4", label);
+        Assert.Equal("1.3.5", label);
         Assert.Equal("official", kind);
 
         ClientLogExport.HookIdentity("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", null, null, out label, out kind);

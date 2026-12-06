@@ -30,7 +30,7 @@ public class MergedBoardTests
                 var board = path.Split('/').Last();
                 var rows = RowsMissing ? "" : ",\"rows\":" + Rows;
                 return Task.FromResult(Ok("{\"service\":\"" + Service + "\",\"board\":\"" + board + "\",\"minMatches\":5,\"ranked\":2" + rows
-                    + ",\"showProvisional\":false,\"provisionalCount\":0,\"provisional\":[],\"servers\":{\"listed\":3,\"answered\":2,\"skipped\":[\"Paris\"]}}"));
+                    + ",\"showProvisional\":false,\"provisionalCount\":0,\"provisional\":[],\"servers\":{\"listed\":3,\"answered\":2,\"skipped\":[\"Server C\"]}}"));
             }
             if (path.Contains("/api/v1/servers", StringComparison.OrdinalIgnoreCase))
                 return Task.FromResult(Ok("""{"service":"exvs2-master","servers":[{"id":"w","name":"West","matchUrl":"http://west.example.net/match"},{"id":"e","name":"East","matchUrl":"http://east.example.net/match"}]}"""));
@@ -52,7 +52,7 @@ public class MergedBoardTests
         Assert.True(r.Available);
         Assert.True(r.Merged);
         Assert.Equal(new[] { "class-solo", "class-team", "mix" }, r.Pages.Select(p => p.Board).ToArray());
-        Assert.Equal("2 of 3 servers answered. Skipped: Paris.", r.Note);
+        Assert.Equal("2 of 3 servers answered. Skipped: Server C.", r.Note);
         var top = r.Pages[0].Rows[0];
         Assert.Equal("Amuro", top.Name);
         Assert.Equal(55u, top.Matches);

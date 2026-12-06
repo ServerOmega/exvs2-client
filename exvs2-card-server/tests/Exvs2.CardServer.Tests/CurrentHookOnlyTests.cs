@@ -4,7 +4,7 @@ using Xunit;
 namespace Exvs2.CardServer.Tests;
 
 /// <summary>[2026-12-04 0.1.0-pre.1] Only the hooks this release names are official for online play.
-/// [2026-12-06] The shipped hook is 1.3.4 with spike hold; earlier 1.3.4, 1.3.3, 1.3.2 (pre.4) and 1.3.1 (pre.3) stay official.</summary>
+/// [2026-12-06] The shipped hook is 1.3.5 (0.1.0-pre.5); 1.3.4 with and without spike hold, 1.3.3, 1.3.2 (pre.4) and 1.3.1 (pre.3) stay official.</summary>
 public class CurrentHookOnlyTests
 {
     [Fact]
@@ -35,18 +35,18 @@ public class CurrentHookOnlyTests
     }
 
     [Fact]
-    public void Shipped_version_names_the_134_build()
+    public void Shipped_version_names_the_135_release_build()
     {
-        Assert.StartsWith("1.3.4-", HookDllSettings.ShippedHookVersion);
-        Assert.EndsWith("-dly3-lmalt1-lsc1-smo1-cc4-hold1-res2-nofs2-lhl2", HookDllSettings.ShippedHookVersion);
-        Assert.Equal("1.3.4 delay netcode (test: native resolution, sharp overlay, no launch flash, loading-hitch log)", HookDllSettings.ShippedHookLabel);
+        Assert.Equal("1.3.5-dly3-lmalt1-lsc1-smo1-cc4", HookDllSettings.ShippedHookVersion);   // a clean release label, like 1.3.2-1.3.4
+        Assert.Equal("1.3.5 delay netcode", HookDllSettings.ShippedHookLabel);
+        Assert.DoesNotContain("test", HookDllSettings.ShippedHookLabel, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void The_130_hook_is_retired_and_134_is_the_shipped_hook()
+    public void The_130_hook_is_retired_and_135_is_the_shipped_hook()
     {
         const string v130 = "8da80c2b7f6f1ea63280ef354c80e93cb4aa340f9db76efc81d54fed5469b650";
-        Assert.Equal("6b2c8fedc777a012f451c88ebbdea2b46fa427a17a7996f95dc000fd472534e8", ExeFingerprints.CurrentHookDllSha256);
+        Assert.Equal("d8dde2547bc41a09c7aac7e3265f04809c342c9f4bf702097bc5d8382d7c1536", ExeFingerprints.CurrentHookDllSha256);
         Assert.Equal("630cac06b2ca68316e5d98987b0a51a46dc5d0aec330fdc6be0e603ba02871ac", ExeFingerprints.Hook134Hold1Sha256);
         Assert.Equal("01feffe80a49ae477bf58ffb454cbf6ee5e34a5c1ee1c4748d8dbecb3176407f", ExeFingerprints.Hook134Sha256);
         Assert.Equal("9184312bf8d3bb4f3fb07742219724ec01aea9e81b770f2ca1c090c4f7f0cff2", ExeFingerprints.Hook133Sha256);
