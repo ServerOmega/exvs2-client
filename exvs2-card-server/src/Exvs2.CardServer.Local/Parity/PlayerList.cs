@@ -263,7 +263,17 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     public int NetProtoMin { get; init; }
     public int NetProtoMax { get; init; }
     public string? HookSha256 { get; init; }
+    /// <summary>[2026-12-05] Whether this PC's router opened the cabs' game ports (null = not reported: setting off, no cab running, or an older Client).
+    /// State words and port numbers only, never an address. A matchmaker can use it to tell a reachable cab from one behind a port-remapping router.</summary>
+    public PortMapReport? PortMap { get; init; }
 }
+
+/// <summary>[2026-12-05] Router port mapping result sent with presence. <see cref="State"/> is "mapped", "partial", "failed",
+/// "shared" (the router's public address is shared) or "working"; <see cref="Via"/> is "UPnP", "PCP" or "NAT-PMP" (null when none worked).</summary>
+public sealed record PortMapReport(string State, string? Via, IReadOnlyList<PortMapReportPort> Ports);
+
+/// <summary>One cab's game UDP port (<see cref="Port"/> = 48000 + seat) and the router port it was opened on (0 = not open).</summary>
+public sealed record PortMapReportPort(int Port, int ExternalPort, bool Mapped);
 
 /// <summary>[2026-12-02] A matchmaker's answer about this card's hook: "ok", "update_required" (hook too old for this server),
 /// "server_not_ready" (the server doesn't take this hook's protocol yet) or "unverified". Words and numbers only.</summary>
@@ -516,6 +526,8 @@ public sealed class PlayerListClient
                 // [2026-11-22 profiles] off (or hidden) = the matchmaker drops any shared profile now; older matchmakers ignore both
                 shareProfile = r.ShareProfile is null ? (bool?)null : r.ShareProfile == true && !r.Hidden,
                 profile = r.ShareProfile == true && !r.Hidden ? r.Profile : null,
+                // [2026-12-05] router port mapping result (state words and port numbers); older matchmakers ignore it
+                portMap = CleanPortMap(r.PortMap),
             }),
         };
         req.Headers.Add("X-Tag-Secret", secret.Trim());
@@ -530,6 +542,22 @@ public sealed class PlayerListClient
             return (true, conn, false);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return (false, null, false); }
+    }
+
+    private static readonly HashSet<string> PortMapStates = new(StringComparer.Ordinal) { "mapped", "partial", "failed", "shared", "working" };
+    private static readonly HashSet<string> PortMapVia = new(StringComparer.Ordinal) { "UPnP", "PCP", "NAT-PMP" };
+
+    /// <summary>Only known words and port numbers leave this PC (a game port is 48001-48016, a router port 1-65535).</summary>
+    internal static object? CleanPortMap(PortMapReport? p)
+    {
+        if (p is null || !PortMapStates.Contains(p.State)) return null;
+        return new
+        {
+            state = p.State,
+            via = p.Via is not null && PortMapVia.Contains(p.Via) ? p.Via : null,
+            ports = p.Ports.Where(x => x.Port is >= 48001 and <= 48016 && x.ExternalPort is >= 0 and <= 65535).Take(16)
+                .Select(x => new { port = x.Port, externalPort = x.Mapped ? x.ExternalPort : 0, mapped = x.Mapped && x.ExternalPort > 0 }).ToList(),
+        };
     }
 
     /// <summary>Reads only the connection-filter fields of a presence reply. [2026-11-20 quality] A reply without filters

@@ -45,6 +45,9 @@ public sealed class ClientSettings
     /// <summary>[2026-11-24 security audit M8] Off (default): the game/web port answers on 127.0.0.1 only while every
     /// cab's Server= is loopback. On: it answers on the address in cardserver.json (0.0.0.0 = the LAN). Needs a restart.</summary>
     public bool LanWebAccess { get; set; }
+    /// <summary>[2026-12-05] Ask the router (UPnP, PCP, NAT-PMP) to open each running cab's game UDP port, and remove it when the cab
+    /// stops. On by default; no administrator rights, no system change. docs/ROUTER-PORTS.md.</summary>
+    public bool RouterPortMap { get; set; } = true;
     public LmSettings Lm { get; set; } = new();
     /// <summary>[2026-11-20] Setup's "Game patches" answer: folders added later get the hook DLL with these switches.</summary>
     public HookPatchChoice HookPatches { get; set; } = new();
