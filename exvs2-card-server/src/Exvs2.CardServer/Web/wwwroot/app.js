@@ -1341,6 +1341,8 @@ const BROWSE_KINDS = {
   json: { mode: "file", exts: [".json"], title: "Choose server.json" },
   patch: { mode: "file", exts: [], title: "Choose a patch file" },
   any: { mode: "any", title: "Choose a file or folder" },
+  bngrw: { mode: "file", exts: [".dll"], title: "Choose a supported bngrw.dll" },
+  dll: { mode: "file", exts: [".dll"], title: "Choose a supported bngrw.dll" },
 };
 async function browseInPage(input, kind) {
   const o = BROWSE_KINDS[kind] || BROWSE_KINDS.any;
@@ -1400,6 +1402,55 @@ async function browseOldServer(inputId, kind) {
   if (input) input.value = r.path;
   if (r.warning) banner(r.warning, "warn");
   return true;
+}
+
+// [2026-12-06] Pick a bngrw.dll already on this PC (native picker on this PC, in-page browser otherwise).
+async function pickCardReaderFile() {
+  const r = await tryNativeBrowse(() => api("/api/op/fs/browse", { kind: "bngrw" }));
+  if (r) {
+    if (r.cancelled) { pickerCancelled(r); return null; }
+    return r.path || null;
+  }
+  return await pathDialog({ mode: "file", exts: [".dll"], title: "Choose a supported bngrw.dll" });
+}
+
+// [2026-12-06] Cab-row actions: use a supported card reader already on this PC, or restore the player's own file.
+function fillCardReaderActions(host, id, info, refresh) {
+  if (!host) return;
+  const o = info || {};
+  if (!o.needed && !o.canRestore) { host.hidden = true; host.replaceChildren(); return; }
+  host.hidden = false;
+  const kids = [];
+  if (o.needed) {
+    const use = el("button", { type: "button", class: "ghost", text: "Use an allowed card reader", title: "Copy a supported bngrw.dll from another game folder on this PC. Your current file is backed up first." });
+    use.addEventListener("click", ev => { ev.stopPropagation(); busy(use, async () => {
+      if (!confirm("Use a supported card reader in this folder? Your current one is backed up and can be restored. Card files in this folder are left as they are.")) return;
+      const r = await api("/api/op/card-reader/swap", { folder: id });
+      banner(r.message || "Done.", r.ok ? "" : "warn");
+      if (refresh) await refresh();
+    }); });
+    const pick = el("button", { type: "button", class: "ghost", text: "Choose a file…", title: "Pick a supported bngrw.dll already on this PC. Your current file is backed up first." });
+    pick.addEventListener("click", ev => { ev.stopPropagation(); busy(pick, async () => {
+      const path = await pickCardReaderFile();
+      if (!path) return;
+      if (!confirm("Use this file as the card reader in this folder? Your current one is backed up and can be restored. Card files in this folder are left as they are.")) return;
+      const r = await api("/api/op/card-reader/swap", { folder: id, path });
+      banner(r.message || "Done.", r.ok ? "" : "warn");
+      if (refresh) await refresh();
+    }); });
+    kids.push(use, pick);
+  }
+  if (o.canRestore) {
+    const rest = el("button", { type: "button", class: "ghost", text: "Restore my card reader", title: "Put your original bngrw.dll back. The one in use now is backed up first." });
+    rest.addEventListener("click", ev => { ev.stopPropagation(); busy(rest, async () => {
+      if (!confirm("Put your original card reader back? The one in use now is backed up first. Card files in this folder are left as they are.")) return;
+      const r = await api("/api/op/card-reader/restore", { folder: id });
+      banner(r.message || "Done.", r.ok ? "" : "warn");
+      if (refresh) await refresh();
+    }); });
+    kids.push(rest);
+  }
+  host.replaceChildren(...kids);
 }
 
 // Matchmaking address + port (the matchmaking step). The port box (default 28090) is used when the address has no port
@@ -2900,11 +2951,11 @@ function fillBackupsList() {
   const msg = $("#backupsmsg");
   const say = (text, kind) => { if (!msg) return; msg.hidden = !text; msg.className = "hint" + (kind ? " " + kind : ""); msg.textContent = text || ""; };
   const srcLabel = s => s === "ours" ? "ours" : s === "third-party" ? "third-party" : "user";
-  const kindLabel = k => k === "hook" ? "Hook" : "Config";
+  const kindLabel = k => k === "hook" ? "Hook" : k === "card-reader" ? "Card reader" : "Config";
   const when = at => { try { const d = new Date(at); return isNaN(d) ? "" : d.toLocaleString(); } catch { return ""; } };
   const render = data => {
     const folders = data.folders || [];
-    if (!folders.length) { box.replaceChildren(el("p", { class: "muted", text: "No game folders yet. Add one on Game folders, then you can back up its hooks and configs here." })); return; }
+    if (!folders.length) { box.replaceChildren(el("p", { class: "muted", text: "No game folders yet. Add one on Game folders, then you can back up its hooks, configs and card reader here." })); return; }
     box.replaceChildren(...folders.map(f => {
       const head = el("div", { class: "row" },
         el("h3", { class: "grow", text: f.name || "Folder" }),
@@ -2914,7 +2965,7 @@ function fillBackupsList() {
         }) }),
         el("button", { type: "button", class: "ghost", text: "Back up now", onclick: ev => busy(ev.currentTarget, async () => {
           const r = await api("/api/op/backups/now", { folder: f.id || f.name });
-          say((r.count ? "Copied " + r.count + " file(s) into exvs2-backups for " + f.name + "." : "Nothing new to copy in " + f.name + " (already backed up, or no hooks or configs there)."), "ok");
+          say((r.count ? "Copied " + r.count + " file(s) into exvs2-backups for " + f.name + "." : "Nothing new to copy in " + f.name + " (already backed up, or no hooks, configs or card reader there)."), "ok");
           await fillBackupsList();
         }) })
       );
@@ -2922,17 +2973,20 @@ function fillBackupsList() {
       const entries = (f.entries || []).slice().reverse();
       const list = entries.length ? el("ul", { class: "plain" }, ...entries.map(e => {
         const unofficial = e.kind === "hook" && !e.official;
+        const unsupportedCard = e.kind === "card-reader" && !e.supportedCard;
         const bits = [when(e.at), kindLabel(e.kind), e.originalName, srcLabel(e.source), e.version, e.sha256 ? e.sha256.slice(0, 8) + "…" : null, e.note].filter(Boolean);
         const li = el("li", {},
           el("span", { text: bits.join(" · ") + " " }),
-          el("button", { type: "button", class: "ghost", text: "Restore", disabled: !!f.running, title: f.running ? "Close the cab first." : unofficial ? "Restoring this hook blocks online play." : "Restore this copy. The current file is backed up first.", onclick: ev => busy(ev.currentTarget, async () => {
+          el("button", { type: "button", class: "ghost", text: "Restore", disabled: !!f.running, title: f.running ? "Close the cab first." : unofficial ? "Restoring this hook blocks online play." : unsupportedCard ? "Restoring this card reader leaves online play off." : "Restore this copy. The current file is backed up first.", onclick: ev => busy(ev.currentTarget, async () => {
             if (unofficial && !confirm("Restoring this hook will block online play, because it isn't the official EXVS2 hook. Offline and local play still work. Restore it anyway?")) return;
+            if (unsupportedCard && !confirm("Restoring this card reader leaves online play off, because it isn't a supported one. Offline play still works. Card files in this folder are left as they are. Restore it anyway?")) return;
             const r = await api("/api/op/backups/restore", { folder: f.id || f.name, id: e.id });
-            say(r.message || "Restored.", r.unofficialHook ? "warn" : "ok");
+            say(r.message || "Restored.", (r.unofficialHook || r.unsupportedCardReader) ? "warn" : "ok");
             await fillBackupsList();
           }) })
         );
         if (unofficial) li.append(el("p", { class: "hint", text: "This hook isn't official. Restoring it blocks online play." }));
+        if (unsupportedCard) li.append(el("p", { class: "hint", text: "This card reader isn't a supported one. Restoring it leaves online play off." }));
         return li;
       })) : el("p", { class: "muted", text: "No backups in this folder yet." });
       return el("div", { class: "backup-folder" }, head, run, list);
