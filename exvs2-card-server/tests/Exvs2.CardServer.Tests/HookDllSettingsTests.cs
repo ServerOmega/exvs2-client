@@ -287,7 +287,7 @@ public class HookDllSettingsTests
         Assert.True(s.LockNetcode);
         var ini = HookDllSettings.DefaultIni();
         foreach (var (k, v) in HookDllSettings.NetcodeProfile) Assert.Contains($"\r\n{k}={v}\r\n", ini);
-        Assert.Contains("\r\nPingOverlay=0\r\n", ini);
+        Assert.Contains("\r\nPingOverlay=1\r\n", ini);
         Assert.Contains("\r\nPingOverlayPos=tr\r\n", ini);
         Assert.Contains("\r\nPingOverlayWhen=battle\r\n", ini);
         Assert.DoesNotContain("\r\nOverlay=", ini);

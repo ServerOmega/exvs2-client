@@ -12,10 +12,11 @@ public class HookPingOverlayTests
     private static string Tmp() { var d = Path.Combine(Path.GetTempPath(), "pingov-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d); return d; }
 
     [Fact]
-    public void Template_ships_every_ping_overlay_key_off_or_at_its_default_with_a_comment()
+    public void Template_ships_every_ping_overlay_key_at_its_default_with_a_comment()
     {
         var ini = HookDllSettings.DefaultIni();
-        Assert.Contains("\r\nPingOverlay=0\r\n", ini);   // [2026-12-02] matches the delay hook the cabs run: in-game overlay off
+        Assert.Contains("\r\nPingOverlay=1\r\n", ini);   // [2026-12-06] the in-game ping overlay is on by default
+        Assert.Contains($"\r\n{HookDllSettings.PingOverlayDefaultMarker}=1\r\n", ini);   // a new ini never needs the one-time move
         Assert.Contains("\r\nPingOverlayKey=F10\r\n", ini);
         Assert.Contains("\r\nPingOverlayProfile=simple\r\n", ini);
         Assert.Contains("\r\nPingOverlayKeyMode=cycle\r\n", ini);
@@ -128,7 +129,8 @@ public class HookPingOverlayTests
         var rooms = new[] { new RoomSnap(room, "ranked", false, null, 10, seats) };
         Assert.False(HookOverlayFeed.Update(cab, rooms, now));                       // no xinput-hook.ini: off
         File.WriteAllText(Path.Combine(cab, HookDllSettings.IniName), HookDllSettings.DefaultIni());
-        Assert.False(HookOverlayFeed.Update(cab, rooms, now));                       // PingOverlay=0 by default
+        new HookDllSettings(new Run(), Tmp()).Set(cab, "PingOverlay", false);       // on by default since 2026-12-06: turned off here
+        Assert.False(HookOverlayFeed.Update(cab, rooms, now));                       // PingOverlay=0: nothing written
         Assert.False(File.Exists(Path.Combine(cab, HookOverlayFeed.FileName)));
         new HookDllSettings(new Run(), Tmp()).Set(cab, "PingOverlay", true);
         Assert.True(HookOverlayFeed.Update(cab, rooms, now));
