@@ -12,7 +12,7 @@ public static class HookReport
     public const string VersionHeader = "X-Exvs2-Hook-Version";
     /// <summary>[2026-12-02] Netcode protocol window of this Client's hook: "proto;min;max", e.g. "2;1;2". Sent only when known.</summary>
     public const string ProtoHeader = "X-Exvs2-Netcode-Proto";
-    /// <summary>Netcode settings fingerprints of this Client's cabs ("n1-…", comma-separated). Sent only when known; older matchmakers ignore it.</summary>
+    /// <summary>Netcode settings fingerprint of this Client's cabs ("n1-…", one value). Sent only when all its cabs agree; older matchmakers ignore it.</summary>
     public const string ProfileHeader = "X-Exvs2-Netcode-Profile";
 
     /// <summary>Comma-separated SHA-256 of official hooks in this Client's game folders, or null when none.</summary>

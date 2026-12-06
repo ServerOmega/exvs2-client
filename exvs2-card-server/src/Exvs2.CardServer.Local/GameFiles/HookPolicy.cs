@@ -97,16 +97,21 @@ public static class HookPolicy
     {
         var prints = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var path in folders)
-        {
-            if (string.IsNullOrWhiteSpace(path)) continue;
-            try
-            {
-                var sha = HookTrust.HashOf(Path.Combine(path, ExeFingerprints.HookDllName));
-                if (sha is null || !(trust.Official(sha) || trust.DevOverride(sha))) continue;
-                prints.Add(NetcodeFingerprint.OfFolder(path));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
+            if (NetcodeOfFolder(trust, path) is { } fp) prints.Add(fp);
         return prints.Count == 0 ? NetcodeProfileReport.None : new NetcodeProfileReport(prints.ToList());
+    }
+
+    /// <summary>The netcode settings fingerprint of one game folder, or null when its hook isn't official or a test override
+    /// (or the folder can't be read). This is what a card at that folder's cab reports.</summary>
+    public static string? NetcodeOfFolder(HookTrust trust, string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        try
+        {
+            var sha = HookTrust.HashOf(Path.Combine(path, ExeFingerprints.HookDllName));
+            if (sha is null || !(trust.Official(sha) || trust.DevOverride(sha))) return null;
+            return NetcodeFingerprint.OfFolder(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 }

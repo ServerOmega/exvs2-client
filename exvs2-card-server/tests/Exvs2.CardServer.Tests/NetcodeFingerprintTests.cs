@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Exvs2.CardServer.Core.Matchmaking;
 using Exvs2.CardServer.Local.GameFiles;
 using Exvs2.CardServer.Local.Parity;
+using Exvs2.CardServer.Web;
 using Xunit;
 
 namespace Exvs2.CardServer.Tests;
@@ -111,11 +112,65 @@ public sealed class NetcodeFingerprintTests : IDisposable
         var pl = new PlayerListClient(h);
         var good = NetcodeFingerprint.Shared;
         await pl.SendAsync("http://mm.example:28090/match", "fake-secret",
-            new PresenceReport(1000001, "ANN", false, "wired", "stable") { NetcodeProfile = good + ", junk,n1-XYZ," + good }, default);
+            new PresenceReport(1000001, "ANN", false, "wired", "stable") { NetcodeProfile = "junk,n1-XYZ," + good }, default);
+        Assert.Equal(good, JsonNode.Parse(h.Body!)!["netcodeProfile"]!.GetValue<string>());
+
+        // never a list: even when given two valid values only one goes out
+        var other = NetcodeFingerprint.Of(Ini(Locked().Replace("StallTrigger=4\r\n", "StallTrigger=8\r\n")));
+        Assert.NotEqual(good, other);
+        await pl.SendAsync("http://mm.example:28090/match", "fake-secret",
+            new PresenceReport(1000001, "ANN", false, "wired", "stable") { NetcodeProfile = good + "," + other }, default);
         Assert.Equal(good, JsonNode.Parse(h.Body!)!["netcodeProfile"]!.GetValue<string>());
 
         await pl.SendAsync("http://mm.example:28090/match", "fake-secret", new PresenceReport(1000001, "ANN", false, "wired", "stable"), default);
         Assert.Null(JsonNode.Parse(h.Body!)!["netcodeProfile"]);
+    }
+
+    [Fact]
+    public async Task Presence_sends_only_the_fingerprint_of_the_cab_the_card_is_in()
+    {
+        var (c, mm) = await ParityWebTests.Start();
+        await using var _ = c;
+        var dir = ParityFixtures.GameFolder(c.Dir, "CAB1");
+        File.AppendAllText(Path.Combine(dir, "config.ini"), "IpAddress=127.0.0.1\r\n");
+        File.Copy(c.Rt.Hooks.ShippedDll, Path.Combine(dir, ExeFingerprints.HookDllName), true);
+        File.WriteAllText(Path.Combine(dir, HookDllSettings.IniName), Locked());
+        c.Rt.Games.Add(dir, "CAB1");
+        // a second cab with the official hook but its own delay settings (it has no card in it)
+        var other = ParityFixtures.GameFolder(c.Dir, "CAB2");
+        File.AppendAllText(Path.Combine(other, "config.ini"), "IpAddress=127.0.0.2\r\n");
+        File.Copy(c.Rt.Hooks.ShippedDll, Path.Combine(other, ExeFingerprints.HookDllName), true);
+        File.WriteAllText(Path.Combine(other, HookDllSettings.IniName), Locked().Replace("StallTrigger=4\r\n", "StallTrigger=8\r\n"));
+        c.Rt.Games.Add(other, "CAB2");
+        var oddPrint = NetcodeFingerprint.OfFolder(other);
+        Assert.NotEqual(NetcodeFingerprint.Shared, oddPrint);
+
+        await ParityWebTests.CardIn(c, FakeCard.Make(44));
+        Assert.True(c.Rt.NetcodeProfile().Conflict);                      // the Client as a whole has mixed cabs
+        var seen = c.Rt.Parity.NetcodeKeyByCard();
+        Assert.Equal(NetcodeFingerprint.Shared, Assert.Single(seen).Value);   // the card is in the locked cab
+        async Task<string?> Sent()
+        {
+            var n0 = mm.Snapshot().Count(x => x.Path == "/tag/presence");
+            await c.Rt.Parity.SendAsync(c.Rt.Parity.Here.Active(), CancellationToken.None);
+            await ParityWebTests.Until(() => mm.Snapshot().Count(x => x.Path == "/tag/presence") > n0);
+            var body = mm.Snapshot().Where(x => x.Path == "/tag/presence").Select(x => JsonNode.Parse(x.Body)!).Last(b => b["name"] is not null);
+            return body["netcodeProfile"]?.GetValue<string>();
+        }
+        var sent = await Sent();
+        Assert.Equal(NetcodeFingerprint.Shared, sent);
+        Assert.DoesNotContain(",", sent);
+
+        // the card's own cab changes its settings: that is what it reports, and only that
+        File.Copy(Path.Combine(other, HookDllSettings.IniName), Path.Combine(dir, HookDllSettings.IniName), true);
+        Assert.Equal(oddPrint, await Sent());
+    }
+
+    [Fact]
+    public void The_mismatch_banner_is_one_plain_line()
+    {
+        Assert.Equal("Your cabs use different delay settings. Give every cab the same settings, or lock them again under Advanced.", ClientUpdateView.NetcodeMismatchMessage);
+        Assert.DoesNotContain("\n", ClientUpdateView.NetcodeMismatchMessage);
     }
 
     [Fact]

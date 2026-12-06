@@ -578,7 +578,10 @@ public sealed class ClientParity : IAsyncDisposable
         string? q = null, game = null;
         var connByUrl = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var hookNet = _rt.HookNet();
-        var netcodeProfile = _rt.NetcodeProfile().Wire;
+        // [netcode settings] each card reports the fingerprint of the cab it is in; a card not seen at a cab uses the Client's one
+        // value when all its cabs agree, and nothing when they don't (so one odd cab can't make every card look mismatched)
+        var clientProfile = _rt.NetcodeProfile();
+        var netcodeByCard = NetcodeKeyByCard();
         string? hookShas = null;
         try { hookShas = Local.GameFiles.HookPolicy.OfficialFingerprints(Cabs.Hooks, _rt.Games.List().Select(g => g.Path)); } catch (Exception) { }
         var hookByCard = HookKeyByCard();
@@ -612,7 +615,7 @@ public sealed class ClientParity : IAsyncDisposable
                         HookKey = hookByCard.TryGetValue(id, out var hk) ? hk : null,
                         CardDllKey = dllByCard.TryGetValue(id, out var dk) ? dk.CardDll : null,
                         LmDllKey = dllByCard.TryGetValue(id, out dk) ? dk.LmDll : null,
-                        NetcodeProfile = netcodeProfile,
+                        NetcodeProfile = netcodeByCard.TryGetValue(id, out var nk) ? nk : clientProfile.Conflict ? null : clientProfile.Wire,
                     }, ct);
             if (tagRefused) _rt.TagKeys.NoteTagRefused(url);
             if (!ok) continue;
@@ -626,6 +629,21 @@ public sealed class ClientParity : IAsyncDisposable
             if (!reply.Enabled) { _sessionByCard.TryRemove(id, out _); continue; }
             if (host is not null) UseProbe(id, host, reply);
         }
+    }
+
+    /// <summary>Card id → netcode settings fingerprint of the game folder that card was last seen at (folders with an official or
+    /// test-override hook only). Never throws.</summary>
+    internal Dictionary<long, string> NetcodeKeyByCard()
+    {
+        var map = new Dictionary<long, string>();
+        try
+        {
+            foreach (var g in _rt.Games.List())
+                if (Local.GameFiles.HookPolicy.NetcodeOfFolder(Cabs.Hooks, g.Path) is { } fp)
+                    foreach (var id in CardsInFolder(g.Path)) map[id] = fp;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { }
+        return map;
     }
 
     /// <summary>[2026-12-05 hook lock] Hashes of the hook, bngrw.dll and lmgrw.dll in a game folder (hash only, never a path).</summary>

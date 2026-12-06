@@ -171,9 +171,10 @@ rest of `HookDllSettings.NetcodeProfile`) only works when every cab in a match r
 window (`netProto`/`netProtoMin`/`netProtoMax`) can't show that: an operator can unlock netcode under Advanced, and an
 ini can be edited by hand. So the Client also reports what its cabs actually run:
 
-- `netcodeProfile` in the `/tag/presence` body and the `X-Exvs2-Netcode-Profile` header on every signed matchmaker
-  request: the distinct fingerprints of the game folders that have a trusted hook, sorted and comma-separated (at most 4).
-  Omitted when no folder has one. Older matchmakers ignore both.
+- `netcodeProfile` in the `/tag/presence` body: one fingerprint, that of the game folder (cab) the card is in, when that
+  folder has a trusted hook. A card not seen at a cab gets the Client's value when all its cabs agree, otherwise nothing.
+  The `X-Exvs2-Netcode-Profile` header on signed matchmaker requests carries the Client's single value when all its
+  cabs agree and is omitted otherwise. Omitted when no folder has a trusted hook. Older matchmakers ignore both.
 - A fingerprint is `n1-` plus 16 hex digits: the start of a SHA-256 over sorted `key=value` lines for `Enabled` and
   every netcode profile key, read from `xinput-hook.ini` or the DLL's built-in default when missing. On/off values are
   written as 1/0 and numbers in plain form, so `on`/`1` or `1.0`/`1` give the same fingerprint. Overlay and other

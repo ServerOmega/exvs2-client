@@ -273,7 +273,7 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     /// Hash only; older matchmakers ignore them. Used to compare custom card-reader builds (some add a dev menu) after a disputed match.</summary>
     public string? CardDllKey { get; init; }
     public string? LmDllKey { get; init; }
-    /// <summary>Netcode settings fingerprints of this Client's cabs (<see cref="GameFiles.NetcodeFingerprint"/>, comma-separated).
+    /// <summary>Netcode settings fingerprint (<see cref="GameFiles.NetcodeFingerprint"/>) of the cab this card is in: one value, never a list.
     /// Older matchmakers ignore it; a matchmaker can pair only players whose fingerprints match.</summary>
     public string? NetcodeProfile { get; init; }
 }
@@ -598,12 +598,9 @@ public sealed class PlayerListClient
     static string CleanHashes(string? v) => string.Join(",", (v ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Select(x => x.ToLowerInvariant()).Where(x => x.Length == 64 && x.All(Uri.IsHexDigit)).Distinct().Take(4));
 
-    static string? CleanProfiles(string? v)
-    {
-        var s = string.Join(",", (v ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(GameFiles.NetcodeFingerprint.IsValid).Distinct().Take(4));
-        return s.Length == 0 ? null : s;
-    }
+    /// <summary>One well-formed fingerprint (the first valid one when several are given), or null.</summary>
+    static string? CleanProfiles(string? v) =>
+        (v ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault(GameFiles.NetcodeFingerprint.IsValid);
 
     static ConnReply? ParseConnCore(JsonObject? o)
     {

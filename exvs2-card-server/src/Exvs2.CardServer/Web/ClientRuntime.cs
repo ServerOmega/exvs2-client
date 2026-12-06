@@ -1178,7 +1178,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         };
         Exvs2.CardServer.Core.Matchmaking.HookReport.CurrentProfile = () =>
         {
-            try { return NetcodeProfile().Wire; }
+            // one value: with cabs that disagree the header says nothing (the Home notice covers it) instead of a list
+            try { var p = NetcodeProfile(); return p.Conflict ? null : p.Wire; }
             catch (Exception) { return null; }
         };
         try
