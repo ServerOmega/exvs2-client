@@ -134,7 +134,7 @@ public sealed class HookDllSettings
         // [2026-11-27 ping overlay] In-game ping overlay drawn by the hook itself into the game's own frame (D3D12 Present
         // hook). Needs the hook build that adds PingOverlay; older hooks
         // ignore these keys. Master switch off by default; when it is off the hook installs nothing for it.
-        ("PingOverlay", "In-game ping overlay", "Draws ping (and, by profile, FPS or every netcode number) inside the game picture. If its hook cannot be set up safely the cab plays normally with no overlay. Off by default; needs the hook build with PingOverlay.", "0", "onoff"),
+        ("PingOverlay", "In-game ping overlay", "Draws ping (and, by profile, FPS or every netcode number) inside the game picture. If its hook cannot be set up safely the cab plays normally with no overlay. On by default; needs the hook build with PingOverlay.", "1", "onoff"),
         ("PingOverlayProfile", "Ping overlay: start profile", "What the overlay shows first: simple (ping only), fps (ping + FPS) or all (every number: delay, FPS, frame time, stalls, switches and per-peer details). Built-in default is simple.", "simple", "choice"),
         ("PingOverlayKey", "Ping overlay: hotkey", "Key that changes the overlay (no Ctrl/Shift/Alt; only while this cab's window is in front). Built-in default is F10.", "F10", "choice"),
         ("PingOverlayKeyMode", "Ping overlay: hotkey mode", "cycle: each press goes Simple > Ping+FPS > All > hidden > Simple. toggle: each press hides or shows the start profile. Built-in default is cycle.", "cycle", "choice"),
@@ -256,11 +256,11 @@ public sealed class HookDllSettings
         ["PingProfileHigh.AgreedStartDelayMargin"] = "1",
     };
 
-    /// <summary>[2026-12-02] Ping overlay defaults for a new ini (the in-game ping overlay is off). Players can still change
+    /// <summary>[2026-12-06] Ping overlay defaults for a new ini (the in-game ping overlay is on). Players can still change
     /// the overlay on Exe patches without unlocking netcode.</summary>
     public static readonly IReadOnlyDictionary<string, string> OverlayDefaults = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["PingOverlay"] = "0",
+        ["PingOverlay"] = "1",
         ["PingOverlayProfile"] = "simple",
         ["PingOverlayKey"] = "F10",
         ["PingOverlayKeyMode"] = "cycle",
@@ -313,6 +313,25 @@ public sealed class HookDllSettings
     /// <summary>Hook ini keys of the old separate overlay window. The hook no longer reads them; the Client removes them (with their
     /// comment line) from a cab's xinput-hook.ini the next time it writes that file.</summary>
     public static readonly string[] RetiredKeys = { "Overlay", "OverlayShow", "OverlayKey", "OverlayPos" };
+
+    /// <summary>[2026-12-06] Marker the Client writes once it has applied the ping overlay's new default (on) to a cab's
+    /// xinput-hook.ini. The hook ignores it. With the marker present, a player's PingOverlay=0 is left alone.</summary>
+    public const string PingOverlayDefaultMarker = "ClientPingOverlayDefaultOn";
+    const string PingOverlayDefaultMarkerNote = "Set by the EXVS2 Client after it turned the in-game ping overlay on once (its new default). Turning PingOverlay off again stays off.";
+
+    /// <summary>
+    /// [2026-12-06] One-time move to the ping overlay's new default: an ini without <see cref="PingOverlayDefaultMarker"/>
+    /// that has PingOverlay=0 (the old default) gets PingOverlay=1, then the marker is added so this never runs again for
+    /// that ini. True when the document changed.
+    /// </summary>
+    public static bool ApplyPingOverlayDefaultOn(IniText doc)
+    {
+        if (doc.Get(Section, PingOverlayDefaultMarker) is not null) return false;
+        var changed = false;
+        if (doc.Get(Section, "PingOverlay") is { } have && !Truthy(have)) changed |= doc.Set(Section, "PingOverlay", "1");
+        changed |= doc.AddMissing(Section, PingOverlayDefaultMarker, "1", PingOverlayDefaultMarkerNote);
+        return changed;
+    }
 
     /// <summary>The ping overlay keys that the Patches page can set on every cab at once.</summary>
     public static readonly string[] PingOverlayKeys = Extra.Select(k => k.Key).Where(k => k.StartsWith("PingOverlay", StringComparison.Ordinal)).ToArray();
@@ -423,6 +442,7 @@ public sealed class HookDllSettings
         var ini = Path.Combine(folder, IniName);
         var before = CabFileIo.ReadShared(ini);
         var doc = before is null ? IniText.Parse(Encoding.ASCII.GetBytes(DefaultIni(lockNetcode: LockNetcode))) : IniText.Parse(before);
+        ApplyPingOverlayDefaultOn(doc);   // before the player's own value, so turning the overlay off here stays off
         doc.Set(Section, key, value);
         DropRetiredKeys(doc);
         var after = doc.ToBytes();
@@ -554,6 +574,7 @@ public sealed class HookDllSettings
             changed |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, "1"), k.Note);
         foreach (var k in Extra)
             changed |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, k.Default), k.Note);
+        changed |= ApplyPingOverlayDefaultOn(doc);
         if (LockNetcode)
             foreach (var (k, v) in NetcodeProfile)
                 if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) changed |= doc.Set(Section, k, v);
@@ -765,6 +786,8 @@ public sealed class HookDllSettings
             sb.Append($"; {k.Key}: {k.Note}\r\n");
             sb.Append($"{k.Key}={(lockNetcode ? RecommendedDefault(k.Key, k.Default) : OverlayDefaults.GetValueOrDefault(k.Key, k.Default))}\r\n");
         }
+        sb.Append($"; {PingOverlayDefaultMarker}: {PingOverlayDefaultMarkerNote}\r\n");
+        sb.Append($"{PingOverlayDefaultMarker}=1\r\n");
         return sb.ToString();
     }
 }

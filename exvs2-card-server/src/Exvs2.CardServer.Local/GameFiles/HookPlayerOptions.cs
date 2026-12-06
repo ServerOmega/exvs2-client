@@ -20,7 +20,7 @@ public static class HookPlayerOptions
         new("fixes", "Fixes", "Quality-of-life fixes the hook can apply. Defaults are safe for new players."),
         new("play", "Play", "Optional mods for how a session plays. All start off except free play."),
         new("visual", "Visual", "Frame timing for a slow GPU."),
-        new("overlay", "Overlays", "Drawn by the hook inside the game picture. Off by default."),
+        new("overlay", "Overlays", "Drawn by the hook inside the game picture. The ping overlay is on by default."),
         new("advanced", "Advanced", "Less common options. Leave these unless you need them."),
     };
 
@@ -69,7 +69,7 @@ public static class HookPlayerOptions
             "Evens out a slow GPU by skipping some presents when the cab falls behind; game logic stays at 60. Online it only skips when that is safe, and otherwise just logs. Uses exvs2-frametiming.ini. On by default.", "onoff", "1"),
 
         new("PingOverlay", "overlay", "In-game ping overlay",
-            "Draws ping (and, by profile, FPS or every netcode number) inside the game picture. Off by default.", "onoff", "0"),
+            "Draws ping (and, by profile, FPS or every netcode number) inside the game picture during online battles, top right under the radar. Press F10 in game to change or hide it. On by default.", "onoff", "1"),
         new("PingOverlayProfile", "overlay", "Start profile",
             "What the overlay shows first.", "choice", "simple", Parent: "PingOverlay",
             Options: new[] { "simple", "fps", "all" },
