@@ -248,6 +248,8 @@ public static class ClientWeb
                 update = ClientUpdateView.Update(rt, op),
                 // [2026-12-02] the matchmaker's "update required to match" verdict (or a hook conflict between this PC's cabs)
                 hookCompat = ClientUpdateView.HookCompat(rt, op),
+                // [2026-12-05 hook lock] a game folder still on an older hook: one line and a one-click Update (operator only)
+                hookStale = op && rt.HookFolderNotice() is { } stale ? new { message = stale.Message, fix = stale.Fix } : null,
                 hookRequired = HookReject.Remembered is { Length: > 0 } hookReq ? new { message = hookReq } : null,
                 operatorAccess = op, notifications = rt.Settings.Notifications, local = WebSecurity.Loopback(h), passwordSet = sec.PasswordSet, signedInCard = sec.Owner(h) is not null,
                 folderPicker = op && WebSecurity.Loopback(h) && rt.FolderPicker is not null,
@@ -706,6 +708,22 @@ public static class ClientWeb
             return Ok(new { ok = true, waiting = rt.UpdateWaitArmed });
         });
         app.MapPost("/api/op/update/hook/install", (HttpContext h) => { Op(h); Write(h); var why = rt.InstallHookUpdate(); if (why is not null) throw new ApiException(409, "update", why); return Ok(new { ok = true, restarting = false }); });
+        // [2026-12-05 hook lock] Before Play: is the Client or hook behind? Cached update status and local files only (no network), so it
+        // answers at once; the page never waits long for it and starts the cabs anyway if it doesn't answer.
+        app.MapGet("/api/op/play-check", (HttpContext h) =>
+        {
+            Op(h);
+            var n = rt.OutOfDate(forPlay: true);
+            return Ok(new { message = n?.Message, fix = n?.Fix });
+        });
+        // [2026-12-05 hook lock] One-click hook fix (the notice's and the Play prompt's Update button).
+        app.MapPost("/api/op/hook/update-now", (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var why = rt.FixOutOfDateHook();
+            if (why is not null) throw new ApiException(409, "hook_update", why);
+            return Ok(new { ok = true, message = Local.GameFiles.HookFreshness.FixedMessage });
+        });
         app.MapPost("/api/op/update/hook/rollback", (HttpContext h) => { Op(h); Write(h); var why = rt.RollbackHookUpdate(); if (why is not null) throw new ApiException(409, "update", why); return Ok(new { ok = true }); });
         app.MapPost("/api/op/update/rollback", (HttpContext h) => { Op(h); Write(h); var why = rt.RollbackUpdate(); if (why is not null) throw new ApiException(409, "update", why); return Ok(new { ok = true, restarting = true }); });
         app.MapPost("/api/op/restart", (HttpContext h) => { Op(h); Write(h); rt.RestartSoon(); return Ok(new { ok = true, restarting = true }); });

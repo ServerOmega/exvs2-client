@@ -580,6 +580,7 @@ public sealed class ClientParity : IAsyncDisposable
         var hookNet = _rt.HookNet();
         string? hookShas = null;
         try { hookShas = Local.GameFiles.HookPolicy.OfficialFingerprints(Cabs.Hooks, _rt.Games.List().Select(g => g.Path)); } catch (Exception) { }
+        var hookByCard = HookKeyByCard();
         foreach (var id in ids)
         {
             // [2026-11-20 split cabs] a card at a routed cab reports to that cab's server with its own secret
@@ -605,6 +606,8 @@ public sealed class ClientParity : IAsyncDisposable
                         // [2026-12-02 version compatibility] the hook build here, so a matchmaker can keep incompatible builds apart
                         PortMap = _rt.PortMap.Report(),
                         HookVersion = hookNet.Version, NetProto = hookNet.Net.Proto, NetProtoMin = hookNet.Net.Min, NetProtoMax = hookNet.Net.Max, HookSha256 = hookShas,
+                        // [2026-12-05 hook lock] the hook at the cab this card is in, so the matchmaker only pairs the same build
+                        HookKey = hookByCard.TryGetValue(id, out var hk) ? hk : null,
                     }, ct);
             if (tagRefused) _rt.TagKeys.NoteTagRefused(url);
             if (!ok) continue;
@@ -618,6 +621,27 @@ public sealed class ClientParity : IAsyncDisposable
             if (!reply.Enabled) { _sessionByCard.TryRemove(id, out _); continue; }
             if (host is not null) UseProbe(id, host, reply);
         }
+    }
+
+    /// <summary>[2026-12-05 hook lock] Card id → SHA-256 of the hook DLL in the game folder that card was last seen at (official or
+    /// test-hook override builds only, like <see cref="Local.GameFiles.HookPolicy.OfficialFingerprints"/>). A card not seen at any
+    /// folder is left out, so the matchmaker falls back to this Client's list of hooks. Never throws.</summary>
+    internal Dictionary<long, string> HookKeyByCard()
+    {
+        var map = new Dictionary<long, string>();
+        try
+        {
+            foreach (var g in _rt.Games.List())
+            {
+                string? sha;
+                try { sha = Local.GameFiles.HookTrust.HashOf(Path.Combine(g.Path, Local.GameFiles.ExeFingerprints.HookDllName)); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+                if (sha is null || !(Cabs.Hooks.Official(sha) || Cabs.Hooks.DevOverride(sha))) continue;
+                foreach (var id in CardsInFolder(g.Path)) map[id] = sha.ToLowerInvariant();
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { }
+        return map;
     }
 
     /// <summary>[2026-11-22 profiles] Report this card again now (after its owner changed the share switch).</summary>

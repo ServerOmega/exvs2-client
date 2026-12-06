@@ -266,6 +266,9 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     /// <summary>[2026-12-05] Whether this PC's router opened the cabs' game ports (null = not reported: setting off, no cab running, or an older Client).
     /// State words and port numbers only, never an address. A matchmaker can use it to tell a reachable cab from one behind a port-remapping router.</summary>
     public PortMapReport? PortMap { get; init; }
+    /// <summary>[2026-12-05 hook lock] SHA-256 of the hook DLL at the cab this card is in (null when not known). A matchmaker with the
+    /// hook lock on pairs only players with the same key; older matchmakers ignore it.</summary>
+    public string? HookKey { get; init; }
 }
 
 /// <summary>[2026-12-05] Router port mapping result sent with presence. <see cref="State"/> is "mapped", "partial", "failed",
@@ -521,6 +524,8 @@ public sealed class PlayerListClient
                 hookVersion = Core.BuildInfo.CleanVersion(r.HookVersion),
                 netProto = Math.Clamp(r.NetProto, 0, 1000), netProtoMin = Math.Clamp(r.NetProtoMin, 0, 1000), netProtoMax = Math.Clamp(r.NetProtoMax, 0, 1000),
                 hookSha256 = CleanHashes(r.HookSha256),
+                // [2026-12-05 hook lock] the hook at this card's cab (one SHA-256); older matchmakers ignore it
+                hookKey = CleanHashes(r.HookKey),
                 // [2026-11-20 status] a counter, not a time: it rising tells the matchmaker this card's match is over
                 matchesDone = Math.Max(0, r.MatchesDone),
                 // [2026-11-22 profiles] off (or hidden) = the matchmaker drops any shared profile now; older matchmakers ignore both

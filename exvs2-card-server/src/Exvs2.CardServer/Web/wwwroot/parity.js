@@ -523,7 +523,7 @@ pages.cabs = async () => {
     const tick = stop ? setInterval(() => draw().catch(() => { }), 700) : 0;
     try {
       if (stop) { const x = await api("/api/op/cabs/stop", { name: r.id }); banner(x.message); $("#cabout")?.replaceChildren(...x.steps.map(t => el("li", { text: `${r.name}: ${t}` }))); }
-      else { const x = await api("/api/op/cabs/play-one", { name: r.id }); playBanner([x.result], `${x.result.name}: ${x.result.message}`, x.result.started ? "" : "warn"); }
+      else { if (typeof playGate === "function" && !await playGate()) return; const x = await api("/api/op/cabs/play-one", { name: r.id }); playBanner([x.result], `${x.result.name}: ${x.result.message}`, x.result.started ? "" : "warn"); }
     } finally { clearInterval(tick); delete r.toggle.dataset.busy; await draw(); }
   });
   // [2026-11-28] translated text with {0}-style placeholders (the English text is in the table too)
