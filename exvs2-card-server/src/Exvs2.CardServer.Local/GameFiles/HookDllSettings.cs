@@ -338,6 +338,75 @@ public sealed class HookDllSettings
         return changed;
     }
 
+    /// <summary>Marker the Client writes into xinput-hook.ini once it has applied the tester defaults (spike hold, online catch-up
+    /// and the in-sync log) to a game folder. The hook ignores it. With the marker present, a tester who turns these off keeps them off.</summary>
+    public const string TesterDefaultsMarker = "ClientTesterNetcodeDefaultsOn";
+    const string TesterDefaultsMarkerNote = "Set by the EXVS2 Client after it moved this folder to the tester defaults once (spike hold, online catch-up and the in-sync log). Turning them off again stays off.";
+
+    /// <summary>The tester default values: hook ini keys (<see cref="ApplyTesterDefaults"/>) and frametiming ini keys.</summary>
+    public const string SpikeHoldMsDefault = "10000", SpikeLowerStepMsDefault = "5000", SpikeRaiseBurstDefault = "0";
+    static readonly string[] TesterFrametimingKeys = { "LogicCatchUp", "LogicCatchUpOnline", "DesyncLog" };
+
+    /// <summary>
+    /// One-time move of an existing xinput-hook.ini to the tester defaults: an ini without <see cref="TesterDefaultsMarker"/> gets
+    /// JitterHoldMs=10000 and JitterLowerStepMs=5000 where the key is missing or 0, JitterRaiseBurst=0 where it is missing, and then the
+    /// marker, so this never runs again for that ini. Values other than 0 are the tester's own and are kept. True when the document changed.
+    /// </summary>
+    public static bool ApplyTesterDefaults(IniText doc)
+    {
+        if (doc.Get(Section, TesterDefaultsMarker) is not null) return false;
+        var changed = false;
+        foreach (var (key, value) in new[] { ("JitterHoldMs", SpikeHoldMsDefault), ("JitterLowerStepMs", SpikeLowerStepMsDefault) })
+        {
+            var have = doc.Get(Section, key);
+            if (have is null) changed |= doc.AddMissing(Section, key, value, Extra.Single(k => k.Key == key).Note);
+            else if (have.Trim() is "" or "0") changed |= doc.Set(Section, key, value);
+        }
+        changed |= doc.AddMissing(Section, "JitterRaiseBurst", SpikeRaiseBurstDefault, Extra.Single(k => k.Key == "JitterRaiseBurst").Note);
+        changed |= doc.AddMissing(Section, TesterDefaultsMarker, "1", TesterDefaultsMarkerNote);
+        return changed;
+    }
+
+    /// <summary>
+    /// The frametiming half of the one-time tester move: sets LogicCatchUp=1, LogicCatchUpOnline=1 and DesyncLog=1 in an existing
+    /// exvs2-frametiming.ini (missing keys are added, everything else stays), after a backup. A missing file is left alone
+    /// (<see cref="EnsureFrametimingIni"/> writes it with these values). Written as CRLF without a BOM. True when the file changed.
+    /// Called only when <see cref="ApplyTesterDefaults"/> has just added the marker, so it runs once per game folder.
+    /// </summary>
+    bool MoveFrametimingToTesterDefaults(string folder)
+    {
+        var path = Path.Combine(folder, FrametimingIniName);
+        var before = CabFileIo.ReadShared(path);
+        if (before is null) return false;
+        var doc = IniText.Parse(before);
+        var changed = false;
+        foreach (var key in TesterFrametimingKeys)
+        {
+            var have = doc.Get(FrametimingSection, key);
+            if (have is null) changed |= doc.AddMissing(FrametimingSection, key, "1", TesterFrametimingNote(key));
+            else if (!Truthy(have)) changed |= doc.Set(FrametimingSection, key, "1");
+        }
+        if (!changed) return false;
+        var bytes = doc.ToBytes();
+        var start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+        var text = Encoding.UTF8.GetString(bytes, start, bytes.Length - start).Replace("\r\n", "\n").Replace("\n", "\r\n");
+        Catalog?.Snapshot(folder, path, force: false, move: false, note: "Before tester defaults");
+        File.Copy(path, BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
+        var tmp = path + ".tmp-web";
+        File.WriteAllBytes(tmp, new UTF8Encoding(false).GetBytes(text));
+        File.Move(tmp, path, true);
+        return true;
+    }
+
+    const string FrametimingSection = "frametiming";
+
+    static string TesterFrametimingNote(string key) => key switch
+    {
+        "LogicCatchUp" => "1 = when the cab is behind, catch up by running extra game-logic steps; 0 = off. On by default.",
+        "LogicCatchUpOnline" => "1 = also catch up in an online match, only when every peer already has the next frame of input (never predicts). 0 = offline only. On by default.",
+        _ => "1 = write a once-a-second game-state check CSV (h_core and h_full) so cabs can be compared; 0 = off. On by default.",
+    };
+
     /// <summary>The ping overlay keys that the Patches page can set on every cab at once.</summary>
     public static readonly string[] PingOverlayKeys = Extra.Select(k => k.Key).Where(k => k.StartsWith("PingOverlay", StringComparison.Ordinal)).ToArray();
 
@@ -448,6 +517,8 @@ public sealed class HookDllSettings
         var before = CabFileIo.ReadShared(ini);
         var doc = before is null ? IniText.Parse(Encoding.ASCII.GetBytes(DefaultIni(lockNetcode: LockNetcode))) : IniText.Parse(before);
         ApplyPingOverlayDefaultOn(doc);   // before the player's own value, so turning the overlay off here stays off
+        var firstTesterMove = before is not null && doc.Get(Section, TesterDefaultsMarker) is null;
+        if (before is not null) ApplyTesterDefaults(doc);   // same rule for the spike hold: the player's own value written below wins
         doc.Set(Section, key, value);
         DropRetiredKeys(doc);
         var after = doc.ToBytes();
@@ -465,6 +536,7 @@ public sealed class HookDllSettings
             var tmp = ini + ".tmp-web";
             File.WriteAllBytes(tmp, after);
             File.Move(tmp, ini, true);
+            if (firstTesterMove) MoveFrametimingToTesterDefaults(folder);
         }
         catch (Exception ex) when (CabFileIo.IsLock(ex))
         {
@@ -574,6 +646,8 @@ public sealed class HookDllSettings
         }
         var doc = IniText.Parse(File.ReadAllBytes(path));
         var changed = false;
+        var firstTesterMove = doc.Get(Section, TesterDefaultsMarker) is null;
+        changed |= ApplyTesterDefaults(doc);   // before AddMissing so a present 0 is raised once; later changes stay
         changed |= doc.AddMissing(Section, "Enabled", "1", "1 = the hook runs; 0 = the DLL changes nothing.");
         foreach (var k in Known)
             changed |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, "1"), k.Note);
@@ -589,6 +663,7 @@ public sealed class HookDllSettings
         var bak = BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture));
         File.Move(path, bak);
         File.WriteAllBytes(path, doc.ToBytes());
+        if (firstTesterMove) MoveFrametimingToTesterDefaults(folder);
         return true;
     }
 
@@ -796,6 +871,8 @@ public sealed class HookDllSettings
         }
         sb.Append($"; {PingOverlayDefaultMarker}: {PingOverlayDefaultMarkerNote}\r\n");
         sb.Append($"{PingOverlayDefaultMarker}=1\r\n");
+        sb.Append($"; {TesterDefaultsMarker}: {TesterDefaultsMarkerNote}\r\n");
+        sb.Append($"{TesterDefaultsMarker}=1\r\n");
         return sb.ToString();
     }
 }
