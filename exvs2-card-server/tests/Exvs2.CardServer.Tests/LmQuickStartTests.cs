@@ -225,4 +225,89 @@ public class LmQuickStartTests
         Assert.Contains(none.Problems, s => s.Contains("isn't on a network", StringComparison.OrdinalIgnoreCase));
         Assert.False(none.SharedIpReuse);
     }
+
+    // ---- [2026-12-06] a first Quick start adopts cab and LM files that already work, never rewrites them ----
+
+    [Fact]
+    public void First_run_lan_plan_keeps_three_working_cabs_and_their_lm_exactly()
+    {
+        var folders = new[]
+        {
+            new QuickFolderIn("/cabs/V29", "V29", false, "192.168.1.69", "192.168.1.245", null, 1),
+            new QuickFolderIn("/cabs/P2", "P2", false, "192.168.1.70", "192.168.1.245", null, 2),
+            new QuickFolderIn("/cabs/P3", "P3", false, "192.168.1.71", "192.168.1.245", null, 3),
+        };
+        var adapters = new[] { Nic("192.168.1.69"), Nic("192.168.1.70"), Nic("192.168.1.71"), Nic("192.168.1.245") };
+        var p = LmQuickStart.Plan(folders, adapters, "127.0.0.1:28080", LmNetworkMode.Lan, windows: true);
+        Assert.True(p.CanApply, string.Join(" ", p.Problems));
+        Assert.Equal("192.168.1.245", p.LmIp);
+        Assert.Equal(new[] { "192.168.1.69", "192.168.1.70", "192.168.1.71" }, p.Folders.Select(f => f.PcbIp));
+        Assert.All(p.Folders, f => { Assert.False(f.IpChanged); Assert.False(f.SeatChanged); Assert.Equal("192.168.1.245", f.LmIp); });
+        Assert.Empty(p.AddressesToAdd);
+        Assert.False(p.AdminNeeded);
+        Assert.Contains(LmQuickStart.AdoptedNote, p.Notes);
+        Assert.DoesNotContain(p.Folders, f => f.PcbIp.StartsWith("127.", StringComparison.Ordinal) || f.LmIp.StartsWith("127.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void First_run_only_this_computer_keeps_working_windows_cabs_whose_lm_shares_cab_ones_address()
+    {
+        // The setup that a first-run Quick start used to rewrite (LM to 127.0.0.2, cabs to 127.0.0.4-6).
+        var folders = new[]
+        {
+            new QuickFolderIn("/cabs/V29", "V29", false, "192.168.1.69", "192.168.1.69", null, 1),
+            new QuickFolderIn("/cabs/P2", "P2", false, "192.168.1.70", "192.168.1.69", null, 2),
+            new QuickFolderIn("/cabs/P3", "P3", false, "192.168.1.71", "192.168.1.69", null, 3),
+            new QuickFolderIn("/cabs/P4", "P4", false, "192.168.1.72", "192.168.1.69", null, 4),
+        };
+        var adapters = new[] { Nic("192.168.1.69"), Nic("192.168.1.70"), Nic("192.168.1.71"), Nic("192.168.1.72") };
+        var p = LmQuickStart.Plan(folders, adapters, "127.0.0.1:28080", LmNetworkMode.ThisPcOnly, windows: true);
+        Assert.True(p.CanApply, string.Join(" ", p.Problems));
+        Assert.Equal("192.168.1.69", p.LmIp);
+        Assert.Equal(new[] { "192.168.1.69", "192.168.1.70", "192.168.1.71", "192.168.1.72" }, p.Folders.Select(f => f.PcbIp));
+        Assert.All(p.Folders, f => Assert.False(f.IpChanged));
+        Assert.Empty(p.AddressesToAdd);
+        Assert.False(p.AdminNeeded);
+    }
+
+    [Fact]
+    public void First_run_single_ip_keeps_one_working_cab()
+    {
+        var one = new[] { new QuickFolderIn("/cabs/V29", "V29", false, "192.168.1.69", "192.168.1.69", "127.0.0.1:28080", 1) };
+        var p = LmQuickStart.Plan(one, new[] { Nic("192.168.1.10"), Nic("192.168.1.69") }, "127.0.0.1:28080");
+        Assert.True(p.CanApply, string.Join(" ", p.Problems));
+        Assert.Equal(LmNetworkMode.SingleIp, p.Mode);
+        Assert.Equal("192.168.1.69", p.Folders[0].PcbIp);
+        Assert.False(p.Folders[0].IpChanged);
+        Assert.True(p.SharedIpReuse);
+        Assert.Contains(LmQuickStart.AdoptedNote, p.Notes);
+    }
+
+    [Fact]
+    public void A_setup_that_does_not_fit_this_pc_is_still_planned_as_before()
+    {
+        var folders = new[]
+        {
+            new QuickFolderIn("/cabs/V29", "V29", false, "192.168.5.69", "192.168.5.245", null, 1),   // an old network's addresses
+            new QuickFolderIn("/cabs/P2", "P2", false, "192.168.5.70", "192.168.5.245", null, 2),
+        };
+        var p = LmQuickStart.Plan(folders, new[] { Nic("192.168.1.69") }, "127.0.0.1:28080", LmNetworkMode.Lan);
+        Assert.DoesNotContain(LmQuickStart.AdoptedNote, p.Notes);
+        Assert.Contains(p.Folders, f => f.IpChanged);
+    }
+
+    [Fact]
+    public void Asking_for_a_different_shape_still_switches_it()
+    {
+        // Settings > LM: Single IP off on a working single-IP cab gives it its own address (not adopted).
+        var one = new[] { new QuickFolderIn("/cabs/V29", "V29", false, "192.168.1.69", "192.168.1.69", null, 1) };
+        var p = LmQuickStart.Plan(one, new[] { Nic("192.168.1.69") }, "127.0.0.1:28080", LmNetworkMode.Lan);
+        Assert.DoesNotContain(LmQuickStart.AdoptedNote, p.Notes);
+        Assert.NotEqual(p.LmIp, p.Folders[0].PcbIp);
+        // ...and Single IP on for a separate-address cab moves it to one shared address.
+        var sep = new[] { new QuickFolderIn("/cabs/V29", "V29", false, "192.168.1.69", "192.168.1.245", null, 1) };
+        var q = LmQuickStart.Plan(sep, new[] { Nic("192.168.1.69"), Nic("192.168.1.245") }, "127.0.0.1:28080", LmNetworkMode.SingleIp);
+        Assert.DoesNotContain(LmQuickStart.AdoptedNote, q.Notes);
+        Assert.Equal(q.LmIp, q.Folders[0].PcbIp);
+    }
 }

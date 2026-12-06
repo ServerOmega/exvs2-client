@@ -4797,5 +4797,6 @@
   "cardreader.restore_ok": "Your original card reader was put back. Card files in this folder were not changed.",
   "cardreader.couldnt_backup": "Couldn't back up this folder's card reader, so nothing was changed.",
   "cardreader.copy_didnt_match": "The copy didn't match a supported card reader, so it wasn't kept. Your original file is still in this folder.",
-  "cardreader.restore_suffix_unsupported": "This card reader isn't a supported one, so online play stays off until a supported one is in this folder."
+  "cardreader.restore_suffix_unsupported": "This card reader isn't a supported one, so online play stays off until a supported one is in this folder.",
+  "app.adopted_addresses_kept": "Your cab and LM addresses already work on this PC, so they are kept as they are."
 }

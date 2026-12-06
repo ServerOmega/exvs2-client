@@ -4797,5 +4797,6 @@
   "cardreader.restore_ok": "已放回原來的讀卡機。此資料夾中的卡檔未變更。",
   "cardreader.couldnt_backup": "無法備份此資料夾的讀卡機，因此沒有任何變更。",
   "cardreader.copy_didnt_match": "複製結果與支援的讀卡機不符，因此未保留。原來的檔案仍在此資料夾中。",
-  "cardreader.restore_suffix_unsupported": "此讀卡機不受支援，因此在此資料夾放入支援的讀卡機之前，線上對戰保持關閉。"
+  "cardreader.restore_suffix_unsupported": "此讀卡機不受支援，因此在此資料夾放入支援的讀卡機之前，線上對戰保持關閉。",
+  "app.adopted_addresses_kept": "機台和 LM 的位址已經可以在這台電腦上使用，所以保持不變。"
 }
