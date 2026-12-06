@@ -403,6 +403,10 @@ public sealed class CabLauncher
                 if (!first && between > TimeSpan.Zero) await _delay(between, ct);
                 await ready(ct);
                 if (_running.Running(exe) is not null || Recent(exe)) { receipts.Add(new(g.Name, false, "Not started: already running or starting.")); continue; }
+                string? displayNote = null;
+                try { displayNote = _games.EnsureSafeDisplay(g.Id); }
+                catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException)
+                { receipts.Add(new(g.Name, false, "Didn't start: " + ex.Message)); continue; }
                 var linux = ProfileFor(g, profiles, all);
                 CabLaunch.PrefixPrepare prefix = new(null, null);
                 try
@@ -441,6 +445,7 @@ public sealed class CabLauncher
                     else if (hookWarn is not null && pad == 0) msg += " " + GamePadOffWarning;
                     if (prefix.Note is { Length: > 0 } pn) msg += " " + pn;   // [2026-11-28] a copied prefix that lost its links was moved aside
                     if (plan.Notes.Count > 0) msg += " " + string.Join(" ", plan.Notes);   // [2026-11-28] a GameMode / gamescope that isn't installed
+                    if (displayNote is { Length: > 0 }) msg += " " + displayNote;
                     receipts.Add(new(g.Name, true, msg));
                     first = false;
                 }

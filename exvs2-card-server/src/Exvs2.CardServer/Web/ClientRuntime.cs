@@ -706,6 +706,12 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         // [2026-12-05] an in-app update keeps the old hook folder; bring it up to this build's hook before pushing it to cabs
         if (Exvs2.CardServer.Local.GameFiles.ShippedHookRefresh.Run(Hooks.ShippedDirectory, Config.DataDir) is { } hookNote) Log.Info("hook", hookNote);
         PrepareShippedHooks();
+        // [2026-12-05] keep every closed cab at 1080p borderless with the frame limit on (config.ini, backed up first)
+        try { Games.EnsureSafeDisplayAll(); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Warn("gamefolders", "Couldn't set display to 1080p windowed: " + ex.Message);
+        }
         // [2026-11-24] Start LM when the Client starts is on by default. Off leaves the LM stopped until Start LM is used.
         if (Settings.StartLmOnStart)
             _ = Task.Run(async () => { try { await Lm.ApplyAsync(Settings.Lm, _cts.Token); } catch (OperationCanceledException) { } });

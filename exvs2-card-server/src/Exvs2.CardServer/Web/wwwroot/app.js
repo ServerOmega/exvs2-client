@@ -3626,6 +3626,10 @@ function bindFolderSettings(opts) {
     const lmPick = fillIpPicker(lmSel, { choices: (data.lanChoices || []).map(c => ({ value: c.ip, label: `${c.ip} (${c.name})` })), current: f.lmIp || "", allowEmpty: !f.lmIp });
     const lmip = { get value() { return ipPickerValue(lmSel); } };
     // Graphics: one display-mode choice instead of two True/False boxes; each select starts on the file's current value.
+    // [2026-12-05] Cab resolution, exclusive fullscreen and the frame-limit switch stay in this file so they can
+    // return once a hook scaler can resize the game. They are not shown or saved from this form; the Client keeps
+    // the cab at 1080p borderless with the frame limit on.
+    const cabDisplayLocked = true;
     const isT = v => (v || "").toLowerCase() === "true";
     const modeOf = (w, b) => w == null && b == null ? "" : !isT(w) ? "full" : isT(b) ? "borderless" : "windowed";
     const MODES = { full: "Fullscreen", windowed: "Windowed", borderless: "Borderless window" };
@@ -3639,8 +3643,8 @@ function bindFolderSettings(opts) {
     const lfl = pick(ynOpts, canon(ynOpts, f.lmFramerateLimit), "Not set"), lskip = pick(skipOpts, canon(skipOpts, f.lmOpeningScreenSkip), "Not set");
     const snow = el("input", { type: "checkbox", checked: true });
     const note8k = el("p", { class: "hint" });
-    const check8k = () => { const bad = (r, m) => r.value === "8k" && m.value !== "borderless"; note8k.textContent = bad(res, dmode) || bad(lres, lmode) ? "8k needs Borderless window (Windowed and Borderless both on)." : ""; };
-    [res, dmode, lres, lmode].forEach(x => x.addEventListener("change", check8k)); check8k();
+    const check8k = () => { const bad = (r, m) => r.value === "8k" && m.value !== "borderless"; note8k.textContent = (cabDisplayLocked ? bad(lres, lmode) : (bad(res, dmode) || bad(lres, lmode))) ? "8k needs Borderless window (Windowed and Borderless both on)." : ""; };
+    (cabDisplayLocked ? [lres, lmode] : [res, dmode, lres, lmode]).forEach(x => x.addEventListener("change", check8k)); check8k();
     const modeEdit = (e, sel, w0, b0, wk, bk) => { const m = sel.value; if (!m || m === modeOf(w0, b0)) return; e[wk] = m !== "full"; if (m !== "full" || b0 != null) e[bk] = m === "borderless"; };
     // [2026-11-19] Off by default and only shown when something isn't online: a save must not change battle mode unless ticked.
     const bm = el("input", { type: "checkbox" }), serial = el("input", { type: "checkbox" });
@@ -3692,9 +3696,11 @@ function bindFolderSettings(opts) {
       if (server.value.trim() && server.value.trim() !== f.server) e.server = server.value.trim();
       if (pcb.value.trim() && pcb.value.trim() !== f.pcbIp) e.pcbIp = pcb.value.trim();
       if (lmip.value.trim() && lmip.value.trim() !== f.lmIp) e.lmIp = lmip.value.trim();
-      if (res.value && res.value !== canon(resOpts, f.resolution)) e.resolution = res.value;
-      modeEdit(e, dmode, f.windowed, f.borderlessWindow, "windowed", "borderlessWindow");
-      if (fl.value && fl.value !== canon(ynOpts, f.framerateLimit)) e.framerateLimit = fl.value === "True";
+      if (!cabDisplayLocked) {
+        if (res.value && res.value !== canon(resOpts, f.resolution)) e.resolution = res.value;
+        modeEdit(e, dmode, f.windowed, f.borderlessWindow, "windowed", "borderlessWindow");
+        if (fl.value && fl.value !== canon(ynOpts, f.framerateLimit)) e.framerateLimit = fl.value === "True";
+      }
       if (skip.value && skip.value !== canon(skipOpts, f.openingScreenSkip)) e.openingScreenSkip = skip.value;
       if (lres.value && lres.value !== canon(resOpts, f.lmResolution)) e.lmResolution = lres.value;
       modeEdit(e, lmode, f.lmWindowed, f.lmBorderlessWindow, "lmWindowed", "lmBorderlessWindow");
@@ -3779,7 +3785,10 @@ function bindFolderSettings(opts) {
         ? "Changing an IP here only edits the game's files. It doesn't add the address to this PC's network adapter; use the command shown on this page (it is not run for you)."
         : "Changing an IP here only edits the game's files. It doesn't add the address to this PC's network adapter; do that in your system's network settings, or with Multi-cab IPs on Cabs (Windows)." })]],
       ["graphics", "Graphics", [
-      el("div", { class: "grid2" }, el("label", {}, "Cab resolution", res), el("label", {}, "Cab display mode", dmode), el("label", {}, "Cab frame limit", fl), el("label", {}, "Cab opening screens", skip)),
+      el("p", { class: "hint", text: f.safeDisplayNotice || "The game runs at 1080p in a borderless window so it draws correctly." }),
+      cabDisplayLocked
+        ? el("div", { class: "grid2" }, el("label", {}, "Cab opening screens", skip))
+        : el("div", { class: "grid2" }, el("label", {}, "Cab resolution", res), el("label", {}, "Cab display mode", dmode), el("label", {}, "Cab frame limit", fl), el("label", {}, "Cab opening screens", skip)),
       el("div", { class: "grid2" }, el("label", {}, "LM resolution", lres), el("label", {}, "LM display mode", lmode), el("label", {}, "LM frame limit", lfl), el("label", {}, "LM opening screens", lskip)),
       note8k,
       f.hasSnowLauncher ? el("label", { class: "check" }, snow, "Also update SnowLauncher.ini (server, IPs, serial, frame limit, skip-all), so SnowLauncher doesn't put the old values back") : null,

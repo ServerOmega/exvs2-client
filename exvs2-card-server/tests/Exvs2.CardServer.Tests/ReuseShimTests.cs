@@ -112,7 +112,7 @@ public class ReuseShimTests
                 delay: (_, _) => Task.CompletedTask, hooks: ParityFixtures.BundledHook(data, root, folder), reuseShim: () => "/pack/native/libexvs2reuse.so");
             var r = await with.StartAsync(new[] { "V29" }, _ => Task.CompletedTask, TimeSpan.Zero);
             Assert.True(r.Single().Started);
-            Assert.Equal("Started.", r.Single().Message);
+            Assert.StartsWith("Started.", r.Single().Message);
             Assert.Equal("/pack/native/libexvs2reuse.so", seen!.Environment["LD_PRELOAD"]);
 
             var g2 = new GameFolderService(Path.Combine(root, "data2"), running: new NoCab());

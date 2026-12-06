@@ -374,6 +374,8 @@ public static class ClientLmQuickStart
             {
                 try { steps.Add(e.Name + ": " + rt.Games.DevMenuDefaults(e.Id)); } catch (GameFolderException ex) { steps.Add(e.Name + ": Dev menu defaults not set: " + ex.Message); }
                 try { steps.Add(e.Name + ": " + rt.Games.FreePlayDefaults(e.Id)); } catch (GameFolderException ex) { steps.Add(e.Name + ": Free play not set: " + ex.Message); }
+                try { if (rt.Games.EnsureSafeDisplay(e.Id) is { } display) steps.Add(e.Name + ": " + display); }
+                catch (GameFolderException ex) { steps.Add(e.Name + ": Couldn't set display to 1080p windowed: " + ex.Message); }
                 var hook = rt.Hooks.AutoInstall(e.Path, switches, rt.Parity.Cabs.Hooks);
                 (hook.State is "skipped" or "error" ? (Action<string, string>)rt.Log.Warn : rt.Log.Info)("patches", $"{e.Name}: {hook.Message}");
                 steps.Add(e.Name + ": " + hook.Message);

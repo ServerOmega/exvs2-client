@@ -131,7 +131,7 @@ public class SetupCabControllerTests
         // apply of an empty preview does not rewrite the file. The running refusal is covered in
         // ControlsAndGraphicsTests / InputBindsTests; this checks Setup didn't add a write-on-check path.
         var before = File.ReadAllText(Path.Combine(folder, "config.ini"));
-        var preview = await c.Post("api/op/games/preview", new { name = "EXVS2IB_V29", edit = new { resolution = "1080p" } });
+        var preview = await c.Post("api/op/games/preview", new { name = "EXVS2IB_V29", edit = new { openingScreenSkip = "SkipAll" } });
         Assert.True(string.IsNullOrEmpty(preview["running"]?.GetValue<string>()));
         Assert.NotEmpty(preview["rows"]!.AsArray());
         // A check of the setup step must not apply that preview.
