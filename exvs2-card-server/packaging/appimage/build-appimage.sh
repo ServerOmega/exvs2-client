@@ -60,7 +60,7 @@ mkdir -p "$PUB"
 for P in src/Exvs2.Client src/Exvs2.CardServer; do
   dotnet publish "$ROOT/$P" -c Release -r "$RID" --self-contained \
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
-    -p:EnableCompressionInSingleFile=true \
+    -p:EnableCompressionInSingleFile=false \
     -p:Version="${VERSION%%+*}" -p:InformationalVersion="$VERSION" \
     -p:DebugType=embedded ${SHIPPED_HOOK_DLL:+"-p:ShippedHookDll=$SHIPPED_HOOK_DLL"} --nologo -o "$PUB"
 done

@@ -9,7 +9,8 @@
     <!-- Release builds: one self-contained file per OS (docs/ARCHITECTURE.md "Packaging"). -->
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- [2026-12-06 perf] Not compressed: a compressed single file unpacks itself on every launch (about 0.3 s slower to start). -->
+    <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
     <DebugType>embedded</DebugType>
   </PropertyGroup>
   <ItemGroup>
