@@ -49,6 +49,10 @@ public static class HookPlayerOptions
             "How F4 Kill exits the game.", "choice", "0",
             Options: new[] { "0", "1", "2" },
             OptionLabels: new[] { "Exit at once", "Flush logs first", "Wait for a frame, then exit" }),
+        new("NoFullscreenFlash", "fixes", "No fullscreen flash at launch",
+            "In a window at a resolution other than 1080p, the game briefly goes fullscreen at launch and back, which blanks the screen. This skips that. Off by default.", "choice", "0",
+            Options: new[] { "0", "1", "2" },
+            OptionLabels: new[] { "Off", "On", "On, without resize events" }),
 
         new("TimeRentalInfinite", "play", "Infinite time rental",
             "Time Rental never runs out (the timer stays at 30:00).", "onoff", "0"),

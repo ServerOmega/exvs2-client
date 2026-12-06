@@ -138,6 +138,21 @@ public class DisplayRestoreTests : IDisposable
     }
 
     [Fact]
+    public void TryRestore_never_touches_a_player_chosen_4k_windowed_borderless_file_even_with_an_older_backup()
+    {
+        // the player's own 4k borderless choice (key written with a space before '=') next to an older 720p backup
+        var cab = Cab();
+        const string FourK = "[config]\r\nWindowed =True\r\nBorderlessWindow=True\r\n[display]\r\nResolution=4k\r\nFramerateLimit=True\r\n";
+        WriteCfg(cab, FourK);
+        WriteBak(cab, "20261203-000000-000", Previous);
+        var before = File.ReadAllBytes(Path.Combine(cab, GameFolderService.ConfigIni));
+        Assert.Null(DisplayRestore.TryRestore(cab, "id-4k", Marker()));
+        Assert.Equal(before, File.ReadAllBytes(Path.Combine(cab, GameFolderService.ConfigIni)));
+        Assert.Empty(Directory.GetFiles(cab, "*" + DisplayRestore.BackupTag + "*"));
+        Assert.True(DisplayRestore.AlreadyDone(Marker(), "id-4k", cab));
+    }
+
+    [Fact]
     public void TryRestore_marks_and_leaves_a_forced_file_when_there_is_no_usable_backup()
     {
         var cab = Cab();
