@@ -38,7 +38,18 @@ public static class ClientUpdateView
     {
         var net = rt.HookNet();
         var v = rt.HookCompatVerdict();
-        if (v is null && !net.Conflict) return null;
+        if (v is null && !net.Conflict)
+        {
+            // the hook builds agree, but the cabs' netcode settings differ: they would stall against each other
+            if (!rt.NetcodeProfile().Conflict) return null;
+            return new
+            {
+                state = "netcode_mismatch",
+                message = NetcodeMismatchMessage,
+                proto = net.Net.Proto, serverMin = 0, serverMax = 0,
+                hook = op ? net.Version : null,
+            };
+        }
         return new
         {
             state = v?.State ?? "conflict",
@@ -47,6 +58,9 @@ public static class ClientUpdateView
             hook = op ? net.Version : null,
         };
     }
+
+    public const string NetcodeMismatchMessage =
+        "Your cabs use different delay settings. Give every cab the same settings, or lock them again under Advanced.";
 
     static string DefaultMessage(Exvs2.CardServer.Local.Parity.HookCompatReply v) => v.UpdateRequired
         ? "This matchmaking server prefers the newest EXVS2 hook. Updating the hook helps you get matched. Nothing is blocked."

@@ -163,3 +163,24 @@ the player keeps working when the card moves to another Client or server. Older 
   mark the key as rejected. `pilot-proof-mismatch` (`X-Tag-Key: pilot-claimed`) means another card owns that player id.
 - Code: `src/Exvs2.CardServer.Core/Matchmaking/PilotProofSigner.cs` (used by the room/friends/invites client, the player
   list, current room and result claims).
+
+## Netcode settings fingerprint
+
+The hook's delay netcode (SmartDelay, AgreedStartDelay, ping profiles, FramePacer, TimeSync, input redundancy and the
+rest of `HookDllSettings.NetcodeProfile`) only works when every cab in a match runs the same values. The hook protocol
+window (`netProto`/`netProtoMin`/`netProtoMax`) can't show that: an operator can unlock netcode under Advanced, and an
+ini can be edited by hand. So the Client also reports what its cabs actually run:
+
+- `netcodeProfile` in the `/tag/presence` body: one fingerprint, that of the game folder (cab) the card is in, when that
+  folder has a trusted hook. A card not seen at a cab gets the Client's value when all its cabs agree, otherwise nothing.
+  The `X-Exvs2-Netcode-Profile` header on signed matchmaker requests carries the Client's single value when all its
+  cabs agree and is omitted otherwise. Omitted when no folder has a trusted hook. Older matchmakers ignore both.
+- A fingerprint is `n1-` plus 16 hex digits: the start of a SHA-256 over sorted `key=value` lines for `Enabled` and
+  every netcode profile key, read from `xinput-hook.ini` or the DLL's built-in default when missing. On/off values are
+  written as 1/0 and numbers in plain form, so `on`/`1` or `1.0`/`1` give the same fingerprint. Overlay and other
+  non-netcode keys are not included. Every cab with netcode locked (the default) reports the same value.
+- A matchmaker can pair only players whose fingerprints are equal, or warn, the same way it treats the protocol window.
+  The value says nothing about the player beyond which netcode settings their cabs run.
+- When two game folders on one Client report different fingerprints, Home shows a one-line notice ("Your cabs use different
+  delay settings. ..."), because those cabs would stall against each other.
+- Code: `src/Exvs2.CardServer.Local/GameFiles/NetcodeFingerprint.cs`, `HookPolicy.NetcodeReport`.
