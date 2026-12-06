@@ -31,7 +31,7 @@ public static class ClientLeaderboards
             if (!rt.Settings.SetupComplete && WebSecurity.Loopback(h)) return Results.Redirect("/setup");
             return Results.Bytes(ClientWeb.Asset("leaderboard.html")!, "text/html; charset=utf-8");
         });
-        app.MapGet("/leaderboard.js", () => Results.Bytes(ClientWeb.Asset("leaderboard.js")!, "text/javascript; charset=utf-8"));
+        app.MapGet("/leaderboard.js", () => ClientWeb.Static(ClientWeb.Asset("leaderboard.js"), "text/javascript; charset=utf-8"));
 
         app.MapGet("/api/leaderboards", async (HttpContext h, CancellationToken ct) =>
         {

@@ -56,7 +56,7 @@ public static class ClientArrange
         void Write(HttpContext h) { if (!WebSecurity.SameOrigin(h)) throw new ApiException(403, "cross_site", "Blocked: the request didn't come from this web UI."); }
         CabArranger A() => rt.Parity.Arrange;
 
-        app.MapGet("/arrange.js", () => Results.Bytes(ClientWeb.Asset("arrange.js")!, "text/javascript; charset=utf-8"));
+        app.MapGet("/arrange.js", () => ClientWeb.Static(ClientWeb.Asset("arrange.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/api/op/cabs/arrange", (HttpContext h) => { Op(h); return Ok(A().Plan()); });
         app.MapPost("/api/op/cabs/arrange/settings", async (HttpContext h) =>
         {

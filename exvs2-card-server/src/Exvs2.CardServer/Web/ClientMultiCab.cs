@@ -65,7 +65,7 @@ public static class ClientMultiCab
         var linked = new LinkedCabFolders(running: running);
         var cards = new CardSwapper(rt.Config.DataDir, () => rt.Games.List(), running, c => OnServer(ctx, c), store: rt.Games.CabCards, endSessions: c => EndSessionsOf(ctx, c));
         var ips = new MultiCabIps(rt.Config.DataDir);
-        app.MapGet("/multicab.js", () => Results.Bytes(ClientWeb.Asset("multicab.js")!, "text/javascript; charset=utf-8"));
+        app.MapGet("/multicab.js", () => ClientWeb.Static(ClientWeb.Asset("multicab.js"), "text/javascript; charset=utf-8"));
 
         GameFolderEntry Folder(string? idOrName) => rt.Games.List().FirstOrDefault(f => f.Id == idOrName) ?? rt.Games.List().FirstOrDefault(f => f.Name == idOrName)
             ?? throw new ApiException(400, "folder", "No such game folder.");

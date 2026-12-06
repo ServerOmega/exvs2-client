@@ -360,7 +360,7 @@ public sealed class ClientMasterList
     public static void Map(WebApplication app, ClientRuntime rt, ClientMasterList list, Action<HttpContext> op, Action<HttpContext> write, Func<HttpContext, Task<Dictionary<string, string>>> body)
     {
         // [2026-11-20] servers.html loads this script; without the route the Master list section never drew (404).
-        app.MapGet("/masterlist.js", () => Results.Bytes(ClientWeb.Asset("masterlist.js")!, "text/javascript; charset=utf-8"));
+        app.MapGet("/masterlist.js", () => ClientWeb.Static(ClientWeb.Asset("masterlist.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/api/op/servers/master", async (HttpContext h) =>
         {
             op(h);

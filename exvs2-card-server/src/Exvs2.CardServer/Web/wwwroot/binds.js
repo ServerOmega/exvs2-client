@@ -924,9 +924,34 @@
     // Browser Gamepad API (Linux, or when this program can't read pads): toast on plug / unplug and redraw the test view.
     window.addEventListener("gamepadconnected", e => { lastPadsHtml = ""; if (!srv?.available) padToast(`Controller connected: ${friendly(e.gamepad)}`); });
     window.addEventListener("gamepaddisconnected", e => { lastPadsHtml = ""; if (!srv?.available) padToast(`Controller disconnected: ${friendly(e.gamepad)}`, "warn"); });
-    let statusSeq = 0;
-    setInterval(async () => { try { const seq = ++statusSeq, picks = cabPicks; const d = await api("/api/op/binds"); if (seq !== statusSeq || picks !== cabPicks || !data) return; for (const f of d.folders) { const o = data.folders.find(x => (x.id || x.name) === (f.id || f.name)); if (o) { o.running = f.running; o.canUndo = f.canUndo; } } if (folder) { $("#cabstate").textContent = folder.running ? "Cab is running: changes apply after the cab restarts" : "Closed"; $("#cabstate").className = "pill " + (folder.running ? "warn" : "ok"); $("#undo").disabled = !folder.canUndo || !!folder.running;
-    $("#undo").title = folder.running ? "Undo is blocked while the cab is running: it moves files the game may have open." : ""; } drawCabList(); } catch { } }, 5000);
+    let statusSeq = 0, binsQuiet = 0, binsTimer = 0, binsBusy = false, binsLast = 0;
+    // [2026-12-06 perf] The cab list is redrawn only when a cab's running or undo state really changed, and an idle page asks
+    // every 5 s at first, then every 10 s once nothing has changed for a while. Any click, key press, focus, controller change
+    // or coming back to the tab asks again at once and goes back to 5 s. A hidden tab doesn't ask.
+    const pollBinds = async () => {
+      clearTimeout(binsTimer);
+      if (!document.hidden && !binsBusy) {
+        binsBusy = true; binsLast = Date.now();
+        try {
+          const seq = ++statusSeq, picks = cabPicks; const d = await api("/api/op/binds"); if (seq !== statusSeq || picks !== cabPicks || !data) return;
+          let changed = false;
+          for (const f of d.folders) { const o = data.folders.find(x => (x.id || x.name) === (f.id || f.name)); if (o && (o.running !== f.running || o.canUndo !== f.canUndo)) { o.running = f.running; o.canUndo = f.canUndo; changed = true; } }
+          if (changed) {
+            binsQuiet = 0;
+            if (folder) { $("#cabstate").textContent = folder.running ? "Cab is running: changes apply after the cab restarts" : "Closed"; $("#cabstate").className = "pill " + (folder.running ? "warn" : "ok"); $("#undo").disabled = !folder.canUndo || !!folder.running;
+              $("#undo").title = folder.running ? "Undo is blocked while the cab is running: it moves files the game may have open." : ""; }
+            drawCabList();
+          } else binsQuiet++;
+        } catch { } finally { binsBusy = false; }
+      }
+      binsTimer = setTimeout(pollBinds, binsQuiet >= 3 ? 10000 : 5000);
+    };
+    const kickBinds = () => { binsQuiet = 0; if (Date.now() - binsLast > 1000) pollBinds(); else { clearTimeout(binsTimer); binsTimer = setTimeout(pollBinds, 5000); } };
+    ["pointerdown", "keydown"].forEach(ev => document.addEventListener(ev, kickBinds, true));
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) kickBinds(); });
+    window.addEventListener("focus", kickBinds);
+    window.addEventListener("gamepadconnected", kickBinds); window.addEventListener("gamepaddisconnected", kickBinds);
+    binsTimer = setTimeout(pollBinds, 5000);
     $("#srvrefresh")?.addEventListener("click", e => busy(e.target, async () => { await loadServerPads(); drawFolder(); }));
     await loadServerPads();
     await load();

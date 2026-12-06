@@ -37,11 +37,11 @@ public static class ClientBinds
             if (!rt.Settings.SetupComplete && WebSecurity.Loopback(h)) return Results.Redirect("/setup");
             return Results.Bytes(ClientWeb.Asset("binds.html")!, "text/html; charset=utf-8");
         });
-        app.MapGet("/binds.js", () => Results.Bytes(ClientWeb.Asset("binds.js")!, "text/javascript; charset=utf-8"));
-        app.MapGet("/binds.css", () => Results.Bytes(ClientWeb.Asset("binds.css")!, "text/css; charset=utf-8"));
+        app.MapGet("/binds.js", () => ClientWeb.Static(ClientWeb.Asset("binds.js"), "text/javascript; charset=utf-8"));
+        app.MapGet("/binds.css", () => ClientWeb.Static(ClientWeb.Asset("binds.css"), "text/css; charset=utf-8"));
         // [2026-11-23] Test input's live controller picture (Arcade / Gamepad), also on Setup's Controller step.
-        app.MapGet("/ctlviz.css", () => Results.Bytes(ClientWeb.Asset("ctlviz.css")!, "text/css; charset=utf-8"));
-        app.MapGet("/ctlviz.js", () => Results.Bytes(ClientWeb.Asset("ctlviz.js")!, "text/javascript; charset=utf-8"));
+        app.MapGet("/ctlviz.css", () => ClientWeb.Static(ClientWeb.Asset("ctlviz.css"), "text/css; charset=utf-8"));
+        app.MapGet("/ctlviz.js", () => ClientWeb.Static(ClientWeb.Asset("ctlviz.js"), "text/javascript; charset=utf-8"));
 
         app.MapGet("/api/op/binds", (HttpContext h) =>
         {

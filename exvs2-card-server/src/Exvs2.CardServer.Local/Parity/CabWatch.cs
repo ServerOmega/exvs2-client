@@ -92,6 +92,8 @@ public sealed class CabWatch : IAsyncDisposable
     public async Task TickAsync(CancellationToken ct = default)
     {
         var folders = _folders();
+        // [2026-12-06 perf] No game folders and nothing being watched: there is nothing to look for, so the process list isn't read.
+        if (folders.Count == 0 && _seen.Count == 0) return;
         // [2026-11-23 responsiveness] The shown name (which reads the cab's files and the process list) is worked out only
         // for a process seen for the first time, not for every folder every second.
         var wanted = new Dictionary<string, (GameFolderEntry Folder, bool Lm)>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);

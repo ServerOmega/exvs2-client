@@ -1155,9 +1155,9 @@ public sealed class ClientParity : IAsyncDisposable
                 if (!rt.Settings.SetupComplete && WebSecurity.Loopback(h)) return Results.Redirect("/setup");
                 return Results.Bytes(ClientWeb.Asset(page + ".html")!, "text/html; charset=utf-8");
             });
-        app.MapGet("/parity.js", () => Results.Bytes(ClientWeb.Asset("parity.js")!, "text/javascript; charset=utf-8"));
-        app.MapGet("/replays.js", () => Results.Bytes(ClientWeb.Asset("replays.js")!, "text/javascript; charset=utf-8"));
-        app.MapGet("/parity.css", () => Results.Bytes(ClientWeb.Asset("parity.css")!, "text/css; charset=utf-8"));
+        app.MapGet("/parity.js", () => ClientWeb.Static(ClientWeb.Asset("parity.js"), "text/javascript; charset=utf-8"));
+        app.MapGet("/replays.js", () => ClientWeb.Static(ClientWeb.Asset("replays.js"), "text/javascript; charset=utf-8"));
+        app.MapGet("/parity.css", () => ClientWeb.Static(ClientWeb.Asset("parity.css"), "text/css; charset=utf-8"));
 
         // ---- player list: public on the LAN, no identifiers of any kind ----
         app.MapGet("/api/players", async (HttpContext h) =>

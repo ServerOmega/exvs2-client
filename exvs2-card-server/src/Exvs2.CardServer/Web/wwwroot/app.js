@@ -19,6 +19,17 @@
     }, ms);
   };
 })();
+// [2026-12-06 perf] pollVisible(fn, ms, hiddenMs): a display refresh. It runs every ms while the tab is showing; a tab in the
+// background runs it only every hiddenMs (30 s by default) and runs it again at once when the tab comes back. Only for polls
+// that just redraw the page. Polls that raise notifications, open the Current room or flash the title (notifyLoop,
+// roomAutoOpenLoop, the focus events) never use it and keep their own rate in every tab.
+window.pollVisible = (fn, ms, hiddenMs = 30000) => {
+  let last = 0;
+  const run = async () => { last = Date.now(); try { await fn(); } catch { } };
+  const id = setInterval(() => { if (document.hidden && Date.now() - last < hiddenMs - 500) return; return run(); }, ms);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) run(); });
+  return id;
+};
 // [2026-11-22 tag keys] the Client's own key per server: status word -> [short text, pill class]. Never the key.
 const KEY_STATUS = {
   "own-key": ["Connected (own key)", "ok"], shared: ["Private key saved", "ok"], env: ["From EXVS2_TAG_SECRET", "ok"],
@@ -589,6 +600,10 @@ function navLink([href, text, op, icon, sub], here, side) {
 // heading) come from skins.js and are redrawn live when the look changes (theme.js fires "exvs2:skin").
 function skinParts() { const S = window.exvs2Skins, k = document.documentElement.getAttribute("data-skin") || "vsm"; return S?.parts?.[k] || S?.parts?.vsm || null; }
 function setHtml(node, html) { if (node.dataset.html !== html) { node.innerHTML = html; node.dataset.html = html; } }
+// [2026-12-06 perf] True when a block must be rebuilt: what it shows (key) differs from the last time. The status refresh (every
+// 2-3 s on Home and Settings) rebuilt the same lights, health checklist, Fix buttons and versions table each time.
+function drawKeyChanged(node, key) { if (!node) return false; if (node.__drawKey === key) return false; node.__drawKey = key; return true; }
+function setTextIfChanged(node, text) { if (node && node.textContent !== text) node.textContent = text; }
 function renderSkinChrome() {
   const top = $("header.top"), p = skinParts(); if (!top) return;
   const k = document.documentElement.getAttribute("data-skin") || "vsm";
@@ -818,10 +833,10 @@ window.addEventListener("hashchange", () => renderNav());
 let status = null;
 renderNav();
 
-async function loadStatus() {
-  status = await api("/api/status");
-  $("#srvname").textContent = status.name;
-  document.title = document.title.replace(/· .*$/, "· " + status.name);
+async function loadStatus(fresh) {
+  status = await api(fresh === true ? "/api/status?fresh=1" : "/api/status");   // fresh: skip the Client's 1 s reuse (Check again)
+  setTextIfChanged($("#srvname"), status.name);
+  { const t = document.title.replace(/· .*$/, "· " + status.name); if (t !== document.title) document.title = t; }
   $$("[data-op]").forEach(n => n.hidden = !status.operatorAccess);
   updateWho();
   renderNav();
@@ -852,7 +867,7 @@ async function loadStatus() {
   const foot = $("footer");
   if (foot && status.client) {
     foot.dataset.base ??= foot.textContent;
-    foot.textContent = `${foot.dataset.base} · ${status.client.version} · game ${status.client.game}`;
+    setTextIfChanged(foot, `${foot.dataset.base} · ${status.client.version} · game ${status.client.game}`);
   }
   return status;
 }
@@ -1434,11 +1449,27 @@ function importPanel({ setup = false, onDone = null } = {}) {
     const note = $("#impreqnote"); if (note) note.textContent = `A closed cab is still counted by the LM for ${r.idleSeconds} s after its last packet (Settings › LM idle timeout). Import turns on by itself when every row is OK.`;
     gate();
   };
+  // [2026-12-06 perf] The checklist is only redrawn when the answer changed, and an idle page asks less often: every 2 s at
+  // first, then 4 s once the answer has stayed the same for a while. A countdown row (retryInSeconds) keeps the fast rate. Any
+  // click, key press, focus or coming back to the tab asks again at once and goes back to every 2 s.
+  let readyTimer = 0, readyQuiet = 0, readyKey = null, readyBusy = false, readyLast = 0;
   const pollReady = async () => {
+    clearTimeout(readyTimer);
     if (!document.body.contains($("#impgo"))) return;
-    if (!document.hidden) { try { drawReady(await api("/api/op/import/ready")); } catch { } }
-    setTimeout(pollReady, 2000);
+    if (!document.hidden && !readyBusy) {
+      readyBusy = true; readyLast = Date.now();
+      try {
+        const r = await api("/api/op/import/ready"), k = JSON.stringify(r);
+        if (k !== readyKey || !ready) { readyKey = k; drawReady(r); readyQuiet = 0; }
+        else if (!r.checks.some(c => c.retryInSeconds != null)) readyQuiet++; else readyQuiet = 0;
+      } catch { } finally { readyBusy = false; }
+    }
+    readyTimer = setTimeout(pollReady, readyQuiet >= 4 ? 4000 : 2000);
   };
+  const kickReady = () => { readyQuiet = 0; if (Date.now() - readyLast > 1000) pollReady(); else { clearTimeout(readyTimer); readyTimer = setTimeout(pollReady, 2000); } };
+  ["pointerdown", "keydown"].forEach(ev => document.addEventListener(ev, kickReady, true));
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) kickReady(); });
+  window.addEventListener("focus", kickReady);
   pollReady();
   const req = () => ({ path: val("imppath"), serverId: val("impid") ? +val("impid") : null, oldConfig: val("impcfg") || null, overwrite: $("#impover").checked });
   const key = () => JSON.stringify(req());
@@ -1601,7 +1632,7 @@ window.exvs2MountPlayerCounts = function (host) {
   };
   const stop = () => { stopped = true; if (timer) clearInterval(timer); timer = 0; };
   refresh();
-  timer = setInterval(() => refresh().catch(() => { }), 15000);
+  timer = pollVisible(() => refresh(), 15000);
   return { refresh, stop };
 };
 
@@ -1612,7 +1643,7 @@ function drawStatusCards(s) {
   if (!s) return;
   const lm = s.lm, mm = s.matchmaking;
   const versions = $("#versions");
-  if (versions) {
+  if (versions && drawKeyChanged(versions, JSON.stringify([s.client, s.version, mm.label, mm.version, mm.state]))) {
     const c = s.client || {};
     versions.replaceChildren(
       el("tr", {}, el("th", { text: "This Client" }), el("td", { text: c.version || s.version || "—" })),
@@ -1620,7 +1651,7 @@ function drawStatusCards(s) {
       el("tr", {}, el("th", { text: "Matchmaking server" + (mm.label ? " · " + mm.label : "") }), el("td", { text: mm.version || (mm.state === "online" ? "not reported (older server)" : "—") })));
   }
   const lights = $("#lights") || $("#h-lights");
-  if (lights && !s._skipLights) {
+  if (lights && !s._skipLights && drawKeyChanged(lights, JSON.stringify([s.cardServer, lm.hubProblem, lm.state, lm.mode, lm.message, mm]))) {
     const lmDot = lm.hubProblem ? "bad" : ({ running: "ok", checking: "warn", blocked: "warn", error: "bad" }[lm.state] || "off");
     const mmDot = { online: "ok", checking: "warn", unreachable: "bad" }[mm.state] || "off";
     lights.replaceChildren(
@@ -1686,7 +1717,7 @@ pages.index = async () => {
   // Old Status URL: the server redirects to Home. If this page is still opened, show the same cards.
   bindStatusOperator();
   if (status.operatorAccess) window.exvs2MountPlayerCounts($("#srvsum"));
-  setInterval(async () => { try { (bindStatusOperator.refresh ? await bindStatusOperator.refresh() : drawStatusCards(await loadStatus())); } catch { } }, 3000);
+  pollVisible(async () => { (bindStatusOperator.refresh ? await bindStatusOperator.refresh() : drawStatusCards(await loadStatus())); }, 3000);
 };
 
 
@@ -1738,12 +1769,14 @@ function showLmHealth(report) {
   // [2026-12-02 item 27] One plain line (the first problem) and one Fix; the full checklist is under Details.
   const items = report.items || [];
   const first = items.find(i => i.level === "bad") || items.find(i => i.level === "warn");
-  if (msg) { msg.textContent = report.ready || !first ? "Ready to play." : first.message; msg.className = first && first.level === "bad" ? "bad" : "muted"; }
-  if (list) list.replaceChildren(...(report.items || []).map(healthItem));
+  if (msg) { setTextIfChanged(msg, report.ready || !first ? "Ready to play." : first.message); const mc = first && first.level === "bad" ? "bad" : "muted"; if (msg.className !== mc) msg.className = mc; }
+  if (list && drawKeyChanged(list, JSON.stringify(report.items || []))) list.replaceChildren(...(report.items || []).map(healthItem));
   if (!actions) return;
+  // the buttons depend only on which fixes are offered (each click asks the Client again)
+  if (!drawKeyChanged(actions, JSON.stringify([...new Set((report.items || []).map(i => i.fix).filter(Boolean))].sort()))) return;
   const btns = [];
   const recheck = el("button", { type: "button", class: "ghost", text: "Check again" });
-  recheck.addEventListener("click", () => busy(recheck, loadStatus));
+  recheck.addEventListener("click", () => busy(recheck, () => loadStatus(true)));
   btns.push(recheck);
   const fixes = new Set((report.items || []).map(i => i.fix).filter(Boolean));
   if (fixes.has("start_lm")) {
@@ -2969,7 +3002,7 @@ pages.settings = async () => {
       location.reload();   // the saved LM address changed: reload so Save below doesn't write the old one back
     } catch (err) { banner(err.message || String(err), "warn"); e.target.checked = !on; }
   }));
-  setInterval(async () => { try { paintLmLive(await loadStatus()); } catch { } }, 3000);
+  pollVisible(async () => { paintLmLive(await loadStatus()); }, 3000);
   $("#lmsettoggle")?.addEventListener("click", async e => {
     const action = e.currentTarget.dataset.action; if (!action || lmSetPending) return;
     lmSetPending = action; paintLmLive({ lm: { ...(status && status.lm || {}), state: lmSetState } });
@@ -3528,7 +3561,7 @@ pages.servers = async () => {
   document.addEventListener("keydown", e => { if (e.key === "Escape") hideMenu(); });
 
   await draw();
-  setInterval(() => draw().catch(() => { }), 15000);
+  pollVisible(() => draw(), 15000);
   setInterval(tickUpdated, 1000);
 };
 
@@ -3981,7 +4014,7 @@ pages.games = async () => {
     p.className = "lmline " + (lm.hubProblem || lm.state === "error" || mismatch ? "bad" : lm.state === "running" ? "ok" : "muted");
     p.replaceChildren(el("b", { text: label }), document.createTextNode((lm.message || lm.state) + " · " + hubStateText(lm) + mismatch));
   };
-  lmLine(status); setInterval(async () => { try { lmLine(await api("/api/status")); } catch { } }, 10000);
+  lmLine(status); pollVisible(async () => { lmLine(await api("/api/status")); }, 10000);
   if (typeof pages.cabs === "function") await pages.cabs();
   try { lmLine(await api("/api/status")); } catch { }
 };
@@ -4043,7 +4076,7 @@ function whoLabel() {
   if (status.signedInCard) w = (w ? w + " · " : "") + (status.cardName || "Card signed in");
   return w;
 }
-function updateWho() { const n = $("#who"); if (n) n.textContent = whoLabel(); }
+function updateWho() { setTextIfChanged($("#who"), whoLabel()); }
 
 const RECENT_CARDS = "exvs2-recent-cards";
 function maskAccess(code) {
@@ -4591,7 +4624,7 @@ async function noCardWatch() {
     } catch { }
   };
   await once();
-  setInterval(once, 3000);
+  pollVisible(once, 3000);
 }
 function drawPilotClaim(claim) {
   let box = document.getElementById("pilot-claim-warning");
