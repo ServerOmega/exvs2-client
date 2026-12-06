@@ -4798,5 +4798,20 @@
   "cardreader.couldnt_backup": "このフォルダーのカードリーダーをバックアップできなかったため、何も変更していません。",
   "cardreader.copy_didnt_match": "コピーが対応しているカードリーダーと一致しなかったため、使いませんでした。元のファイルはこのフォルダーに残っています。",
   "cardreader.restore_suffix_unsupported": "このカードリーダーは対応していないため、対応しているものをこのフォルダーに入れるまで、オンライン対戦はオフのままです。",
-  "app.adopted_addresses_kept": "筐体とLMのアドレスはこのPCですでに使える状態なので、そのまま残します。"
+  "app.adopted_addresses_kept": "筐体とLMのアドレスはこのPCですでに使える状態なので、そのまま残します。",
+  "detect.no_card_file_yet": "カードファイルはまだありません",
+  "detect.from_your_previous_client": "以前のクライアントから",
+  "detect.next_to_a_common_game_location": "よくあるゲームの場所の近く",
+  "detect.listed_in_a_previous_client": "以前のクライアントに登録済み",
+  "detect.next_to_your_other_game_folders": "ほかのゲームフォルダーの近く",
+  "detect.sibling_of": "{0} と同じ場所",
+  "detect.find_game_folders_on_this_pc": "このPCのゲームフォルダーを探す",
+  "detect.no_new_game_folders_found": "このPCで新しいゲームフォルダーは見つかりませんでした。「フォルダーを追加」を押して自分で選んでください。",
+  "detect.add_selected_folders": "選んだフォルダーを追加",
+  "detect.tick_at_least_one_folder": "先にフォルダーを1つ以上チェックしてください。",
+  "detect.folders_added": "フォルダーを追加しました。",
+  "detect.some_folders_werent_added": "一部のフォルダーは追加されませんでした。",
+  "detect.found_one_not_added": "まだ追加されていないゲームフォルダーが1つ見つかりました。",
+  "detect.found_n_not_added": "まだ追加されていないゲームフォルダーが{0}個見つかりました。",
+  "detect.only_previous_client_folders": "以前のクライアントのフォルダーだけ"
 }

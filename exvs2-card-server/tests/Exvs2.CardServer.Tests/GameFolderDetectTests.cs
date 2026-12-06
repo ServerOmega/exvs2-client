@@ -109,4 +109,61 @@ public class GameFolderDetectTests : IDisposable
         var text = dir + f.Name + f.PcbIp + f.LmIp + f.Server;
         Assert.DoesNotContain("AccessCode", text, StringComparison.OrdinalIgnoreCase);
     }
+
+    // ---- [2026-12-06 EXV-90] auto-detect existing cab folders ----
+
+    [Fact]
+    public void Describe_reads_the_cab_and_lm_addresses_and_masks_the_card_to_the_last_4()
+    {
+        var cab = Cab("EXVS2IB_V29_P2", ini: "IpAddress=192.168.1.70\nServer=127.0.0.1:28080\n", lm: "IpAddress=192.168.1.69\n");
+        var card = CardIdentity.Generate();
+        card.WriteFolder(cab);
+        var info = GameFolderDetect.Describe(cab);
+        Assert.Equal("192.168.1.70", info.CabIp);
+        Assert.Equal("192.168.1.69", info.LmIp);
+        Assert.Equal("•••• " + card.AccessCode[^4..], info.Card);
+        var json = JsonSerializer.Serialize(Exvs2.CardServer.Web.ClientLmQuickStart.DetectDto(new DetectedGameFolder(cab, "EXVS2IB_V29_P2", GameFolderDetect.ReasonNextTo, false)));
+        Assert.DoesNotContain(card.AccessCode, json);
+        Assert.DoesNotContain(card.ChipId, json);
+        Assert.DoesNotContain(card.AccessCode[..8], json);
+
+        var bare = Cab("NoCardYet", ini: null, lm: null);
+        var none = GameFolderDetect.Describe(bare);
+        Assert.Null(none.CabIp); Assert.Null(none.LmIp); Assert.Null(none.Card);
+    }
+
+    [Fact]
+    public void Find_looks_next_to_the_folders_already_added_and_says_so()
+    {
+        var games = Path.Combine(_root, "MyStuff");
+        var main = Cab(Path.Combine("MyStuff", "Cab One"));
+        var copy = Cab(Path.Combine("MyStuff", "Cab Two copy"));
+        Assert.Equal(new[] { games }, GameFolderDetect.ParentsOf(new[] { main, main + Path.DirectorySeparatorChar }));
+        var found = GameFolderDetect.Find(new[] { main }, defaultRoots: Array.Empty<string>(), previousClientDirs: Array.Empty<string>(),
+            nextToRoots: GameFolderDetect.ParentsOf(new[] { main }));
+        Assert.Contains(found, f => f.Path == copy && !f.Listed && f.Reason == GameFolderDetect.ReasonNextTo);
+        Assert.Contains(found, f => f.Path == main && f.Listed);
+    }
+
+    [Fact]
+    public void A_folder_from_a_previous_client_says_so_even_when_it_is_also_in_a_usual_place()
+    {
+        var cab = Cab(Path.Combine("Games", "EXVS2IB_V29"));
+        var prev = Path.Combine(_root, "old-client");
+        Directory.CreateDirectory(Path.Combine(prev, "data"));
+        File.WriteAllText(Path.Combine(prev, "data", "gamefolders.json"), JsonSerializer.Serialize(new[] { new { path = cab } }));
+        var found = GameFolderDetect.Find(Array.Empty<string>(), defaultRoots: new[] { _root }, previousClientDirs: new[] { prev });
+        Assert.Contains(found, f => f.Path == cab && f.Reason == GameFolderDetect.ReasonPrevious);
+    }
+
+    [Fact]
+    public void The_scan_only_reads()
+    {
+        var cab = Cab("EXVS2IB_V29");
+        CardIdentity.Generate().WriteFolder(cab);
+        var before = Directory.GetFiles(cab, "*", SearchOption.AllDirectories).Select(f => f + "|" + File.ReadAllText(f)).OrderBy(x => x).ToList();
+        GameFolderDetect.Find(Array.Empty<string>(), defaultRoots: new[] { _root }, previousClientDirs: Array.Empty<string>(), nextToRoots: new[] { _root });
+        GameFolderDetect.Describe(cab);
+        Assert.Equal(before, Directory.GetFiles(cab, "*", SearchOption.AllDirectories).Select(f => f + "|" + File.ReadAllText(f)).OrderBy(x => x).ToList());
+    }
 }

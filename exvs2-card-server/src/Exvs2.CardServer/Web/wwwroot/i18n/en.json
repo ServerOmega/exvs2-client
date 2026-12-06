@@ -4798,5 +4798,20 @@
   "cardreader.couldnt_backup": "Couldn't back up this folder's card reader, so nothing was changed.",
   "cardreader.copy_didnt_match": "The copy didn't match a supported card reader, so it wasn't kept. Your original file is still in this folder.",
   "cardreader.restore_suffix_unsupported": "This card reader isn't a supported one, so online play stays off until a supported one is in this folder.",
-  "app.adopted_addresses_kept": "Your cab and LM addresses already work on this PC, so they are kept as they are."
+  "app.adopted_addresses_kept": "Your cab and LM addresses already work on this PC, so they are kept as they are.",
+  "detect.no_card_file_yet": "No card file yet",
+  "detect.from_your_previous_client": "From your previous Client",
+  "detect.next_to_a_common_game_location": "Next to a common game location",
+  "detect.listed_in_a_previous_client": "Listed in a previous Client",
+  "detect.next_to_your_other_game_folders": "Next to your other game folders",
+  "detect.sibling_of": "Sibling of {0}",
+  "detect.find_game_folders_on_this_pc": "Find game folders on this PC",
+  "detect.no_new_game_folders_found": "No new game folders found on this PC. Press Add folder to pick one yourself.",
+  "detect.add_selected_folders": "Add selected folders",
+  "detect.tick_at_least_one_folder": "Tick at least one folder first.",
+  "detect.folders_added": "Folders added.",
+  "detect.some_folders_werent_added": "Some folders weren't added.",
+  "detect.found_one_not_added": "Found 1 game folder that isn't added yet.",
+  "detect.found_n_not_added": "Found {0} game folders that aren't added yet.",
+  "detect.only_previous_client_folders": "Only the folders from my previous Client"
 }
