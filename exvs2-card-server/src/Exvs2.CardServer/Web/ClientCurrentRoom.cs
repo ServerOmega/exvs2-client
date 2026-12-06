@@ -851,6 +851,8 @@ public static class ClientCurrentRoom
                 // [2026-12-06 room data] names can come from the servers, pictures only from the image folder
                 picturesMissing = CardImages.Root(rt).Root is null && seats.Any(x => x.suitId != 0 || x.favMsId != 0),
                 ageSeconds = Math.Round((watch.Now() - first).TotalSeconds),
+                // [2026-12-06 desync warning] a cab here says its match fell out of sync (needs a hook that writes "sync")
+                desync = live && HookLiveStats.Desynced(hookNet.Values),
                 cards = cards.Select(x => PlayerListClient.CleanName(x.Card!.Name) ?? "Card"),
                 seats,
                 summary = sum is null ? null : SummaryJson(sum, labels),

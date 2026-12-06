@@ -213,6 +213,8 @@
       box.append(el("p", { class: "banner bad", text: firstName ? `Match cancelled: ${firstName} disconnected.` : "Match cancelled: a player dropped out." }));
       if (!r.summary) box.append(el("p", { class: "hint", text: "The game saved no result for this match. If one arrives, its numbers show up here." }));
     }
+    // [2026-12-06 desync warning] one plain line while a cab here says its match fell out of sync
+    if (live && r.desync) box.append(el("p", { class: "banner bad", role: "alert", "data-room-desync": "", text: "Your game fell out of sync with the other players. Finish or leave this match." }));
     // [2026-12-04 EXV-144] plain one-line notes: teams before the result, suit names without an image folder
     if (live && r.teamsMayChange) box.append(el("p", { class: "hint", "data-room-teams-note": "", text: "Teams show as the matchmaker paired them. The game may set them differently; the result shows the real teams." }));
     if (r.suitNamesMissing) box.append(el("p", { class: "hint", "data-room-images-note": "", text: "Suit names need the game's image folder. Set it in Settings > Images." }));
