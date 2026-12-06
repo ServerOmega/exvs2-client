@@ -929,11 +929,14 @@ public sealed class ClientParity : IAsyncDisposable
     /// used without the player's OK: this PC's firewall blocks the LM (the line mentions 21-01), no network, or an address
     /// change that needs Fix.
     /// </summary>
+    /// <summary>How long Play stands behind a network check that is already running before it goes on (tests shorten it).</summary>
+    internal TimeSpan NetworkCheckWait { get; set; } = TimeSpan.FromSeconds(5);
+
     internal async Task HealNetworkAsync(CancellationToken ct)
     {
         if (Settings.ExternalLm) return;
         AutoNetworkResult r;
-        try { r = await _rt.AutoNetwork.RunAsync(user: false, ct); }
+        try { r = await _rt.AutoNetwork.RunAsync(user: false, ct, maxWait: NetworkCheckWait); }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) { _rt.Log.Warn("network", "Network check failed: " + ex.Message); return; }
         if (r.State == AutoNetworkResult.NeedsFix && !string.IsNullOrWhiteSpace(r.Message))

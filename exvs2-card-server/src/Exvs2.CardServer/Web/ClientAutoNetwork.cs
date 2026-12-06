@@ -82,11 +82,22 @@ public sealed class ClientAutoNetwork : IDisposable
 
     internal static IReadOnlyList<LmLanCandidate> SafeAdapters()
     {
-        try { return LmLanPick.Enumerate() ?? Array.Empty<LmLanCandidate>(); } catch { return Array.Empty<LmLanCandidate>(); }
+        try { return LmLanPick.EnumerateCached() ?? Array.Empty<LmLanCandidate>(); } catch { return Array.Empty<LmLanCandidate>(); }
     }
+
+    static readonly object GwMu = new();
+    static long _gwAt;
+    static IReadOnlyDictionary<string, IPAddress>? _gw;
+
+    /// <summary>Drops the remembered adapter list and routers (a network change).</summary>
+    public static void InvalidateNetCache() { LmLanPick.InvalidateCache(); lock (GwMu) _gw = null; }
 
     static IReadOnlyDictionary<string, IPAddress> DefaultGateways()
     {
+        lock (GwMu)
+        {
+            if (_gw is not null && System.Diagnostics.Stopwatch.GetElapsedTime(_gwAt) < LmLanPick.CacheFor) return _gw;
+        }
         var d = new Dictionary<string, IPAddress>(StringComparer.Ordinal);
         try
         {
@@ -98,6 +109,7 @@ public sealed class ClientAutoNetwork : IDisposable
             }
         }
         catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException) { }
+        lock (GwMu) { _gw = d; _gwAt = System.Diagnostics.Stopwatch.GetTimestamp(); }
         return d;
     }
 
@@ -116,13 +128,20 @@ public sealed class ClientAutoNetwork : IDisposable
         Kick();
     }
 
-    void OnChanged(object? s, EventArgs e) => Kick();
-    void OnAvail(object? s, NetworkAvailabilityEventArgs e) => Kick();
+    void OnChanged(object? s, EventArgs e) { InvalidateNetCache(); Kick(); }
+    void OnAvail(object? s, NetworkAvailabilityEventArgs e) { InvalidateNetCache(); Kick(); }
 
-    void Kick()
+    int _busy;
+    volatile bool _again;
+
+    internal void Kick()
     {
         CancellationToken ct;
         lock (_mu) { if (_disposed || _cts is null) return; ct = _cts.Token; }
+        // [2026-12-05 settings freeze] One check at a time. A slow check (a command that hangs) used to be joined by a new one
+        // every 30 s, each waiting in the same queue, and Play waited behind all of them. A change that arrives meanwhile is
+        // remembered and checked right after.
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0) { _again = true; return; }
         _ = Task.Run(async () =>
         {
             try
@@ -137,6 +156,11 @@ public sealed class ClientAutoNetwork : IDisposable
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { _rt.Log.Warn("network", "Network check failed: " + ex.Message); }
+            finally
+            {
+                Volatile.Write(ref _busy, 0);
+                if (_again) { _again = false; Kick(); }
+            }
         }, ct);
     }
 
@@ -154,11 +178,17 @@ public sealed class ClientAutoNetwork : IDisposable
 
     // ---- facts ----
 
+    /// <summary>
+    /// The main network right now. [2026-12-05 settings freeze] Windows runs no command here any more: the Wi-Fi name came from
+    /// <c>netsh wlan show interfaces</c> every 30 s (and up to three times per check), which hangs on some PCs (error 0x800700e8,
+    /// or minutes of waiting) and, when the default terminal is Windows Terminal, opens a tab. The name only told two networks
+    /// with the same adapter, subnet and router apart, and those need the same cab and LM addresses anyway.
+    /// </summary>
     public async Task<NetSnapshot?> TakeAsync(CancellationToken ct = default)
     {
         var adapters = Adapters();
         var gws = Gateways();
-        string? nm = null, ssid = null;
+        string? nm = null;
         if (Linux)
         {
             try
@@ -168,18 +198,7 @@ public sealed class ClientAutoNetwork : IDisposable
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or TimeoutException) { }
         }
-        else if (Windows)
-        {
-            try
-            {
-                var r = await Run("netsh", new[] { "wlan", "show", "interfaces" }, TimeSpan.FromSeconds(8), ct);
-                if (r.ExitCode == 0) ssid = AutoNetwork.ParseNetshSsid(r.Stdout);
-            }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or TimeoutException) { }
-        }
-        return AutoNetwork.Take(adapters, gws, iface =>
-            nm is not null ? AutoNetwork.ParseNmcliProfile(nm, iface)
-            : ssid is not null && (iface.Contains("wi-fi", StringComparison.OrdinalIgnoreCase) || iface.Contains("wireless", StringComparison.OrdinalIgnoreCase) || iface.Contains("wlan", StringComparison.OrdinalIgnoreCase)) ? ssid : null, ClientAddedIps());
+        return AutoNetwork.Take(adapters, gws, iface => nm is not null ? AutoNetwork.ParseNmcliProfile(nm, iface) : null, ClientAddedIps());
     }
 
     List<QuickFolderIn> ReadFolders()
@@ -228,26 +247,51 @@ public sealed class ClientAutoNetwork : IDisposable
     public async Task<AutoNetworkDecision> InspectAsync(CancellationToken ct = default)
     {
         if (!FollowsNetwork()) return AutoNetworkDecision.Nothing;
-        var snap = await TakeAsync(ct);
+        return InspectWith(await TakeAsync(ct));
+    }
+
+    /// <summary>The planner's answer for a snapshot that was just taken (one check takes it once, not once per question).</summary>
+    AutoNetworkDecision InspectWith(NetSnapshot? snap)
+    {
+        if (!FollowsNetwork()) return AutoNetworkDecision.Nothing;
         var adapters = Adapters();
         var state = AutoNetwork.LoadState(_rt.Config.DataDir);
         var cidr = snap?.Subnet;
         var lin = Linux && snap is not null ? LinuxFirewallProbe(cidr) : LinuxFirewallHint.None;
         var win = Windows ? WindowsFirewallProbe() : WindowsFirewallHint.None;
-        var dhcp = false;
-        if (Windows && snap is not null)
-        {
-            try
-            {
-                var nic = new MultiCabIps(_rt.Config.DataDir).ReadAdapters().FirstOrDefault(n => n.Addresses.Any(a => a.Ip == snap.Address));
-                dhcp = nic?.Dhcp ?? false;
-            }
-            catch { }
-        }
         var lmStatus = _rt.Lm.Status();
         var port = _rt.Server?.Context.GameListen?.IPEndPoint?.Port ?? 28080;
-        return AutoNetwork.Decide(new AutoNetworkInput(snap, adapters, state, ReadFolders(), _rt.Settings.Lm.LanIp,
-            lmStatus.State == LmState.Running ? lmStatus.LanIp : null, port, Windows, lin, win, dhcp));
+        var input = new AutoNetworkInput(snap, adapters, state, ReadFolders(), _rt.Settings.Lm.LanIp,
+            lmStatus.State == LmState.Running ? lmStatus.LanIp : null, port, Windows, lin, win, false);
+        var d = AutoNetwork.Decide(input);
+        // [2026-12-05 settings freeze] Whether the adapter is on DHCP only matters when an address has to be added on Windows. It
+        // used to be read (a PowerShell script of a dozen network cmdlets, up to 30 s) on every check.
+        if (Windows && snap is not null && d.NeedsAddresses && AdapterIsDhcp(snap.Address)) d = AutoNetwork.Decide(input with { AdapterDhcp = true });
+        return d;
+    }
+
+    /// <summary>Test seam: this PC's adapters as PowerShell reports them (Windows only). Production runs the script.</summary>
+    Func<IReadOnlyList<NicInfo>>? _readNics;
+    public Func<IReadOnlyList<NicInfo>> ReadNics { get => _readNics ?? (() => new MultiCabIps(_rt.Config.DataDir).ReadAdapters()); set => _readNics = value; }
+    readonly object _dhcpMu = new();
+    (string Ip, bool Dhcp, DateTime At)? _dhcp;
+
+    /// <summary>Is the adapter that carries <paramref name="address"/> on DHCP? Remembered for a minute; false when it can't be read.</summary>
+    public bool AdapterIsDhcp(string address)
+    {
+        lock (_dhcpMu)
+        {
+            if (_dhcp is { } c && c.Ip == address && DateTime.UtcNow - c.At < TimeSpan.FromMinutes(1)) return c.Dhcp;
+        }
+        var dhcp = false;
+        try
+        {
+            var nics = ReadNics();
+            dhcp = nics.FirstOrDefault(n => n.Addresses.Any(a => a.Ip == address))?.Dhcp ?? false;
+        }
+        catch { }
+        lock (_dhcpMu) _dhcp = (address, dhcp, DateTime.UtcNow);
+        return dhcp;
     }
 
     /// <summary>
@@ -268,9 +312,15 @@ public sealed class ClientAutoNetwork : IDisposable
     /// needs a password or an administrator prompt is done; the answer says so. true (Fix button): one prompt is allowed.
     /// <paramref name="force"/> rewrites the folders and restarts the LM even when nothing looks changed (the Fix button).
     /// </summary>
-    public async Task<AutoNetworkResult> RunAsync(bool user, CancellationToken ct = default, bool force = false)
+    public async Task<AutoNetworkResult> RunAsync(bool user, CancellationToken ct = default, bool force = false, TimeSpan? maxWait = null)
     {
-        await _gate.WaitAsync(ct);
+        // [2026-12-05 settings freeze] Play passes a limit: another check (the watcher's) is already doing this same job, so Play
+        // goes on after a few seconds instead of standing in the queue behind it.
+        if (maxWait is { } wait)
+        {
+            if (!await _gate.WaitAsync(wait, ct)) return new(AutoNetworkResult.Skipped, null);
+        }
+        else await _gate.WaitAsync(ct);
         try
         {
             var r = await RunCoreAsync(user, ct, force);
@@ -292,9 +342,9 @@ public sealed class ClientAutoNetwork : IDisposable
     {
         if (!FollowsNetwork()) return new(AutoNetworkResult.Skipped, null);
         var dir = _rt.Config.DataDir;
-        var d = await InspectAsync(ct);
+        var snapNow = await TakeAsync(ct);   // one snapshot for the whole check
+        var d = InspectWith(snapNow);
         var state = AutoNetwork.LoadState(dir);
-        var snapNow = await TakeAsync(ct);
 
         if (!d.Applicable)
         {

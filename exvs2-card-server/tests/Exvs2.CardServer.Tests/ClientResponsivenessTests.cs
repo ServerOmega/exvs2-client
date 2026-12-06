@@ -57,7 +57,7 @@ public class ClientResponsivenessTests
         Assert.Contains("QueryFullProcessImageNameW", src);
         Assert.Contains("const uint QueryLimitedInformation = 0x1000", src);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(src, @"MainModule\?\.FileName"));   // only inside ImagePath
-        Assert.Contains("if (Match(p.Id, name, () => ImagePath(p), fileNameMatches) is { } hit) yield return hit;", src);
+        Assert.Contains("hit = Match(pid, name, () => ImagePathOfPid(pid), fileNameMatches);", src);   // name from the (briefly reused) process list, path only for name matches
     }
 
     [Fact]

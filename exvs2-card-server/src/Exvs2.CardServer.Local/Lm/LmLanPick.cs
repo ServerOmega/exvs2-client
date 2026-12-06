@@ -83,6 +83,30 @@ public static class LmLanPick
         return (ai & mask) == (bi & mask);
     }
 
+    static readonly object EnumMu = new();
+    static long _enumAt;
+    static IReadOnlyList<LmLanCandidate>? _enumList;
+    /// <summary>How long <see cref="EnumerateCached"/> may reuse one answer.</summary>
+    public static TimeSpan CacheFor { get; set; } = TimeSpan.FromMilliseconds(1500);
+
+    /// <summary>
+    /// [2026-12-05 settings freeze] The adapter list for pages and status answers. Windows needs tens of milliseconds, sometimes
+    /// seconds, for every <see cref="Enumerate"/>, and one status answer asked for it five times. Reused for a moment;
+    /// <see cref="InvalidateCache"/> (a network change) drops it. Code that changes or checks addresses keeps using <see cref="Enumerate"/>.
+    /// </summary>
+    public static IReadOnlyList<LmLanCandidate> EnumerateCached()
+    {
+        lock (EnumMu)
+        {
+            if (_enumList is not null && System.Diagnostics.Stopwatch.GetElapsedTime(_enumAt) < CacheFor) return _enumList;
+        }
+        var fresh = Enumerate();
+        lock (EnumMu) { _enumList = fresh; _enumAt = System.Diagnostics.Stopwatch.GetTimestamp(); }
+        return fresh;
+    }
+
+    public static void InvalidateCache() { lock (EnumMu) _enumList = null; }
+
     public static IReadOnlyList<LmLanCandidate> Enumerate()
     {
         var list = new List<LmLanCandidate>();

@@ -1,4 +1,24 @@
 "use strict";
+// [2026-12-05 settings freeze] A page poll never starts while its last answer is still on the way. The pages ask the Client for
+// its status every 1.5 to 3 s; when a slow PC answered slower than that, the asks piled up until the web view had no free
+// connection left and the whole window looked frozen. A poll that never answers is given up on after 20 s so the page recovers.
+(() => {
+  const real = window.setInterval.bind(window);
+  window.setInterval = (fn, ms, ...args) => {
+    if (typeof fn !== "function" || !(ms >= 500)) return real(fn, ms, ...args);
+    let waiting = false;
+    return real(() => {
+      if (waiting) return;
+      const r = fn(...args);
+      if (r && typeof r.then === "function") {
+        waiting = true;
+        const done = () => { waiting = false; };
+        r.then(done, done);
+        setTimeout(done, 20000);
+      }
+    }, ms);
+  };
+})();
 // [2026-11-22 tag keys] the Client's own key per server: status word -> [short text, pill class]. Never the key.
 const KEY_STATUS = {
   "own-key": ["Connected (own key)", "ok"], shared: ["Private key saved", "ok"], env: ["From EXVS2_TAG_SECRET", "ok"],

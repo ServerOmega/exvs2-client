@@ -196,7 +196,7 @@
       $("#mc-ipoff").disabled = single || unsupported || !on;
     };
     let cur = null;
-    const load = async () => { cur = await api("/api/op/netip"); draw(cur); };
+    const load = async (fresh) => { cur = await api(fresh === true ? "/api/op/netip?fresh=1" : "/api/op/netip"); draw(cur); };
     $("#mc-fixskip").addEventListener("change", () => cur && draw(cur));
     $("#mc-dhcp").addEventListener("change", () => cur && draw(cur));
     const confirmIp = (title, okLabel, extra) => new Promise(resolve => {
@@ -220,7 +220,7 @@
       $("#mc-ipmsg").textContent = msg;
       banner(msg, r.ok ? "" : "warn");
     };
-    $("#mc-iprefresh").addEventListener("click", e => busy(e.target, load));
+    $("#mc-iprefresh").addEventListener("click", e => busy(e.target, () => load(true)));
     $("#mc-ipon").addEventListener("click", e => busy(e.target, async () => {
       const extra = $("#mc-dhcp").checked ? "Experimental: the network drops for a few seconds while the adapter switches to a fixed address." : "";
       if (!await confirmIp("Turn Multi-cab IPs on", "Turn on", extra)) return;

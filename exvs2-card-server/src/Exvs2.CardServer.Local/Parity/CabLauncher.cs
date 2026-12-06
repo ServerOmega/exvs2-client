@@ -114,6 +114,7 @@ public sealed class CabLauncher
         psi.RedirectStandardError = true;
         psi.RedirectStandardOutput = true;
         var p = Process.Start(psi) ?? throw new IOException("The cab didn't start.");
+        GameFiles.CabRunningCheck.ForgetProcessList();   // the next look at running cabs sees this one
         var buf = new System.Text.StringBuilder();
         void append(string? line)
         {

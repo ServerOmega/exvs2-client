@@ -151,11 +151,35 @@ ConvertTo-Json -InputObject @($out) -Depth 5 -Compress
         return arr.Select(e => JsonSerializer.Deserialize<NicInfo>(e.GetRawText(), Json)!).Where(n => n is not null).ToList();
     }
 
+    static readonly object CacheMu = new();
+    static (DateTime At, List<NicInfo> Nics)? _cache;
+
+    /// <summary>
+    /// [2026-12-05 settings freeze] For pages that only look: the adapters from the last read when it is under
+    /// <paramref name="maxAge"/> old, so opening or refreshing Cabs does not run the PowerShell script every time. A read that
+    /// fails is not remembered. Turning the addresses on or off always reads fresh (<see cref="ReadAdapters"/>).
+    /// </summary>
+    public List<NicInfo> ReadAdaptersCached(TimeSpan maxAge)
+    {
+        lock (CacheMu)
+        {
+            if (_cache is { } c && DateTime.UtcNow - c.At < maxAge) return c.Nics;
+        }
+        var nics = ReadAdapters();
+        lock (CacheMu) _cache = (DateTime.UtcNow, nics);
+        return nics;
+    }
+
+    /// <summary>Forget the remembered adapters (after the addresses were changed, or a test).</summary>
+    public static void ForgetCachedAdapters() { lock (CacheMu) _cache = null; }
+
     public List<NicInfo> ReadAdapters()
     {
         var r = _ps.Run(ReadScript, TimeSpan.FromSeconds(30));
         if (r.ExitCode != 0) throw new InvalidOperationException("Couldn't read this PC's network adapters: " + r.Output.Trim());
-        return ParseAdapters(r.Output);
+        var nics = ParseAdapters(r.Output);
+        lock (CacheMu) _cache = (DateTime.UtcNow, nics);
+        return nics;
     }
 
     // ---------- plan (pure) ----------
@@ -368,7 +392,7 @@ ConvertTo-Json -InputObject @($out) -Depth 5 -Compress
         SaveState(state);
         if (convertDhcp && nic.Dhcp) File.WriteAllText(restore, RestoreScript(state), new UTF8Encoding(true));
         File.WriteAllText(script, OnScript(plan, fixSkip, convertDhcp && nic.Dhcp, nic, result, restore, persist), new UTF8Encoding(true));
-        var r = _ps.RunElevated(script, result, TimeSpan.FromMinutes(2));
+        var r = _ps.RunElevated(script, result, TimeSpan.FromMinutes(2)); ForgetCachedAdapters();
         if (r.Cancelled) { SaveState(new MultiCabState()); return new(false, true, AdminDeclinedMessage, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>()); }
         var (added, skipped, fixedL, errors, conv) = ParseResult(r.Output);
         state.Added = added; state.SkipFixed = fixedL; state.DhcpConverted = conv; state.Persist = persist && added.Count > 0;
@@ -390,7 +414,7 @@ ConvertTo-Json -InputObject @($out) -Depth 5 -Compress
         var result = Path.Combine(dir, $"off-{stamp}.result.json"); var script = Path.Combine(dir, $"off-{stamp}.ps1"); var restore = Path.Combine(dir, "restore-dhcp.ps1");
         if (s.DhcpConverted) File.WriteAllText(restore, RestoreScript(s), new UTF8Encoding(true));
         File.WriteAllText(script, OffScript(s, result, restore), new UTF8Encoding(true));
-        var r = _ps.RunElevated(script, result, TimeSpan.FromMinutes(2));
+        var r = _ps.RunElevated(script, result, TimeSpan.FromMinutes(2)); ForgetCachedAdapters();
         if (r.Cancelled) return new(false, true, AdminDeclinedMessage, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>());
         var removed = new List<string>(); var kept = new List<string>(); var errors = new List<string>();
         try

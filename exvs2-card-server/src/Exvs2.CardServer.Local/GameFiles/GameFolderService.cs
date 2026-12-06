@@ -797,6 +797,7 @@ public sealed class GameFolderService
         var kb = GameOptions.KeyboardFields.ToDictionary(k => k, k => cfg?.Get("keyboard", k));
         var ctl = GameOptions.ControllerFields.ToDictionary(k => k, k => cfg?.Get("controller", k));
         var card = CardView(e.Path);
+        var cc = CabCards.Get(e.Id);   // [2026-12-05 settings freeze] read once (each Get reads and parses the card list file)
         return new GameFolderState(e.Name, e.Path, Directory.Exists(e.Path), FolderProblem(e.Path) is null, cfg is not null, lm is not null, tmB is not null,
             tmB is null ? null : tmWhy, terminal, cfg?.Get("config", "Server"), lm?.Get("config", "Server"), cfg?.Get("config", "IpAddress"), lm?.Get("config", "IpAddress"),
             !string.IsNullOrEmpty(cfg?.Get("config", "serial")),
@@ -807,10 +808,10 @@ public sealed class GameFolderService
             Id = e.Id,
             HasCard = File.Exists(System.IO.Path.Combine(e.Path, "card.ini")),
             CardKind = card.Kind, CardReason = card.Reason, OfferReplace = false,
-            HasClientCard = CabCards.Get(e.Id) is { } ce && ce.Masked.Length > 0,
-            ClientCardMasked = CabCards.Get(e.Id)?.Masked,
-            UseClientCard = CabCards.Get(e.Id)?.UseClientCard ?? false,
-            ClientCardLinked = CabCards.Get(e.Id)?.Linked ?? false,
+            HasClientCard = cc is { } ce && ce.Masked.Length > 0,
+            ClientCardMasked = cc?.Masked,
+            UseClientCard = cc?.UseClientCard ?? false,
+            ClientCardLinked = cc?.Linked ?? false,
             OfferCopyStats = OfferCopy(e),
             LaunchWithPlay = e.LaunchWithPlay,
             StartWithoutLm = e.StartWithoutLm,
@@ -1176,10 +1177,22 @@ public sealed class GameFolderService
 
     private SaveRecord? LastSave(string folder) => History().LastOrDefault(h => CabRunningCheck.Norm(h.Folder) == CabRunningCheck.Norm(folder));
 
+    private sealed record HistoryMemo(long Len, DateTime Stamp, IReadOnlyList<SaveRecord> List);
+    private volatile HistoryMemo? _historyMemo;
+
     private List<SaveRecord> History()
     {
         if (!File.Exists(_historyFile)) return new();
-        try { return JsonSerializer.Deserialize<List<SaveRecord>>(File.ReadAllText(_historyFile)) ?? new(); } catch (JsonException) { return new(); }
+        // [2026-12-05 settings freeze] Every State() asked for the last save; the file is read again only when it changed.
+        try
+        {
+            var fi = new FileInfo(_historyFile);
+            if (_historyMemo is { } m && m.Len == fi.Length && m.Stamp == fi.LastWriteTimeUtc) return new List<SaveRecord>(m.List);   // a copy: callers add to it
+            var list = JsonSerializer.Deserialize<List<SaveRecord>>(File.ReadAllText(_historyFile)) ?? new();
+            _historyMemo = new HistoryMemo(fi.Length, fi.LastWriteTimeUtc, list.ToList());
+            return list;
+        }
+        catch (JsonException) { return new(); }
     }
 
     private void SaveHistory(List<SaveRecord> h)

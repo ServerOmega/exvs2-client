@@ -103,14 +103,15 @@ public sealed class CabRunningCheck : ICabRunningCheck
             // web UI and the crash watcher scan many times per refresh (once per cab, and more), so the window froze for
             // seconds at a time with several cabs. The process name comes with the process list for free; the path is
             // read with QueryFullProcessImageName (~0.01 ms) and only falls back to MainModule if that fails.
-            foreach (var p in Process.GetProcesses())
+            // [2026-12-05 settings freeze] The process list (pid and name only) is reused for half a second: one status answer or
+            // page load asked for it nine times, and every ask lists and disposes every process on the PC. The path is still read
+            // fresh, and a process that has ended since the list was made is skipped.
+            foreach (var (pid, name) in WindowsProcessNames())
             {
-                using (p)
-                {
-                    string name;
-                    try { name = p.ProcessName; } catch { continue; }   // exited meanwhile
-                    if (Match(p.Id, name, () => ImagePath(p), fileNameMatches) is { } hit) yield return hit;
-                }
+                RunningExe? hit;
+                try { hit = Match(pid, name, () => ImagePathOfPid(pid), fileNameMatches); }
+                catch (ProcessGoneException) { continue; }
+                if (hit is { } found) yield return found;
             }
             yield break;
         }
@@ -125,6 +126,47 @@ public sealed class CabRunningCheck : ICabRunningCheck
             var folder = FolderOf(exe, () => { try { return new DirectoryInfo(Path.Combine(d, "cwd")).LinkTarget; } catch { return null; } }, WineDrive(d));
             yield return new RunningExe(pid, folder is null ? null : Path.Combine(folder, LastSegment(exe)));
         }
+    }
+
+    private sealed class ProcessGoneException : Exception { }
+
+    private static readonly object WinListMu = new();
+    private static long _winListAt;
+    private static (int Pid, string Name)[]? _winList;
+    /// <summary>How long one Windows process list may be reused (0 = never). Tests set it.</summary>
+    public static TimeSpan ProcessListFor { get; set; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>Forget the remembered process list (a cab was just started or stopped by the Client).</summary>
+    public static void ForgetProcessList() { lock (WinListMu) _winList = null; }
+
+    private static (int Pid, string Name)[] WindowsProcessNames()
+    {
+        lock (WinListMu)
+        {
+            if (_winList is not null && System.Diagnostics.Stopwatch.GetElapsedTime(_winListAt) < ProcessListFor) return _winList;
+        }
+        var list = new List<(int, string)>();
+        foreach (var p in Process.GetProcesses())
+        {
+            using (p)
+            {
+                string name;
+                try { name = p.ProcessName; } catch { continue; }   // exited meanwhile
+                list.Add((p.Id, name));
+            }
+        }
+        var arr = list.ToArray();
+        lock (WinListMu) { _winList = arr; _winListAt = System.Diagnostics.Stopwatch.GetTimestamp(); }
+        return arr;
+    }
+
+    /// <summary>Path of the process with this id; null when it can't be read; <see cref="ProcessGoneException"/> when it has ended.</summary>
+    private static string? ImagePathOfPid(int pid)
+    {
+        try { if (WinImage.Path(pid) is { Length: > 0 } fast) return fast; } catch (Exception) { }
+        try { using var p = Process.GetProcessById(pid); return ImagePath(p); }
+        catch (ArgumentException) { throw new ProcessGoneException(); }
+        catch (Exception) { return null; }
     }
 
     /// <summary>The folder of every running game process (null = unknown folder).</summary>

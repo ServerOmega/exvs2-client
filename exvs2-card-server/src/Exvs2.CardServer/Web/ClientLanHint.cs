@@ -170,7 +170,7 @@ public static class ClientLanHint
 
     private static IReadOnlyList<LmLanCandidate> SafeAdapters()
     {
-        try { return LmLanPick.Enumerate(); }
+        try { return LmLanPick.EnumerateCached(); }
         catch { return Array.Empty<LmLanCandidate>(); }
     }
 }

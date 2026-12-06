@@ -54,6 +54,7 @@ public sealed class CabProcessControl : ICabProcessControl
     public void Kill(int pid)
     {
         ClientEnded.Ending(pid);
+        CabRunningCheck.ForgetProcessList();
         try { using var p = Process.GetProcessById(pid); p.Kill(entireProcessTree: false); }
         catch (ArgumentException) { }
         catch { ClientEnded.Forget(pid); throw; }

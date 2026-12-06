@@ -40,13 +40,21 @@ public static class DevMenuSupport
     };
 
     /// <summary>True when the folder's bngrw.dll contains the config key, false when it doesn't, null when there is no bngrw.dll.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long Len, DateTime Stamp, bool Knows)> DllMemo = new(StringComparer.OrdinalIgnoreCase);
+
     public static bool? DllKnowsKey(string folder)
     {
         var p = Path.Combine(folder, DllName);
-        if (!File.Exists(p)) return null;
         var info = new FileInfo(p);
+        if (!info.Exists) return null;
         if (info.Length > 64L * 1024 * 1024) return false;
-        return Contains(File.ReadAllBytes(p), Encoding.ASCII.GetBytes(Key));
+        // [2026-12-05 settings freeze] The DLL was read in full on every folder state (several times per status answer). The
+        // answer only changes with the file, so it is kept by size and time.
+        var stamp = info.LastWriteTimeUtc;
+        if (DllMemo.TryGetValue(p, out var m) && m.Len == info.Length && m.Stamp == stamp) return m.Knows;
+        var knows = Contains(File.ReadAllBytes(p), Encoding.ASCII.GetBytes(Key));
+        DllMemo[p] = (info.Length, stamp, knows);
+        return knows;
     }
 
     internal static bool Contains(ReadOnlySpan<byte> hay, ReadOnlySpan<byte> needle) => hay.IndexOf(needle) >= 0;

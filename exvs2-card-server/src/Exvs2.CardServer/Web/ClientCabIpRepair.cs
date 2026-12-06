@@ -18,7 +18,7 @@ internal static class ClientCabIpRepair
     {
         try
         {
-            var present = CabIpRepair.PresentFrom(LmLanPick.Enumerate());
+            var present = CabIpRepair.PresentFrom(LmLanPick.EnumerateCached());
             var lmIps = new List<string?> { rt.Lm.Status().LanIp, rt.Settings.Lm.LanIp };
             var r = CabIpAutoFix.Run(rt.Games, lmIps, present, m => rt.Log.Info("netip", m), m => rt.Log.Warn("netip", m));
             return r.Line;

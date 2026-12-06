@@ -271,21 +271,13 @@ public static class ClientLmQuickStart
         var windows = OperatingSystem.IsWindows();
         var primary = LanSetupHint.PrimaryOf(adapters.Where(LmLanPick.Usable).ToList());
         var cidr = primary is null ? null : LinuxFirewall.CidrOf(primary.Address, primary.PrefixLength is > 0 and <= 32 ? primary.PrefixLength : 24);
-        var dhcp = false;
-        if (windows && primary is not null)
-        {
-            try
-            {
-                var nics = new MultiCabIps(rt.Config.DataDir).ReadAdapters();
-                var nic = nics.FirstOrDefault(n => n.Addresses.Any(a => a.Ip == primary.Address.ToString()));
-                dhcp = nic?.Dhcp ?? false;
-            }
-            catch { }
-        }
-        var plan = LmQuickStart.Plan(folders, adapters, $"{LmQuickStart.ThisPcHost}:{port}", mode,
-            linux ? rt.AutoNetwork.LinuxFirewallProbe(cidr) : LinuxFirewallHint.None,
-            windows ? WindowsFirewall.Inspect(null) : WindowsFirewallHint.None,
-            windows, dhcp);
+        var fw = linux ? rt.AutoNetwork.LinuxFirewallProbe(cidr) : LinuxFirewallHint.None;
+        var wfw = windows ? WindowsFirewall.Inspect(null) : WindowsFirewallHint.None;
+        var plan = LmQuickStart.Plan(folders, adapters, $"{LmQuickStart.ThisPcHost}:{port}", mode, fw, wfw, windows, false);
+        // [2026-12-05 settings freeze] Whether the adapter is on DHCP only matters when Windows has to add an address; it is read
+        // (PowerShell, slow on some PCs) only then, and remembered for a minute.
+        if (windows && primary is not null && plan.AddressesToAdd.Count > 0 && rt.AutoNetwork.AdapterIsDhcp(primary.Address.ToString()))
+            plan = LmQuickStart.Plan(folders, adapters, $"{LmQuickStart.ThisPcHost}:{port}", mode, fw, wfw, windows, true);
         // Loopback is never assigned. With no network the plan cannot apply (the game cannot bind 127.0.0.x).
         return plan;
     }

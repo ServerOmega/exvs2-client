@@ -721,7 +721,7 @@ public static class ClientWeb
             {
                 var folders = rt.FolderLanHints();
                 var mode = rt.Settings.Lm.Mode;
-                return LmLanPick.Enumerate().Where(LmLanPick.Usable).GroupBy(c => c.Address.ToString()).Select(g => g.First())
+                return LmLanPick.EnumerateCached().Where(LmLanPick.Usable).GroupBy(c => c.Address.ToString()).Select(g => g.First())
                     .OrderBy(LmLanPick.IsVirtual).Select(c =>
                     {
                         var ip = c.Address.ToString();
@@ -746,7 +746,7 @@ public static class ClientWeb
                 var states = rt.Games.List().Select(f => SafeState(rt, f)).Select(x => x is GameFolderState gs && !realLm
                     ? gs with { SnowOutOfSync = gs.SnowOutOfSync.Where(k => k != "LM_IpAddress").ToList() } : x).ToList();
                 IReadOnlyCollection<string> local;
-                try { local = Exvs2.CardServer.Local.Lm.LmLanPick.Enumerate().Select(c => c.Address.ToString()).ToHashSet(); } catch { local = Array.Empty<string>(); }
+                try { local = Exvs2.CardServer.Local.Lm.LmLanPick.EnumerateCached().Select(c => c.Address.ToString()).ToHashSet(); } catch { local = Array.Empty<string>(); }
                 var ok = states.OfType<GameFolderState>().ToList();
                 var ipChecks = ok.ToDictionary(f => f.Name, f => IpCheck.Check(f.PcbIp, f.LmIp, local, lm.LanIp, lm.State == Exvs2.CardServer.Local.Lm.LmState.Running, ok.Where(o => o.Name != f.Name).Select(o => o.PcbIp), realLm, f.SnowLmIp));
                 return new

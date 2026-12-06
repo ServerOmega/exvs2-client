@@ -330,7 +330,7 @@ public static class ClientMultiCab
                 return Ok(new { windows = false, supported = false, message = "Multi-cab IPs are Windows-only for now.", needs = Needs() });
             try
             {
-                var nics = ips.ReadAdapters();
+                var nics = ips.ReadAdaptersCached(h.Request.Query.ContainsKey("fresh") ? TimeSpan.Zero : TimeSpan.FromSeconds(20));   // [2026-12-05] opening or refreshing Cabs doesn't run PowerShell every time
                 var status = ips.GetStatus(nics);
                 var fix = AutoFix(CabIpRepair.PresentFrom(nics));
                 var plan = MultiCabIps.Plan(Needs(), nics, ips.LoadState(), convertDhcp: false);
