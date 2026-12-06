@@ -289,6 +289,23 @@ public class WebUiBugHuntTests
     }
 
     [Fact]
+    public void Sign_in_show_all_stays_open_across_the_list_refresh()
+    {
+        var app = Asset("app.js");
+        var draw = app[app.IndexOf("const drawPicks = async", StringComparison.Ordinal)..];
+        draw = draw[..draw.IndexOf("\n  const signOut", StringComparison.Ordinal)];
+        // the 3-second refresh used to rebuild the list with all = false, which collapsed Show all
+        Assert.DoesNotContain("let all = false", draw);
+        Assert.Contains("let all = !!drawPicks._showAll, q = drawPicks._filter || \"\"", draw);
+        Assert.Contains("drawPicks._showAll = all", draw);
+        Assert.Contains("drawPicks._filter = q", draw);
+        Assert.Contains("search.value = q", draw);
+        // leaving My card stops the refresh so a later visit starts collapsed
+        Assert.Contains("clearInterval(drawPicks._timer)", draw);
+        Assert.Contains("if (!live) { clearInterval(drawPicks._timer); drawPicks._timer = 0; return; }", draw);
+    }
+
+    [Fact]
     public void Cards_in_cabs_has_import_on_the_add_row_and_home_has_auto_tap()
     {
         var html = Asset("cabs.html");

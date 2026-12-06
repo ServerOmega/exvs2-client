@@ -4353,7 +4353,13 @@ pages.card = async () => {
   });
   const drawPicks = async () => {
     const host = $("#card-picks"); if (!host) return;
-    if (!drawPicks._timer) drawPicks._timer = setInterval(() => { if (!document.hidden && $("#card-picks")) drawPicks().catch(() => { }); }, 3000);
+    if (!drawPicks._timer) drawPicks._timer = setInterval(() => {
+      if (document.hidden) return;
+      const live = $("#card-picks");
+      if (!live) { clearInterval(drawPicks._timer); drawPicks._timer = 0; return; }
+      if (live.contains(document.activeElement)) return;
+      drawPicks().catch(() => { });
+    }, 3000);
     let choices = { cabs: [], saved: [] }, haveChoices = false;
     try { choices = await api("/api/card/choices"); haveChoices = true; } catch { }
     const recents = loadRecents(haveChoices ? choices : null);
@@ -4468,7 +4474,7 @@ pages.card = async () => {
     const shownList = drawPicks._showRemoved ? list : list.filter(c => !c.fromRemovedCab);
     if (list.length) {
       const TOP = 5;
-      let all = false, q = "";
+      let all = !!drawPicks._showAll, q = drawPicks._filter || "";
       const box = el("div", { class: "pick-list" });
       const more = el("button", { type: "button", class: "ghost pick-more" });
       const search = shownList.length > TOP || list.length > TOP ? el("input", { type: "search", class: "pick-search", placeholder: "Filter cards", "aria-label": "Filter cards", autocomplete: "off" }) : null;
@@ -4480,8 +4486,11 @@ pages.card = async () => {
         more.hidden = q !== "" || shownList.length <= TOP;
         more.textContent = all ? "Show fewer" : `Show all (${shownList.length})`;
       };
-      more.addEventListener("click", () => { all = !all; draw(); });
-      if (search) search.addEventListener("input", () => { q = search.value.trim().toLowerCase(); draw(); });
+      more.addEventListener("click", () => { all = !all; drawPicks._showAll = all; draw(); });
+      if (search) {
+        search.value = q;
+        search.addEventListener("input", () => { q = search.value.trim().toLowerCase(); drawPicks._filter = q; draw(); });
+      }
       draw();
       kids.push(el("h3", { text: "Your cards" }), search, box, more);
       if (removedN) {
