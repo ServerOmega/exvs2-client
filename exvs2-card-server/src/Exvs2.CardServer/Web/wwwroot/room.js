@@ -76,13 +76,26 @@
     tr.dataset.seat = String(s.team) + ":" + (s.name || "") + (s.you ? ":you" : s.here ? ":here" : "");
     return tr;
   }
+  // [2026-12-06 room data] a player at another Client: their own Client shares these numbers (older Clients don't)
+  const SHARED_TITLE = "Sent by this player's own Client.";
+  function missingText(s, live) {
+    if (s.here || s.you) return live ? "After the match" : "Not reported";
+    return live ? "Not shared yet" : "Not shared";
+  }
+  function missingTitle(s) { return s.here || s.you ? "" : "Their Client sends this during and after the match. Older Clients don't."; }
   function delayCell(s, live) {
     const n = s.net;
-    return el("td", { "data-col": "delay", text: live && s.liveNet?.delay != null ? `${s.liveNet.delay}f (live)` : (live && !n ? "After the match" : delayLabel(n)), title: n ? (n.delayLabel && n.delayLabel !== `${n.inputDelay}f` ? `Reported ${n.inputDelay}f at save, start delay ${n.startDelay}f` : `Start delay ${n.startDelay}f`) : "" });
+    const ln = s.liveNet;
+    if (live && ln?.delay != null) return el("td", { "data-col": "delay", text: `${ln.delay}f (live)`, title: ln.shared ? SHARED_TITLE + (ln.startDelay != null ? ` Start delay ${ln.startDelay}f.` : "") : "" });
+    if (!n) return el("td", { "data-col": "delay", class: "muted", text: missingText(s, live), title: missingTitle(s) });
+    return el("td", { "data-col": "delay", text: delayLabel(n), title: (n.delayLabel && n.delayLabel !== `${n.inputDelay}f` ? `Reported ${n.inputDelay}f at save, start delay ${n.startDelay}f` : `Start delay ${n.startDelay}f`) + (s.shared ? ". " + SHARED_TITLE : "") });
   }
   function stallsCell(s, live) {
     const n = s.net;
-    return el("td", { "data-col": "stalls", text: live && s.liveNet?.stallFrames != null ? `${s.liveNet.stallEvents}× · ${s.liveNet.stallFrames}f (live)` : n ? `${n.stalls}× · ${n.stallFrames}f` : (live ? "After the match" : "Not reported") });
+    const ln = s.liveNet;
+    if (live && (ln?.stallFrames != null || ln?.stallEvents != null)) return el("td", { "data-col": "stalls", text: `${ln.stallEvents ?? 0}× · ${ln.stallFrames ?? 0}f (live)`, title: ln.shared ? SHARED_TITLE : "" });
+    if (!n) return el("td", { "data-col": "stalls", class: "muted", text: missingText(s, live), title: missingTitle(s) });
+    return el("td", { "data-col": "stalls", text: `${n.stalls}× · ${n.stallFrames}f`, title: s.shared ? SHARED_TITLE : "" });
   }
   function lossCell(s, live) {
     return el("td", { "data-col": "loss", text: live && s.liveNet?.lossPercent != null ? `${s.liveNet.lossPercent}% (live)` : s.worstLossPercent == null ? (live ? "After the match" : "Not reported") : `${Math.round(s.worstLossPercent * 100) / 100}%` });
@@ -105,12 +118,13 @@
       // [2026-11-22] 0 ms "game" was an older Client's placeholder for a cab no hook measures: unknown, not 0
       if (s.pingMs == null || (s.pingMs === 0 && s.pingSource !== "server")) return el("td", { ...col, class: "ping-na", text: "—", title: "Not measured by a cab here yet." });
       const cls = s.pingMs < 80 ? "ping-ok" : s.pingMs < 150 ? "ping-mid" : "ping-bad";
+      // [2026-12-06 room data] say plainly which path this is: cab to cab (the battle) or this player's link to their server
       const src = s.pingSource === "server"
-        ? "Ping to the matchmaking server, not to other players."
+        ? "This player's ping to their matchmaking server. No cab measured the cab-to-cab ping yet."
         : s.pingSource === "game"
-          ? (s.pingMaxMs != null ? `P2P ping from the game (peak ${s.pingMaxMs} ms).` : "P2P ping from the game.")
+          ? (s.pingMaxMs != null ? `Cab-to-cab ping on the game's packets (peak ${s.pingMaxMs} ms).` : "Cab-to-cab ping on the game's packets.")
           : "";
-      return el("td", { ...col, class: cls, text: `${s.pingMs} ms · ${s.pingSource === "server" ? "to matchmaker" : "game"}`, title: src });
+      return el("td", { ...col, class: cls, text: `${s.pingMs} ms · ${s.pingSource === "server" ? "to their server" : "cab to cab"}`, title: src });
     }
     return el("td", { ...col, class: "muted", text: "Live only", title: "The game's measured ping is in the Game ping column." });
   }
@@ -202,6 +216,7 @@
     // [2026-12-04 EXV-144] plain one-line notes: teams before the result, suit names without an image folder
     if (live && r.teamsMayChange) box.append(el("p", { class: "hint", "data-room-teams-note": "", text: "Teams show as the matchmaker paired them. The game may set them differently; the result shows the real teams." }));
     if (r.suitNamesMissing) box.append(el("p", { class: "hint", "data-room-images-note": "", text: "Suit names need the game's image folder. Set it in Settings > Images." }));
+    else if (r.picturesMissing) box.append(el("p", { class: "hint", "data-room-images-note": "", text: "Suit pictures need the game's image folder. Set it in Settings > Images." }));
     const ordered = seatsByTeam(r.seats);
     const teams = [...new Set(ordered.map(s => s.team))];
     for (const t of teams) {
@@ -219,7 +234,7 @@
       box.append(el("h3", { text: "Post-match summary" }), window.exvs2NetSummary(r.summary));
     }
     if (live) {
-      box.append(el("p", { class: "hint", text: "Live ping refreshes about once a second. “to matchmaker” is the Client link probe, not the cab-to-cab battle path; it may bypass cab-specific lag filters. “game” requires hook peer telemetry. Live delay, stalls and loss appear when the hook supplies them; otherwise the game reports these after the match." }));
+      box.append(el("p", { class: "hint", text: "Live ping refreshes about once a second. “cab to cab” is the battle path, measured by the hook. “to their server” is only that player's link to their matchmaking server, shown until a cab measures the battle path. Players at other Clients share their own delay and stalls when their Client is up to date." }));
     }
     return box;
   }

@@ -4672,8 +4672,12 @@ window.exvs2ClassName = id => CLASS_TIERS[id] || (id ? String(id) : "\u2014");
 // back to when playerlist-labels.json has no name. Loaded once; missing = names stay "MS #id".
 let suitNamesP = null, suitNames = null, suitPilots = null;
 function loadSuitNames() {
-  if (!suitNamesP) suitNamesP = fetch("/api/catalog/MobileSuits.json", { credentials: "same-origin" }).then(r => r.ok ? r.json() : []).catch(() => [])
-    .then(rows => {
+  // [2026-12-06 room data] plus /api/suit-names: names this Client learned from its servers and other players, so every
+  // suit id has a name even with no image folder (pictures still need the image folder)
+  if (!suitNamesP) suitNamesP = Promise.all([
+    fetch("/api/catalog/MobileSuits.json", { credentials: "same-origin" }).then(r => r.ok ? r.json() : []).catch(() => []),
+    fetch("/api/suit-names", { credentials: "same-origin" }).then(r => r.ok ? r.json() : {}).catch(() => ({})),
+  ]).then(([rows, extra]) => {
       suitNames = new Map();
       suitPilots = new Map();
       for (const r of (Array.isArray(rows) ? rows : [])) {
@@ -4681,6 +4685,10 @@ function loadSuitNames() {
         if (!Number.isFinite(id) || id <= 0) continue;
         if (r.Value != null && String(r.Value) !== "") suitNames.set(id, String(r.Value));
         if (r.Pilot != null && String(r.Pilot) !== "" && String(r.Pilot) !== "-") suitPilots.set(id, String(r.Pilot));
+      }
+      for (const [k, v] of Object.entries(extra?.suits || {})) {
+        const id = Number(k);
+        if (Number.isFinite(id) && id > 0 && v && !suitNames.has(id)) suitNames.set(id, String(v));
       }
       return suitNames;
     });
@@ -4883,6 +4891,8 @@ window.exvs2GamePicPath = gamePicPath;
 window.exvs2SetPicSrc = setPicSrc;
 window.exvs2HasPilotPortrait = hasPilotPortrait;
 window.exvs2SuitPilotName = suitPilotName;
+// [2026-12-06 room data] "shared" = the player's own result, sent by their own Client through the matchmaker: as full as "saved"
+const fullBattle = p => p.battle && (p.battle.source === "saved" || p.battle.source === "shared");
 function battleView(s) {
   const ps = (s.players || []).filter(p => p.battle);
   if (!ps.length) return null;
@@ -4899,9 +4909,9 @@ function battleView(s) {
     { h: "Damage dealt", k: "givenDamage" }, { h: "Damage taken", k: "takenDamage" },
     { h: "Best combo", k: "bestCombo", title: "The game's combo_given_damage: damage of their biggest combo." },
     { h: "Overheats", k: "overheats" },
-    { h: "Overlimit", any: p => b(p).overlimit, v: p => b(p).source !== "saved" ? "—" : b(p).overlimit ? "Yes" : "No" },
+    { h: "Overlimit", any: p => b(p).overlimit, v: p => !fullBattle(p) ? "—" : b(p).overlimit ? "Yes" : "No" },
     { h: "EX bursts", k: "burstUses" },
-    { h: "One-on-one", any: p => b(p).oneOnOne, v: p => b(p).source !== "saved" ? "—" : b(p).oneOnOne ? "Yes" : "No" },
+    { h: "One-on-one", any: p => b(p).oneOnOne, v: p => !fullBattle(p) ? "—" : b(p).oneOnOne ? "Yes" : "No" },
     { h: "Rating", any: p => b(p).rateAfter, v: p => b(p).rateAfter == null ? "—" : el("span", { class: "ratechg" }, el("span", { class: "rate-line", text: `${b(p).rateBefore} → ${b(p).rateAfter}` }), " ", el("span", { class: "rate-delta", text: `(${signed(b(p).rateChange)})` })), cls: () => "rating" },
     { h: "Badge pts", k: "badgePoints", v: p => b(p).badgePoints == null ? "—" : signed(b(p).badgePoints) },
     { h: "Win streak", k: "winStreak" },
@@ -4912,6 +4922,7 @@ function battleView(s) {
   const rows = ps.map(p => el("tr", { class: p.you ? "me" : "" },
     el("td", {}, el("span", { "data-name": p.hidden ? null : p.name, "data-profile": p.hidden || p.cpu ? null : p.name, text: p.name + (p.you ? " (you)" : "") }),
       p.battle.source === "saved" ? (p.here ? el("span", { class: "pill", title: "This player's own result is saved at this Client", text: "here" }) : null)
+        : p.battle.source === "shared" ? el("span", { class: "pill", title: "Sent by this player's own Client.", text: "shared" })
         : el("span", { class: "pill warn", title: "This player's result is saved on another Client. Only what the cabs here saw about them is shown.", text: p.cpu ? "CPU" : "other Client" })),
     ...cols.map(c => {
       const v = c.v(p);
@@ -4923,7 +4934,7 @@ function battleView(s) {
   const box = el("div", { class: "battlesum" }, el("div", { class: "scrollx" }, el("table", { class: "tbl" }, el("thead", {}, head), el("tbody", {}, rows))));
   const extra = [];
   if (s.elapsedSeconds) extra.push(`Match length ${Math.floor(s.elapsedSeconds / 60)}:${String(s.elapsedSeconds % 60).padStart(2, "0")}.`);
-  if (ps.some(p => p.battle.source !== "saved")) extra.push("Players marked \u201cother Client\u201d have their result saved on another Client, so this one only knows their suit, burst, win/loss and the shoot-downs by players here.");
+  if (ps.some(p => !fullBattle(p) && !p.cpu)) extra.push("Players marked \u201cother Client\u201d have their result saved on another Client, so this one only knows their suit, burst, win/loss and the shoot-downs by players here. Their full result shows when their Client is up to date.");
   if (extra.length) box.append(el("p", { class: "hint", text: extra.join(" ") }));
   return box;
 }
@@ -4953,7 +4964,7 @@ function netSummaryView(s) {
     el("td", {}, el("span", { "data-name": p.hidden ? null : p.name, "data-profile": p.hidden || p.cpu ? null : p.name, text: p.name + (p.you ? " (you)" : "") }), p.here ? el("span", { class: "pill", title: "A cab at this Client", text: "here" }) : null),
     el("td", { text: p.cpu ? "CPU" : team(p.team) }),
     el("td", {}, suitPics(p.suitId, p.suitName, { compact: true })),
-    el("td", { text: p.net ? netDelayLabel(p.net) : "—", title: p.net ? (p.net.delayLabel && p.net.inputDelay != null ? "Reported " + p.net.inputDelay + "f at save" : "") : "Only cabs at this Client send their own delay and stalls." }),
+    el("td", { text: p.net ? netDelayLabel(p.net) : "—", title: p.net ? (p.net.delayLabel && p.net.inputDelay != null ? "Reported " + p.net.inputDelay + "f at save" : "") : (p.cpu ? "" : "Their Client didn't share their delay and stalls (older Clients don't).") }),
     el("td", { text: p.net ? p.net.startDelay + "f" : "—" }),
     el("td", { text: p.net ? `${p.net.stalls}× · ${p.net.stallFrames}f` : "—" }),
     el("td", { text: p.worstRtt == null ? "—" : p.worstRtt + " ms" }),
@@ -4963,14 +4974,14 @@ function netSummaryView(s) {
   if ((s.flags || []).length) box.append(el("ul", { class: "netflags" }, s.flags.map(f => el("li", { text: f }))));
   else box.append(el("p", { class: "ok", text: "No ping spikes, packet loss or long stalls in this match." }));
   if ((s.links || []).length) {
-    const d = el("details", {}, el("summary", { text: `Every link (${s.links.length}, as each cab here measured it)` }),
+    const d = el("details", {}, el("summary", { text: `Every link (${s.links.length}, as each cab measured it)` }),
       el("table", { class: "tbl" }, el("thead", {}, el("tr", {}, ["From", "To", "Ping", "Max ping", "Loss"].map(h => el("th", { text: h, "data-i18n": h === "Loss" ? "extra.packet_loss" : null })))),
         el("tbody", {}, s.links.map(l => el("tr", { class: l.maxRtt >= 150 || l.lossPercent > 0 ? "laggy" : "" },
           el("td", { text: names[l.from] || l.from }), el("td", { text: names[l.to] || l.to }),
           el("td", { text: l.rtt + " ms" }), el("td", { text: l.maxRtt + " ms" }), el("td", { text: pct(l.lossPercent) }))))));
     box.append(d);
   }
-  box.append(el("p", { class: "hint", text: `From the game's own report at the end of the match (${s.reporters} cab${s.reporters === 1 ? "" : "s"} at this Client). Delay and stalls are in frames (60 per second); "stalls" are the times the game paused waiting for another cab. Players at other Clients have only the ping their opponents here measured.` }));
+  box.append(el("p", { class: "hint", text: `From the game's own report at the end of the match (${s.reporters} cab${s.reporters === 1 ? "" : "s"} at this Client${s.sharedReports ? `, ${s.sharedReports} shared by other players' Clients` : ""}). Delay and stalls are in frames (60 per second); "stalls" are the times the game paused waiting for another cab.${(s.players || []).some(p => !p.cpu && !p.net) ? " Players whose Client didn't share their report have only the ping the cabs here measured." : ""}` }));
   return box;
 }
 window.exvs2NetSummary = netSummaryView;

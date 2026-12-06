@@ -64,14 +64,137 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
     }
 
     public RoomSnapshotStore Snapshots => _snaps ??= new RoomSnapshotStore(_rt.Config.DataDir);
+    private SharedReportStore? _sharedStore;
+    /// <summary>[2026-12-06 room data] Reports other players' Clients shared through the matchmaker.</summary>
+    public SharedReportStore SharedReports => _sharedStore ??= new SharedReportStore(_rt?.Config.DataDir);
+
+    /// <summary>[2026-12-06 room data] Tests: called instead of POST /tag/room/report (card id, room id, report).</summary>
+    public Action<long, uint, SharedReport>? ShareOverride { get; set; }
+    /// <summary>[2026-12-06 room data] Tests: answer instead of GET /tag/room/reports (room id, asker key).</summary>
+    public Func<uint, string, IReadOnlyList<SharedReport>?>? ReportsOverride { get; set; }
+    /// <summary>[2026-12-06 room data] Tests: called instead of posting live self numbers (url, room id, self count).</summary>
+    public Action<string, uint, int>? SelfReportOverride { get; set; }
+    /// <summary>Rooms whose shared reports are still being asked for after a result was saved here (room id → until, askers).</summary>
+    private readonly ConcurrentDictionary<uint, (DateTimeOffset Until, List<(long CardId, string Pk)> Askers)> _wantReports = new();
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _suitNamesAsked = new(StringComparer.Ordinal);
+    public static readonly TimeSpan WantReportsFor = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan SuitNamesEvery = TimeSpan.FromHours(6);
 
     /// <summary>The matchmaker gave no answer worth showing for any card because it is too old to have the room view.</summary>
     public bool Unsupported => !_unsupported.IsEmpty && _unsupported.Values.Any(t => t > Now());
 
     public void Start() => _loop ??= LoopAsync();
 
-    /// <summary>A card's online result was saved: look again soon (the room usually ends when the cab searches again).</summary>
-    public void ResultSaved(long cardId) { if (_kick.CurrentCount == 0) try { _kick.Release(); } catch (SemaphoreFullException) { } }
+    /// <summary>A card's online result was saved: share it with the other players' Clients, ask for theirs, and look again
+    /// soon (the room usually ends when the cab searches again).</summary>
+    public void ResultSaved(long cardId)
+    {
+        try { ShareResult(cardId); } catch (Exception) { }
+        if (_kick.CurrentCount == 0) try { _kick.Release(); } catch (SemaphoreFullException) { }
+    }
+
+    /// <summary>
+    /// [2026-12-06 room data] Shares the newest online result of a card here with the matchmaker(s) of its room, so the
+    /// other players' Clients (also on other servers) see the same numbers. Per-room keys and numbers only. Returns the
+    /// report (null when there is nothing to share).
+    /// </summary>
+    internal SharedReport? ShareResult(long cardId)
+    {
+        var ctx = _rt?.Server?.Context;
+        if (ctx is null) return null;
+        var row = new MatchNetStore(ctx.Db).Latest(cardId, Now().ToUnixTimeSeconds() - 3600);
+        if (row is null || row.Report.RoomId == 0 || row.Report.PilotId == 0) return null;
+        var rep = row.Report;
+        var pk = SeatKeys.Pilot(rep.RoomId, rep.PilotId);
+        var snap = Snapshots.Find(rep.RoomId, row.PlayedAtUnix);
+        var seatInfos = snap?.Seats.Select(x => x.Info()).ToList() ?? new List<MatchNet.SeatInfo>();
+        var ownSk = snap?.Seats.FirstOrDefault(x => x.Pk == pk)?.Sk;
+        MatchNet.HookDelayOverlay? delay = null;
+        try { if (ClientCurrentRoom.HookOverlays(_rt!, rep.RoomId, seatInfos, new[] { rep }).TryGetValue(pk, out var d)) delay = d; } catch (Exception) { }
+        string? suitName = null;
+        try { suitName = SuitNames.Of(SuitNames.All(_rt!), rep.SuitId); } catch (Exception) { }
+        var report = MatchShare.Build(rep, ownSk, suitName, delay);
+        // keep asking for the other players' reports for a while (the room ends before they all arrive)
+        _wantReports.AddOrUpdate(rep.RoomId, _ => (Now() + WantReportsFor, new List<(long, string)> { (cardId, pk) }),
+            (_, old) => (Now() + WantReportsFor, old.Askers.Any(a => a.CardId == cardId) ? old.Askers : old.Askers.Append((cardId, pk)).ToList()));
+        if (ShareOverride is { } o) { o(cardId, rep.RoomId, report); return report; }
+        var targets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (_p.PresenceTarget(cardId) is { } t) targets[t.Url] = t.Secret;
+        // a cross-server pair: the partner's server holds the room too
+        foreach (var kv in _cards)
+            if (kv.Key != cardId && kv.Value.Room?.RoomId == rep.RoomId && _p.PresenceTarget(kv.Key) is { } t2) targets.TryAdd(t2.Url, t2.Secret);
+        foreach (var (url, secret) in targets)
+            _ = Task.Run(async () =>
+            {
+                for (var i = 0; i < 3; i++)
+                {
+                    try { if (await Client.ReportResultAsync(url, secret, rep.RoomId, report, _cts.Token)) return; }
+                    catch (Exception) { return; }
+                    try { await Task.Delay(TimeSpan.FromSeconds(2), _cts.Token); } catch (OperationCanceledException) { return; }
+                }
+            });
+        return report;
+    }
+
+    /// <summary>[2026-12-06 room data] Asks the matchmaker for the reports other players shared about rooms whose result was
+    /// saved here, until every human seat of the room is known or the time is up.</summary>
+    internal async Task FetchWantedReportsAsync(CancellationToken ct)
+    {
+        var now = Now();
+        foreach (var kv in _wantReports.ToList())
+        {
+            var (until, askers) = kv.Value;
+            if (now > until) { _wantReports.TryRemove(kv.Key, out _); continue; }
+            var have = SharedReports.ForRoom(kv.Key).Select(r => r.Pk).ToHashSet(StringComparer.Ordinal);
+            foreach (var a in askers) have.Add(a.Pk);
+            var snap = Snapshots.Find(kv.Key, now.ToUnixTimeSeconds());
+            var humans = snap?.Seats.Where(x => !x.Cpu && x.Pk is not null).Select(x => x.Pk!).ToList() ?? new List<string>();
+            if (humans.Count > 0 && humans.All(have.Contains)) { _wantReports.TryRemove(kv.Key, out _); continue; }
+            foreach (var (cardId, pk) in askers)
+            {
+                IReadOnlyList<SharedReport>? got;
+                if (ReportsOverride is { } f) got = f(kv.Key, pk);
+                else
+                {
+                    if (_p.PresenceTarget(cardId) is not { } t) continue;
+                    got = await Client.FetchReportsAsync(t.Url, t.Secret, kv.Key, pk, ct);
+                }
+                if (got is null || got.Count == 0) continue;
+                NoteShared(kv.Key, got);
+                break;
+            }
+        }
+    }
+
+    /// <summary>Keeps shared reports (and the suit names they carry).</summary>
+    internal void NoteShared(uint roomId, IEnumerable<SharedReport> reports)
+    {
+        var list = reports.Where(r => MatchShare.IsKey(r.Pk)).ToList();
+        if (list.Count == 0) return;
+        try { SharedReports.Note(roomId, list, Now()); } catch (Exception) { }
+        try
+        {
+            var names = list.Where(r => r.SuitId != 0 && !string.IsNullOrEmpty(r.SuitName))
+                .Select(r => KeyValuePair.Create(r.SuitId.ToString(CultureInfo.InvariantCulture), r.SuitName!)).ToList();
+            if (names.Count > 0 && _rt is not null) SuitNames.Learn(_rt.Config.DataDir, names);
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>[2026-12-06 room data] Learns suit names from each server this Client's cards use (every few hours).</summary>
+    private async Task LearnSuitNamesAsync(CancellationToken ct)
+    {
+        if (_rt is null) return;
+        var now = Now();
+        foreach (var id in _p.Here.Active().Take(MaxCards))
+        {
+            if (_p.PresenceTarget(id) is not { } t) continue;
+            if (_suitNamesAsked.TryGetValue(t.Url, out var at) && now - at < SuitNamesEvery) continue;
+            _suitNamesAsked[t.Url] = now;
+            var names = await Client.FetchSuitNamesAsync(t.Url, t.Secret, ct);
+            if (names is { Count: > 0 }) SuitNames.Learn(_rt.Config.DataDir, names);
+        }
+    }
 
     private async Task LoopAsync()
     {
@@ -105,6 +228,9 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
             }
             Apply(id, got.Answer, got.Room, now);
         }
+        // [2026-12-06 room data] other players' shared reports, and suit names from the servers
+        try { await FetchWantedReportsAsync(ct); } catch (Exception ex) when (ex is not OperationCanceledException) { }
+        if (FetchOverride is null) try { await LearnSuitNamesAsync(ct); } catch (Exception ex) when (ex is not OperationCanceledException) { }
         // cards that went out, and finished rooms past their time
         foreach (var kv in _cards)
             if ((!kv.Value.Live && kv.Value.EndedAt is { } e && now - e > KeepFinished) || (kv.Value.Live && !active.Contains(kv.Key) && now - kv.Value.LastSeen > KeepFinished))
@@ -129,6 +255,9 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
 
     internal void Apply(long cardId, RoomAnswer answer, RoomSnap? room, DateTimeOffset now)
     {
+        // [2026-12-06 room data] reports the other players' Clients shared, carried on the room view's seats
+        if (answer == RoomAnswer.InRoom && room is not null && room.Seats.Any(x => x.Shared is not null))
+            NoteShared(room.RoomId, room.Seats.Where(x => x.Shared is not null).Select(x => x.Shared!));
         var st = _cards.GetOrAdd(cardId, _ => new CardRoom());
         lock (st)
         {
@@ -328,6 +457,22 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
         };
     }
 
+    /// <summary>[2026-12-06 room data] The page shape of a cab at another Client: its own numbers as shared, plus the
+    /// ping / loss the cabs here measure towards it.</summary>
+    public static object SharedLiveJson(SeatLiveShared x, SeatNetLive? seen)
+    {
+        static double? R1(float? v) => v is float f ? Math.Round(f, 1) : null;
+        return new
+        {
+            local = false, shared = true,
+            delay = x.Delay, startDelay = x.StartDelay, stallFrames = x.StallFrames, stallEvents = x.StallEvents,
+            rttMs = seen?.Rtt, maxRttMs = seen?.MaxRtt, jitterMs = seen?.Jitter,
+            lossPercent = seen?.Loss is float l ? Math.Round(l, 2) : x.LossPercent,
+            inputLossPercent = seen?.InputLoss is float il ? Math.Round(il, 2) : (double?)null,
+            fps = (double?)null, frameMs = R1(null), reporters = seen?.Reporters ?? 0,
+        };
+    }
+
     /// <summary>Records each local cab's current hook delay while a battle is running, for the post-match Adaptive label.</summary>
     public void SampleDelays(uint roomId)
     {
@@ -353,14 +498,16 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
     /// Posts fresh game pings at most once a second per room, to every matchmaker a card of this room is on
     /// ([2026-12-04] a cross-server room has seats on more than one server; each one shows the pings to its own Clients).
     /// </summary>
-    public void MaybeReportPings(uint roomId, IReadOnlyDictionary<string, LivePing> hook)
+    /// <param name="net">[2026-12-06 room data] live netcode numbers: this Client's own cabs' delay and stalls go along ("self").</param>
+    public void MaybeReportPings(uint roomId, IReadOnlyDictionary<string, LivePing> hook, IReadOnlyDictionary<string, SeatNetLive>? net = null)
     {
         var now = Now();
         if (roomId == 0) return;
         if (_lastPingReport.TryGetValue(roomId, out var last) && now - last < TimeSpan.FromSeconds(1)) return;
         var seats = hook.Where(kv => kv.Value.Source == LivePingSource.Game && kv.Value.Ms is int)
             .Select(kv => (kv.Key, kv.Value.Ms!.Value, kv.Value.MaxMs)).ToList();
-        if (seats.Count == 0) return;
+        var self = SelfLive(net);
+        if (seats.Count == 0 && self.Count == 0) return;
         var targets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var kv in _cards)
         {
@@ -372,13 +519,34 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
         foreach (var old in _lastPingReport.Where(x => now - x.Value > KeepFinished).Select(x => x.Key).ToList()) _lastPingReport.TryRemove(old, out _);
         foreach (var (url, secret) in targets)
         {
-            if (PingReportOverride is { } o) { o(url, roomId, seats.Count); continue; }
+            if (PingReportOverride is not null || SelfReportOverride is not null)
+            {
+                if (seats.Count > 0) PingReportOverride?.Invoke(url, roomId, seats.Count);
+                if (self.Count > 0) SelfReportOverride?.Invoke(url, roomId, self.Count);
+                continue;
+            }
             _ = Task.Run(async () =>
             {
-                try { await Client.ReportPingsAsync(url, secret, roomId, seats, CancellationToken.None); }
+                try { await Client.ReportPingsAsync(url, secret, roomId, seats, CancellationToken.None, self); }
                 catch (Exception) { }
             });
         }
+    }
+
+    /// <summary>[2026-12-06 room data] This Client's own cabs' live numbers (serial key → delay, start delay, stalls).</summary>
+    internal static List<(string Sk, SeatLiveShared Live)> SelfLive(IReadOnlyDictionary<string, SeatNetLive>? net)
+    {
+        var list = new List<(string, SeatLiveShared)>();
+        if (net is null) return list;
+        foreach (var kv in net)
+        {
+            var x = kv.Value;
+            if (!x.Local) continue;
+            var live = new SeatLiveShared(x.Delay, x.Net?.Start, x.Net?.StallEvents ?? x.Stalls180, x.Net?.StallFrames, null);
+            if (live.Delay is null && live.StallEvents is null && live.StallFrames is null && live.StartDelay is null) continue;
+            list.Add((kv.Key, live));
+        }
+        return list;
     }
 
     /// <summary>
@@ -429,7 +597,7 @@ public static class ClientCurrentRoom
             var op = sec.Operator(h);
             var me = op ? null : sec.OwnerSession(h);
             if (!op && me is null) throw new ApiException(401, "signed_out", "Sign in with your card first (or use this PC).");
-            var labels = FlairLabels.Load(rt.Config.DataDir);
+            var labels = SuitNames.WithAllSuits(rt, FlairLabels.Load(rt.Config.DataDir));
             var rooms = Build(rt, ctx, store, me?.CardId, lite == 1, labels);
             return Results.Json(new { autoOpen = p.Settings.RoomAutoOpen, operatorView = op, presence = p.Settings.PlayerList, unsupported = p.Room.Unsupported, noKeyServers = op ? p.Room.NoKeyServers() : Array.Empty<string>(), rooms, labels = lite == 1 ? null : labels }, Json);
         });
@@ -442,7 +610,7 @@ public static class ClientCurrentRoom
             if (me is null && !op) throw new ApiException(401, "signed_out", "Sign in with your card first.");
             var row = store.Get(resultId, me?.CardId);
             if (row is null) throw new ApiException(404, "not_found", "That match isn't in your history, or it wasn't an online match.");
-            var labels = FlairLabels.Load(rt.Config.DataDir);
+            var labels = SuitNames.WithAllSuits(rt, FlairLabels.Load(rt.Config.DataDir));
             var sum = Summary(ctx, store, rt, row, rt.Parity.Hidden.IsHidden, op && me is null);
             return Results.Json(new { resultId, summary = SummaryJson(sum, labels) }, Json);
         });
@@ -466,7 +634,10 @@ public static class ClientCurrentRoom
             return names[pilot] = PlayerListClient.CleanName(c.Name) ?? "Card here";
         }
         var all = new List<MatchNet.Report> { row.Report }; all.AddRange(sib);
-        return MatchNet.WithHookDelay(MatchNet.Summarize(row.Report, sib, NameOf, seats), HookOverlays(rt, row.Report.RoomId, seats, all));
+        // [2026-12-06 room data] the other players' own numbers, shared by their Clients through the matchmaker
+        IReadOnlyList<SharedReport> shared;
+        try { shared = rt.Parity.Room.SharedReports.ForRoom(row.Report.RoomId); } catch (Exception) { shared = Array.Empty<SharedReport>(); }
+        return MatchNet.WithHookDelay(MatchNet.Summarize(row.Report, sib, NameOf, seats, shared), HookOverlays(rt, row.Report.RoomId, seats, all));
     }
 
     /// <summary>Hook / keyDelay delay labels for local cabs, keyed by the matchmaker's per-room pilot key.</summary>
@@ -516,9 +687,10 @@ public static class ClientCurrentRoom
         hasBattle = s.HasBattle,
         links = s.Links,
         flags = s.Flags,
+        sharedReports = s.SharedReports,
     };
 
-    private static string Suit(FlairLabels.Labels l, uint id) => id == 0 ? "" : l.Suits.GetValueOrDefault(id.ToString(CultureInfo.InvariantCulture)) ?? $"MS #{id}";
+    private static string Suit(FlairLabels.Labels l, uint id) => SuitNames.Label(l.Suits, id);
 
     /// <summary>A seat's key for <see cref="GameTeams"/>: its pilot key, or "cpu:" and its place in the room (by reference).</summary>
     private static string SeatId(IReadOnlyList<RoomSeat> seats, RoomSeat s)
@@ -607,8 +779,11 @@ public static class ClientCurrentRoom
             // the matchmaker's groups as teams. Before that (or when a seat can't be matched) the matchmaker's groups are shown.
             var gameTeam = GameTeams(snap.Seats, sum);
             var hook = live ? watch.HookPings(snap.RoomId) : (IReadOnlyDictionary<string, LivePing>)new Dictionary<string, LivePing>();
-            if (live && hook.Count > 0) watch.MaybeReportPings(snap.RoomId, hook);
             var hookNet = live ? watch.HookNet(snap.RoomId) : (IReadOnlyDictionary<string, SeatNetLive>)new Dictionary<string, SeatNetLive>();
+            if (live && (hook.Count > 0 || hookNet.Values.Any(x => x.Local))) watch.MaybeReportPings(snap.RoomId, hook, hookNet);
+            // [2026-12-06 room data] a cab here: its own worst cab-to-cab ping (what its hook measures towards the others)
+            var ownSks = hookNet.Where(kv => kv.Value.Local).Select(kv => kv.Key).ToHashSet(StringComparer.Ordinal);
+            var worstPeer = hook.Where(kv => !ownSks.Contains(kv.Key) && kv.Value.Ms is int).Select(kv => kv.Value).ToList();
             // [2026-11-22] before the result: picked suits and the game's own pre-battle RTT from the cabs here (CheckCommunication)
             var pre = live ? ctx.Game.PreBattle.ForRoom(snap.RoomId, cards.Where(x => x.Card!.PilotId != 0).Select(x => x.Card!.PilotId), first - TimeSpan.FromMinutes(3))
                 : (Suits: new Dictionary<string, uint>(), Rtt: new Dictionary<string, uint>());
@@ -635,6 +810,8 @@ public static class ClientCurrentRoom
                     var game = s.Sk is not null && hook.TryGetValue(s.Sk, out var h) ? h : LivePing.Unknown;
                     if (game.Ms is null && s.PingMs is int gm && gm > 0 && LivePing.ParseSource(s.PingSource) == LivePingSource.Game)   // 0 = an older Client's "self" placeholder, not a ping
                         game = new LivePing(gm, s.PingMaxMs, LivePingSource.Game);
+                    if (game.Ms is null && s.Sk is not null && ownSks.Contains(s.Sk) && worstPeer.Count > 0)
+                        game = worstPeer.Aggregate(LivePing.Unknown, LivePing.Worse);
                     var server = s.ServerRttMs is int sr ? new LivePing(sr, null, LivePingSource.Server) : LivePing.Unknown;
                     ping = LivePing.Prefer(game, server);
                 }
@@ -652,7 +829,11 @@ public static class ClientCurrentRoom
                     net = pl?.Net, worstRtt = pl?.WorstRtt, worstMaxRtt = pl?.WorstMaxRtt, worstLossPercent = pl?.WorstLossPercent,
                     battle = pl?.Battle,
                     pingMs = ping.Ms, pingMaxMs = ping.MaxMs, pingSource = LivePing.Word(ping.Source) is { Length: > 0 } src ? src : null,
-                    liveNet = live && !s.Cpu && s.Sk is not null && hookNet.TryGetValue(s.Sk, out var ln) ? CurrentRoomWatch.LiveNetJson(ln) : null,
+                    liveNet = live && !s.Cpu && s.Sk is not null && hookNet.TryGetValue(s.Sk, out var ln) && ln.Local ? CurrentRoomWatch.LiveNetJson(ln)
+                        // [2026-12-06 room data] a cab at another Client: its own delay / stalls as its Client sent them (ping and loss from here)
+                        : live && !s.Cpu && s.LiveShared is { } ls ? CurrentRoomWatch.SharedLiveJson(ls, s.Sk is not null && hookNet.TryGetValue(s.Sk, out var ln2) ? ln2 : null)
+                        : live && !s.Cpu && s.Sk is not null && hookNet.TryGetValue(s.Sk, out var ln3) ? CurrentRoomWatch.LiveNetJson(ln3) : null,
+                    shared = !here && sum?.Players.FirstOrDefault(x => x.Pk == s.Pk)?.Battle?.Source == "shared",
                     // [2026-11-22 ping] the matchmaker's last probe round trip for the bars tooltip ("42 ms to server")
                     serverRttMs = live && !s.Cpu ? s.ServerRttMs ?? ClientParity.RttOf(cs) : null,
                     dropped = !s.Cpu && (s.Dropped || (s.Pk is not null && droppedPks.Contains(s.Pk))),
@@ -667,6 +848,8 @@ public static class ClientCurrentRoom
                 teamsFromGame = gameTeam is not null,
                 teamsMayChange = gameTeam is null && !snap.Mode.Contains("team", StringComparison.OrdinalIgnoreCase),
                 suitNamesMissing = seats.Any(x => x.suitName is { Length: > 0 } n && n.StartsWith("MS #", StringComparison.Ordinal)) && CardImages.Root(rt).Root is null,
+                // [2026-12-06 room data] names can come from the servers, pictures only from the image folder
+                picturesMissing = CardImages.Root(rt).Root is null && seats.Any(x => x.suitId != 0 || x.favMsId != 0),
                 ageSeconds = Math.Round((watch.Now() - first).TotalSeconds),
                 cards = cards.Select(x => PlayerListClient.CleanName(x.Card!.Name) ?? "Card"),
                 seats,
