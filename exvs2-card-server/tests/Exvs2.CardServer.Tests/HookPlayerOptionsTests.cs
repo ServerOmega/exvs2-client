@@ -97,6 +97,8 @@ public class HookPlayerOptionsTests
             Assert.True(def.IndexOf("\r\nNativeResolution=0\r\n", StringComparison.Ordinal) < 65536);   // the hook reads the first 64 KB
             Assert.Contains("\r\nNoFullscreenFlash=0\r\n", def);
             Assert.True(def.IndexOf("\r\nNoFullscreenFlash=0\r\n", StringComparison.Ordinal) < 65536);
+            Assert.Contains("\r\nLoadHitchLog=0\r\n", def);   // lhl1 test log, off in the template
+            Assert.True(def.IndexOf("\r\nLoadHitchLog=0\r\n", StringComparison.Ordinal) < 65536);
             // the Client refuses any non-default value, blank included
             Assert.Throws<GameFolderException>(() => s.SetValue(cab, "RenderScale", "80"));
             Assert.Throws<GameFolderException>(() => s.SetValue(cab, "WindowScaleWidth", "2560"));
