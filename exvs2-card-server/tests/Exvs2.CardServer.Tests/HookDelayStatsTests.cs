@@ -17,7 +17,8 @@ public class HookDelayStatsTests
         Assert.Equal("Adaptive (4–12f, avg 8)", HookDelayStats.Label(new HookDelay(4, 12, 8, 4, 12, 12, 12, null, null, 4, true)));
         Assert.Equal("Adaptive (6–11f, avg 8.3)", HookDelayStats.Label(new HookDelay(6, 11, 8.33, 6, 11, 12, 11, null, null, null, true)));
         Assert.Equal("Adaptive (4f, cap 12)", HookDelayStats.Label(new HookDelay(4, 4, 4, 4, 4, 12, 4, null, null, 4, true)));
-        Assert.Equal("Adaptive (keyDelay 4f)", HookDelayStats.Label(new HookDelay(null, null, null, null, null, 12, null, null, null, 4, true)));
+        // [2026-12-06 netcode active] adaptive in the ini but no hook samples at all: the hook wasn't running its netcode
+        Assert.Equal(MatchNet.HookOffLabel, HookDelayStats.Label(new HookDelay(null, null, null, null, null, 12, null, null, null, 4, true)));
         Assert.Equal("Fixed 4f (keyDelay)", HookDelayStats.Label(new HookDelay(null, null, null, null, null, null, null, null, null, 4, false)));
     }
 

@@ -285,6 +285,12 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     /// <summary>Netcode settings fingerprint (<see cref="GameFiles.NetcodeFingerprint"/>) of the cab this card is in: one value, never a list.
     /// Older matchmakers ignore it; a matchmaker can pair only players whose fingerprints match.</summary>
     public string? NetcodeProfile { get; init; }
+    /// <summary>[2026-12-06 netcode active] SHA-256 of the game exe at this card's cab (hash only), whether it is the original (or a test
+    /// override), and whether the cab's hook reported its netcode on at boot (null = not known, e.g. an older hook). A matchmaker can
+    /// refuse to queue a card whose <see cref="ExeOk"/> or <see cref="NetActive"/> is false; older matchmakers ignore all three.</summary>
+    public string? ExeKey { get; init; }
+    public bool? ExeOk { get; init; }
+    public bool? NetActive { get; init; }
 }
 
 /// <summary>[2026-12-05] Router port mapping result sent with presence. <see cref="State"/> is "mapped", "partial", "failed",
@@ -545,6 +551,10 @@ public sealed class PlayerListClient
                 cardDllKey = CleanHashes(r.CardDllKey),
                 lmDllKey = CleanHashes(r.LmDllKey),
                 netcodeProfile = CleanProfiles(r.NetcodeProfile),
+                // [2026-12-06 netcode active] the cab's game exe (hash + verdict) and whether its netcode is on; older matchmakers ignore them
+                exeKey = CleanHashes(r.ExeKey),
+                exeOk = r.ExeOk,
+                netActive = r.NetActive,
                 // [2026-11-20 status] a counter, not a time: it rising tells the matchmaker this card's match is over
                 matchesDone = Math.Max(0, r.MatchesDone),
                 // [2026-11-22 profiles] off (or hidden) = the matchmaker drops any shared profile now; older matchmakers ignore both

@@ -68,6 +68,8 @@ public sealed class ClientParity : IAsyncDisposable
         if (refusal is null && ReaderLine(g) is { } unsupported) return unsupported;
         // [2026-12-06 game exe allowlist] a game exe that isn't the original: same place, same kind of line
         if (refusal is null && ExeLine(g) is { } modified) return modified;
+        // [2026-12-06 netcode active] a running cab whose netcode didn't turn on (or is still being checked) can't queue online
+        if (refusal is null && running && NetLine(g) is { } net) return net;
         return line;
     }
 
@@ -93,6 +95,18 @@ public sealed class ClientParity : IAsyncDisposable
             if (!Match.FolderGoesOnline(g.Id)) return null;
             var ev = Cabs.GameExes.Evaluate(g.Path, requireOfficial: true, forLaunch: false);
             return ev.Kind == GameExeTrust.Kind.Block ? ev.Message : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return null; }
+    }
+
+    /// <summary>[2026-12-06 netcode active] One plain line when this running cab would go online but can't (netcode off, or still being
+    /// checked right after it came up); else null. Read only.</summary>
+    public string? NetLine(GameFolderEntry g)
+    {
+        try
+        {
+            if (!Match.FolderGoesOnline(g.Id)) return null;
+            return NetGate.RowLine(g);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return null; }
     }
@@ -125,6 +139,8 @@ public sealed class ClientParity : IAsyncDisposable
     /// <summary>[2026-11-28] Linux: Steam / Proton / Wine builds and gamemoderun / gamescope found on this PC (cached, Refresh rescans).</summary>
     public LinuxRunnerCache Runners { get; internal set; } = new();
     public CabMatchBook Match { get; }
+    /// <summary>[2026-12-06 netcode active] Per-cab online check (game exe + netcode on), used at RegisterPcb, on the cab row and in presence.</summary>
+    public CabNetGate NetGate { get; }
     /// <summary>Logs a cab or game LM crash / unexpected exit as an error (Local/Parity/CabWatch.cs).</summary>
     public CabWatch Watch { get; }
     /// <summary>[2026-12-04] Ends a cab or official LM process whose window has closed but the process is still running.</summary>
@@ -205,6 +221,10 @@ public sealed class ClientParity : IAsyncDisposable
         Cabs.Installer ??= rt.Hooks;
         Cabs.OfficialHookRequiredFor ??= name => Match.FolderGoesOnline(name);
         Cabs.OfficialLmExePath ??= () => rt.OfficialLmExeToCheck();
+        // [2026-12-06 netcode active] per cab: game exe + the hook's own netcode report decide whether it may queue online
+        NetGate = new CabNetGate(() => rt.Games.List(), () => Cabs.GameExes,
+            g => { try { return !string.IsNullOrWhiteSpace(rt.Games.State(g.Id).Running); } catch (GameFolderException) { return false; } },
+            ip => Match.FolderOfIp(ip), id => rt.CabName(id), warn: m => rt.Log.Warn("cabs", m), info: m => rt.Log.Info("cabs", m));
         Link.Changed += () =>
         {
             // adapter changed (cable pulled, Wi-Fi joined, VPN up): re-detect and tell the matchmaker now
@@ -330,6 +350,8 @@ public sealed class ClientParity : IAsyncDisposable
                 StunHost = mm.StunHost, StunPort = mm.StunPort, SendMatchingTag = mm.SendMatchingTag, TimeoutMs = mm.TimeoutMs,
             };
         };
+        // [2026-12-06 netcode active] a cab whose game exe isn't the original or whose netcode didn't turn on gets no matchmaker this boot
+        ctx.Game.CabOnlineGate = (pcb, ip) => NetGate.AllowQueue(pcb, ip);
         ctx.Game.CardEvent += (pcb, kind) => CardWatch.Note(pcb, kind);
         ctx.Game.CabinetRegistered += ip =>
         {
@@ -626,6 +648,7 @@ public sealed class ClientParity : IAsyncDisposable
         try { hookShas = Local.GameFiles.HookPolicy.OfficialFingerprints(Cabs.Hooks, _rt.Games.List().Select(g => g.Path)); } catch (Exception) { }
         var hookByCard = HookKeyByCard();
         var dllByCard = DllKeysByCard();
+        var netByCard = NetByCard();
         foreach (var id in ids)
         {
             // [2026-11-20 split cabs] a card at a routed cab reports to that cab's server with its own secret
@@ -656,6 +679,10 @@ public sealed class ClientParity : IAsyncDisposable
                         CardDllKey = dllByCard.TryGetValue(id, out var dk) ? dk.CardDll : null,
                         LmDllKey = dllByCard.TryGetValue(id, out dk) ? dk.LmDll : null,
                         NetcodeProfile = netcodeByCard.TryGetValue(id, out var nk) ? nk : clientProfile.Conflict ? null : clientProfile.Wire,
+                        // [2026-12-06 netcode active] this card's cab: game exe hash and verdict, and whether its netcode is on
+                        ExeKey = netByCard.TryGetValue(id, out var nb) ? nb.ExeKey : null,
+                        ExeOk = netByCard.TryGetValue(id, out nb) ? nb.ExeOk : null,
+                        NetActive = netByCard.TryGetValue(id, out nb) ? nb.NetActive : null,
                     }, ct);
             if (tagRefused) _rt.TagKeys.NoteTagRefused(url);
             if (!ok) continue;
@@ -681,6 +708,29 @@ public sealed class ClientParity : IAsyncDisposable
             foreach (var g in _rt.Games.List())
                 if (Local.GameFiles.HookPolicy.NetcodeOfFolder(Cabs.Hooks, g.Path) is { } fp)
                     foreach (var id in CardsInFolder(g.Path)) map[id] = fp;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { }
+        return map;
+    }
+
+    /// <summary>[2026-12-06 netcode active] Per cab: the game exe hash and verdict, and whether its netcode is on (null = not known).</summary>
+    internal readonly record struct CabNetKeys(string? ExeKey, bool? ExeOk, bool? NetActive);
+
+    /// <summary>[2026-12-06 netcode active] Card id → its cab's <see cref="CabNetKeys"/>. Never throws; hashes and flags only.</summary>
+    internal Dictionary<long, CabNetKeys> NetByCard()
+    {
+        var map = new Dictionary<long, CabNetKeys>();
+        try
+        {
+            foreach (var g in _rt.Games.List())
+            {
+                string? exe = null;
+                try { exe = GameExeTrust.HashOf(GameExeTrust.CabPath(g.Path))?.ToLowerInvariant(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                var c = NetGate.Check(g);
+                if (exe is null && c.ExeOk is null && c.NetActive is null) continue;
+                foreach (var id in CardsInFolder(g.Path)) map[id] = new(exe, c.ExeOk, c.NetActive);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { }
         return map;

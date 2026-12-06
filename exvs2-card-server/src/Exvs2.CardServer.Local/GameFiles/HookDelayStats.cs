@@ -103,8 +103,8 @@ public static class HookDelayStats
             var range = min.ToString(CultureInfo.InvariantCulture) + "\u2013" + max.ToString(CultureInfo.InvariantCulture) + "f";
             return Wrap(d.Avg is double avg ? range + ", avg " + AvgWord(avg) : range);
         }
-        if (d.Adaptive)
-            return d.KeyDelay is int k ? "Adaptive (keyDelay " + k.ToString(CultureInfo.InvariantCulture) + "f)" : "Adaptive (no hook samples)";
+        // [2026-12-06 netcode active] the hook should have adapted the delay but left no samples at all: it wasn't running its netcode
+        if (d.Adaptive) return MatchNet.HookOffLabel;
         return d.KeyDelay is int k2 ? "Fixed " + k2.ToString(CultureInfo.InvariantCulture) + "f (keyDelay)" : "Fixed (keyDelay)";
     }
 
@@ -245,8 +245,15 @@ public static class HookDelayStats
         return new HookDelay(min, max, avg, start, last, cap, reported, Num(pick.M, "st"), Num(pick.M, "sf"), null, true);
     }
 
-    public static MatchNet.HookDelayOverlay Overlay(HookDelay d) =>
-        new(d.Min, d.Max, d.Avg, d.Label, d.Adaptive ? "adaptive" : "fixed", d.Reported ?? d.Max ?? d.Last ?? d.Min);
+    /// <summary>The post-match overlay for one local cab. [2026-12-06 netcode active] "hook off" (never "fixed" or "adaptive") when the
+    /// cab has no hook stats while its hook should have adapted, or when the cab's hook reported its netcode off
+    /// (<paramref name="netActive"/> false).</summary>
+    public static MatchNet.HookDelayOverlay Overlay(HookDelay d, bool? netActive = null)
+    {
+        if (netActive == false || (d.Adaptive && d.Min is null && d.Max is null))
+            return new(null, null, null, MatchNet.HookOffLabel, MatchNet.HookOffSource, d.Reported);
+        return new(d.Min, d.Max, d.Avg, d.Label, d.Adaptive ? "adaptive" : "fixed", d.Reported ?? d.Max ?? d.Last ?? d.Min);
+    }
 
     internal static string ReadTail(string path, int maxBytes = 3_000_000)
     {

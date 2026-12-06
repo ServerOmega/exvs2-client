@@ -363,6 +363,9 @@ public sealed class CabMatchBook
         return ForFolder(e, ip, running);
     }
 
+    /// <summary>[2026-12-06 netcode active] The game folder whose config.ini IpAddress is this cab's address (null = none).</summary>
+    public GameFolderEntry? FolderOfIp(IPAddress? ip) => FolderForIp(ip);
+
     GameFolderEntry? FolderForIp(IPAddress? ip)
     {
         var folders = new List<(string Id, string? PcbIp)>();

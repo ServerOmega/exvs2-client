@@ -4831,5 +4831,9 @@
   "exe.warn_test_override": "已使用測試用遊戲 exe 啟動。僅供本機測試。",
   "exe.lm_online_modified": "線上對戰已關閉：LM exe 已被修改。離線遊玩仍可使用。請還原為原版 LM exe 以進行線上對戰。",
   "exe.lm_online_unreadable": "線上對戰已關閉：無法檢查 LM exe。請關閉正在使用它的程式，然後重試。",
-  "exe.lm_launch_modified": "未啟動：LM exe 已被修改，因此線上對戰已關閉。請還原為原版 LM exe 以進行線上對戰。"
+  "exe.lm_launch_modified": "未啟動：LM exe 已被修改，因此線上對戰已關閉。請還原為原版 LM exe 以進行線上對戰。",
+  "net.netcode_off": "此機台的線上對戰已關閉：網路程式碼沒有啟用。請關閉遊戲後重新啟動。",
+  "net.no_status": "此機台的線上對戰已關閉：無法確認網路程式碼。請關閉遊戲後重新啟動。",
+  "net.checking": "正在確認此機台的網路程式碼。幾秒後即可線上對戰。",
+  "room.delay_hook_off": "Hook 未啟用"
 }

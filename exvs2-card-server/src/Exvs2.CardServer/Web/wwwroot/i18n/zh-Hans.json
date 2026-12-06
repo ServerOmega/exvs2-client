@@ -4831,5 +4831,9 @@
   "exe.warn_test_override": "已使用测试用游戏 exe 启动。仅供本地测试。",
   "exe.lm_online_modified": "在线对战已关闭：LM exe 已被修改。离线游玩仍可使用。请还原为原版 LM exe 以进行在线对战。",
   "exe.lm_online_unreadable": "在线对战已关闭：无法检查 LM exe。请关闭正在使用它的程序，然后重试。",
-  "exe.lm_launch_modified": "未启动：LM exe 已被修改，因此在线对战已关闭。请还原为原版 LM exe 以进行在线对战。"
+  "exe.lm_launch_modified": "未启动：LM exe 已被修改，因此在线对战已关闭。请还原为原版 LM exe 以进行在线对战。",
+  "net.netcode_off": "此机台的在线对战已关闭：网络代码没有启用。请关闭游戏后重新启动。",
+  "net.no_status": "此机台的在线对战已关闭：无法确认网络代码。请关闭游戏后重新启动。",
+  "net.checking": "正在确认此机台的网络代码。几秒后即可在线对战。",
+  "room.delay_hook_off": "Hook 未启用"
 }

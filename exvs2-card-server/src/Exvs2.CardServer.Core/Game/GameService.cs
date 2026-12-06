@@ -159,6 +159,14 @@ public sealed class GameService
     public Func<MatchmakingConfig, MatchmakingConfig?>? GateMatchmaking { get; set; }
 
     /// <summary>
+    /// [2026-12-06 netcode active] Per cab, at RegisterPcb only: false = this cab gets no SRV_MATCH this boot (it plays offline but
+    /// can't queue online), e.g. its game exe isn't the original or its netcode didn't turn on. Arguments are the request's PCB tag and
+    /// the cab's address (never logged). Called only when a matchmaker would be handed out; may wait a few seconds for the cab's
+    /// status. Must not throw; a failure lets the cab queue as before.
+    /// </summary>
+    public Func<string, System.Net.IPAddress?, bool>? CabOnlineGate { get; set; }
+
+    /// <summary>
     /// Whether PreLoadCard attaches the card's selected custom room. This follows the Client's
     /// active matchmaking setting, not a cab's routed server. Extra game ports keep results and
     /// presence on their saved server, but custom rooms are looked up on the Client's active
@@ -321,6 +329,17 @@ public sealed class GameService
             Ipv4Flag = boot.Ipv4Flag,
         };
         var mm = Mm;
+        if (!string.IsNullOrWhiteSpace(mm.MatchUrl) && type == PcbType.PcbCabinet && CabOnlineGate is { } gate)   // cabs only, never the LM
+        {
+            var allow = true;
+            try { allow = gate(pcb, RemoteAddress.Value); } catch { }
+            if (!allow)
+                mm = new MatchmakingConfig
+                {
+                    Label = mm.Label, MatchUrl = "", TagUrl = mm.TagUrl, TagSecretFile = mm.TagSecretFile,
+                    StunHost = mm.StunHost, StunPort = mm.StunPort, SendMatchingTag = mm.SendMatchingTag, TimeoutMs = mm.TimeoutMs,
+                };
+        }
         if (!string.IsNullOrWhiteSpace(mm.MatchUrl))
         {
             // The cab uses this URI verbatim as the MMS URL; the port field is informational.
