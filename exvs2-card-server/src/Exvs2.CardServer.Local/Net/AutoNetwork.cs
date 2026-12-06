@@ -177,7 +177,7 @@ public static class AutoNetwork
     /// cabs share one. This is what Play needs, so a setup that passes is left exactly as it is: no first-run rewrite, no "network
     /// changed" prompt. <paramref name="local"/> is the PC's own addresses (stale ones from another network already left out).
     /// </summary>
-    public static bool IsConsistent(IReadOnlyList<QuickFolderIn> folders, IReadOnlySet<string> local)
+    public static bool IsConsistent(IReadOnlyList<QuickFolderIn> folders, IReadOnlySet<string> local, bool windows = false)
     {
         if (folders.Count == 0) return true;
         bool Here(string? ip) => LmLanPick.ParseV4(ip) is { } a && local.Contains(a.ToString());
@@ -186,7 +186,9 @@ public static class AutoNetwork
         if (lms.Count != 1) return false;
         var cabs = folders.Select(f => LmLanPick.ParseV4(f.PcbIp)!.ToString()).ToList();
         var sharedOneCab = folders.Count == 1 && cabs[0] == lms[0];
-        if (!sharedOneCab && cabs.Contains(lms[0])) return false;
+        // [2026-12-05] Several cabs on Windows: the LM may share the address of exactly one of them (the others keep their own).
+        var sharedMulti = windows && folders.Count > 1 && cabs.Count(c => c == lms[0]) == 1;
+        if (!sharedOneCab && !sharedMulti && cabs.Contains(lms[0])) return false;
         return cabs.Distinct().Count() == cabs.Count;
     }
 
@@ -204,7 +206,7 @@ public static class AutoNetwork
 
         var adaptersNow = snap is null ? i.Adapters : Clean(i.Adapters, snap);
         var local = adaptersNow.Where(LmLanPick.Usable).Select(c => c.Address.ToString()).ToHashSet(StringComparer.Ordinal);
-        var consistent = IsConsistent(i.Folders, local);
+        var consistent = IsConsistent(i.Folders, local, i.Windows);
         // A one-folder setup on loopback (or any address not on an adapter) moves to this PC's address once a network exists.
         // "Only this computer" used to leave a chosen 127.0.0.x setup alone; the game cannot bind those addresses.
         var fallbackUp = snap is not null && i.Folders.Count == 1 && adaptersNow.Any(LmLanPick.Usable)
@@ -243,13 +245,13 @@ public static class AutoNetwork
         var saved = LmLanPick.ParseV4(i.SavedLanIp);
         var staleSaved = !LmLanPick.IsAuto(i.SavedLanIp)
                          && (saved is null || (!IPAddress.IsLoopback(saved) && !local.Contains(saved.ToString()))
-                             || LmLanPick.IsCabAddress(i.SavedLanIp, i.Folders.Select(f => new LmFolderLan(f.PcbIp, f.LmIp, f.Name)).ToList()));
+                             || LmLanPick.IsCabAddress(i.SavedLanIp, i.Folders.Select(f => new LmFolderLan(f.PcbIp, f.LmIp, f.Name)).ToList(), i.Windows));
 
         if (consistent)
         {
             // Nothing to rewrite. Only the firewall can still need the player; a stale saved LM address is reset quietly, and an LM
             // that is running on a cab's own address is moved off it. A one-cab setup that already shares this PC's LAN address is left as is.
-            var onCab = lmBound is not null && LmLanPick.IsCabAddress(lmBound, i.Folders.Select(f => new LmFolderLan(f.PcbIp, f.LmIp, f.Name)).ToList());
+            var onCab = lmBound is not null && LmLanPick.IsCabAddress(lmBound, i.Folders.Select(f => new LmFolderLan(f.PcbIp, f.LmIp, f.Name)).ToList(), i.Windows);
             return new(true, changed, plan, false, false, staleSaved, onCab, stale, fwBlocked, fwCmds, !i.Windows && fwBlocked,
                 fwBlocked ? FirewallLine(i.Windows) : null) { Consistent = true };
         }

@@ -13,6 +13,7 @@ public static class LmModeLine
     public const string Single = "Stand-in LM: This computer, one cab (shares this PC's LAN address)";
     public const string ThisPc = "Stand-in LM: Only this computer";
     public const string Lan = "Stand-in LM: LAN (own address)";
+    public const string LanShared = "Stand-in LM: LAN (shares one cab's address)";
     public const string NotRunning = "Stand-in LM: not running";
     public const string Split = "Stand-in LM: the cab and the LM are on different networks. Set up the game folder again in Setup.";
 
@@ -34,6 +35,7 @@ public static class LmModeLine
         if (cabs.Any(c => IPAddress.IsLoopback(c) != lmLoop)) return new("split", Split);
         if (lmLoop) return new("thispc", ThisPc);
         if (cabs.Count == 1 && cabs[0].Equals(bound)) return new("single", Single);
+        if (cabs.Count(c => c.Equals(bound)) == 1) return new("lan", LanShared);   // [2026-12-05] several cabs, the LM shares one's address
         return new("lan", Lan);
     }
 }

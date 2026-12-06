@@ -87,6 +87,13 @@ public sealed record LanSetupHint(
         if (!cabNotHere && folders.Count == 1 && LmLanPick.ParseV4(folders[0].PcbIp) is { } one
             && LmLanPick.ParseV4(folders[0].LmIp) is { } oneLm && one.Equals(oneLm) && local.Contains(one))
             lmNeeds = false;
+        // [2026-12-05] Several cabs on Windows: the stand-in LM shares the address of the one cab whose lmnfig.ini names its own
+        // address; the other cabs have their own. No second LM address needed.
+        var lmIni = folders.Select(f => LmLanPick.ParseV4(f.LmIp)).OfType<IPAddress>().Distinct().ToList();
+        if (!linux && !cabNotHere && folders.Count > 1 && lmIni.Count == 1 && local.Contains(lmIni[0])
+            && (lmBound is null || LmLanPick.ParseV4(lmBound)?.Equals(lmIni[0]) == true)
+            && LmLanPick.SharesWithOneCab(lmIni[0], folders, true))
+            lmNeeds = false;
 
         string? suggestedLm = null; string? addCmd = null; string? iface = null; var prefix = 24;
         if (lmNeeds && primary is not null)

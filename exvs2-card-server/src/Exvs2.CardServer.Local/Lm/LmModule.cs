@@ -336,13 +336,15 @@ public sealed partial class LmModule : IAsyncDisposable
         return boot is { IsEmpty: false } ? boot : null;
     }
 
-    public static bool IsSharedCabAddress(IPAddress lan, IReadOnlyList<LmFolderLan> folders)
+    public static bool IsSharedCabAddress(IPAddress lan, IReadOnlyList<LmFolderLan> folders, bool windows = false)
     {
         if (IPAddress.IsLoopback(lan)) return false;
         // [2026-12-04] Only the folders ticked to launch with Play count (none ticked means none count; an unticked cab is not a second cab here).
         var play = folders.Where(f => f.Play).ToList();
         var cabs = play.Select(f => LmLanPick.ParseV4(f.PcbIp)).OfType<IPAddress>().ToList();
-        return cabs.Count == 1 && cabs[0].Equals(lan);
+        if (cabs.Count == 1) return cabs[0].Equals(lan);
+        // [2026-12-05] Several cabs on Windows: the LM shares the address of the one cab that uses it; the others have their own.
+        return windows && LmLanPick.SharesWithOneCab(lan, play, true);
     }
 
     /// <summary>The last RelayOptions passed to RelayNode (tests).</summary>
@@ -852,7 +854,7 @@ public sealed partial class LmModule : IAsyncDisposable
                 await StartFleetAsync(s, adapters, folders, ct);
                 return;
             }
-            var pick = LmLanPick.Choose(s.LanIp, adapters, folders);
+            var pick = LmLanPick.Choose(s.LanIp, adapters, folders, WindowsHostOverride ?? OperatingSystem.IsWindows());
             if (pick.WarnsCabCollision) _log.Warn("lm", LmLanPick.CabCollisionWarn);
             if (pick.Ignored is not null) _log.Warn("lm", pick.Ignored);
             LastPick = pick;
@@ -920,8 +922,8 @@ public sealed partial class LmModule : IAsyncDisposable
             _hubProblem = null;
             // [2026-12-03] Single IP without admin: the cab owns this address too. Windows: wildcard binds with reuse next to the
             // cab's. Wine/Proton: discovery on the alt port the hook copies to (the game's 49000 bind can't be shared there).
-            var shared = IsSharedCabAddress(lan, folders);
             var windowsHost = WindowsHostOverride ?? OperatingSystem.IsWindows();
+            var shared = IsSharedCabAddress(lan, folders, windowsHost);
             ushort altPort = shared && Exvs2.CardServer.Local.Net.SingleIpShare.NeedsHookKey(windowsHost) && Discovery ? SingleIpAltPort : (ushort)0;
             var opts = new RelayOptions
             {

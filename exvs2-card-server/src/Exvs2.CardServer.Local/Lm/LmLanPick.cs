@@ -152,11 +152,11 @@ public static class LmLanPick
         c.IsUp && !c.IsLoopbackOrTunnel && c.Address.AddressFamily == AddressFamily.InterNetwork
         && !LanAddress.IsLinkLocal(c.Address) && !IPAddress.IsLoopback(c.Address);
 
-    public static LmLanPickResult Choose(string? lanIpSetting, IReadOnlyList<LmLanCandidate> adapters, IReadOnlyList<LmFolderLan> folders)
+    public static LmLanPickResult Choose(string? lanIpSetting, IReadOnlyList<LmLanCandidate> adapters, IReadOnlyList<LmFolderLan> folders, bool? windows = null)
     {
         // [2026-12-04] Only the folders ticked to launch with Play count (none ticked means none count).
         folders = folders.Where(f => f.Play).ToList();
-        var r = ChooseCore(lanIpSetting, adapters, folders);
+        var r = ChooseCore(lanIpSetting, adapters, folders, windows ?? OperatingSystem.IsWindows());
         var lmIps = folders.Select(f => ParseV4(f.LmIp)?.ToString()).OfType<string>().Distinct().Count();
         return lmIps > 1 ? r with { Disagree = folders.Where(f => ParseV4(f.LmIp) is not null).ToList() } : r;
     }
@@ -167,9 +167,10 @@ public static class LmLanPick
     /// 2. a free address on this PC on the cabs' network (real adapters before VPN / virtual ones);
     /// 3. an lmnfig.ini address on this PC on a real adapter (most folders, then first folder);
     /// 4. a free address on the subnet of any lmnfig.ini address;
+    /// 4b. (Windows) no free address: the lmnfig.ini address when exactly one cab uses it too (the LM shares it with that cab);
     /// 5. this PC's primary real LAN address. VPN / virtual adapters only when the cabs themselves are on them.
     /// </summary>
-    private static LmLanPickResult ChooseCore(string? lanIpSetting, IReadOnlyList<LmLanCandidate> adapters, IReadOnlyList<LmFolderLan> folders)
+    private static LmLanPickResult ChooseCore(string? lanIpSetting, IReadOnlyList<LmLanCandidate> adapters, IReadOnlyList<LmFolderLan> folders, bool windows)
     {
         var usable = adapters.Where(Usable).ToList();
         var local = new HashSet<IPAddress>(usable.Select(c => c.Address));
@@ -184,13 +185,12 @@ public static class LmLanPick
             // [2026-12-02 auto network] The LM is never bound to a cab's own address (the cab would show 21-01): a saved
             // value that is one is ignored with one plain line and the automatic pick below is used. Exception: the one-cab "no extra address" setup, where the lone
             // cab's own address is the LM's address on purpose (its lmnfig.ini says the same).
-            var sharedOneCab = folders.Count == 1 && ParseV4(folders[0].PcbIp)?.Equals(manual) == true && ParseV4(folders[0].LmIp)?.Equals(manual) == true;
-            var clash = cabs.Contains(manual) && !sharedOneCab;
+            var clash = cabs.Contains(manual) && !SharesWithOneCab(manual, folders, windows);
             if (!clash) return new LmLanPickResult(manual, LmLanPickKind.Manual, WhyManual, WhyManual, false);
-            var auto = ChooseAuto(usable, local, cabs, preferred);
+            var auto = ChooseAuto(usable, local, cabs, preferred, folders, windows);
             return auto with { Ignored = IgnoredCab, StatusWhy = auto.Address is null ? auto.StatusWhy : auto.StatusWhy + ". " + IgnoredCab };
         }
-        return ChooseAuto(usable, local, cabs, preferred);
+        return ChooseAuto(usable, local, cabs, preferred, folders, windows);
     }
 
     /// <summary>[2026-12-04] "used by Cab 1" (and "Cab 1 and Cab 2") from the folder list order, for LM address dropdowns.</summary>
@@ -230,15 +230,28 @@ public static class LmLanPick
     /// <summary>[2026-12-02 auto network] True when <paramref name="ip"/> is a ticked cab's own address (config.ini IpAddress), so the LM must
     /// never use it. Unticked folders do not count. The one-cab "no extra address" setup, where the one ticked cab already
     /// shares the address with the LM, is not a clash (Single IP).</summary>
-    public static bool IsCabAddress(string? ip, IReadOnlyList<LmFolderLan> folders)
+    public static bool IsCabAddress(string? ip, IReadOnlyList<LmFolderLan> folders, bool? windows = null)
     {
         if (ParseV4(ip) is not { } a || IPAddress.IsLoopback(a)) return false;
         var play = folders.Where(f => f.Play).ToList();
-        var sharedOneCab = play.Count == 1 && ParseV4(play[0].PcbIp)?.Equals(a) == true && ParseV4(play[0].LmIp)?.Equals(a) == true;
-        return !sharedOneCab && play.Any(f => ParseV4(f.PcbIp)?.Equals(a) == true);
+        return !SharesWithOneCab(a, play, windows ?? OperatingSystem.IsWindows()) && play.Any(f => ParseV4(f.PcbIp)?.Equals(a) == true);
     }
 
-    private static LmLanPickResult ChooseAuto(List<LmLanCandidate> usable, HashSet<IPAddress> local, HashSet<IPAddress> cabs, List<IPAddress> preferred)
+    /// <summary>[2026-12-05 multi-cab, no extra LM address] True when the stand-in LM may use <paramref name="a"/> although a
+    /// cab uses it too: exactly one of <paramref name="folders"/> (already the ticked ones) has it as its config.ini IpAddress
+    /// and that folder's lmnfig.ini says the same. One cab: always (Single IP). Several cabs: Windows only, and every other cab
+    /// keeps its own address. The LM then listens for discovery on wildcard binds next to the cab's own bind, as with one cab;
+    /// under Wine/Proton that sharing needs the hook's alt port, which only the sharing cab would send to, so it stays refused.</summary>
+    public static bool SharesWithOneCab(IPAddress a, IReadOnlyList<LmFolderLan> folders, bool windows)
+    {
+        var users = folders.Where(f => ParseV4(f.PcbIp)?.Equals(a) == true).ToList();
+        if (users.Count != 1 || ParseV4(users[0].LmIp)?.Equals(a) != true) return false;
+        if (folders.Count == 1) return true;
+        return windows && !IPAddress.IsLoopback(a);
+    }
+
+    private static LmLanPickResult ChooseAuto(List<LmLanCandidate> usable, HashSet<IPAddress> local, HashSet<IPAddress> cabs, List<IPAddress> preferred,
+        IReadOnlyList<LmFolderLan> folders, bool windows)
     {
         LmLanCandidate? Nic(IPAddress ip) => usable.FirstOrDefault(c => c.Address.Equals(ip));
         bool OnCabNet(LmLanCandidate c) => cabs.Any(cab => OnSubnet(c.Address, cab, EffectivePrefix(c.PrefixLength)));
@@ -284,6 +297,13 @@ public static class LmLanPick
         // 4. free address next to an lmnfig.ini address
         if (preferred.Count > 0 && FreeOn(preferred) is { } near)
             return Ok(near, LmLanPickKind.SameSubnet, WhySubnet);
+
+        // 4b. [2026-12-05] Several cabs and no free address: share the lmnfig.ini address with the one cab that uses it
+        // (Windows), like the one-cab setup. No extra address and no admin prompt for the LM.
+        var sharedMulti = preferred
+            .Where(ip => Nic(ip) is not null && cabs.Contains(ip) && SharesWithOneCab(ip, folders, windows))
+            .GroupBy(ip => ip.ToString()).OrderByDescending(g => g.Count()).Select(g => g.First()).FirstOrDefault();
+        if (sharedMulti is not null) return Ok(sharedMulti, LmLanPickKind.PreferredLmIni, WhyShared);
 
         if (cabs.Count > 0 || preferred.Count > 0)
         {

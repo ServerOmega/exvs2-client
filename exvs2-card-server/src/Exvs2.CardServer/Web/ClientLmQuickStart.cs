@@ -88,8 +88,22 @@ public static class ClientLmQuickStart
             LinuxFirewall: linux ? fwL : null,
             WindowsFirewall: OperatingSystem.IsWindows() ? WindowsFirewall.Inspect(null) : null,
             SharedIpReuse: sharedIpReuse,
-            ShareHookMissing: shareHookMissing);
-        return LmHealthCheck.Run(folders, adapters, snap, thisPcOnly);
+            ShareHookMissing: shareHookMissing,
+            GamePorts: ExtraGamePorts(rt));
+        return LmHealthCheck.Run(folders, adapters, snap, thisPcOnly, OperatingSystem.IsWindows());
+    }
+
+    /// <summary>[2026-12-05] This Client's extra game ports (one per other matchmaking server), for the Server= health line.</summary>
+    static IReadOnlyCollection<int> ExtraGamePorts(ClientRuntime rt)
+    {
+        var l = new List<int>();
+        try
+        {
+            foreach (var x in rt.Config.Config.Listen.ExtraGame ?? new())
+                if (CardServerPort.PortOf(x.Url) is int p) l.Add(p);
+        }
+        catch (Exception) { }
+        return l;
     }
 
     public static object HealthDto(LmHealthReport r) => new

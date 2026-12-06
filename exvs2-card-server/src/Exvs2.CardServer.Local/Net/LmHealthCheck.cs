@@ -39,7 +39,8 @@ public sealed record LmHealthSnapshot(
     LinuxFirewallHint? LinuxFirewall = null,
     WindowsFirewallHint? WindowsFirewall = null,
     bool SharedIpReuse = false,
-    bool ShareHookMissing = false);
+    bool ShareHookMissing = false,
+    IReadOnlyCollection<int>? GamePorts = null);
 
 public static class LmHealthCheck
 {
@@ -52,6 +53,8 @@ public static class LmHealthCheck
     public const string FixFirewall = "apply_firewall";
     public const string FixRecheck = "recheck";
 
+    public const string MultiShareOk = "The stand-in LM shares one cab's address; every other cab has its own.";
+    public const string MultiShareStart = "The stand-in LM is set to share one cab's address. Start the stand-in LM.";
     public const string LmNotOnThisPc = "The cabs look for an LM address that isn't on this PC. Press Fix to update the game folders.";
     public static string UnreadableFolder(string name, string why) => $"{name} couldn't be read: {why}";
 
@@ -59,7 +62,8 @@ public static class LmHealthCheck
         IReadOnlyList<LmHealthFolder> folders,
         IReadOnlyList<LmLanCandidate> adapters,
         LmHealthSnapshot snap,
-        bool thisPcOnly = false)
+        bool thisPcOnly = false,
+        bool windows = false)
     {
         // [2026-12-04] Only the folders ticked to launch with Play are checked (none ticked means none count): an unticked cab is not in play.
         folders = folders.Where(f => f.Play).ToList();
@@ -105,6 +109,21 @@ public static class LmHealthCheck
         var bound = LmLanPick.ParseV4(snap.LmBoundIp)?.ToString();
         var sharePcb = readyCabs.Count == 1 ? LmLanPick.ParseV4(readyCabs[0].PcbIp)?.ToString() : null;
         var shareLmIni = readyCabs.Count == 1 ? LmLanPick.ParseV4(readyCabs[0].LmIp)?.ToString() : null;
+        // [2026-12-05] Several cabs on Windows: the stand-in may share the address of exactly one of them (that cab's
+        // lmnfig.ini names it too); every other cab keeps its own address.
+        var multiShare = false;
+        if (windows && readyCabs.Count > 1)
+        {
+            var lmAgreed = readyCabs.Select(f => LmLanPick.ParseV4(f.LmIp)?.ToString()).Distinct().ToList();
+            var candidate = bound ?? (lmAgreed.Count == 1 ? lmAgreed[0] : null);
+            var users = candidate is null ? new List<LmHealthFolder>() : readyCabs.Where(f => LmLanPick.ParseV4(f.PcbIp)?.ToString() == candidate).ToList();
+            if (users.Count == 1 && LmLanPick.ParseV4(users[0].LmIp)?.ToString() == candidate)
+            {
+                sharePcb = candidate;
+                shareLmIni = candidate;
+                multiShare = true;
+            }
+        }
         // Stand-in LM (Local) with one cab may share this PC's address. Official / Relay / Lite / Custom, and
         // multi-cab setups on this PC, still need a distinct LM address.
         var allowShare = snap.LmMode == LmMode.Local && sharePcb is not null && (bound is not null ? sharePcb == bound : shareLmIni is not null && sharePcb == shareLmIni);
@@ -114,14 +133,14 @@ public static class LmHealthCheck
         else if (snap.LmState == LmState.Running && bound is not null)
         {
             if (cabIps.Contains(bound) && allowShare)
-                items.Add(new("lm_own_address", LmHealthLevel.Ok, "The stand-in LM and this cab use this PC's network address."));
+                items.Add(new("lm_own_address", LmHealthLevel.Ok, multiShare ? MultiShareOk : "The stand-in LM and this cab use this PC's network address."));
             else if (cabIps.Contains(bound))
                 items.Add(new("lm_own_address", LmHealthLevel.Bad, "The LM is bound to a cab's own address. That cab may show 21-01. Give the LM its own IPv4, then start it again.", FixAssignIps));
             else
                 items.Add(new("lm_own_address", LmHealthLevel.Ok, "The LM is bound to its own address, not a cab's."));
         }
         else if (standIn && snap.LmMode != LmMode.Off && !snap.OtherLmOnLan && allowShare)
-            items.Add(new("lm_own_address", LmHealthLevel.Warn, "The stand-in LM and this cab are set to this PC's network address. Start the stand-in LM.", FixStartLm));
+            items.Add(new("lm_own_address", LmHealthLevel.Warn, multiShare ? MultiShareStart : "The stand-in LM and this cab are set to this PC's network address. Start the stand-in LM.", FixStartLm));
         else if (standIn && snap.LmMode != LmMode.Off && !snap.OtherLmOnLan)
             items.Add(new("lm_own_address", LmHealthLevel.Warn, "The LM doesn't have its own address yet. Add a second IPv4 (or use This PC only), then start the stand-in LM.", FixAssignIps));
 
@@ -164,7 +183,7 @@ public static class LmHealthCheck
             items.Add(new("cab_ips", LmHealthLevel.Bad, "The cab IPs aren't ready: " + string.Join("; ", bits) + ". Each cab needs its own address on this PC, different from the LM.", FixAssignIps));
         }
         else if (allowShare)
-            items.Add(new("cab_ips", LmHealthLevel.Ok, "The stand-in LM and this cab use this PC's network address."));
+            items.Add(new("cab_ips", LmHealthLevel.Ok, multiShare ? MultiShareOk : "The stand-in LM and this cab use this PC's network address."));
         else
             items.Add(new("cab_ips", LmHealthLevel.Ok, "Each cab has its own IP on this PC, different from the LM."));
 
@@ -174,7 +193,10 @@ public static class LmHealthCheck
         {
             var n = GameOptions.NormalizeServer(f.Server);
             if (n is null) { serverBad.Add(f.Name); continue; }
-            if (!ServerPointsHere(n, expectedPort, local, thisPcOnly)) serverBad.Add(f.Name);
+            // [2026-12-05] A cab routed to another matchmaking server uses one of this Client's extra game ports: that is this Client too.
+            if (!ServerPointsHere(n, expectedPort, local, thisPcOnly)
+                && !(snap.GamePorts ?? Array.Empty<int>()).Any(p => p != expectedPort && ServerPointsHere(n, p, local, thisPcOnly)))
+                serverBad.Add(f.Name);
         }
         if (existing.Count == 0)
             items.Add(new("server_url", LmHealthLevel.Warn, "No cab folder is ready, so the card server address isn't set yet.", FixWriteServer));
