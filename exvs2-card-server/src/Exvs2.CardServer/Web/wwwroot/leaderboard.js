@@ -82,7 +82,8 @@ pages.leaderboards = async () => {
   const setHint = () => {
     if (!hint) return;
     const rule = data.communityRule || L("extra.lb_confirmed_only", "These boards only count confirmed online matches. Matches on this PC stay on This Client.");
-    if (src.cur.id === "all") { hint.textContent = cmb.merged ? L("extra.lb_all_hint_merged", "Every server on the master list in one board. A pilot who played on more than one server appears once, with all their confirmed online matches added together.") : L("extra.lb_all_hint", "Every server on the master list in one board. A pilot who played on more than one server appears once per server. Only confirmed online matches are counted.") + (cmb.note ? " " + cmb.note : ""); hint.classList.toggle("warn", !!cmb.note); }
+    if (src.cur.id === "all") { const base = cmb.merged ? L("extra.lb_all_hint_merged", "Every server on the master list in one board. A pilot who played on more than one server appears once, with all their confirmed online matches added together.") : L("extra.lb_all_hint", "Every server on the master list in one board. A pilot who played on more than one server appears once per server. Only confirmed online matches are counted.");
+      hint.textContent = base + (cmb.note ? " " + cmb.note : ""); hint.classList.toggle("warn", !!cmb.note); }
     else { hint.textContent = [data.matchmaker && !/:\/\//.test(data.matchmaker) ? `From ${data.matchmaker}.` : "", rule, why].filter(Boolean).join(" "); hint.classList.toggle("warn", !!why); }
   };
   setHint();
