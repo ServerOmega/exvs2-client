@@ -325,10 +325,10 @@ public class HookDllSettingsTests
     {
         var cab = Tmp();
         var s = new HookDllSettings(new Run(), Tmp());
-        File.WriteAllText(Path.Combine(cab, HookDllSettings.IniName), "[hook]\r\nEnabled=1\r\nJitterHoldMs=0\r\n");
+        File.WriteAllText(Path.Combine(cab, HookDllSettings.IniName), $"[hook]\r\nEnabled=1\r\nJitterHoldMs=0\r\n{HookDllSettings.TesterDefaultsMarker}=1\r\n");   // already moved once
         s.EnsureIniKeys(cab);
         var text = File.ReadAllText(Path.Combine(cab, HookDllSettings.IniName));
-        Assert.Contains("JitterHoldMs=0", text);   // already present: left alone
+        Assert.Contains("JitterHoldMs=0", text);   // already moved once: the tester's 0 is left alone
         Assert.Contains("JitterLowerStepMs=5000", text);
         Assert.Contains("JitterRaiseBurst=0", text);
 
