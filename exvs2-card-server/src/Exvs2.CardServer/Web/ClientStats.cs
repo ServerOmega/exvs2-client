@@ -30,7 +30,7 @@ public static class ClientStats
             if (!rt.Settings.SetupComplete && WebSecurity.Loopback(h)) return Results.Redirect("/setup");
             return Results.Bytes(ClientWeb.Asset("stats.html")!, "text/html; charset=utf-8");
         });
-        app.MapGet("/stats.js", () => Results.Bytes(ClientWeb.Asset("stats.js")!, "text/javascript; charset=utf-8"));
+        app.MapGet("/stats.js", () => ClientWeb.Static(ClientWeb.Asset("stats.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/api/stats/usage", (HttpContext h, string? scope) =>
         {
             var me = Viewer(h);

@@ -63,9 +63,9 @@ public static class ClientRooms
             if (!rt.Settings.SetupComplete && WebSecurity.Loopback(h)) return Results.Redirect("/setup");
             return Results.Bytes(ClientWeb.Asset("rooms.html")!, "text/html; charset=utf-8");
         });
-        app.MapGet("/rooms.js", () => Results.Bytes(ClientWeb.Asset("rooms.js")!, "text/javascript; charset=utf-8"));
-        app.MapGet("/cardedit.js", () => Results.Bytes(ClientWeb.Asset("cardedit.js")!, "text/javascript; charset=utf-8"));
-        app.MapGet("/social.js", () => Results.Bytes(ClientWeb.Asset("social.js")!, "text/javascript; charset=utf-8"));
+        app.MapGet("/rooms.js", () => ClientWeb.Static(ClientWeb.Asset("rooms.js"), "text/javascript; charset=utf-8"));
+        app.MapGet("/cardedit.js", () => ClientWeb.Static(ClientWeb.Asset("cardedit.js"), "text/javascript; charset=utf-8"));
+        app.MapGet("/social.js", () => ClientWeb.Static(ClientWeb.Asset("social.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/api/card/rooms", async Task<IResult> (HttpContext h) =>
         {
             if (!rt.Settings.CustomRooms) return Results.Json(new { enabled = false }, Json);

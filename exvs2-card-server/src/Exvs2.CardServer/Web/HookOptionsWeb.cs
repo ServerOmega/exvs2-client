@@ -103,7 +103,7 @@ public static class HookOptionsWeb
         void Op(HttpContext h) { if (!sec.Operator(h)) throw new ApiException(403, "operator_only", "Operator only: use this PC, or sign in with the operator password."); }
         void Write(HttpContext h) { if (!WebSecurity.SameOrigin(h)) throw new ApiException(403, "cross_site", "Blocked: the request didn't come from this web UI."); }
 
-        app.MapGet("/hook-options.js", () => Results.Bytes(ClientWeb.Asset("hook-options.js")!, "text/javascript; charset=utf-8"));
+        app.MapGet("/hook-options.js", () => ClientWeb.Static(ClientWeb.Asset("hook-options.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/api/op/hook-options", (HttpContext h) => { Op(h); return Results.Json(Read(rt), Json); });
         static async Task<Dictionary<string, string>> Body(HttpContext h)
         {

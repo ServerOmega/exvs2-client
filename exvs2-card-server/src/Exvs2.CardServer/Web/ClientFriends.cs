@@ -38,7 +38,7 @@ public static class ClientFriends
             if (!rt.Settings.SetupComplete && WebSecurity.Loopback(h)) return Results.Redirect("/setup");
             return Results.Bytes(ClientWeb.Asset("friends.html")!, "text/html; charset=utf-8");
         });
-        app.MapGet("/friends.css", () => Results.Bytes(ClientWeb.Asset("friends.css")!, "text/css; charset=utf-8"));
+        app.MapGet("/friends.css", () => ClientWeb.Static(ClientWeb.Asset("friends.css"), "text/css; charset=utf-8"));
 
         app.MapGet("/api/card/friends", async Task<IResult> (HttpContext h, string? tab, string? q, int? page) =>
         {
