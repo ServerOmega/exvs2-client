@@ -3,6 +3,8 @@ pages.leaderboards = async () => {
   const msg = $("#lbmsg");
   const hide = (n) => { if (n) n.hidden = true; };
   hide(msg);
+  // [2026-12-06 combined board] Two tabs: Community (the default) and This Client (local cards). The tab is kept in the URL hash.
+  hashTabs("lbtabs", "lbtab", { client: "client", local: "client", "this-client": "client", thisclient: "client", mine: "client", cards: "client", community: "community", global: "community", all: "community" }, "community");
   let data;
   try { data = await api("/api/leaderboards"); }
   catch (err) {
@@ -54,8 +56,15 @@ pages.leaderboards = async () => {
   const box = $("#commboards");
   const comm = data.community || [];
   const available = comm.filter(b => b.available);
-  if (!available.length) {
-    const reason = (comm[0] && comm[0].reason) || "Community boards are unavailable.";
+  // [2026-12-06 combined board] The sources of the community side: "All servers" (the master list's merged board, one
+  // row per player) when the player's master list offers it, and the server this Client is set to. No address is
+  // ever shown: a server with no saved name reads "This server".
+  const cmb = data.combined || {};
+  const sources = [];
+  if (cmb.available && (cmb.boards || []).length) sources.push({ id: "all", label: L("extra.lb_all_servers", "All servers"), boards: cmb.boards });
+  if (available.length) sources.push({ id: "server", label: data.matchmaker && !/:\/\//.test(data.matchmaker) ? String(data.matchmaker) : L("extra.lb_this_server", "This server"), boards: available });
+  if (!sources.length) {
+    const reason = (comm[0] && comm[0].reason) || cmb.reason || "Community boards are unavailable.";
     if (hint) hint.textContent = reason;
     box.replaceChildren();
     return;
@@ -69,8 +78,15 @@ pages.leaderboards = async () => {
     else if (snap.status) why = `The matchmaker refused this Client's records (${snap.error ? snap.status + " " + snap.error : "HTTP " + snap.status}).`;
     else why = "This Client's records could not be sent.";
   }
-  if (hint) hint.textContent = (data.matchmaker ? `From ${data.matchmaker}.` : "") + (why ? " " + why : "");
-  if (hint) hint.classList.toggle("warn", !!why);
+  const src = { cur: sources[0] };   // "All servers" first when there is one
+  const setHint = () => {
+    if (!hint) return;
+    const rule = data.communityRule || L("extra.lb_confirmed_only", "These boards only count confirmed online matches. Matches on this PC stay on This Client.");
+    if (src.cur.id === "all") { const base = cmb.merged ? L("extra.lb_all_hint_merged", "Every server on the master list in one board. A pilot who played on more than one server appears once, with all their confirmed online matches added together.") : L("extra.lb_all_hint", "Every server on the master list in one board. A pilot who played on more than one server appears once per server. Only confirmed online matches are counted.");
+      hint.textContent = base + (cmb.note ? " " + cmb.note : ""); hint.classList.toggle("warn", !!cmb.note); }
+    else { hint.textContent = [data.matchmaker && !/:\/\//.test(data.matchmaker) ? `From ${data.matchmaker}.` : "", rule, why].filter(Boolean).join(" "); hint.classList.toggle("warn", !!why); }
+  };
+  setHint();
   const title = { "class-solo": "Class (solo)", "class-team": "Class (team)", mix: "Mix" };
   // [2026-11-28] Game-style community board. Ranks 1-3 gold / silver / bronze, 4-10 large rows, 11+ regular compact rows.
   // Search and filters (player name, suit, game mode = the board) never renumber: every row keeps its true rank.
@@ -83,10 +99,10 @@ pages.leaderboards = async () => {
   let me = null;
   try { me = await api("/api/card/me"); } catch { }
   const myName = me && me.name ? String(me.name) : "";
-  const cf = { board: available[0].board, name: { name: "", exact: false }, suit: { suit: "" }, shown: 50 };
+  const cf = { board: src.cur.boards[0].board, name: { name: "", exact: false }, suit: { suit: "" }, shown: 50 };
   const PAGE = 50;
   const boardRows = b => [...(b.rows || []).map(r => ({ r, prov: false })), ...((b.showProvisional && b.provisional) ? b.provisional : []).map(r => ({ r, prov: true }))];
-  const curBoard = () => available.find(b => b.board === cf.board) || available[0];
+  const curBoard = () => src.cur.boards.find(b => b.board === cf.board) || src.cur.boards[0];
   const filtered = () => {
     const q = MF.norm(cf.name.name), want = cf.suit.suit ? Number(cf.suit.suit) : 0;
     return boardRows(curBoard()).filter(({ r }) => {
@@ -102,7 +118,7 @@ pages.leaderboards = async () => {
     const winRate = r.winRate != null ? r.winRate + "%" : "";
     return el("li", { class: "lbx-row" + (big ? " lbx-big" : "") + medal + (prov ? " lb-prov" : "") + (mine ? " lb-me" : ""), "data-mine": mine ? "1" : null },
       el("span", { class: "lbx-rank", text: prov || !r.rank ? "—" : String(r.rank) }),
-      el("span", { class: "lbx-who" }, rankBadge(levelOf(r)), el("span", { class: "lbx-name", text: shown, "data-pname": r.hidden ? "" : (r.name || "") })),
+      el("span", { class: "lbx-who" }, rankBadge(levelOf(r)), el("span", { class: "lbx-name", text: shown, "data-pname": r.hidden ? "" : (r.name || "") }), (src.cur.id === "all" && r.server) ? el("span", { class: "lbx-srv muted", text: r.server, translate: "no" }) : null),
       el("span", { class: "lbx-cls", text: classText(r.classId, r.grade), translate: r.classId ? "no" : null }),
       el("span", { class: "lbx-n", title: "Rate", text: String(r.rate ?? "") }),
       el("span", { class: "lbx-n", title: "Wins", text: String(r.wins ?? "") }),
@@ -124,8 +140,19 @@ pages.leaderboards = async () => {
   };
   const redraw = () => { cf.shown = PAGE; note.hidden = true; drawList(); };
   // game mode = the board
-  const modeSel = el("select", { "aria-label": "Game mode" }, ...available.map(b => el("option", { value: b.board, text: title[b.board] || b.board })));
+  const modeSel = el("select", { "aria-label": "Game mode" });
+  const fillModes = () => { modeSel.replaceChildren(...src.cur.boards.map(b => el("option", { value: b.board, text: title[b.board] || b.board }))); modeSel.value = cf.board; };
+  fillModes();
   modeSel.addEventListener("change", () => { cf.board = modeSel.value; redraw(); });
+  // server = which board set: "All servers" or this Client's server (only when there is a choice)
+  const srvSel = el("select", { "aria-label": "Server" }, ...sources.map(x => el("option", { value: x.id, text: x.label })));
+  srvSel.addEventListener("change", () => {
+    src.cur = sources.find(x => x.id === srvSel.value) || sources[0];
+    if (!src.cur.boards.some(b => b.board === cf.board)) cf.board = src.cur.boards[0].board;
+    fillModes(); setHint(); redraw();
+    nameSlot.replaceChildren(el("span", { text: "Player" }), mkName()); suitSlot.replaceChildren(el("span", { text: "Suit" }), mkSuit());
+  });
+  const srvSlot = sources.length > 1 ? el("label", { class: "lbx-field" }, el("span", { text: "Server" }), srvSel) : null;
   const namesOf = () => { const m = new Map(); for (const { r } of boardRows(curBoard())) if (!r.hidden && r.name) m.set(r.name, (m.get(r.name) || 0) + 1); return [...m].map(([name, count]) => ({ name, count })).sort((x, y) => x.name.localeCompare(y.name)); };
   const suitsOf = () => { const m = new Map(); for (const { r } of boardRows(curBoard())) { const id = effSuit(r); if (id) m.set(id, (m.get(id) || 0) + 1); } return [...m].map(([id, count]) => ({ id, count })); };
   const mkName = () => MF.playerPicker([], cf.name, redraw, { label: "Player", placeholder: "Any player", getPlayers: namesOf });
@@ -135,7 +162,7 @@ pages.leaderboards = async () => {
   const modeSlot = el("label", { class: "lbx-field" }, el("span", { text: "Game mode" }), modeSel);
   const clearBtn = el("button", { type: "button", class: "ghost", text: "Clear" });
   clearBtn.addEventListener("click", () => {
-    cf.name.name = ""; cf.name.exact = false; cf.suit.suit = ""; cf.board = available[0].board; modeSel.value = cf.board;
+    cf.name.name = ""; cf.name.exact = false; cf.suit.suit = ""; cf.board = src.cur.boards[0].board; modeSel.value = cf.board;
     nameSlot.replaceChildren(el("span", { text: "Player" }), mkName()); suitSlot.replaceChildren(el("span", { text: "Suit" }), mkSuit());
     redraw();
   });
@@ -160,7 +187,7 @@ pages.leaderboards = async () => {
     if (row) { row.scrollIntoView({ block: "center" }); row.classList.add("lb-found"); setTimeout(() => row.classList.remove("lb-found"), 2600); }
   });
   more.addEventListener("click", () => { cf.shown += PAGE; drawList(); });
-  const bar = el("div", { class: "lbx-bar" }, modeSlot, nameSlot, suitSlot, el("div", { class: "lbx-actions" }, clearBtn, myBtn));
+  const bar = el("div", { class: "lbx-bar" }, ...(srvSlot ? [srvSlot] : []), modeSlot, nameSlot, suitSlot, el("div", { class: "lbx-actions" }, clearBtn, myBtn));
   box.replaceChildren(bar, note, count, head, list, el("div", { class: "row" }, more));
   drawList();
 };

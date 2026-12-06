@@ -173,11 +173,12 @@ body[data-page=leaderboards] .lb-pilot{white-space:nowrap}
 .lbx-actions{display:flex;gap:8px;align-items:center;margin-left:auto}
 .lbx-count{margin:2px 0 8px;font-size:13px}
 .lbx-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
-.lbx-row{display:grid;grid-template-columns:54px minmax(0,2.4fr) minmax(86px,1fr) 62px 46px 46px 66px minmax(130px,1.2fr);gap:8px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-left-width:4px;border-radius:6px;background:var(--panel,transparent);font-size:14px;scroll-margin:90px 0}
+.lbx-row{display:grid;grid-template-columns:54px minmax(0,2fr) minmax(86px,1fr) 62px 46px 46px 66px minmax(190px,1.6fr);gap:8px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-left-width:4px;border-radius:6px;background:var(--panel,transparent);font-size:14px;scroll-margin:90px 0}
 .lbx-head{background:transparent;border-color:transparent;font-size:12px;color:var(--muted);padding-top:0;padding-bottom:0;margin-bottom:2px}
 .lbx-rank{font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
 .lbx-who{display:flex;align-items:center;min-width:0}
 .lbx-name{overflow-wrap:anywhere;min-width:0;font-weight:600}
+.lbx-srv{margin-left:8px;font-size:12px;font-weight:400;white-space:nowrap}
 .lbx-n{text-align:right;font-variant-numeric:tabular-nums}
 .lbx-fav{min-width:0;overflow:hidden}
 .lbx-none{padding:14px 8px}
@@ -194,7 +195,8 @@ body[data-page=leaderboards] .lb-pilot{white-space:nowrap}
 .lbx-m3 .lbx-rank{color:#c07a3a;font-size:32px}
 .lbx-row.lb-me{border-color:var(--accent,#2db7e5);box-shadow:inset 0 0 0 1px var(--accent,#2db7e5)}
 .lbx-row.lb-found{outline:3px solid var(--accent,#2db7e5);outline-offset:2px}
-@media (max-width:799px){.lbx-head{display:none}.lbx-row{grid-template-columns:44px minmax(0,1fr) repeat(4,auto);row-gap:2px}.lbx-who{grid-column:2/-1}.lbx-cls{grid-column:1/3}.lbx-fav{grid-column:1/-1}.lbx-actions{margin-left:0}.lbx-n::before{content:attr(title) " ";font-size:11px;color:var(--muted)}}
+/* [2026-12-06] narrow: four equal columns so the class never wraps ("Extreme" / "1") and each number sits under its small label */
+@media (max-width:799px){.lbx-head{display:none}.lbx-row{grid-template-columns:repeat(4,minmax(0,1fr));row-gap:4px}.lbx-who{grid-column:2/-1}.lbx-cls{grid-column:1/-1}.lbx-fav{grid-column:1/-1}.lbx-actions{margin-left:0}.lbx-n{text-align:left}.lbx-n::before{content:attr(title);display:block;font-size:11px;color:var(--muted)}}
 body[data-page=leaderboards] #commhint.warn{color:var(--warn,#e0a030)}
 .pill{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--bg);border:1px solid var(--line)}.pill.bad{color:var(--bad)}.pill.ok{color:var(--ok)}
 .conn{display:inline-flex;vertical-align:middle;color:var(--muted)}.conn svg{width:18px;height:18px}
