@@ -129,6 +129,8 @@ public sealed class HookDllSettings
         ("WindowScaleWidth", "Window width (pixels)", "Width of the game window in pixels while the game itself stays at 1080p. 0 = off (the window follows the game resolution).", "0", "int"),
         ("WindowScaleHeight", "Window height (pixels)", "Height of the game window in pixels while the game itself stays at 1080p. 0 = off.", "0", "int"),
         ("RenderScale", "3D render scale (%)", "3D scene resolution as a percent of 1080p, 50-100. 100 = full quality (off). The HUD stays at 1080p. Built-in default is 100.", "100", "int"),
+        // [2026-12-05] Hook res-test1 (older hooks ignore this key). Hidden with the scaler keys until it is finished.
+        ("NativeResolution", "3D view follows the game resolution", "Makes the 3D view follow the game resolution set in config.ini (0 = off, 1 = on, 2 = also smaller passes, 3 = log only). Off by default.", "0", "int"),
         // [2026-11-27 ping overlay] In-game ping overlay drawn by the hook itself into the game's own frame (D3D12 Present
         // hook). Needs the hook build that adds PingOverlay; older hooks
         // ignore these keys. Master switch off by default; when it is off the hook installs nothing for it.
@@ -304,6 +306,7 @@ public sealed class HookDllSettings
         ["WindowScaleWidth"] = (0, 7680),
         ["WindowScaleHeight"] = (0, 4320),
         ["RenderScale"] = (50, 100),
+        ["NativeResolution"] = (0, 3),
         ["LmDiscoveryAltPort"] = (0, 65535),
     };
 
@@ -373,7 +376,7 @@ public sealed class HookDllSettings
     /// (0, 0, 100). Values a player already has in an ini are never changed or removed. Set this to true to show them again.
     /// </summary>
     public static readonly bool ShowScalerSettings = false;
-    public static readonly string[] ScalerKeys = { "WindowScaleWidth", "WindowScaleHeight", "RenderScale" };
+    public static readonly string[] ScalerKeys = { "WindowScaleWidth", "WindowScaleHeight", "RenderScale", "NativeResolution" };
     public static bool IsHiddenScalerKey(string key) => !ShowScalerSettings && ScalerKeys.Contains(key, StringComparer.Ordinal);
     static string ScalerOffValue(string key) => key == "RenderScale" ? "100" : "0";
 

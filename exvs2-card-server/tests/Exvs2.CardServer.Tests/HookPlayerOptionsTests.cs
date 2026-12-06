@@ -93,10 +93,14 @@ public class HookPlayerOptionsTests
             Assert.Contains("\r\nWindowScaleWidth=0\r\n", def);
             Assert.Contains("\r\nWindowScaleHeight=0\r\n", def);
             Assert.Contains("\r\nRenderScale=100\r\n", def);
+            Assert.Contains("\r\nNativeResolution=0\r\n", def);
+            Assert.True(def.IndexOf("\r\nNativeResolution=0\r\n", StringComparison.Ordinal) < 65536);   // the hook reads the first 64 KB
             // the Client refuses any non-default value, blank included
             Assert.Throws<GameFolderException>(() => s.SetValue(cab, "RenderScale", "80"));
             Assert.Throws<GameFolderException>(() => s.SetValue(cab, "WindowScaleWidth", "2560"));
             Assert.Throws<GameFolderException>(() => s.SetValue(cab, "WindowScaleHeight", ""));
+            Assert.Throws<GameFolderException>(() => s.SetValue(cab, "NativeResolution", "1"));
+            s.SetValue(cab, "NativeResolution", "0");   // the off value is fine
             Assert.Throws<GameFolderException>(() => s.SetEverywhere(new[] { ("c", cab) }, "RenderScale", "70"));
             s.SetValue(cab, "RenderScale", "100");   // the off value is fine
             // a value a player already put in the ini is left alone by ini upkeep and by other writes
