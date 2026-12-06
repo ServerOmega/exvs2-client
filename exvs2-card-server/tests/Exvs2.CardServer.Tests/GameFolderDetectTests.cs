@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Exvs2.CardServer.Local.GameFiles;
+using Exvs2.CardServer.Local.Lm;
+using Exvs2.CardServer.Local.Net;
 using Xunit;
 
 namespace Exvs2.CardServer.Tests;
@@ -165,5 +167,40 @@ public class GameFolderDetectTests : IDisposable
         GameFolderDetect.Find(Array.Empty<string>(), defaultRoots: new[] { _root }, previousClientDirs: Array.Empty<string>(), nextToRoots: new[] { _root });
         GameFolderDetect.Describe(cab);
         Assert.Equal(before, Directory.GetFiles(cab, "*", SearchOption.AllDirectories).Select(f => f + "|" + File.ReadAllText(f)).OrderBy(x => x).ToList());
+    }
+
+    [Fact]
+    public void DefaultTickPath_ticks_only_the_one_found_folder()
+    {
+        var main = Cab("EXVS2IB_V29");
+        var found = GameFolderDetect.Find(Array.Empty<string>(), defaultRoots: new[] { _root }, previousClientDirs: Array.Empty<string>());
+        Assert.Equal(main, GameFolderDetect.DefaultTickPath(found));
+        Assert.True(GameFolderDetect.TickByDefault(found.Single(), found));
+    }
+
+    [Fact]
+    public void DefaultTickPath_leaves_sibling_Pn_folders_unticked()
+    {
+        var main = Cab("EXVS2IB_V29");
+        var p2 = Cab("EXVS2IB_V29_P2");
+        var p3 = Cab("EXVS2IB_V29_P3");
+        var found = GameFolderDetect.Find(Array.Empty<string>(), defaultRoots: new[] { _root }, previousClientDirs: Array.Empty<string>());
+        Assert.Equal(3, found.Count);
+        Assert.Equal(main, GameFolderDetect.DefaultTickPath(found));
+        Assert.True(GameFolderDetect.TickByDefault(found.Single(f => f.Path == main), found));
+        Assert.False(GameFolderDetect.TickByDefault(found.Single(f => f.Path == p2), found));
+        Assert.False(GameFolderDetect.TickByDefault(found.Single(f => f.Path == p3), found));
+        Assert.Equal(LmNetworkMode.SingleIp, LmQuickStart.DefaultMode(Array.Empty<LmLanCandidate>(), found.Count(f => GameFolderDetect.TickByDefault(f, found))));
+    }
+
+    [Fact]
+    public void DefaultTickPath_prefers_a_listed_main_folder_over_another_game()
+    {
+        var main = Cab("EXVS2IB_V29");
+        Cab("EXVS2IB_V29_P2");
+        var other = Cab("OtherGame");
+        var found = GameFolderDetect.Find(new[] { other }, defaultRoots: new[] { _root }, previousClientDirs: Array.Empty<string>());
+        Assert.Equal(other, GameFolderDetect.DefaultTickPath(found));
+        Assert.False(GameFolderDetect.TickByDefault(found.Single(f => f.Path == main), found));
     }
 }

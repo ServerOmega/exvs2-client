@@ -26,7 +26,8 @@ public sealed record QuickStartPlan(
     IReadOnlyList<string> Problems,
     bool ConvertDhcp,
     bool Windows = false,
-    bool SharedIpReuse = false)
+    bool SharedIpReuse = false,
+    bool DhcpConvertNeeded = false)
 {
     public bool CanApply => Problems.Count == 0 && Folders.Count > 0;
     public bool ElevateAddresses => Windows && AddressesToAdd.Count > 0;
@@ -51,17 +52,21 @@ public static class LmQuickStart
     public const string AdminWarnWinAddr =
         "Windows will ask for administrator rights once (one UAC prompt). That's needed to add the LM and cab addresses to this PC's network adapter; they stay after a reboot. The Client itself stays unelevated. If you decline the prompt, nothing is changed and you can try again.";
     public const string AdminWarnWinAddrDhcp =
-        "Windows will ask for administrator rights once (one UAC prompt). That's needed to add the LM and cab addresses to this PC's network adapter (they stay after a reboot), and to switch this adapter from DHCP to the same address as a fixed one, with the same gateway and DNS, so the extra addresses can be added. Off puts DHCP back. The Client itself stays unelevated. If you decline the prompt, nothing is changed and you can try again.";
+        "Windows will ask for administrator rights once (one UAC prompt). That's needed to add the LM and cab addresses to this PC's network adapter (they stay after a reboot), and to switch this adapter from DHCP to the same address as a fixed one, with the same gateway and DNS, so the extra addresses can be added. Your connection may drop briefly. Off puts DHCP back. The Client itself stays unelevated. If you decline the prompt, nothing is changed and you can try again.";
     public const string AdminWarnWinFw =
         "Windows will ask for administrator rights once (one UAC prompt). That's needed to add a scoped firewall allow rule for the LM's UDP ports. The Client itself stays unelevated. If you decline the prompt, nothing is changed and you can try again.";
     public const string AdminWarnWinBoth =
         "Windows will ask for administrator rights twice (possibly two UAC prompts). The first is to add the LM and cab addresses to this PC's network adapter; they stay after a reboot. The second is to add a scoped firewall allow rule for the LM's UDP ports. The Client itself stays unelevated. If you decline a prompt, nothing is changed and you can try again.";
     public const string AdminWarnWinBothDhcp =
-        "Windows will ask for administrator rights twice (possibly two UAC prompts). The first is to add the LM and cab addresses to this PC's network adapter (they stay after a reboot), and to switch this adapter from DHCP to the same address as a fixed one, with the same gateway and DNS, so the extra addresses can be added. Off puts DHCP back. The second is to add a scoped firewall allow rule for the LM's UDP ports. The Client itself stays unelevated. If you decline a prompt, nothing is changed and you can try again.";
+        "Windows will ask for administrator rights twice (possibly two UAC prompts). The first is to add the LM and cab addresses to this PC's network adapter (they stay after a reboot), and to switch this adapter from DHCP to the same address as a fixed one, with the same gateway and DNS, so the extra addresses can be added. Your connection may drop briefly. Off puts DHCP back. The second is to add a scoped firewall allow rule for the LM's UDP ports. The Client itself stays unelevated. If you decline a prompt, nothing is changed and you can try again.";
     public const string AdminWarnLinuxFw =
         "Linux will ask for your system password once (one pkexec prompt). That's needed to add a scoped firewall allow rule for the LM's UDP ports. The Client itself stays unelevated. If you decline the prompt, nothing is changed and you can try again.";
     public const string AdminWarnLinuxFwAddrs =
         "Linux will ask for your system password once (one pkexec prompt). That's needed to add a scoped firewall allow rule for the LM's UDP ports. Adding the extra addresses usually doesn't need a password. The Client itself stays unelevated. If you decline the prompt, nothing is changed and you can try again.";
+
+    /// <summary>Shown when Windows would convert a DHCP adapter and the player has not confirmed the brief drop yet.</summary>
+    public const string ConfirmDhcpNeeded =
+        "Tick the box to confirm your connection may drop briefly, then set up these folders.";
 
     /// <summary>
     /// How many elevated prompts apply will show for the current selection: Windows address add, firewall apply, or both.
@@ -97,7 +102,22 @@ public static class LmQuickStart
     }
 
     public static string? AdminWarning(QuickStartPlan p, bool applyFirewall) =>
-        AdminWarning(p.Windows, p.AddressesToAdd.Count > 0, applyFirewall && p.FirewallLikelyBlocked, p.ConvertDhcp);
+        AdminWarning(p.Windows, p.AddressesToAdd.Count > 0, applyFirewall && p.FirewallLikelyBlocked, p.DhcpConvertNeeded || p.ConvertDhcp);
+
+    /// <summary>i18n key for <see cref="AdminWarning(QuickStartPlan, bool)"/>, or null when no elevated step will run.</summary>
+    public static string? AdminWarningKey(QuickStartPlan p, bool applyFirewall)
+    {
+        var text = AdminWarning(p, applyFirewall);
+        if (text is null) return null;
+        if (text == AdminWarnWinBothDhcp) return "setup.admin_prompt_win_both_dhcp";
+        if (text == AdminWarnWinBoth) return "setup.admin_prompt_win_both";
+        if (text == AdminWarnWinAddrDhcp) return "setup.admin_prompt_win_addr_dhcp";
+        if (text == AdminWarnWinAddr) return "setup.admin_prompt_win_addr";
+        if (text == AdminWarnWinFw) return "setup.admin_prompt_win_fw";
+        if (text == AdminWarnLinuxFwAddrs) return "setup.admin_prompt_linux_fw_addrs";
+        if (text == AdminWarnLinuxFw) return "setup.admin_prompt_linux_fw";
+        return null;
+    }
 
     public static int AdminPromptCount(QuickStartPlan p, bool applyFirewall) =>
         AdminPromptCount(p.Windows, p.AddressesToAdd.Count > 0, applyFirewall && p.FirewallLikelyBlocked);
@@ -125,7 +145,8 @@ public static class LmQuickStart
         WindowsFirewallHint? windowsFirewall = null,
         bool windows = false,
         bool adapterDhcp = false,
-        string? preferredLm = null)
+        string? preferredLm = null,
+        bool confirmDhcp = true)
     {
         var problems = new List<string>();
         var notes = new List<string>();
@@ -284,7 +305,7 @@ public static class LmQuickStart
                         : "The missing addresses are added to your network connection in NetworkManager (usually no password) and stay after a reboot.");
                     if (windows && adapterDhcp)
                     {
-                        notes.Add("This adapter gets its address from the router (DHCP). Windows will switch it to the same address as a fixed one, with the same gateway and DNS, so the extra addresses can be added. Off puts DHCP back.");
+                        notes.Add("This adapter gets its address from the router (DHCP). Windows will switch it to the same address as a fixed one, with the same gateway and DNS, so the extra addresses can be added. Your connection may drop briefly. Off puts DHCP back.");
                     }
                 }
             }
@@ -302,10 +323,9 @@ public static class LmQuickStart
             notes.Add("The firewall may block the LM's UDP ports. After you confirm, Quick start can add a scoped allow rule (one administrator or system-password prompt).");
 
         var admin = (windows && (toAdd.Count > 0 || fwBlocked)) || (!windows && fwBlocked);
-        if (windows && toAdd.Count > 0 && adapterDhcp)
-        {
-            // Convert-to-static is required on Windows DHCP adapters; the preview must say so. Apply still waits for confirm.
-        }
+        var dhcpNeeded = windows && toAdd.Count > 0 && adapterDhcp;
+        if (dhcpNeeded && !confirmDhcp)
+            problems.Add(ConfirmDhcpNeeded);
 
         if (usedSeats.Count != planned.Select(p => p.Seat).Distinct().Count())
             problems.Add("Two cabs would share the same seat.");
@@ -316,7 +336,7 @@ public static class LmQuickStart
 
         var share = chosen == LmNetworkMode.SingleIp && planned.Count == 1 && planned[0].PcbIp.Length > 0 && planned[0].PcbIp == (lmIp ?? "");
         return new QuickStartPlan(chosen, adapter, prefix, lmIp ?? "",
-            server, planned, toAdd, admin, fwBlocked, fwCmds, notes, problems, windows && adapterDhcp && toAdd.Count > 0, windows, share);
+            server, planned, toAdd, admin, fwBlocked, fwCmds, notes, problems, dhcpNeeded && confirmDhcp, windows, share, dhcpNeeded);
     }
 
     static string? PickLanLm(IReadOnlyList<QuickFolderIn> folders, IPAddress primary, int prefix, HashSet<string> reservedCabs, HashSet<string> local, string? preferredLm, IReadOnlyList<LmLanCandidate> usable)

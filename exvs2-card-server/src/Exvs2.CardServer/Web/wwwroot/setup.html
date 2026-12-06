@@ -24,6 +24,7 @@
 <label class="inline"><input type="radio" name="qs-mode" id="qs-mode-lan" value="lan"> <span data-i18n="setup.also_other_cabinets">Also other cabinets on my network</span></label>
 <p class="hint" id="qs-mode-hint"></p></fieldset>
 <label class="inline" id="qs-fw-row" hidden><input type="checkbox" id="qs-fw" checked> <span data-i18n="setup.firewall_may_block">Your firewall may block the LM. Add the allow rule?</span></label>
+<label class="inline" id="qs-dhcp-row" hidden><input type="checkbox" id="qs-dhcp"> <span data-i18n="setup.dhcp_may_drop">Your connection may drop briefly while the adapter switches from automatic to a fixed address. Continue?</span></label>
 <p class="banner warn" id="qs-admin" hidden role="status"></p>
 <div class="row"><button type="button" id="qs-apply">Set up this game folder</button></div>
 <p class="stepmsg" id="qs-msg" role="status"></p>
@@ -31,7 +32,7 @@
 <div id="qs-health" hidden></div>
 <details class="adv" id="qs-advanced"><summary>Details</summary>
 <div id="qs-preview" class="qs-preview" hidden></div>
-<p class="hint">New folders get free play on, the full dev menu (including #6 and #27) and the hook with every patch on. Official LM, Lite Monitor, a custom LM or Relay to a hub are in <a href="/settings#lmsec">Settings › LM</a>. Several cabs on this PC? Pick the main folder: its <code>_P2</code>, <code>_P3</code> and <code>_P4</code> folders are found and set up with it. Cab numbers and addresses can be changed on <a href="/cabs#folders">Cabs</a>, and the extra cab addresses on this PC's network adapter on <a href="/cabs#ips">Cabs › Multi-cab IPs</a>.</p>
+<p class="hint">New folders get free play on, the full dev menu (including #6 and #27) and the hook with every patch on. Official LM, Lite Monitor, a custom LM or Relay to a hub are in <a href="/settings#lmsec">Settings › LM</a>. Several cabs on this PC? Tick each extra folder you want (the Client lists <code>_P2</code>, <code>_P3</code> and <code>_P4</code> next to the main one). Cab numbers and addresses can be changed on <a href="/cabs#folders">Cabs</a>, and the extra cab addresses on this PC's network adapter on <a href="/cabs#ips">Cabs › Multi-cab IPs</a>.</p>
 </details>
 <div class="i18n-setup" data-nodirty data-i18n-picker="setup" data-i18n-hint="i18n.setup_hint"></div>
 </li>

@@ -24,8 +24,9 @@ public class SetupMultiCabTests
     }
 
 
-    // [2026-12-03] Setup's game folder step adds the cab and its _P2.._Pn siblings in one go (Quick start). The cab
-    // number / IP / server map, "create more cab folders" and Multi-cab IPs live on Cabs only; Setup links there.
+    // [2026-12-03] Setup's game folder step adds the primary cab (Quick start). Sibling _P2.._Pn folders are listed
+    // but stay unticked unless the player ticks them. The cab number / address map, "create more cab folders" and
+    // Multi-cab IPs live on Cabs only; Setup links there.
     [Fact]
     public void Setup_folder_step_adds_sibling_cabs_and_links_to_cabs_for_the_rest()
     {
