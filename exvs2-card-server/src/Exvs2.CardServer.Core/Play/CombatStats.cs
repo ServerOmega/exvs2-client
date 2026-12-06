@@ -36,8 +36,10 @@ public sealed class CombatStats(Database db)
 
     public sealed record HistoryRow(long ResultId, string Kind, string Mode, DateTimeOffset PlayedAt, bool? Win, uint StageId, uint Score, uint BurstType, uint ElapsedSeconds,
         uint SuitId, uint GivenDamage, uint TakenDamage, Fighter? Self, Fighter? Teammate, IReadOnlyList<Fighter> Opponents, string Matchmaker,
-        bool NoDamage = false, uint ExBurstDamage = 0, bool ClassTenWin = false, bool HasNet = false, uint RoomId = 0)
+        bool NoDamage = false, uint ExBurstDamage = 0, bool ClassTenWin = false, bool HasNet = false, uint RoomId = 0, uint Revenge = 0)
     {
+        /// <summary>[2026-12-06 room data] A rematch / return match in the same room (the game's revenge_num is above 0).</summary>
+        public bool Rematch => Kind == "vsm-on" && Revenge > 0;
         /// <summary>[2026-11-24] The battle stage (the game's stage_id, same ids as the replay header) for versus results
         /// (online, offline, tournament and imported battles). 0 for CPU / practice / stage-mode / training rows: their
         /// StageId is a route or scene number, not a map.</summary>
@@ -181,7 +183,7 @@ public sealed class CombatStats(Database db)
         // [2026-11-20 post-match summary] the game's network report came with it (older saves / other servers may not have one)
         var n = m.NetworkReport;
         var hasNet = n is not null && (n.PcbData.Count > 0 || n.BattlePadInputDelayFrame != 0 || n.BattleStartDelayFrame != 0 || n.TotalPosedFrame != 0 || n.TotalPosedNum != 0);
-        return new HistoryRow(id, "vsm-on", mode, at, r.WinFlag, r.StageId, r.ResultScore, r.BurstType, r.VsElapsedTime, r.MstMobileSuitId, r.GivenDamage, r.TakenDamage, self, mate, foes, mm, r.NoDamageFlag, r.BurstGivenDamage, r.TenConsecutiveWinFlag, hasNet, r.RoomId);
+        return new HistoryRow(id, "vsm-on", mode, at, r.WinFlag, r.StageId, r.ResultScore, r.BurstType, r.VsElapsedTime, r.MstMobileSuitId, r.GivenDamage, r.TakenDamage, self, mate, foes, mm, r.NoDamageFlag, r.BurstGivenDamage, r.TenConsecutiveWinFlag, hasNet, r.RoomId, r.RevengeNum);
     }
 
     private static HistoryRow? FromOffline(long id, DateTimeOffset at, string mm, byte[] payload)

@@ -121,7 +121,8 @@ public class ReplaysAndLiveRoomTests
     public void Current_room_labels_live_ping_source_and_shows_after_the_match_hints()
     {
         var js = Asset("room.js");
-        Assert.Contains("to matchmaker", js);
+        Assert.Contains("to their server", js);   // [2026-12-06 room data] was "to matchmaker"
+        Assert.Contains("cab to cab", js);
         Assert.Contains("Game ping", js);
         Assert.Contains("(pre-battle)", js);
         Assert.Contains("After the match", js);
