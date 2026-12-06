@@ -1984,16 +1984,23 @@ function mountQuickStart() {
   }
   function renderFolders() {
     const todo = folders;
-    if (apply) apply.hidden = !todo.length;
+    const n = todo.filter(f => f.ticked !== false).length;
+    if (apply) {
+      apply.hidden = !todo.length;
+      if (!n) apply.disabled = true;
+      apply.textContent = n > 1 ? "Set up these game folders" : "Set up this game folder";
+    }
     if (!todo.length) {
       box.replaceChildren(el("p", { class: "muted", text: "No game folder found yet. Press Browse for the game folder and pick the folder with the game in it." }));
       if (msg) msg.textContent = "No game folder found in the usual places on this PC.";
       return;
     }
-    if (msg) msg.textContent = todo.length === 1
-      ? (isListed(todo[0].path) ? "This game folder is already set up. Press Set up this game folder again to change the mode or rewrite its addresses." : "Found your game folder. Press Set up this game folder.")
-      : `Found ${todo.length} game folders. Untick any you don't want, then press Set up these game folders.`;
-    if (apply) apply.textContent = todo.filter(f => f.ticked !== false).length > 1 ? "Set up these game folders" : "Set up this game folder";
+    // Detected folders start unticked; the player ticks the ones they want. Browse / Add this path still start ticked.
+    if (msg) msg.textContent = n === 0
+      ? "Tick at least one game folder."
+      : (todo.length === 1
+        ? (isListed(todo[0].path) ? "This game folder is already set up. Press Set up this game folder again to change the mode or rewrite its addresses." : "Found your game folder. Press Set up this game folder.")
+        : `Found ${todo.length} game folders. Tick the ones you want, then press Set up these game folders.`);
     const rows = todo.map(f => detectedFolderRow(f, () => { renderFolders(); refreshPreview(); }));
     // [2026-12-06 EXV-90] Folders a previous Client test build had: one click keeps just those.
     const prev = todo.filter(f => f.previous && !isListed(f.path)).length;
@@ -2059,9 +2066,9 @@ function mountQuickStart() {
     health.hidden = report.ready || !bad.length;
     health.replaceChildren(el("h3", { text: "Health check" }), el("ul", { class: "plain" }, ...bad.map(healthItem)));
   }
-  // The one action: set up every ticked folder. Returns true when there was nothing to do or it worked.
+  // The one action: set up every ticked folder. Returns true when it worked; false if nothing is ticked or it can't be applied.
   async function run() {
-    if (!ticked().length) return true;
+    if (!ticked().length) { say("Tick at least one game folder."); return false; }
     const p = await refreshPreview();
     if (!p || !p.canApply) { if (!out?.textContent) say((p && p.problems && p.problems[0]) || "That folder can't be set up yet.", "bad"); return false; }
     say(p.adminWarning ? "Setting up… Windows may ask once for permission." : "Setting up…");
@@ -2095,7 +2102,7 @@ function mountQuickStart() {
     showCurrent();
     try {
       const d = await api("/api/op/lm/quick/detect");
-      folders = (d.folders || []).map(f => ({ ...f, ticked: true }));
+      folders = (d.folders || []).map(f => ({ ...f, ticked: false }));
       renderFolders();
       await refreshPreview();
     } catch (e) {

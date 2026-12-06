@@ -46,6 +46,26 @@ public class SimpleSetupWizardTests
         Assert.DoesNotMatch(new Regex(@"""\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}"""), qs);
     }
 
+    // ---------- step 1: detected folders start unticked; Browse / typed paths stay ticked ----------
+    [Fact]
+    public void Detected_folders_start_unticked_and_the_apply_button_needs_a_tick()
+    {
+        var js = Asset("app.js");
+        var qs = js[js.IndexOf("function mountQuickStart()", StringComparison.Ordinal)..];
+        qs = qs[..qs.IndexOf("\n}\n", StringComparison.Ordinal)];
+        // auto-detected folders on this PC start unticked so the player picks theirs
+        Assert.Contains("map(f => ({ ...f, ticked: false }))", qs);
+        Assert.DoesNotContain("Untick any you don't want", qs);
+        Assert.Contains("Tick at least one game folder.", qs);
+        Assert.Contains("Tick the ones you want, then press Set up these game folders.", qs);
+        // the Set up button is disabled when nothing is ticked
+        Assert.Contains("if (!n) apply.disabled = true;", qs);
+        Assert.Contains("if (!ticked().length) { say(\"Tick at least one game folder.\"); return false; }", qs);
+        // a folder the player adds with Browse or Add this path starts ticked
+        Assert.Contains("folders.push({ path, name, reason: reason || \"Added here\", listed: false, ticked: true });", qs);
+        Assert.Contains("if (folders.some(f => sameP(f.path, path))) { const f = folders.find(x => sameP(x.path, path)); f.ticked = true; renderFolders(); return true; }", qs);
+    }
+
     // ---------- step 3: new card or import; pictures optional ----------
     [Fact]
     public void Card_step_offers_new_or_import_and_pictures_are_optional()
