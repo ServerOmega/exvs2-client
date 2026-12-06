@@ -34,6 +34,7 @@ public static class ClientCardSwitch
         });
 
         // [2026-11-24] Forget a remembered sign-in. Only this PC, same-origin. Never deletes card-server data or cab files.
+        // [2026-12-06] Also hide the card from the vault-backed sign-in rows (and current cab rows). Your cards stays as it is.
         app.MapPost("/api/card/forget", async (HttpContext h) =>
         {
             Write(h);
@@ -41,9 +42,7 @@ public static class ClientCardSwitch
             ForgetBody b;
             try { b = await JsonSerializer.DeserializeAsync<ForgetBody>(h.Request.Body, Json, h.RequestAborted) ?? new(); }
             catch (JsonException) { throw new ApiException(400, "body", "Couldn't read the request."); }
-            var swap = new CardSwapper(rt.Config.DataDir, () => rt.Games.List(), new CabRunningCheck(), store: rt.Games.CabCards);
-            var n = b.RemovedCabs ? swap.RemoveFromRemovedCabs() : swap.RemoveFromSignInList(b.Masked, b.Label);
-            return Results.Json(new { ok = true, forgotten = n }, Json);
+            return Results.Json(new { ok = true, forgotten = ForgetSignIn(rt, ctx, b) }, Json);
         });
     }
 
@@ -65,10 +64,9 @@ public static class ClientCardSwitch
             try
             {
                 // The card this cab actually uses (the Client card when that's on; otherwise card.ini)
-                CardIdentity? ident = null;
-                if (rt.Games.CabCards.Get(f.Id) is { UseClientCard: true }) ident = rt.Games.CabCards.Identity(f.Id);
-                if (ident is not { Valid: true }) ident = CardIdentity.ReadFolder(f.Path);
+                var ident = CabIdentity(rt, f);
                 if (ident is not { Valid: true }) continue;
+                if (rt.Games.Vault.Find(ident) is { HiddenFromSignIn: true }) continue;
                 dates.TryGetValue(ident.Masked, out var cabDates);
                 var label = rt.Games.Vault.Find(ident)?.Label;
                 cabs.Add(new
@@ -116,6 +114,7 @@ public static class ClientCardSwitch
         {
             foreach (var v in rt.Games.Vault.List())
             {
+                if (v.HiddenFromSignIn) continue;
                 if (!seen.Add(v.Masked)) continue;
                 dates.TryGetValue(v.Masked, out var vd);
                 string? profile = null;
@@ -198,5 +197,80 @@ public static class ClientCardSwitch
             return ctx.Cards.FindById(ids[0])?.Name;
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException) { return null; }
+    }
+
+    static CardIdentity? CabIdentity(ClientRuntime rt, GameFolderEntry f)
+    {
+        CardIdentity? ident = null;
+        if (rt.Games.CabCards.Get(f.Id) is { UseClientCard: true }) ident = rt.Games.CabCards.Identity(f.Id);
+        if (ident is not { Valid: true }) ident = CardIdentity.ReadFolder(f.Path);
+        return ident is { Valid: true } ? ident : null;
+    }
+
+    static bool SignInLabelMatch(CardVault.Entry e, string? want, ServerContext ctx)
+    {
+        if (string.IsNullOrWhiteSpace(want)) return true;
+        var label = want.Trim();
+        if (string.Equals(e.Label, label, StringComparison.Ordinal)) return true;
+        string? profile = null;
+        try { if (!string.IsNullOrEmpty(e.Uid)) profile = ctx.Cards.FindByUid(e.Uid)?.Name; } catch (Exception) { }
+        var shown = CardVault.DisplayLabel(e.Label, PreferredName(profile, null), e.Sources);
+        return string.Equals(shown, label, StringComparison.Ordinal)
+            || string.Equals(PreferredName(profile, e.Label), label, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Drops a remembered sign-in from the saved list and hides it on My card. Never deletes card-server data,
+    /// vault history, or cab files. A later successful sign-in shows the card on this list again.
+    /// </summary>
+    static int ForgetSignIn(ClientRuntime rt, ServerContext ctx, ForgetBody b)
+    {
+        var folders = rt.Games.List();
+        var swap = new CardSwapper(rt.Config.DataDir, () => folders, new CabRunningCheck(), store: rt.Games.CabCards);
+        if (b.RemovedCabs)
+        {
+            var n = swap.RemoveFromRemovedCabs();
+            n += rt.Games.Vault.HideFromSignInWhere(e => FromRemovedCab(rt, e, folders));
+            return n;
+        }
+        var dropped = swap.RemoveFromSignInList(b.Masked, b.Label);
+        // Keep a vault row so a current cab card stays hidden on this list after Forget (cab files are left as they are).
+        if (!string.IsNullOrWhiteSpace(b.Masked))
+        {
+            foreach (var f in folders)
+            {
+                try
+                {
+                    var ident = CabIdentity(rt, f);
+                    if (ident is not { Valid: true }) continue;
+                    if (!string.Equals(ident.Masked, b.Masked.Trim(), StringComparison.Ordinal)) continue;
+                    rt.Games.Vault.Remember(ident, CardVault.Sources.Assigned, cab: f.Name);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or GameFolderException) { }
+            }
+        }
+        return dropped + rt.Games.Vault.HideFromSignIn(b.Masked, e => SignInLabelMatch(e, b.Label, ctx));
+    }
+
+    static bool FromRemovedCab(ClientRuntime rt, CardVault.Entry e, IReadOnlyList<GameFolderEntry> folders)
+    {
+        if (e.Archived) return false;
+        try
+        {
+            if (rt.Games.Vault.Identity(e.Id) is { Valid: true } ident)
+            {
+                foreach (var f in folders)
+                {
+                    var cab = CabIdentity(rt, f);
+                    if (cab is { Valid: true } && cab.SameCard(ident)) return false;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or GameFolderException) { }
+        if (CardSwapper.IsFromRemovedCab(e.Label, e.LastCab, folders)) return true;
+        if (string.IsNullOrWhiteSpace(e.LastCab)) return false;
+        return !folders.Any(f =>
+            string.Equals(f.Name, e.LastCab, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(f.Id, e.LastCab, StringComparison.OrdinalIgnoreCase));
     }
 }

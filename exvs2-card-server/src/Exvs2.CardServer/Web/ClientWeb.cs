@@ -1281,6 +1281,8 @@ public static class ClientWeb
                 if (pin?.Length > CardPins.MaxLength) throw new ApiException(400, "card", "That PIN is too long.");
                 sec.LoginOwnerByAccessCode(h, access, code => ctx.Cards.FindByAccessCode(code), pin);
             }
+            // A forgotten sign-in is only hidden from the list; signing in again puts it back.
+            try { rt.Games.Vault.ShowOnSignIn(access, chip); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { }
             return Ok(new { ok = true });
         });
         var owner = new CardOwnerService(ctx.Cards, ctx.Rooms, TimeProvider.System);

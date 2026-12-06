@@ -47,6 +47,8 @@ public sealed class CardVault
         public string? LastCab { get; set; }
         public List<string> Sources { get; set; } = new();
         public bool Archived { get; set; }
+        /// <summary>When true, My card sign-in hides this card. The card stays in Your cards and cab files are not changed.</summary>
+        public bool HiddenFromSignIn { get; set; }
         /// <summary>Shares an access code or chip id with another entry but is a different card (the server would clash).</summary>
         public bool Clash { get; set; }
         /// <summary>Content hash of the card.ini text this entry was read from (only for game-folder entries).</summary>
@@ -55,7 +57,7 @@ public sealed class CardVault
 
     /// <summary>What a page may see: no access code, no chip id, no uid.</summary>
     public sealed record View(string Id, string Label, string Masked, DateTimeOffset FirstSeen, DateTimeOffset? LastUsed, string? LastCab,
-        IReadOnlyList<string> Sources, bool Archived, bool Clash, string Uid = "", DateTimeOffset? Created = null);
+        IReadOnlyList<string> Sources, bool Archived, bool Clash, string Uid = "", DateTimeOffset? Created = null, bool HiddenFromSignIn = false);
 
     public sealed record Remembered(Entry Entry, bool Added);
 
@@ -202,7 +204,7 @@ public sealed class CardVault
     }
 
     static View ToView(Entry e) => new(e.Id, string.IsNullOrWhiteSpace(e.Label) ? "Card " + e.Masked.Replace("•", "").Trim() : e.Label,
-        e.Masked, e.FirstSeen, e.LastUsed, e.LastCab, e.Sources.ToList(), e.Archived, e.Clash, e.Uid, e.Created);
+        e.Masked, e.FirstSeen, e.LastUsed, e.LastCab, e.Sources.ToList(), e.Archived, e.Clash, e.Uid, e.Created, e.HiddenFromSignIn);
 
     /// <summary>
     /// [2026-12-05] Date to show as Created: the earliest real evidence we have (a stored date, vault add time,
@@ -363,6 +365,80 @@ public sealed class CardVault
             var e = list.FirstOrDefault(x => x.Id == id) ?? throw new GameFolderException("That card isn't in your list.");
             e.Archived = archived;
             Save(list);
+        }
+    }
+
+    /// <summary>
+    /// Hide matching cards from the My card sign-in list only. Your cards and cab files are not changed.
+    /// When more than one kept card shares the same masked id, <paramref name="whenSeveral"/> picks which ones;
+    /// if it matches none, nothing is hidden.
+    /// </summary>
+    public int HideFromSignIn(string? masked, Func<Entry, bool>? whenSeveral = null)
+    {
+        if (string.IsNullOrWhiteSpace(masked)) return 0;
+        var want = masked.Trim();
+        lock (_gate)
+        {
+            var list = Load();
+            var matches = list.Where(e => !e.Archived && !e.HiddenFromSignIn && string.Equals(e.Masked, want, StringComparison.Ordinal)).ToList();
+            if (matches.Count == 0) return 0;
+            IEnumerable<Entry> pick = matches;
+            if (matches.Count > 1 && whenSeveral is not null)
+            {
+                var labeled = matches.Where(whenSeveral).ToList();
+                if (labeled.Count == 0) return 0;
+                pick = labeled;
+            }
+            var n = 0;
+            foreach (var e in pick)
+            {
+                e.HiddenFromSignIn = true;
+                n++;
+            }
+            if (n > 0) Save(list);
+            return n;
+        }
+    }
+
+    /// <summary>Hide every matching kept card from the My card sign-in list. Your cards and cab files are not changed.</summary>
+    public int HideFromSignInWhere(Func<Entry, bool> match)
+    {
+        lock (_gate)
+        {
+            var list = Load();
+            var n = 0;
+            foreach (var e in list)
+            {
+                if (e.Archived || e.HiddenFromSignIn || !match(e)) continue;
+                e.HiddenFromSignIn = true;
+                n++;
+            }
+            if (n > 0) Save(list);
+            return n;
+        }
+    }
+
+    /// <summary>A successful sign-in puts the card back on the My card sign-in list. Does not change Your cards or cab files.</summary>
+    public int ShowOnSignIn(string? accessCode, string? chipId = null)
+    {
+        if (string.IsNullOrWhiteSpace(accessCode)) return 0;
+        var access = CardIdentity.Norm(accessCode);
+        var chip = string.IsNullOrWhiteSpace(chipId) ? null : CardIdentity.Norm(chipId);
+        lock (_gate)
+        {
+            var list = Load();
+            var n = 0;
+            foreach (var e in list)
+            {
+                if (!e.HiddenFromSignIn) continue;
+                if (ReadSecret(e.Id) is not { Valid: true } ident) continue;
+                if (!string.Equals(CardIdentity.Norm(ident.AccessCode), access, StringComparison.Ordinal)) continue;
+                if (chip is not null && !string.Equals(CardIdentity.Norm(ident.ChipId), chip, StringComparison.Ordinal)) continue;
+                e.HiddenFromSignIn = false;
+                n++;
+            }
+            if (n > 0) Save(list);
+            return n;
         }
     }
 
