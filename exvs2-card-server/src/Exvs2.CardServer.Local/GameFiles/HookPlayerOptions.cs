@@ -135,6 +135,8 @@ public static class HookPlayerOptions
     {
         "Trace", "PadLog", "RenderLog", "NameProbe", "NameWatchNames", "CardTrace", "NameRestore",
         "ExceptionDumpFull", "PracticeNetTrace", "SelfSerial", "Enabled",
+        // [2026-12-06] lhl1 test log (set in the cab ini by hand for a test)
+        "LoadHitchLog",
         // [0.1.0-pre.4] set by the "Tap my card automatically" toggle on Home and Cards in cabs (one place to change it)
         "ClientCardAutoTap",
         "PingStartDelay", "StartDelayFromPing", "LivePingOrdinal",
