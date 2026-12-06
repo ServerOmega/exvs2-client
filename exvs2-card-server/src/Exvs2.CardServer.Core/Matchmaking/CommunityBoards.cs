@@ -32,6 +32,8 @@ public sealed class CommunityBoards(HttpMessageHandler? handler = null) : IDispo
         public uint Matches { get; set; }
         public double WinRate { get; set; }
         public uint TopSuitId { get; set; }
+        /// <summary>[2026-12-06 combined board] The listed or saved server name; empty on a single-server board. Never an address.</summary>
+        public string? Server { get; set; }
     }
 
     public sealed class Page
