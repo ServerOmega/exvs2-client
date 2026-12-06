@@ -1438,11 +1438,27 @@ function importPanel({ setup = false, onDone = null } = {}) {
     const note = $("#impreqnote"); if (note) note.textContent = `A closed cab is still counted by the LM for ${r.idleSeconds} s after its last packet (Settings › LM idle timeout). Import turns on by itself when every row is OK.`;
     gate();
   };
+  // [2026-12-06 perf] The checklist is only redrawn when the answer changed, and an idle page asks less often: every 2 s at
+  // first, then 4 s once the answer has stayed the same for a while. A countdown row (retryInSeconds) keeps the fast rate. Any
+  // click, key press, focus or coming back to the tab asks again at once and goes back to every 2 s.
+  let readyTimer = 0, readyQuiet = 0, readyKey = null, readyBusy = false, readyLast = 0;
   const pollReady = async () => {
+    clearTimeout(readyTimer);
     if (!document.body.contains($("#impgo"))) return;
-    if (!document.hidden) { try { drawReady(await api("/api/op/import/ready")); } catch { } }
-    setTimeout(pollReady, 2000);
+    if (!document.hidden && !readyBusy) {
+      readyBusy = true; readyLast = Date.now();
+      try {
+        const r = await api("/api/op/import/ready"), k = JSON.stringify(r);
+        if (k !== readyKey || !ready) { readyKey = k; drawReady(r); readyQuiet = 0; }
+        else if (!r.checks.some(c => c.retryInSeconds != null)) readyQuiet++; else readyQuiet = 0;
+      } catch { } finally { readyBusy = false; }
+    }
+    readyTimer = setTimeout(pollReady, readyQuiet >= 4 ? 4000 : 2000);
   };
+  const kickReady = () => { readyQuiet = 0; if (Date.now() - readyLast > 1000) pollReady(); else { clearTimeout(readyTimer); readyTimer = setTimeout(pollReady, 2000); } };
+  ["pointerdown", "keydown"].forEach(ev => document.addEventListener(ev, kickReady, true));
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) kickReady(); });
+  window.addEventListener("focus", kickReady);
   pollReady();
   const req = () => ({ path: val("imppath"), serverId: val("impid") ? +val("impid") : null, oldConfig: val("impcfg") || null, overwrite: $("#impover").checked });
   const key = () => JSON.stringify(req());
