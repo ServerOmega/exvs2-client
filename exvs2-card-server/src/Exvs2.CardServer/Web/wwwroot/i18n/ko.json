@@ -4797,5 +4797,6 @@
   "cardreader.restore_ok": "원래 카드 리더를 되돌렸습니다. 이 폴더의 카드 파일은 바꾸지 않았습니다.",
   "cardreader.couldnt_backup": "이 폴더의 카드 리더를 백업하지 못해서 아무것도 바꾸지 않았습니다.",
   "cardreader.copy_didnt_match": "복사본이 지원되는 카드 리더와 맞지 않아서 보관하지 않았습니다. 원래 파일은 이 폴더에 그대로 있습니다.",
-  "cardreader.restore_suffix_unsupported": "이 카드 리더는 지원되지 않으므로, 지원되는 파일이 이 폴더에 있을 때까지 온라인 대전이 꺼진 채로 남습니다."
+  "cardreader.restore_suffix_unsupported": "이 카드 리더는 지원되지 않으므로, 지원되는 파일이 이 폴더에 있을 때까지 온라인 대전이 꺼진 채로 남습니다.",
+  "app.adopted_addresses_kept": "기체와 LM 주소가 이미 이 PC에서 작동하므로 그대로 유지합니다."
 }

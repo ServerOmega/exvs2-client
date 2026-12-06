@@ -4797,5 +4797,6 @@
   "cardreader.restore_ok": "元のカードリーダーを戻しました。このフォルダーのカードファイルは変更していません。",
   "cardreader.couldnt_backup": "このフォルダーのカードリーダーをバックアップできなかったため、何も変更していません。",
   "cardreader.copy_didnt_match": "コピーが対応しているカードリーダーと一致しなかったため、使いませんでした。元のファイルはこのフォルダーに残っています。",
-  "cardreader.restore_suffix_unsupported": "このカードリーダーは対応していないため、対応しているものをこのフォルダーに入れるまで、オンライン対戦はオフのままです。"
+  "cardreader.restore_suffix_unsupported": "このカードリーダーは対応していないため、対応しているものをこのフォルダーに入れるまで、オンライン対戦はオフのままです。",
+  "app.adopted_addresses_kept": "筐体とLMのアドレスはこのPCですでに使える状態なので、そのまま残します。"
 }

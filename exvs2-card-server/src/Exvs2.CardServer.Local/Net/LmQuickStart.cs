@@ -139,6 +139,33 @@ public static class LmQuickStart
         if (folders.Count == 0)
             problems.Add("Tick at least one cab folder, or browse to one.");
 
+        // [2026-12-06 first run] Cab and LM files that already work on this PC are adopted, never rewritten: a first Quick start
+        // (fresh data folder) used to move working cabs to new addresses. Kept when every address is this PC's own, all cabs name
+        // one LM, no two cabs share an address, and the shape matches the mode (one shared address for Single IP).
+        if (folders.Count > 0 && AdoptExisting(folders, adapters, chosen, windows) is { } adopt)
+        {
+            var seatsTaken = new HashSet<int>();
+            var kept = new List<QuickFolderPlan>();
+            foreach (var f in folders)
+            {
+                var seat = KeepSeat(f.Seat, seatsTaken) ?? NextSeat(seatsTaken);
+                seatsTaken.Add(seat);
+                kept.Add(new(f.Path, f.Name, f.Listed, seat, adopt.Cabs[kept.Count], adopt.Lm, server,
+                    false, f.Seat != seat, !SameServer(f.Server, server)));
+            }
+            var keptShare = chosen == LmNetworkMode.SingleIp && kept.Count == 1 && kept[0].PcbIp == adopt.Lm;
+            // The firewall check is the same as for any plan (Single IP: none needed).
+            var kfLinux = chosen == LmNetworkMode.SingleIp ? LinuxFirewallHint.None : linuxFirewall ?? LinuxFirewallHint.None;
+            var kfWin = chosen == LmNetworkMode.SingleIp ? WindowsFirewallHint.None : windowsFirewall ?? WindowsFirewallHint.None;
+            var kfBlocked = kfLinux.LikelyBlocked || kfWin.LikelyBlocked || kfWin.Unknown;
+            var kfCmds = kfLinux.LikelyBlocked ? kfLinux.Commands : (kfWin.LikelyBlocked || kfWin.Unknown) ? kfWin.Commands : Array.Empty<string>();
+            var keptNotes = new List<string> { AdoptedNote };
+            if (kfBlocked)
+                keptNotes.Add("The firewall may block the LM's UDP ports. After you confirm, Quick start can add a scoped allow rule (one administrator or system-password prompt).");
+            return new QuickStartPlan(chosen, adopt.Adapter, adopt.Prefix, adopt.Lm, server, kept, Array.Empty<string>(), kfBlocked, kfBlocked,
+                kfCmds, keptNotes, Array.Empty<string>(), false, windows, keptShare);
+        }
+
         string lmIp;
         string? adapter = null;
         var prefix = 24;
@@ -311,6 +338,26 @@ public static class LmQuickStart
         }
         var used = reservedCabs.Select(IPAddress.Parse).Concat(local.Select(IPAddress.Parse)).ToList();
         return LanSetupHint.SuggestSecondary(primary, prefix, used)?.ToString();
+    }
+
+    public const string AdoptedNote = "Your cab and LM addresses already work on this PC, so they are kept as they are.";
+
+    sealed record Adopted(string Lm, IReadOnlyList<string> Cabs, string? Adapter, int Prefix);
+
+    /// <summary>[2026-12-06] The folders' current cab and LM addresses when they already fit this PC (see
+    /// <see cref="AutoNetwork.IsConsistent"/>) and the requested mode; otherwise null and the normal plan runs.</summary>
+    static Adopted? AdoptExisting(IReadOnlyList<QuickFolderIn> folders, IReadOnlyList<LmLanCandidate> adapters, LmNetworkMode mode, bool windows)
+    {
+        var usable = adapters.Where(LmLanPick.Usable).ToList();
+        if (usable.Count == 0) return null;
+        var local = usable.Select(c => c.Address.ToString()).ToHashSet(StringComparer.Ordinal);
+        if (!AutoNetwork.IsConsistent(folders, local, windows)) return null;
+        var lm = LmLanPick.ParseV4(folders[0].LmIp)!.ToString();
+        var cabs = folders.Select(f => LmLanPick.ParseV4(f.PcbIp)!.ToString()).ToList();
+        if (mode == LmNetworkMode.SingleIp && !(cabs.Count == 1 && cabs[0] == lm)) return null;
+        if (mode != LmNetworkMode.SingleIp && cabs.Count == 1 && cabs[0] == lm) return null;
+        var nic = usable.FirstOrDefault(c => c.Address.ToString() == lm);
+        return new Adopted(lm, cabs, nic?.Interface, nic?.PrefixLength is > 0 and <= 32 ? nic.PrefixLength : 24);
     }
 
     static int? KeepSeat(int? seat, HashSet<int> used) =>
