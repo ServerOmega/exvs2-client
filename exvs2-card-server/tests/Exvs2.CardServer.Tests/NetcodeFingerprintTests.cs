@@ -37,10 +37,11 @@ public sealed class NetcodeFingerprintTests : IDisposable
         Assert.Contains("SmartDelay = on", respelled);
         Assert.Equal(NetcodeFingerprint.Shared, NetcodeFingerprint.Of(Ini(respelled)));
 
-        // overlay and other non-netcode keys don't count
-        var overlayOn = Locked().Replace("PingOverlay=0\r\n", "PingOverlay=1\r\n");
-        Assert.NotEqual(Locked(), overlayOn);
-        Assert.Equal(NetcodeFingerprint.Shared, NetcodeFingerprint.Of(Ini(overlayOn)));
+        // overlay and other non-netcode keys don't count (a locked ini already has the overlay on)
+        var overlayOff = Locked().Replace("PingOverlay=1\r\n", "PingOverlay=0\r\n");
+        Assert.Contains("PingOverlay=0\r\n", overlayOff);
+        Assert.NotEqual(Locked(), overlayOff);
+        Assert.Equal(NetcodeFingerprint.Shared, NetcodeFingerprint.Of(Ini(overlayOff)));
     }
 
     [Fact]
