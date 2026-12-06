@@ -125,15 +125,23 @@
 @media (prefers-reduced-motion:reduce){:root[data-motion=reduced] *,:root[data-motion=reduced] *::before,:root[data-motion=reduced] *::after{animation-iteration-count:1!important;scroll-behavior:auto!important}}
 
 /* ---------- 11. menu cursor: a glowing frame that follows the current or hovered sidebar (or phone) link ---------- */
-.mo-cursor{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;z-index:0;opacity:0;border-radius:2px;
+.mo-cursor{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;z-index:2;opacity:0;border-radius:2px;color:var(--mo-glow);
   border:2px solid var(--mo-glow);box-shadow:0 0 10px color-mix(in srgb,var(--mo-glow) 65%,transparent),inset 0 0 8px color-mix(in srgb,var(--mo-glow) 22%,transparent);
-  transform:translate(0,0);will-change:transform}
+  transform:translate(0,0);will-change:transform;overflow:visible}
 .mo-cursor::after{content:"";position:absolute;left:0;right:0;height:30%;top:0;pointer-events:none;opacity:0;
   background:linear-gradient(180deg,color-mix(in srgb,var(--mo-glow) 35%,transparent),transparent)}
+.mo-cursor.is-shaped{border-color:transparent;box-shadow:none;border-radius:0}
+.mo-cursor .mo-shape{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;overflow:visible;filter:drop-shadow(0 0 6px var(--mo-glow))}
+.mo-cursor.is-shaped::after{clip-path:var(--mo-clip,none)}
 :root[data-motion=full] .mo-cursor.is-on{opacity:1;transition:transform .2s var(--mo-ease),width .2s var(--mo-ease),height .2s var(--mo-ease),opacity .18s}
 :root[data-motion=full] .mo-cursor.is-on::after{animation:mo-scanline 1.8s ease-in-out infinite}
 :root[data-motion=reduced] .mo-cursor.is-on{opacity:.85}
 @keyframes mo-scanline{0%,100%{opacity:0;transform:translateY(0)}40%{opacity:.7}100%{transform:translateY(230%)}}
+/* On the phone tab row, the light bar is a short underline (same as the top bar), not a vertical tick on the left. */
+@media (max-width:799px){
+  :root[data-motion] .sidenav .mo-bar::after{left:18%;right:18%;top:auto;bottom:2px;width:auto;height:3px;transform:scaleX(0)}
+  :root[data-motion] .sidenav a:is(:hover,:focus-visible,.on) .mo-bar::after{opacity:1;transform:none}
+}
 
 /* ---------- 12. searching: compact radar next to the Status matchmaking line ---------- */
 .mo-radar{position:relative;width:56px;height:56px;flex:none;border-radius:50%;pointer-events:none;
