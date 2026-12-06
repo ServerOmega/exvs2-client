@@ -117,7 +117,7 @@ public class SetupPageTests
     {
         var js = Asset("app.js");
         Assert.Contains("Client default (${data.matchDefault.label})", js);   // [2026-12-03] Setup's own copy went with its cab map
-        // The old Setup label used only the active server's name, so LA appeared twice in the dropdown.
+        // The old Setup label used only the active server's name, so the server name appeared twice in the dropdown.
         Assert.DoesNotContain("const def = (games.matchDefault && games.matchDefault.label) || \"Client default\";", js);
     }
 

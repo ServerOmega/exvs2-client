@@ -192,11 +192,11 @@ public class WebUiBugHuntTests
             cfg["matchmaking"]!["label"] = "Sample Server A";
             File.WriteAllText(path, cfg.ToJsonString());
             var book = new ServerBook(Path.Combine(dir, "data"));
-            book.SetSecret(book.Add("http://server-a.example.invalid:28090/match", "Sample Server A").Id, "fake-la-secret");
+            book.SetSecret(book.Add("http://server-a.example.invalid:28090/match", "Sample Server A").Id, "fake-a-secret");
             book.SetSecret(book.Add("server-c.example.invalid:28090", "Sample TW").Id, "fake-tw-secret");
             File.WriteAllText(Path.Combine(dir, "data", "tag.secret"), "fake-tw-secret");   // the other server's secret left behind
         });
-        Assert.Equal("fake-la-secret", File.ReadAllText(Path.Combine(c.Dir, "data", "tag.secret")).Trim());
+        Assert.Equal("fake-a-secret", File.ReadAllText(Path.Combine(c.Dir, "data", "tag.secret")).Trim());
         Assert.False(c.Rt.SyncLiveSecret());   // already in step: nothing to do
         Assert.DoesNotContain(c.Rt.Log.Since(0), x => x.Text.Contains("fake-"));
         Assert.Contains(c.Rt.Log.Since(0), x => x.Text.Contains("put back in place"));

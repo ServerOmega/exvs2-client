@@ -271,12 +271,12 @@ public class CustomRoomsWebTests
     public async Task Federated_rooms_show_their_home_server_and_a_down_home_is_a_clear_error()
     {
         // [2026-11-23 room federation] the matchmaker stamps each room with the server that keeps it
-        var mm = new FakeMatchmaker { HomeServer = "EXVS2 Matchmaker LA" };
+        var mm = new FakeMatchmaker { HomeServer = "My matchmaker" };
         var (s, rooms, a, b, _, _) = await Two(mm);
         await using var _ = s;
         await rooms.Create(Session(a), new ClientRooms.CreateBody { Name = "Nice Nature" }, default);
         var list = System.Text.Json.JsonSerializer.Serialize(await rooms.List(Session(a), default));
-        Assert.Contains("\"home\":\"EXVS2 Matchmaker LA\"", list);
+        Assert.Contains("\"home\":\"My matchmaker\"", list);
         Assert.Contains("home server:", System.Text.Encoding.UTF8.GetString(ClientWeb.Asset("rooms.js")!));
         // a single-server registry sends no home: nothing is shown
         mm.HomeServer = null;

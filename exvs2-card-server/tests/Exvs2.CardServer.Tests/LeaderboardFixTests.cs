@@ -10,7 +10,7 @@ namespace Exvs2.CardServer.Tests;
 
 /// <summary>
 /// [2026-11-24 leaderboard-fix] Live on the PC: every card stayed at level 1 / exp 10 after 70+ online matches (the
-/// level board tied everyone at rank 1), and LA refused every snapshot with 403 server-id-mismatch while the page only
+/// level board tied everyone at rank 1), and the matchmaker refused every snapshot with 403 server-id-mismatch while the page only
 /// said "No rows yet.".
 /// </summary>
 public class LeaderboardFixTests
@@ -95,7 +95,7 @@ public class LeaderboardFixTests
     [Fact]
     public async Task A_refused_snapshot_is_kept_for_the_leaderboards_page()
     {
-        // LA 0.7.0+b567afe answers a Client key (server id 0) like this
+        // A matchmaker 0.7.0+b567afe answers a Client key (server id 0) like this
         var mm = new Refuse(HttpStatusCode.Forbidden,
             "{\"ok\":false,\"error\":\"server-id-mismatch\",\"message\":\"This card server's key was registered for another server id.\"}");
         var cfg = new MatchmakingConfig { TagUrl = "http://mm.example.test:28090/tag", SubmitLeaderboard = true, SubmitAfterResultSeconds = 1, SubmitMinMatches = 1 };

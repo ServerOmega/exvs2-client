@@ -135,7 +135,7 @@ public class CabRunningPathMatchTests
         File.WriteAllText(Path.Combine(game, "lmnfig.ini"), "[config]\r\n");
         var run = new FakeRunning();
         var svc = new GameFolderService(Path.Combine(root, "data"), run);
-        var e = svc.Add(game, "Cab 1 (LA)");
+        var e = svc.Add(game, "Cab 1 (Test)");
         run.Running = "the game is running from this folder; close it first";
         var p = svc.Preview(e.Id, new GameFolderEdit { Resolution = "1080p" });
         Assert.NotNull(p.Running);

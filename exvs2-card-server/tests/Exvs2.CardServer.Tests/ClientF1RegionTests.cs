@@ -38,12 +38,12 @@ public sealed class ClientF1RegionTests : IDisposable
     {
         var m = new Masters();
         // Server A is on all three (a different phase-1 id on each), Server B on m1 + m3, a test box only on m2
-        m.Lists["m1.example.net"] = List(Srv("srv-la1", "Server A", "http://server-a.example.net:28090/match", 5, "2026-11-20T12:00:00Z", "NA"),
-                                         Srv("srv-fr1", "Server B", "http://server-b.example.net:28090/match", 2, "2026-11-20T12:00:00Z", "EU"));
-        m.Lists["m2.example.net"] = List(Srv("srv-la2", "Server A (newer)", "http://SERVER-A.example.net:28090/match", 6, "2026-11-20T12:00:20Z", "NA"),
+        m.Lists["m1.example.net"] = List(Srv("srv-a1", "Server A", "http://server-a.example.net:28090/match", 5, "2026-11-20T12:00:00Z", "NA"),
+                                         Srv("srv-b1", "Server B", "http://server-b.example.net:28090/match", 2, "2026-11-20T12:00:00Z", "EU"));
+        m.Lists["m2.example.net"] = List(Srv("srv-a2", "Server A (newer)", "http://SERVER-A.example.net:28090/match", 6, "2026-11-20T12:00:20Z", "NA"),
                                          Srv("srv-tb2", "Test box", "http://tb.example.net:28090/match", 0, "2026-11-20T12:00:00Z"));
-        m.Lists["m3.example.net"] = List(Srv("srv-la3", "Server A", "http://server-a.example.net:28090/match", 4, "2026-11-20T11:59:00Z", "NA"),
-                                         Srv("srv-fr3", "Server B", "http://server-b.example.net:28090/match", 2, "2026-11-20T11:59:50Z", "EU", seq: 0));
+        m.Lists["m3.example.net"] = List(Srv("srv-a3", "Server A", "http://server-a.example.net:28090/match", 4, "2026-11-20T11:59:00Z", "NA"),
+                                         Srv("srv-b3", "Server B", "http://server-b.example.net:28090/match", 2, "2026-11-20T11:59:50Z", "EU", seq: 0));
         var l = new ClientMasterList(_dir, m);
         l.SetMasters(new[] { "https://m1.example.net", "https://m2.example.net", "https://m3.example.net" });
         return (l, m);
@@ -87,17 +87,17 @@ public sealed class ClientF1RegionTests : IDisposable
         Assert.False(r.Stale);
         Assert.Equal(3, m.Hits.Distinct().Count());
         Assert.Equal(3, r.Rows.Count);                          // Server A, Server B, Test box: no duplicates
-        var la = r.Rows.Single(x => x.Name.StartsWith("Server A"));
-        Assert.Equal("Server A (newer)", la.Name);                     // newest lastSeen
-        Assert.Equal(6, la.Online);                              // not 5 + 6 + 4
-        Assert.Equal("srv-la2", la.Id);
-        Assert.Equal(new[] { "srv-la1", "srv-la3" }, la.Aliases.OrderBy(x => x));
-        Assert.Equal(3, la.Sources);
-        Assert.Equal("NA", la.RegionCode);
-        var fr = r.Rows.Single(x => x.Name == "Server B");
-        Assert.Equal(2, fr.Sources);
-        Assert.Equal("srv-fr1", fr.Id);                     // m1 saw it last
-        Assert.Equal(new[] { "srv-fr3" }, fr.Aliases);
+        var serverA = r.Rows.Single(x => x.Name.StartsWith("Server A"));
+        Assert.Equal("Server A (newer)", serverA.Name);                     // newest lastSeen
+        Assert.Equal(6, serverA.Online);                              // not 5 + 6 + 4
+        Assert.Equal("srv-a2", serverA.Id);
+        Assert.Equal(new[] { "srv-a1", "srv-a3" }, serverA.Aliases.OrderBy(x => x));
+        Assert.Equal(3, serverA.Sources);
+        Assert.Equal("NA", serverA.RegionCode);
+        var serverB = r.Rows.Single(x => x.Name == "Server B");
+        Assert.Equal(2, serverB.Sources);
+        Assert.Equal("srv-b1", serverB.Id);                     // m1 saw it last
+        Assert.Equal(new[] { "srv-b3" }, serverB.Aliases);
         Assert.Equal(1, r.Rows.Single(x => x.Name == "Test box").Sources);
     }
 

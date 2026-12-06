@@ -31,8 +31,8 @@ public class ServerBrowserColumnsTests
         await using var c = await TestClient.Start();
         var mm = new FakeMatchmaker();
         c.Rt.Parity.Remote = new PlayerListClient(mm);
-        var a = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:1", label = "Server A", tagSecret = "fake-secret-la" }))["id"]!.GetValue<string>();
-        var b = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:2", label = "EU" }))["id"]!.GetValue<string>();
+        var a = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:1", label = "Server A", tagSecret = "fake-secret-a" }))["id"]!.GetValue<string>();
+        var b = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:2", label = "Server B" }))["id"]!.GetValue<string>();
 
         var ra = await c.Http.GetStringAsync($"api/op/servers/{a}/players");
         var j = JsonNode.Parse(ra)!;
@@ -70,13 +70,13 @@ public class ServerBrowserColumnsTests
     {
         await using var c = await TestClient.Start();
         var a = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:1", label = "Server A" }))["id"]!.GetValue<string>();
-        var b = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:2", label = "EU" }))["id"]!.GetValue<string>();
+        var b = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:2", label = "Server B" }))["id"]!.GetValue<string>();
         await c.Post($"api/op/servers/{a}/use", new { });
 
-        await c.Post($"api/op/servers/{b}/edit", new { matchUrl = "127.0.0.1:5", label = "EU West", region = "Europe" });
+        await c.Post($"api/op/servers/{b}/edit", new { matchUrl = "127.0.0.1:5", label = "Server B West", region = "Europe" });
         var e = c.Rt.Servers.Get(b);
         Assert.Contains("127.0.0.1:5", e.MatchUrl);
-        Assert.Equal(("EU West", "Europe"), (e.Label, e.Region));
+        Assert.Equal(("Server B West", "Europe"), (e.Label, e.Region));
 
         Assert.Equal(HttpStatusCode.Conflict, (await c.PostRaw($"api/op/servers/{b}/edit", new { matchUrl = "127.0.0.1:1" })).StatusCode);   // duplicate
         Assert.Equal(HttpStatusCode.Conflict, (await c.PostRaw($"api/op/servers/{a}/edit", new { matchUrl = "127.0.0.1:9" })).StatusCode);   // active
