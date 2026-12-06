@@ -46,7 +46,7 @@
       else if (s.here) nameCell.append(" ", el("span", { class: "pill", title: "A cab at this Client", text: "here" }));
       const rc = window.exvs2RegionChip(s.region); if (rc) nameCell.append(" ", rc);
       // [2026-11-22 drops] this player disconnected (or failed to load) and the match ended early
-      if (s.dropped) nameCell.append(" ", el("span", { class: "pill bad", title: "Disconnected or failed to load, so the match ended early.", text: "Dropped out" }));
+      if (s.dropped) nameCell.append(" ", el("span", { class: "pill bad", title: "Disconnected or failed to load, so the match ended early.", text: "Disconnected" }));
     }
     const conn = el("td", {}, s.cpu ? "—" : window.exvs2QIcon(s.bars, s.connection, s.serverRttMs));
     const suit = el("td", { class: "suitcell" });
@@ -63,7 +63,7 @@
     const n = s.net;
     const livePingBad = live && s.pingMs != null && s.pingMs >= 150;
     const bad = livePingBad || (s.worstMaxRtt ?? 0) >= 150 || (s.worstLossPercent ?? 0) > 0 || (n?.stallFrames ?? 0) >= 60;
-    const tr = el("tr", { class: (s.you ? "me " : "") + (bad ? "laggy " : "") + (s.dropped ? "dropped" : "") + (s.firstDrop ? " first-drop" : ""), title: s.firstDrop ? "Disconnected first" : null },
+    const tr = el("tr", { class: (s.you ? "me " : "") + (bad ? "laggy " : "") + (s.dropped ? "dropped room-sync-alert" : "") + (s.firstDrop ? " first-drop" : ""), title: s.firstDrop ? "Disconnected first" : null },
       nameCell,
       el("td", { text: s.cpu ? "—" : (s.server || (s.home === "self" ? "This server" : "—")) }),
       conn, suit,
@@ -136,6 +136,7 @@
     tr.classList.toggle("laggy", !!bad);
     tr.classList.toggle("dropped", !!s.dropped);
     tr.classList.toggle("first-drop", !!s.firstDrop);
+    tr.classList.toggle("room-sync-alert", !!s.dropped);
     if (s.firstDrop) tr.title = "Disconnected first";
     else if (tr.title === "Disconnected first") tr.removeAttribute("title");
     const icon = tr.querySelector(".qicon");
@@ -213,6 +214,8 @@
       box.append(el("p", { class: "banner bad", text: firstName ? `Match cancelled: ${firstName} disconnected.` : "Match cancelled: a player dropped out." }));
       if (!r.summary) box.append(el("p", { class: "hint", text: "The game saved no result for this match. If one arrives, its numbers show up here." }));
     }
+    // [2026-12-06 desync warning] one plain line while a cab here says its match fell out of sync
+    if (live && r.desync) box.append(el("p", { class: "banner bad room-sync-alert", role: "alert", "data-room-desync": "", text: "Your game fell out of sync with the other players. Finish or leave this match." }));
     // [2026-12-04 EXV-144] plain one-line notes: teams before the result, suit names without an image folder
     if (live && r.teamsMayChange) box.append(el("p", { class: "hint", "data-room-teams-note": "", text: "Teams show as the matchmaker paired them. The game may set them differently; the result shows the real teams." }));
     if (r.suitNamesMissing) box.append(el("p", { class: "hint", "data-room-images-note": "", text: "Suit names need the game's image folder. Set it in Settings > Images." }));

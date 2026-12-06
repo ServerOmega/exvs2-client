@@ -233,7 +233,8 @@ public class ClientDropAndPingTests
         Assert.Contains("exvs2QIcon(r.bars, r.connection, r.rttMs)", Asset("parity.js"));
         var room = Asset("room.js");
         Assert.Contains("exvs2QIcon(s.bars, s.connection, s.serverRttMs)", room);
-        Assert.Contains("Dropped out", room);
+        Assert.Contains("Disconnected", room);
+        Assert.Contains("room-sync-alert", room);
         Assert.Contains("r.ended === \"drop\"", room);
         Assert.Contains("first-drop", room);
         Assert.Contains("Disconnected first", room);

@@ -901,4 +901,123 @@ public class CurrentRoomTests
         console.log("ok");
         """;
 
+
+    // [2026-12-06 desync warning] the optional "sync" field of the hook's net block (waiting on the hook to write it)
+    [Fact]
+    public void Parse_reads_the_optional_sync_verdict_and_ignores_anything_else()
+    {
+        var now = DateTimeOffset.UtcNow;
+        string File(string extra) =>
+            $"{{\"v\":1,\"ts\":{now.ToUnixTimeMilliseconds()},\"pid\":1,\"phase\":4,\"delay\":9,\"stalls\":2,\"maxRtt\":50,\"serial\":\"TESTCAB0001\",\"peers\":[],\"net\":{{\"nv\":1,\"pacer\":1{extra}}}}}";
+        Assert.Null(HookLiveStats.Parse(File(""), now)!.Net!.Sync);                          // today's hooks: not reported
+        Assert.Equal(HookLiveNet.SyncOk, HookLiveStats.Parse(File(",\"sync\":1"), now)!.Net!.Sync);
+        Assert.Equal(HookLiveNet.SyncCheck, HookLiveStats.Parse(File(",\"sync\":2"), now)!.Net!.Sync);
+        Assert.Equal(HookLiveNet.SyncBad, HookLiveStats.Parse(File(",\"sync\":3"), now)!.Net!.Sync);
+        Assert.Null(HookLiveStats.Parse(File(",\"sync\":0"), now)!.Net!.Sync);
+        Assert.Null(HookLiveStats.Parse(File(",\"sync\":9"), now)!.Net!.Sync);
+        Assert.Null(HookLiveStats.Parse(File(",\"sync\":\"bad\""), now)!.Net!.Sync);
+    }
+
+    [Fact]
+    public void Desynced_is_true_only_for_a_cab_at_this_Client_that_reports_a_desync()
+    {
+        static SeatNetLive Seat(bool local, int? sync) => new(local, 8, 0,
+            new HookLiveNet(true, true, true, 8, 2, 8, 60f, 16.7f, 17f, 0, 0, 0f, 2, null, sync), null, null, null, null, null, null, null, 0);
+        Assert.False(HookLiveStats.Desynced(Array.Empty<SeatNetLive>()));
+        Assert.False(HookLiveStats.Desynced(new[] { Seat(true, null) }));
+        Assert.False(HookLiveStats.Desynced(new[] { Seat(true, HookLiveNet.SyncOk), Seat(true, HookLiveNet.SyncCheck) }));
+        Assert.False(HookLiveStats.Desynced(new[] { Seat(false, HookLiveNet.SyncBad) }));          // not a cab at this Client
+        Assert.False(HookLiveStats.Desynced(new[] { new SeatNetLive(true, 8, 0, null, null, null, null, null, null, null, null, 0) }));
+        Assert.True(HookLiveStats.Desynced(new[] { Seat(true, HookLiveNet.SyncOk), Seat(true, HookLiveNet.SyncBad) }));
+    }
+
+    [Fact]
+    public async Task Current_room_shows_the_desync_warning_only_while_a_local_cab_reports_one()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        var a = await MakeCard(c, 541, "ALPHA");
+        var watch = c.Rt.Parity.Room;
+        var now = DateTimeOffset.UtcNow;
+        var skA = SeatKeys.Serial(Room, Serials[0]);
+        var snap = new RoomSnap(Room, "free", false, "Server A", 4, new[]
+        {
+            new RoomSeat(1, true, false, "self", "Server A", "ALPHA", false, "NA", 5, "wired", "stable", 1001, 2, 3, SeatKeys.Pilot(Room, a.Pilot), skA, null, null, null, 12),
+            new RoomSeat(1, false, true, "cpu", null, null, false, null, 0, "unknown", "unknown", 0, 0, 0, null, null),
+            new RoomSeat(2, false, true, "cpu", null, null, false, null, 0, "unknown", "unknown", 0, 0, 0, null, null),
+            new RoomSeat(2, false, true, "cpu", null, null, false, null, 0, "unknown", "unknown", 0, 0, 0, null, null),
+        });
+        watch.Apply(a.Id, RoomAnswer.InRoom, snap, now);
+        watch.HookPingsOverride = _ => new Dictionary<string, LivePing>();
+        void Net(int? sync) => watch.HookNetOverride = _ => sync is null ? new Dictionary<string, SeatNetLive>() : new Dictionary<string, SeatNetLive>
+        {
+            [skA] = new SeatNetLive(true, 8, 1, new HookLiveNet(true, true, false, 8, 2, 8, 59.9f, 16.7f, 19.4f, 14, 4, 9.3f, 2, null, sync == 0 ? null : sync), null, null, null, null, null, null, null, 0),
+        };
+        async Task<bool> Desync()
+        {
+            var room = (await c.Get("api/room/current"))["rooms"]!.AsArray().Single()!;
+            return room["desync"]!.GetValue<bool>();
+        }
+
+        Net(null); Assert.False(await Desync());                    // no hook data
+        Net(0); Assert.False(await Desync());                       // hook does not report sync (every shipped hook today)
+        Net(HookLiveNet.SyncOk); Assert.False(await Desync());
+        Net(HookLiveNet.SyncCheck); Assert.False(await Desync());
+        Net(HookLiveNet.SyncBad); Assert.True(await Desync());      // desync detected
+        Net(HookLiveNet.SyncBad);
+        var text = (await c.Get("api/room/current")).ToJsonString();
+        foreach (var s in Serials) Assert.DoesNotContain(s, text);
+        Assert.DoesNotContain(skA, text);
+        Net(HookLiveNet.SyncOk); Assert.False(await Desync());      // the next match starts at ok: the warning clears
+        Net(null); Assert.False(await Desync());                    // match over: no fresh in-battle file
+
+        var js = await c.Http.GetStringAsync("room.js");
+        Assert.Contains("data-room-desync", js);
+        Assert.Contains("Your game fell out of sync with the other players. Finish or leave this match.", js);
+        Assert.Contains("live && r.desync", js);                    // never on a finished room
+    }
+
+    [Fact]
+    public void Desync_warning_text_is_one_plain_line_without_servers_addresses_or_netcode_internals()
+    {
+        var js = Encoding.UTF8.GetString(ClientWeb.Asset("room.js")!);
+        var line = js.Split('\n').Single(l => l.Contains("data-room-desync"));
+        Assert.Contains("banner bad", line);
+        Assert.Contains("room-sync-alert", line);
+        Assert.DoesNotContain("<", line.Split("text:")[1]);
+        var text = line.Split("text: \"")[1].Split('"')[0];
+        Assert.Equal("Your game fell out of sync with the other players. Finish or leave this match.", text);
+        foreach (var bad in new[] { "server", "IP", "hook", "frame", "hash", "rng", "ms" })
+            Assert.DoesNotContain(bad, text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Current_room_uses_one_pulsing_red_outline_for_the_desync_warning_and_a_disconnected_player()
+    {
+        var js = Encoding.UTF8.GetString(ClientWeb.Asset("room.js")!);
+        var css = Encoding.UTF8.GetString(ClientWeb.Asset("parity.css")!);
+        // the same class wraps the warning and a seat the room already marked dropped (matchmaker or a failed-match report)
+        Assert.Contains("class: \"banner bad room-sync-alert\"", js);
+        Assert.Contains("s.dropped ? \"dropped room-sync-alert\"", js);
+        Assert.Contains("toggle(\"room-sync-alert\", !!s.dropped)", js);
+        Assert.Contains("text: \"Disconnected\"", js);   // short label on the dropped row
+        Assert.Contains("#roomlist .room-sync-alert", css);
+        Assert.Contains("animation: room-sync-alert 1.8s ease-in-out infinite", css);
+        Assert.Contains("@keyframes room-sync-alert", css);
+        Assert.Contains("@media (prefers-reduced-motion: reduce)", css);
+        var reduceAt = css.IndexOf("@media (prefers-reduced-motion: reduce)", StringComparison.Ordinal);
+        var reduce = css.Substring(reduceAt, 280);
+        Assert.Contains("#roomlist .room-sync-alert { animation: none; box-shadow: none; }", reduce);
+        // no shine, sweep or tilt in the pulse itself
+        var pulseAt = css.IndexOf("@keyframes room-sync-alert", StringComparison.Ordinal);
+        var pulse = css.Substring(pulseAt, css.IndexOf("prefers-reduced-motion", pulseAt, StringComparison.Ordinal) - pulseAt);
+        foreach (var bad in new[] { "shine", "sweep", "tilt", "skew", "rotate", "linear-gradient" })
+            Assert.DoesNotContain(bad, pulse, StringComparison.OrdinalIgnoreCase);
+        // match history keeps its own static first-drop outline (the pulse is only on Current room)
+        Assert.Contains("tr.first-drop { outline: 2px solid var(--bad); outline-offset: -2px; }", css);
+        var hist = Encoding.UTF8.GetString(ClientWeb.Asset("cardplay.js")!);
+        Assert.DoesNotContain("room-sync-alert", hist);
+    }
+
+
 }

@@ -23,10 +23,17 @@ public sealed record HookLivePeer(string Serial, int Rtt, int? Max, float? Loss,
 /// <see cref="Asd"/>: null = AgreedStartDelay off, 0 = on but no plan yet, N = the start delay it picked.
 /// [2026-11-24] Hook 1.3.0-dev16 adds <see cref="Card"/> ("card": 1 a card is loaded, 0 no card; absent = unknown, e.g. Trace off
 /// or an older hook). The Client uses it to warn when a cab plays a match without a card (no online modes).
+/// [2026-12-06 desync warning] <see cref="Sync"/> is the optional <c>"sync"</c> field of the same block: this cab's own
+/// verdict on whether its match still agrees with the other players (<see cref="SyncOk"/>, <see cref="SyncCheck"/>,
+/// <see cref="SyncBad"/>, the same three states the hook's overlay hook point uses). Absent = the hook does not say,
+/// and the Client shows nothing. WAITING ON THE HOOK: no shipped hook writes this field yet (see docs/DESYNC-WARNING.md).
 /// </summary>
 public sealed record HookLiveNet(bool Pacer, bool TimeSync, bool SmartDelay, int? Asd, int Redundancy, int? Start,
     float? Fps, float? FrameMs, float? FrameMaxMs, long? StallFrames, long? StallEvents, float? StallsPerMin, int? Buffered,
-    bool? Card = null);
+    bool? Card = null, int? Sync = null)
+{
+    public const int SyncOk = 1, SyncCheck = 2, SyncBad = 3;
+}
 
 public sealed record HookLiveSnap(DateTimeOffset At, int Phase, int? Delay, int? Stalls, int? MaxRtt, string? Serial, IReadOnlyList<HookLivePeer> Peers,
     HookLiveNet? Net = null);
@@ -100,7 +107,8 @@ public static class HookLiveStats
             F("fps", 1, 1000), F("ft", 0.1f, 10000), F("ftMax", 0.1f, 10000),
             Count(n["sf"]), Count(n["se"]), F("spm", 0, 3600),
             Int(n["buf"]) is int b and > -99 and < 300 ? b : null,
-            Int(n["card"]) switch { 1 => true, 0 => false, _ => null });
+            Int(n["card"]) switch { 1 => true, 0 => false, _ => null },
+            Int(n["sync"]) is int sy and >= HookLiveNet.SyncOk and <= HookLiveNet.SyncBad ? sy : null);
     }
 
     /// <summary>
@@ -143,6 +151,13 @@ public static class HookLiveStats
         }
         return by;
     }
+
+    /// <summary>
+    /// [2026-12-06 desync warning] True while a cab at this Client reports "sync" = desync in a fresh in-battle hook file.
+    /// The hook file is only counted in battle phases and only while fresh, so the warning ends with the match, and the hook
+    /// starts the next match at "ok".
+    /// </summary>
+    public static bool Desynced(IEnumerable<SeatNetLive> seats) => seats.Any(x => x.Local && x.Net?.Sync == HookLiveNet.SyncBad);
 
     /// <summary>Same as the tuple overload, from game folder entries.</summary>
     public static Dictionary<string, SeatNetLive> CollectNet(uint roomId, IEnumerable<GameFolderEntry> folders, DateTimeOffset now) =>
