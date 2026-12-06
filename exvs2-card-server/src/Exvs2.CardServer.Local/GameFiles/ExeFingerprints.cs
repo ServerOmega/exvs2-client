@@ -40,7 +40,7 @@ public static class ExeFingerprints
     public const string HookDllName = "XINPUT9_1_0.dll";
     /// <summary>[2026-12-06 local test build] The hook this test build ships: 1.3.4 with spike hold plus native resolution, the sharp ping overlay, the launch flash fix and the loading-hitch log (private test hook, not a release). The release hook (1.3.4 with spike hold: a raised input delay is held after a
     /// late input; release build). A newer one comes through the signed allowed-hooks list or a newer Client.</summary>
-    public const string CurrentHookDllSha256 = "85ad1b8c24cbb2712ab43bd0f8824f0aabf3acfa99a45f1c3038e965a7d43225";
+    public const string CurrentHookDllSha256 = "6b2c8fedc777a012f451c88ebbdea2b46fa427a17a7996f95dc000fd472534e8";
     /// <summary>[2026-12-06] Hook 1.3.4 with spike hold (the release hook of queue/next-build). Still official here so a cab that has
     /// it can play online; Play replaces it with the bundled test hook when the cab is closed.</summary>
     public const string Hook134Hold1Sha256 = "630cac06b2ca68316e5d98987b0a51a46dc5d0aec330fdc6be0e603ba02871ac";

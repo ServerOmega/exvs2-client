@@ -48,7 +48,7 @@ public class HookPlayerOptionsTests
         Assert.Contains("FrameTiming=1", HookDllSettings.DefaultIni());
         Assert.Contains("LmSingleCab=1", HookDllSettings.DefaultIni());
         Assert.Contains("ClientCard=1", HookDllSettings.DefaultIni());
-        Assert.Contains("PingOverlayOpacity=100", HookDllSettings.DefaultIni());
+        Assert.Contains("PingOverlayOpacity=35", HookDllSettings.DefaultIni());
         Assert.Contains("RenderScale=100", HookDllSettings.DefaultIni());
         Assert.Contains("CleanQuit=0", HookDllSettings.DefaultIni());
         Assert.Contains("WindowScaleWidth=0", HookDllSettings.DefaultIni());
@@ -193,8 +193,10 @@ public class HookPlayerOptionsTests
     [Fact]
     public void Ping_overlay_background_defaults_to_the_solid_panel()
     {
-        Assert.Equal("100", HookPlayerOptions.All.Single(x => x.Key == "PingOverlayOpacity").Default);
-        Assert.Equal("100", HookDllSettings.RecommendedDefault("PingOverlayOpacity", "x"));
+        Assert.Equal("35", HookPlayerOptions.All.Single(x => x.Key == "PingOverlayOpacity").Default);
+        Assert.Equal("70", HookPlayerOptions.All.Single(x => x.Key == "PingOverlayScale").Default);
+        Assert.Equal("35", HookDllSettings.RecommendedDefault("PingOverlayOpacity", "x"));
+        Assert.Equal("70", HookDllSettings.RecommendedDefault("PingOverlayScale", "x"));
         Assert.Equal("1", HookPlayerOptions.All.Single(x => x.Key == "LmSingleCab").Default);
     }
 

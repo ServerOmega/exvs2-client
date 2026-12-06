@@ -148,8 +148,8 @@ public sealed class HookDllSettings
         ("PingOverlayShow", "Ping overlay: visible at start", "1 shows the start profile as soon as the cab starts; 0 keeps it hidden until the hotkey. Built-in default is 1.", "1", "onoff"),
         ("PingOverlayWhen", "Ping overlay: when", "battle: only from battle sync to the result (when there is a ping to show). always: also in menus and while searching. Built-in default is battle.", "battle", "choice"),
         ("PingOverlayPos", "Ping overlay: corner", "Corner of the game picture: tl, tr, bl or br. Built-in default is tr.", "tr", "choice"),
-        ("PingOverlayScale", "Ping overlay: size (%)", "Text size in percent of the automatic size (which follows the game resolution), 50-300. Built-in default is 100.", "100", "int"),
-        ("PingOverlayOpacity", "Ping overlay: background (%)", "Opacity of the dark panel behind the text, 0-100 (0 = text only). 50 and up is a solid panel. Built-in default is 100.", "100", "int"),
+        ("PingOverlayScale", "Ping overlay: size (%)", "Text size in percent of the automatic size (which follows the game resolution), 50-300. Built-in default is 70.", "70", "int"),
+        ("PingOverlayOpacity", "Ping overlay: background (%)", "Opacity of the dark panel behind the text, 0-100 (0 = text only). 50 and up is a solid panel. Built-in default is 35.", "35", "int"),
         ("PingOverlayGoodMs", "Ping overlay: green up to (ms)", "Ping at or below this is green. Built-in default is 60.", "60", "int"),
         ("PingOverlayWarnMs", "Ping overlay: yellow up to (ms)", "Ping at or below this is yellow; above it is red. Built-in default is 130.", "130", "int"),
         // Hook 1.3.0-dev5 PingProfiles: one Low/Mid/High netcode profile per match from the pre-battle ping (older hooks ignore these keys).
@@ -187,7 +187,7 @@ public sealed class HookDllSettings
     /// <see cref="ShippedHookVersion"/>. The first line of hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
     /// </summary>
     public const string ShippedHookLabel = "1.3.4 delay netcode (test: native resolution, sharp overlay, no launch flash, loading-hitch log)";
-    public const string ShippedHookVersion = "1.3.4-dly3-lmalt1-lsc1-smo1-cc4-hold1-res2-nofs2-lhl1";
+    public const string ShippedHookVersion = "1.3.4-dly3-lmalt1-lsc1-smo1-cc4-hold1-res2-nofs2-lhl2";
 
     /// <summary>The first non-empty line of a hook VERSION.txt (a short label). Null when the file is missing or blank.</summary>
     public static string? ReadShippedVersion(string? text)
@@ -274,8 +274,8 @@ public sealed class HookDllSettings
         ["PingOverlayShow"] = "1",
         ["PingOverlayWhen"] = "battle",
         ["PingOverlayPos"] = "tr",
-        ["PingOverlayScale"] = "100",
-        ["PingOverlayOpacity"] = "100",
+        ["PingOverlayScale"] = "70",
+        ["PingOverlayOpacity"] = "35",
         ["PingOverlayGoodMs"] = "60",
         ["PingOverlayWarnMs"] = "130",
     };

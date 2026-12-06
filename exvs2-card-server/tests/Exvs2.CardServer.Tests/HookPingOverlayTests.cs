@@ -22,8 +22,8 @@ public class HookPingOverlayTests
         Assert.Contains("\r\nPingOverlayKeyMode=cycle\r\n", ini);
         Assert.Contains("\r\nPingOverlayPos=tr\r\n", ini);
         Assert.Contains("\r\nPingOverlayWhen=battle\r\n", ini);
-        Assert.Contains("\r\nPingOverlayScale=100\r\n", ini);
-        Assert.Contains("\r\nPingOverlayOpacity=100\r\n", ini);
+        Assert.Contains("\r\nPingOverlayScale=70\r\n", ini);
+        Assert.Contains("\r\nPingOverlayOpacity=35\r\n", ini);
         foreach (var k in HookDllSettings.PingOverlayKeys) Assert.Contains($"; {k}: ", ini);
         Assert.Equal(11, HookDllSettings.PingOverlayKeys.Length);
         foreach (var k in HookDllSettings.Extra.Where(x => x.Kind == "choice"))
