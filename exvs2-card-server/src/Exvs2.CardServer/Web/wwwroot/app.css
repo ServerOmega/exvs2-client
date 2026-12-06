@@ -544,6 +544,8 @@ body[data-page=cabs] main{max-width:min(1680px,100%);width:100%;min-width:0;box-
 .cabfolders .cabpath{font-size:11px;margin-top:2px}
 /* [2026-12-05] one plain line about a cab's card (refusal, a card the game can't read, or none read yet) */
 .cabcard{font-size:12px;margin-top:2px;color:var(--warn);white-space:normal;overflow-wrap:anywhere}
+.cab-reader-acts{flex-wrap:wrap;gap:6px;margin-top:4px;align-items:center}
+.cab-reader-acts button{font-weight:400}
 .cabfolders .cabstate,.cabfolders .seatbox{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0;max-width:100%}
 .cabfolders .cabstate .pill{flex:none;white-space:nowrap}
 .cabfolders td button,.cabfolders td select{padding:3px 8px;font-size:12px;line-height:18px;height:28px;box-sizing:border-box;white-space:nowrap;margin:0}

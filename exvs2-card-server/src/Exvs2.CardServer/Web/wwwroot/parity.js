@@ -450,6 +450,7 @@ pages.cabs = async () => {
     r.seatBox = el("div", { class: "seatbox" });
     r.title = el("b", { class: "cabname" }); r.path = el("div", { class: "muted cabpath" });
     r.cardLine = el("div", { class: "cabcard", role: "status", hidden: true });
+    r.readerActs = el("div", { class: "row cab-reader-acts", hidden: true });
     // [2026-12-05] a closed cab whose Server= is on this PC but on a port the Client doesn't open: one line and a Fix button
     r.portText = el("span", {});
     r.portFix = el("button", { type: "button", class: "ghost", text: "Fix", title: "Point this cab at the port the Client listens on", onclick: ev => { ev.stopPropagation(); busy(ev.target, async () => { const x = await api("/api/op/cabs/fix-port", { name: r.id }); banner(x.message || "Fixed."); await draw(); }); } });
@@ -459,7 +460,7 @@ pages.cabs = async () => {
     r.padLabel = el("span");
     r.padBox = el("td", {}, el("label", { class: "check", title: "Test menu Gamepad (useGamePad). When off, pads do nothing in game." }, r.pad, r.padLabel));
     r.server = el("td", { class: "cabsrv" });
-    r.tr = el("tr", { "data-cab": c.id || c.name }, el("td", {}, r.pick), el("td", {}, r.nolm), el("td", {}, r.title, r.path, r.cardLine, r.portLine), el("td", {}, el("div", { class: "cabstate" }, r.pill, r.toggle)), r.server, r.padBox, el("td", { class: "acts" }, el("span", { class: "actrow" }, r.settings, r.remove)), el("td", { class: "c-seat" }, r.seatBox), r.runner);
+    r.tr = el("tr", { "data-cab": c.id || c.name }, el("td", {}, r.pick), el("td", {}, r.nolm), el("td", {}, r.title, r.path, r.cardLine, r.readerActs, r.portLine), el("td", {}, el("div", { class: "cabstate" }, r.pill, r.toggle)), r.server, r.padBox, el("td", { class: "acts" }, el("span", { class: "actrow" }, r.settings, r.remove)), el("td", { class: "c-seat" }, r.seatBox), r.runner);
     return r;
   };
   const drawRows = () => {
@@ -476,6 +477,7 @@ pages.cabs = async () => {
       if (r.path.textContent !== c.path) { r.path.textContent = c.path; r.path.title = c.path; }   // [2026-11-22] one line, full path on hover
       const cardLine = (data.cardLines && data.cardLines[key(c)]) || "";   // [2026-12-05] plain card line from the Client
       setText(r.cardLine, cardLine); r.cardLine.hidden = !cardLine;
+      fillCardReaderActions(r.readerActs, key(c), (data.cardReaders && data.cardReaders[key(c)]) || null, draw);
       const stalePort = (data.stalePorts || []).includes(key(c)) ? (data.portLine || "") : "";   // [2026-12-05] stale Server= port, with Fix
       setText(r.portText, stalePort); r.portLine.hidden = !stalePort;
       const runnerSig = data.windows ? "windows" : [c.runner, c.runnerLabel, c.runnerPath].join("\0");

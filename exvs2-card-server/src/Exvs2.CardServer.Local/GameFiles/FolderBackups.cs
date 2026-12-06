@@ -36,7 +36,7 @@ public sealed class BackupEntry
 public sealed class FolderBackups
 {
     public const string DirName = "exvs2-backups", ManifestName = "manifest.json";
-    public const string KindHook = "hook", KindConfig = "config";
+    public const string KindHook = "hook", KindConfig = "config", KindCardReader = "card-reader";
     public const string SourceOurs = "ours", SourceThirdParty = "third-party", SourceUser = "user";
 
     public static readonly string[] ConfigNames =
@@ -63,10 +63,16 @@ public sealed class FolderBackups
         return ConfigNames.Any(c => c.Equals(n, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>The live card-reader DLL only (<c>bngrw.dll</c>). Never <c>bngrw_orig.dll</c>.</summary>
+    public static bool IsCardReaderName(string fileName) =>
+        Path.GetFileName(fileName).Equals(CardReaderTrust.FileName, StringComparison.OrdinalIgnoreCase);
+
     readonly object _gate = new();
     readonly Func<DateTimeOffset> _now;
     public Func<FolderBackupOptions> Options { get; set; } = () => new();
     public Func<string, bool>? OfficialSha { get; set; }
+    /// <summary>True when a bngrw.dll SHA-256 is on the Client's supported list (not a local test override).</summary>
+    public Func<string, bool>? SupportedCardSha { get; set; }
     public Func<string?>? ShippedVersion { get; set; }
     /// <summary>Tests: open a directory without a shell. Production uses the OS file manager.</summary>
     public Func<string, string?>? OpenDir { get; set; }
@@ -99,7 +105,8 @@ public sealed class FolderBackups
         var name = Path.GetFileName(path);
         var hook = IsProxyDll(name);
         var config = IsConfigName(name);
-        if (!hook && !config) return null;
+        var reader = IsCardReaderName(name);
+        if (!hook && !config && !reader) return null;
         var opt = Options() ?? new();
         if (!force)
         {
@@ -108,15 +115,16 @@ public sealed class FolderBackups
         }
         var sha = HashOf(path);
         var all = Load(folder);
-        var last = all.LastOrDefault(e => e.OriginalName.Equals(name, StringComparison.OrdinalIgnoreCase) && e.Kind == (hook ? KindHook : KindConfig));
+        var kind0 = hook ? KindHook : reader ? KindCardReader : KindConfig;
+        var last = all.LastOrDefault(e => e.OriginalName.Equals(name, StringComparison.OrdinalIgnoreCase) && e.Kind == kind0);
         // A copy of bytes already in the catalog can be skipped. A move must still take the live file aside into a
         // unique new backup so a replace can go through; never reuse an old backup name or leave the live file in place.
         if (!move && last is { Sha256: { } prev } && sha is not null && prev.Equals(sha, StringComparison.OrdinalIgnoreCase))
             return last;
-        var kind = hook ? KindHook : KindConfig;
+        var kind = kind0;
         var source = hook ? (sha is not null && Official(sha) ? SourceOurs : SourceThirdParty) : SourceUser;
         var stamp = _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
-        var rel = Path.Combine(kind == KindHook ? "hooks" : "configs", stamp + "-" + SafeName(name));
+        var rel = Path.Combine(kind == KindHook ? "hooks" : kind == KindCardReader ? "card-readers" : "configs", stamp + "-" + SafeName(name));
         var dest = Path.Combine(BackupRoot(folder), rel);
         dest = BackupNames.Unique(dest);
         rel = Path.GetRelativePath(BackupRoot(folder), dest);
@@ -141,7 +149,7 @@ public sealed class FolderBackups
         return entry;
     }
 
-    /// <summary>Backs up every hook and config already in the folder (Setup and the Settings "Back up now" button).</summary>
+    /// <summary>Backs up every hook, config and card reader already in the folder (Setup and the Settings "Back up now" button).</summary>
     public IReadOnlyList<BackupEntry> SnapshotExisting(string folder, string? note = "Manual backup")
     {
         folder = Path.GetFullPath(folder);
@@ -185,10 +193,13 @@ public sealed class FolderBackups
             File.Copy(src, tmp, overwrite: true);
             File.Move(tmp, dest, overwrite: true);
             var unofficial = entry.Kind == KindHook && (entry.Sha256 is null || !Official(entry.Sha256));
+            var unsupportedCard = entry.Kind == KindCardReader && (entry.Sha256 is null || !SupportedCard(entry.Sha256));
             var msg = "Restored " + entry.OriginalName + " from the backup taken " + entry.At.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + ".";
             if (unofficial)
                 msg += " This hook isn't the official EXVS2 hook, so online play and matchmaking will be blocked until the official hook is installed again.";
-            return new RestoreResult(entry, unofficial, msg);
+            if (unsupportedCard)
+                msg += " This card reader isn't a supported one, so online play stays off until a supported one is in this folder.";
+            return new RestoreResult(entry, unofficial, msg, unsupportedCard);
         }
     }
 
@@ -229,6 +240,8 @@ public sealed class FolderBackups
     }
 
     bool Official(string sha) => OfficialSha?.Invoke(sha) == true;
+
+    bool SupportedCard(string sha) => SupportedCardSha?.Invoke(sha) == true;
 
     string? TryVersion()
     {
@@ -274,7 +287,7 @@ public sealed class FolderBackups
     void PruneLocked(string folder, List<BackupEntry> all, FolderBackupOptions opt)
     {
         if (opt.Keep <= 0) return;
-        foreach (var kind in new[] { KindHook, KindConfig })
+        foreach (var kind in new[] { KindHook, KindConfig, KindCardReader })
         {
             var extra = all.Where(e => e.Kind == kind).OrderBy(e => e.At).ThenBy(e => e.Id).SkipLast(opt.Keep).ToList();
             foreach (var e in extra)
@@ -298,4 +311,4 @@ public sealed class FolderBackups
     };
 }
 
-public sealed record RestoreResult(BackupEntry Entry, bool UnofficialHook, string Message);
+public sealed record RestoreResult(BackupEntry Entry, bool UnofficialHook, string Message, bool UnsupportedCardReader = false);

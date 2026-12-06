@@ -648,6 +648,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         TagKeys = new ClientTagKeys(this);
         MasterCounts = new ServerCounts(new ClientMasterList(lc.DataDir), () => Config.Config.Matchmaking.MatchUrl);
         Parity = new ClientParity(this);
+        Backups.SupportedCardSha = sha => Parity.Cabs.CardReaders.Supported(sha);
         SeatChange = new SeatRestart(this);
         // The configured server is always in the browser's list (Ensure: never a second row, never overwrite a custom name).
         if (!string.IsNullOrWhiteSpace(lc.Config.Matchmaking.MatchUrl))
@@ -1177,7 +1178,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         catch (Exception) { folders = Array.Empty<(string, string)>(); }
         var trust = Parity.Cabs.Hooks;
         var folderList = folders.ToList();
-        // the hook comes first (the Client can install it); then the card reader (read only: the Client never replaces bngrw.dll)
+        // the hook comes first (the Client can install it); then the card reader (the Client never ships one; a swap is only when the player asks)
         var why = HookPolicy.BlocksOnline(Hooks, trust, folderList) ?? CardReaderPolicy.BlocksOnline(Parity.Cabs.CardReaders, folderList);
         HookOnlineWarning = string.IsNullOrWhiteSpace(Config.Config.Matchmaking.MatchUrl) ? why : why;
         // Keep the banner when already online and still blocked; clear it when not going online and nothing is blocked.
@@ -2132,6 +2133,7 @@ public sealed class PathPick
         "patch" => new PathPick { Title = "Choose a patch file" },
         "db" => new PathPick { Title = "Choose the old card server's database (ServerInfinite.db)", Filters = new[] { new PathPickFilter("Card server database", new[] { "*.db" }) } },
         "any" or "exe" => new PathPick { Title = "Choose a file", Filters = new[] { new PathPickFilter("Program", new[] { "*.exe" }) } },
+        "bngrw" or "dll" => new PathPick { Title = "Choose a supported bngrw.dll", Filters = new[] { new PathPickFilter("Card reader (bngrw.dll)", new[] { "bngrw.dll", "*.dll" }) } },
         "dir" or "folder" => new PathPick { Folder = true, Title = "Choose a folder" },
         _ => new PathPick { Title = "Choose a file" },
     };

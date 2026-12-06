@@ -76,10 +76,13 @@ window, and the operator commands (`import-legacy`, `admin`, ...).
 - Supported `bngrw.dll` (2026-12-06, Phase 1): like the hook, online play needs a `bngrw.dll` whose SHA-256 is on the Client's list
   (`ExeFingerprints.KnownCardDllSha256`, hashes only). An unknown or missing file blocks online play only: the top banner, "Use this
   server", a cab that would go online, and the cab's row each say so in one line, and offline play starts as before (an unknown file
-  adds a warning). The Client only reads the file: it never installs, replaces, renames or deletes `bngrw.dll`, and never touches
-  `card.ini`, the card store or `bngrw_orig.dll`. `data/dev-cardreader-override.json` (a JSON array of SHA-256 values, off when missing)
-  lets one PC try a different build for local testing. Presence already sends `cardDllKey`; a Client that doesn't send it counts as
-  unknown on a matchmaker, never as a refusal. No matchmaker rule uses it yet.
+  adds a warning). The Client never ships or bundles a `bngrw.dll`. When the folder's file isn't supported, the cab row offers to
+  use a supported copy already on this PC (another game folder, a folder the Client can find, or a file the player picks, hash
+  checked first). The current file is copied into that folder's `exvs2-backups/` catalog first and can be restored in one click.
+  The player's file is never deleted. `card.ini`, `card.txt`, the card store and `bngrw_orig.dll` are never written. After a swap,
+  the game still reads the card file in the folder (`card.ini` or `card.txt`). `data/dev-cardreader-override.json` (a JSON array of
+  SHA-256 values, off when missing) lets one PC try a different build for local testing. Presence already sends `cardDllKey`; a
+  Client that doesn't send it counts as unknown on a matchmaker, never as a refusal. No matchmaker rule uses it yet.
 - Player flair (2026-11-19): presence also sends the card's `classId` (solo class; team only when solo is 0) and
   optional `grade`, `favMsId` (first non-zero favorite slot, not LoadCard's Triad partner suit) and `badgeId`. A hidden
   player sends none of it (and is left off the list). The Players page shows Favorite suit, Badge and Class/Grade for

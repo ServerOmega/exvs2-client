@@ -93,7 +93,7 @@ public class FolderBackupsWebTests
         Assert.Contains("id=\"backupconfigs\"", settings);
         Assert.Contains("id=\"backupkeep\"", settings);
         Assert.Contains("id=\"backupslist\"", settings);
-        Assert.Contains("isn't the official EXVS2 hook blocks online play", settings);
+        Assert.Contains("isn't the official EXVS2 hook, or a card reader that isn't supported, blocks online play", settings);
         Assert.Contains("[\"backups\", \"Backups\"]", tabs);
         Assert.Contains("backups", ClientWeb.SettingsTabs);
         // [2026-12-03] Backups are on by default and in Settings only; Setup says so on its last step
