@@ -35,9 +35,18 @@ public sealed partial record RoomSeat(
     [JsonPropertyName("profileKey"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ProfileKey { get; init; }
 
+    /// <summary>[2026-12-06 room data] The post-match report this player's own Client shared (newer matchmakers only).
+    /// Not kept in snapshots: <see cref="SharedReportStore"/> keeps it.</summary>
+    [JsonIgnore]
+    public SharedReport? Shared { get; init; }
+
+    /// <summary>[2026-12-06 room data] This cab's own live delay / stalls as its Client sent them (newer matchmakers only).</summary>
+    [JsonIgnore]
+    public SeatLiveShared? LiveShared { get; init; }
+
     public MatchNet.SeatInfo Info() => new(Pk, Sk, Name, Hidden, Server, Region, Bars, Connection, Quality, Home);
     /// <summary>[2026-11-21 live ping] Snapshot copies drop live numbers so a later view doesn't show a stale ping.</summary>
-    public RoomSeat WithoutLive() => this with { PingMs = null, PingMaxMs = null, PingSource = null, ServerRttMs = null };
+    public RoomSeat WithoutLive() => this with { PingMs = null, PingMaxMs = null, PingSource = null, ServerRttMs = null, Shared = null, LiveShared = null };
 }
 
 public sealed partial record RoomSnap(
@@ -47,6 +56,9 @@ public sealed partial record RoomSnap(
     [property: JsonPropertyName("hostServer")] string? HostServer,
     [property: JsonPropertyName("ageSeconds")] double AgeSeconds,
     [property: JsonPropertyName("seats")] IReadOnlyList<RoomSeat> Seats);
+
+/// <summary>[2026-12-06 room data] A cab's own live numbers, sent by its Client through the matchmaker.</summary>
+public sealed record SeatLiveShared(int? Delay, int? StartDelay, long? StallEvents, long? StallFrames, double? LossPercent);
 
 /// <summary>[2026-11-22 drops] The matchmaker marked this player as having dropped out of the match (a disconnect or a
 /// failed load). Kept in snapshots (it is not a live number). Older matchmakers never send it.</summary>
@@ -110,16 +122,19 @@ public sealed class CurrentRoomClient
     /// [2026-11-21 live ping] POST {base}/tag/room/ping with X-Tag-Secret. Seat keys and millisecond RTTs only;
     /// never serials. Older matchmakers return 404 / 405, which we treat as unsupported (false).
     /// </summary>
+    /// <param name="self">[2026-12-06 room data] this Client's own cabs' live delay / stalls (sk + numbers), or null.</param>
     public async Task<bool> ReportPingsAsync(string? matchUrl, string? secret, uint roomId,
-        IReadOnlyList<(string Sk, int RttMs, int? MaxMs)> seats, CancellationToken ct)
+        IReadOnlyList<(string Sk, int RttMs, int? MaxMs)> seats, CancellationToken ct, IReadOnlyList<(string Sk, SeatLiveShared Live)>? self = null)
     {
         var b = PlayerListClient.BaseUrl(matchUrl);
-        if (b is null || string.IsNullOrWhiteSpace(secret) || roomId == 0 || seats.Count == 0) return false;
+        self ??= Array.Empty<(string, SeatLiveShared)>();
+        if (b is null || string.IsNullOrWhiteSpace(secret) || roomId == 0 || (seats.Count == 0 && self.Count == 0)) return false;
         var body = JsonSerializer.Serialize(new
         {
             roomId,
             seats = seats.Select(s => new { sk = s.Sk, rttMs = s.RttMs, maxRttMs = s.MaxMs }).ToList(),
-        });
+            self = self.Count == 0 ? null : self.Take(MaxSeats).Select(x => new { sk = x.Sk, delay = x.Live.Delay, startDelay = x.Live.StartDelay, stallEvents = x.Live.StallEvents, stallFrames = x.Live.StallFrames, lossPercent = x.Live.LossPercent }).ToList(),
+        }, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
         using var req = new HttpRequestMessage(HttpMethod.Post, b + "/tag/room/ping") { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
         req.Headers.Add("X-Tag-Secret", secret.Trim());
         try
@@ -165,6 +180,10 @@ public sealed class CurrentRoomClient
             if (i >= raw.Count || s.Cpu) return s;
             var dropped = B(raw[i]["dropped"]);
             var first = dropped && B(raw[i]["firstDrop"]);
+            // [2026-12-06 room data] what the player's own Client shared (only about that same seat)
+            var shared = MatchShare.Parse(raw[i]["shared"]) is { } sh && sh.Pk == s.Pk ? sh : null;
+            var live = ParseLive(raw[i]["live"] as JsonObject, s.Sk);
+            if (shared is not null || live is not null) s = s with { Shared = shared, LiveShared = live };
             return dropped ? s with { Dropped = true, FirstDrop = first } : s;
         }).ToList();
         if (!seats.Any(s => s.FirstDrop) && seats.Count(s => s.Dropped) == 1)
@@ -172,6 +191,71 @@ public sealed class CurrentRoomClient
         var ended = Str(r["ended"]) == "drop" ? "drop" : null;
         double? ago = ended is not null && r["endedAgoSeconds"] is JsonValue ev && ev.TryGetValue<double>(out var e) && double.IsFinite(e) ? Math.Round(Math.Clamp(e, 0, 86400), 1) : null;
         return (answer, snap with { Seats = seats, Ended = ended, EndedAgoSeconds = ago });
+    }
+
+    internal static SeatLiveShared? ParseLive(JsonObject? o, string? sk)
+    {
+        if (o is null || sk is null || Str(o["sk"]) != sk) return null;
+        int? R(string k, int max) => I(o[k]) is int v && v >= 0 && v <= max ? v : null;
+        double? loss = o["lossPercent"] is JsonValue lv && double.TryParse(lv.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var l) && double.IsFinite(l) && l >= 0 && l <= 100 ? Math.Round(l, 2) : null;
+        var x = new SeatLiveShared(R("delay", 60), R("startDelay", 60), R("stallEvents", 1_000_000), R("stallFrames", 10_000_000), loss);
+        return x.Delay is null && x.StallEvents is null && x.StallFrames is null && x.StartDelay is null && x.LossPercent is null ? null : x;
+    }
+
+    /// <summary>
+    /// [2026-12-06 room data] POST {base}/tag/room/report: the post-match report of one of this Client's players (per-room
+    /// keys and numbers only). Older matchmakers answer 404 / 405 (false).
+    /// </summary>
+    public async Task<bool> ReportResultAsync(string? matchUrl, string? secret, uint roomId, SharedReport report, CancellationToken ct)
+    {
+        var b = PlayerListClient.BaseUrl(matchUrl);
+        if (b is null || string.IsNullOrWhiteSpace(secret) || roomId == 0 || !MatchShare.IsKey(report.Pk)) return false;
+        var body = new JsonObject { ["roomId"] = roomId, ["pk"] = report.Pk, ["report"] = MatchShare.ToJson(report) }.ToJsonString();
+        using var req = new HttpRequestMessage(HttpMethod.Post, b + "/tag/room/report") { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+        req.Headers.Add("X-Tag-Secret", secret.Trim());
+        try
+        {
+            using var resp = await _http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return false;
+            var o = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)) as JsonObject;
+            return B(o?["ok"]);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or JsonException) { return false; }
+    }
+
+    /// <summary>[2026-12-06 room data] GET {base}/tag/room/reports/{roomId}?pk=: every report shared for a room this card
+    /// sat in. Null = not supported or failed; empty = none yet.</summary>
+    public async Task<IReadOnlyList<SharedReport>?> FetchReportsAsync(string? matchUrl, string? secret, uint roomId, string askerPk, CancellationToken ct)
+    {
+        var b = PlayerListClient.BaseUrl(matchUrl);
+        if (b is null || string.IsNullOrWhiteSpace(secret) || roomId == 0 || !MatchShare.IsKey(askerPk)) return null;
+        using var req = new HttpRequestMessage(HttpMethod.Get, b + "/tag/room/reports/" + roomId.ToString(CultureInfo.InvariantCulture) + "?pk=" + askerPk);
+        req.Headers.Add("X-Tag-Secret", secret.Trim());
+        try
+        {
+            using var resp = await _http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            if (JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)) is not JsonObject o) return null;
+            return (o["reports"] as JsonArray ?? new JsonArray()).Take(MaxSeats).Select(MatchShare.Parse).Where(x => x is not null).Select(x => x!).ToList();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or JsonException) { return null; }
+    }
+
+    /// <summary>[2026-12-06 room data] GET {base}/tag/room/suit-names: the server's own suit names (id → name), or null.</summary>
+    public async Task<Dictionary<string, string>?> FetchSuitNamesAsync(string? matchUrl, string? secret, CancellationToken ct)
+    {
+        var b = PlayerListClient.BaseUrl(matchUrl);
+        if (b is null || string.IsNullOrWhiteSpace(secret)) return null;
+        using var req = new HttpRequestMessage(HttpMethod.Get, b + "/tag/room/suit-names");
+        req.Headers.Add("X-Tag-Secret", secret.Trim());
+        try
+        {
+            using var resp = await _http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            if (JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)) is not JsonObject o || o["suits"] is not JsonObject m) return null;
+            return FlairLabels.Parse(new JsonObject { ["suits"] = m.DeepClone() }.ToJsonString()).Suits.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or JsonException) { return null; }
     }
 
     private static (RoomAnswer, RoomSnap?) ParseCore(JsonObject? o)
@@ -360,6 +444,86 @@ public sealed class RoomSnapshotStore
         _list.RemoveAll(x => x.LastSeen < cut);
         if (_list.Count > Keep) _list = _list.OrderByDescending(x => x.LastSeen).Take(Keep).ToList();
     }
+
+    private void Save()
+    {
+        if (_file is null) return;
+        try
+        {
+            var tmp = _file + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(_list, Json));
+            File.Move(tmp, _file, true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+}
+
+/// <summary>
+/// [2026-12-06 room data] Post-match reports other players' Clients shared through the matchmaker, kept for the Current
+/// room page and Match history (data/room-shared-reports.json, newest 1200, 60 days). Per-room keys and numbers only.
+/// </summary>
+public sealed class SharedReportStore
+{
+    public const int Keep = 1200;
+    public static readonly TimeSpan MaxAge = TimeSpan.FromDays(60);
+    private readonly string? _file;
+    private readonly object _gate = new();
+    private List<Entry> _list = new();
+
+    public sealed class Entry
+    {
+        public uint RoomId { get; set; }
+        public long At { get; set; }
+        public SharedReport Report { get; set; } = new();
+    }
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <param name="dataDir">null = memory only (tests).</param>
+    public SharedReportStore(string? dataDir)
+    {
+        _file = dataDir is null ? null : Path.Combine(dataDir, "room-shared-reports.json");
+        if (_file is not null && File.Exists(_file))
+            try { _list = JsonSerializer.Deserialize<List<Entry>>(File.ReadAllText(_file), Json) ?? new(); }
+            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { _list = new(); }
+        _list.RemoveAll(e => e.Report is null || MatchShare.Parse(JsonSerializer.SerializeToNode(e.Report, Json)) is null);
+    }
+
+    /// <summary>Adds or replaces reports (same room, player, rematch number and start time). True when anything changed.</summary>
+    public bool Note(uint roomId, IEnumerable<SharedReport> reports, DateTimeOffset now)
+    {
+        var changed = false;
+        lock (_gate)
+        {
+            var at = now.ToUnixTimeSeconds();
+            foreach (var r in reports)
+            {
+                if (roomId == 0 || !MatchShare.IsKey(r.Pk)) continue;
+                var i = _list.FindIndex(e => e.RoomId == roomId && e.Report.Pk == r.Pk && e.Report.Revenge == r.Revenge && Math.Abs(e.Report.PlayedAt - r.PlayedAt) <= 300);
+                if (i >= 0)
+                {
+                    if (JsonSerializer.Serialize(_list[i].Report, Json) == JsonSerializer.Serialize(r, Json)) continue;
+                    _list[i] = new Entry { RoomId = roomId, At = at, Report = r };
+                }
+                else _list.Add(new Entry { RoomId = roomId, At = at, Report = r });
+                changed = true;
+            }
+            if (!changed) return false;
+            var cut = at - (long)MaxAge.TotalSeconds;
+            _list.RemoveAll(e => e.At < cut);
+            if (_list.Count > Keep) _list = _list.OrderByDescending(e => e.At).Take(Keep).ToList();
+            Save();
+            return true;
+        }
+    }
+
+    /// <summary>Every report kept for this room (any rematch: the summary picks the one that fits).</summary>
+    public IReadOnlyList<SharedReport> ForRoom(uint roomId)
+    {
+        lock (_gate) return _list.Where(e => e.RoomId == roomId).Select(e => e.Report).ToList();
+    }
+
+    public int Count { get { lock (_gate) return _list.Count; } }
 
     private void Save()
     {

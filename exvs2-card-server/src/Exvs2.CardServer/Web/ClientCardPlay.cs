@@ -58,7 +58,7 @@ public static class ClientCardPlay
         // then the page is the newest `limit` matches. Team and opponent name lists come from every battle, so the pickers stay complete.
         app.MapGet("/api/card/combat", (HttpContext h, int? limit, long? cardId, string? you, string? teammate, string? opponent1, string? opponent2,
             bool? youExact, bool? teammateExact, bool? opponent1Exact, bool? opponent2Exact, string? from, string? to, bool? mine,
-            uint? youSuit, uint? teammateSuit, uint? opponent1Suit, uint? opponent2Suit, uint? stage, string? mode) =>
+            uint? youSuit, uint? teammateSuit, uint? opponent1Suit, uint? opponent2Suit, uint? stage, string? mode, string? rematch) =>
         {
             var local = WebSecurity.Loopback(h);
             var me = sec.OwnerSession(h);
@@ -75,7 +75,30 @@ public static class ClientCardPlay
             var labels = FlairLabels.Load(rt.Config.DataDir);
             var take = Math.Clamp(limit ?? 50, 1, CombatStats.HistoryLimit);
             var report = combat.ForCard(id, take, allHistory: true);
-            string Suit(uint sid) => sid == 0 ? "" : labels.Suits.GetValueOrDefault(sid.ToString(CultureInfo.InvariantCulture)) ?? $"MS #{sid}";
+            // [2026-12-06 room data] every suit id gets a name when any source knows it (image folder, labels, learned)
+            var suitNames = SuitNames.All(rt);
+            string Suit(uint sid) => SuitNames.Label(suitNames, sid);
+            // [2026-12-06 room data] Rematch filter: "only" = rematches / return matches, "first" = first matches in a room
+            var rematchQ = rematch is "only" or "first" ? rematch : null;
+            // [2026-12-06 room data] replay links for this card's matches (operator, or the owner when owner downloads are on)
+            var replays = new Dictionary<long, (string Folder, string File)>();
+            if (sec.Operator(h) || (rt.Settings.ReplayDownloadsForOwners && me is not null && me.CardId == id))
+            {
+                try
+                {
+                    var cands = ReplayLinks.Load(ctx).Where(c => c.CardId == id).ToList();
+                    if (cands.Count > 0)
+                        foreach (var f in rt.Games.List())
+                        {
+                            ReplayFolder rf;
+                            try { rf = ReplayStore.Read(f.Name, f.Path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+                            foreach (var x in rf.Replays.Where(x => x.OnDisk))
+                                foreach (var l in ReplayLinks.For(x, cands))
+                                    replays.TryAdd(l.ResultId, (f.Name, x.File));
+                        }
+                }
+                catch (Exception) { }
+            }
             var cardName = PlayerListClient.CleanName(ctx.Cards.FindById(id)?.Name) ?? "Card";
             // [2026-11-23] player names for every seat, resolved at read time (nothing stored changes)
             var names = new HistoryNames(ctx, id, cardName, rt.Parity.Hidden.IsHidden, local && me is null, (room, at) => rt.Parity.Room.Snapshots.Find(room, at));
@@ -83,7 +106,7 @@ public static class ClientCardPlay
             var teamQ = new[] { new MatchTeamFilter.Query(you, youExact == true, youSuit ?? 0), new MatchTeamFilter.Query(teammate, teammateExact == true, teammateSuit ?? 0) };
             var foeQ = new[] { new MatchTeamFilter.Query(opponent1, opponent1Exact == true, opponent1Suit ?? 0), new MatchTeamFilter.Query(opponent2, opponent2Exact == true, opponent2Suit ?? 0) };
             var filtering = mine == true || !string.IsNullOrEmpty(from) || !string.IsNullOrEmpty(to)
-                || teamQ.Any(q => q.Filled) || foeQ.Any(q => q.Filled) || stage is > 0 || !string.IsNullOrEmpty(mode);
+                || teamQ.Any(q => q.Filled) || foeQ.Any(q => q.Filled) || stage is > 0 || !string.IsNullOrEmpty(mode) || rematchQ is not null;
             // [2026-11-28] Stage and Game mode filters (AND with the rest). The option lists below show only values that
             // exist in this card's history, each counted with every OTHER filter applied (like the player boxes).
             var stageCounts = new Dictionary<uint, int>();
@@ -104,6 +127,7 @@ public static class ClientCardPlay
             }
             var rows = new List<object>();
             var matched = 0;
+            var rematches = 0;
             var eligible = new List<MatchTeamFilter.Sides>();
             foreach (var r in report.History)
             {
@@ -129,6 +153,8 @@ public static class ClientCardPlay
                 if (modeOk && playersOk && r.MapStageId > 0) stageCounts[r.MapStageId] = stageCounts.GetValueOrDefault(r.MapStageId) + 1;
                 if (stageOk && playersOk && !string.IsNullOrEmpty(r.Mode)) modeCounts[r.Mode] = modeCounts.GetValueOrDefault(r.Mode) + 1;
                 if (!stageOk || !modeOk) continue;
+                if (r.Rematch) rematches++;
+                if (rematchQ == "only" && !r.Rematch || rematchQ == "first" && r.Rematch) continue;
                 eligible.Add(new MatchTeamFilter.Sides(team, foes));
                 Tally(teamCounts, cardName);
                 if (r.Teammate is not null) Tally(teamCounts, Label(mateN, r.Teammate.PilotId));
@@ -164,6 +190,10 @@ public static class ClientCardPlay
                     online = r.Kind == "vsm-on",
                     hasNet = r.HasNet,
                     ended = names.EndedDrop(r) ? "drop" : null,
+                    // [2026-12-06 room data] a rematch / return match (the game's revenge count in this room)
+                    rematch = r.Rematch,
+                    revenge = r.Kind == "vsm-on" ? r.Revenge : 0u,
+                    replay = replays.TryGetValue(r.ResultId, out var rp) ? new { folder = rp.Folder, file = rp.File } : null,
                 });
             }
             IEnumerable<object> Catalog(Dictionary<string, int> d) =>
@@ -196,6 +226,7 @@ public static class ClientCardPlay
                 history = rows,
                 historyTotal = report.HistoryTotal,
                 historyMatched = matched,
+                rematches,
                 teamPlayers = Catalog(teamCounts),
                 opponentPlayers = Catalog(foeCounts),
                 suggestYou = Catalog(Suggest(true, 0)),

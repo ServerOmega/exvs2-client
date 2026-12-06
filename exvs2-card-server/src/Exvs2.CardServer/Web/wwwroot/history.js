@@ -8,10 +8,10 @@
 (() => {
   const when = (iso) => { try { return iso ? new Date(iso).toLocaleString() : ""; } catch { return iso || ""; } };
   const MF = window.exvs2MatchFilter;
-  const filt = { from: "", to: "", mine: false, stage: "", mode: "" };
+  const filt = { from: "", to: "", mine: false, stage: "", mode: "", rematch: "" };
   const search = { you: { name: "", exact: false, suit: "" }, teammate: { name: "", exact: false, suit: "" }, opponent1: { name: "", exact: false, suit: "" }, opponent2: { name: "", exact: false, suit: "" } };
   let last = null, you = null, timer = 0;
-  const filtering = () => !!(filt.from || filt.to || filt.mine || filt.stage || filt.mode || ["you", "teammate", "opponent1", "opponent2"].some(k => search[k].name || search[k].suit));
+  const filtering = () => !!(filt.from || filt.to || filt.mine || filt.stage || filt.mode || filt.rematch || ["you", "teammate", "opponent1", "opponent2"].some(k => search[k].name || search[k].suit));
   function render() {
     const data = last, body = $("#histbody"); if (!data) return;
     body.replaceChildren();
@@ -48,13 +48,19 @@
     const box = $("#histfilter"); box.hidden = !((data.historyTotal || (data.history || []).length));
     applyLists(data);
     const redraw = (ev) => {
-      if (ev && ev.clear) { filt.stage = ""; filt.mode = ""; filterUi(last || data); fetchNow(); return; }
+      if (ev && ev.clear) { filt.stage = ""; filt.mode = ""; filt.rematch = ""; filterUi(last || data); fetchNow(); return; }
       schedule();
     };
     $("#histdates").replaceChildren(MF.dateBar(filt, fetchNow, { mineTitle: "Battles your signed-in card was in (as this card, its teammate or an opponent)." }));
     bar = MF.stageModeBar(filt, { stage: id => (window.exvs2StageName && window.exvs2StageName(id)) || "Stage #" + id, mode: m => (window.exvs2ModeName ? window.exvs2ModeName(m) : m) }, fetchNow);
     bar.setOptions((data.stages || []).map(s => s.id), (data.gameModes || []).map(m => m.mode));
-    $("#histsearch").replaceChildren(bar, MF.teamSearch(search, lists.you, lists.opponent1, redraw, {
+    // [2026-12-06 room data] Rematch filter
+    const rsel = el("select", { "aria-label": "Rematches", title: "Rematches are matches played again in the same room." },
+      el("option", { value: "", text: "All matches" }), el("option", { value: "only", text: "Rematches only" }), el("option", { value: "first", text: "First matches only" }));
+    rsel.value = filt.rematch || "";
+    rsel.onchange = () => { filt.rematch = rsel.value; fetchNow(); };
+    const rbox = el("label", { class: "hist-rematch" }, "Rematches ", rsel);
+    $("#histsearch").replaceChildren(bar, rbox, MF.teamSearch(search, lists.you, lists.opponent1, redraw, {
       suggest: k => lists[k] || [],
       suits: k => suitLists[k] || [],
       hint: "Type a name (or a player number shown as Pilot #…), or open a box to see players who appear in matches with the other boxes' picks. Empty boxes are ignored. Both Team 1 boxes have to be on this card's team (in either seat), and both opponent boxes have to be on the other team (in either seat). The same player can't be in two boxes.",
@@ -70,6 +76,7 @@
     if (filt.mine) q.set("mine", "true");
     if (filt.stage) q.set("stage", filt.stage);
     if (filt.mode) q.set("mode", filt.mode);
+    if (filt.rematch) q.set("rematch", filt.rematch);
     const put = (key, s) => { if (s.name) { q.set(key, s.name); if (s.exact) q.set(key + "Exact", "true"); } if (s.suit) q.set(key + "Suit", s.suit); };
     put("you", search.you); put("teammate", search.teammate); put("opponent1", search.opponent1); put("opponent2", search.opponent2);
     return q;
