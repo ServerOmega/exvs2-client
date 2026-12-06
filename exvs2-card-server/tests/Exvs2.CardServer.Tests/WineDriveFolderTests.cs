@@ -84,6 +84,7 @@ public class WineDriveFolderTests : IDisposable
         using var p = System.Diagnostics.Process.Start(psi)!;
         try
         {
+            CabRunningCheck.ForgetProcessList();   // [2026-12-06 perf] the process list is reused for 500 ms: a cab started by the Client forgets it
             var hit = CabRunningCheck.RunningExes(CabRunningCheck.IsCabExe).FirstOrDefault(x => x.Pid == p.Id);
             Assert.Equal(p.Id, hit.Pid);
             Assert.Equal(Path.Combine(game, "vsac29_Release.exe"), hit.Path);
