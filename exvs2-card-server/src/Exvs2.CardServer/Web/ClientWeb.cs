@@ -1137,13 +1137,14 @@ public static class ClientWeb
         // Operator-only bulk action. Reads only a private copy of the old database; never an operator card-edit path.
         // [2026-12-02 item 3] every card from an old server lands on a NEW card id on this Client (kept in the saved-card
         // list for Cabs › Swap), so the old id's public row is never taken over or duplicated.
-        OldDbImport Importer()
+        OldDbImport Importer(List<(string OldAccess, string Uid)>? links = null)
         {
             var saved = new CardSwapper(rt.Config.DataDir, () => rt.Games.List(), new CabRunningCheck(), c => ClientMultiCab.OnServer(ctx, c), store: rt.Games.CabCards);
             return new(ctx.Cards, ctx.BackupDir, (level, text) => { if (level == "warn") rt.Log.Warn("import", text); else rt.Log.Info("import", text); })
             {
                 Fresh = rt.ImportKeepsCardIdsForTests ? null : new OldDbImport.FreshCards((a, c) => saved.Taken(new CardIdentity(a, c)), (label, a, c) => saved.AddMinted(label + " (imported)", new CardIdentity(a, c)),
-                    rt.Config.Config.Cards.PilotIdMin, rt.Config.Config.Cards.PilotIdMax),
+                    rt.Config.Config.Cards.PilotIdMin, rt.Config.Config.Cards.PilotIdMax,
+                    links is null ? null : (access, uid) => { lock (links) links.Add((access, uid)); }),
             };
         }
         static OldDbImport.Request Req(ImportBody b) => new() { Path = b.Path, ServerId = b.ServerId, OldConfig = b.OldConfig, Overwrite = b.Overwrite };
@@ -1182,8 +1183,35 @@ public static class ClientWeb
             });
             if (rt.ImportBlocked() is { } why) throw new ApiException(409, "busy", $"Not now: {why} Cards must not change during an import.");
             rt.Importing = true;
-            try { return I(() => Importer().Import(Req(b), setup)); }
+            try
+            {
+                return I(() =>
+                {
+                    var links = new List<(string OldAccess, string Uid)>();
+                    var sum = Importer(links).Import(Req(b), setup);
+                    // [2026-12-06] a closed cab that still holds an imported card's old card file gets the imported card
+                    if (links.Count > 0) sum.SwappedCabs = ImportedCardLinks.AutoSwap(rt, ctx, links).Swapped;
+                    return sum;
+                });
+            }
             finally { rt.Importing = false; }
+        }
+        // [2026-12-06] "Link again": cards an earlier build already imported on a new identity learn their old access code
+        // (same old server data, read only), and closed cabs holding that old card file get the imported card.
+        IResult LinkAgain(ImportBody b)
+        {
+            var path = string.IsNullOrWhiteSpace(b.Path) ? rt.Settings.OldServerFolder : b.Path;
+            if (string.IsNullOrWhiteSpace(path)) throw new ApiException(400, "import", "Pick the old card server's folder first.");
+            if (rt.Importing) throw new ApiException(409, "busy", "Not now: an import is running.");
+            b.Path = path;
+            RememberOldServer(path);
+            return I(() =>
+            {
+                var links = new List<(string OldAccess, string Uid)>();
+                var sum = Importer(links).Link(Req(b));
+                var swap = links.Count > 0 ? ImportedCardLinks.AutoSwap(rt, ctx, links) : new ImportedCardLinks.Outcome(new(), 0, 0);
+                return new { ok = true, linked = sum.LinkedOldCodes, notImported = sum.LinkNotImported, unmatched = sum.LinkUnmatched, swapped = swap.Swapped, open = swap.Open, kept = swap.Kept };
+            });
         }
         IEnumerable<(string Cab, string? AccessCode)> CabCardCodes()
         {
@@ -1205,6 +1233,7 @@ public static class ClientWeb
         });
         app.MapPost("/api/op/import/preview", async (HttpContext h) => { Op(h); Write(h); var b = await Body<ImportBody>(h); b.Apply = false; return RunImport(h, b); });
         app.MapPost("/api/op/import", async (HttpContext h) => { Op(h); Write(h); var b = await Body<ImportBody>(h); return RunImport(h, b); });
+        app.MapPost("/api/op/import/link", async (HttpContext h) => { Op(h); Write(h); var b = await Body<ImportBody>(h); return LinkAgain(b); });
         app.MapGet("/api/op/import/undo", (HttpContext h) =>
         {
             Op(h);

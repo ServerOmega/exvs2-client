@@ -4819,5 +4819,17 @@
   "detect.some_folders_werent_added": "一部のフォルダーは追加されませんでした。",
   "detect.found_one_not_added": "まだ追加されていないゲームフォルダーが1つ見つかりました。",
   "detect.found_n_not_added": "まだ追加されていないゲームフォルダーが{0}個見つかりました。",
-  "detect.only_previous_client_folders": "以前のクライアントのフォルダーだけ"
+  "detect.only_previous_client_folders": "以前のクライアントのフォルダーだけ",
+  "linkcard.still_signs_in": "いつものアクセスコードで、このカードにもサインインできます。",
+  "linkcard.cab_now_uses_it": "古いカードファイルが入っている閉じた筐体が、このカードを使うようになりました。",
+  "linkcard.press_swap": "筐体で使うには、筐体ページで「入れ替え」を押してください。",
+  "linkcard.linked_x": "古いアクセスコードを {0} 件リンクしました。",
+  "linkcard.none_match": "リンクされたものはありません。古いカードが取り込み済みのカードと一致しません。",
+  "linkcard.none_imported": "それらのカードはこの Client に取り込まれていないため、リンクするものがありません。",
+  "linkcard.nothing_new": "新しくリンクするものはありません。古いアクセスコードはすでに使えます。",
+  "linkcard.x_unmatched": "{0} 枚のカードは一致を確認できませんでした。",
+  "linkcard.cab_open": "古いカードファイルが入っている筐体が開いています。閉じてからもう一度押すと、カードが渡されます。",
+  "linkcard.button": "古いアクセスコードをリンク",
+  "linkcard.import_note": "いつものアクセスコードで取り込んだカードにもサインインでき、古いカードファイルが残っている閉じた筐体には自動で渡されます。",
+  "linkcard.pick_folder_first": "先に古いカードサーバーのフォルダーを選んでください。"
 }

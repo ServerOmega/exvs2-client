@@ -4819,5 +4819,17 @@
   "detect.some_folders_werent_added": "有些資料夾沒有新增。",
   "detect.found_one_not_added": "找到 1 個尚未新增的遊戲資料夾。",
   "detect.found_n_not_added": "找到 {0} 個尚未新增的遊戲資料夾。",
-  "detect.only_previous_client_folders": "只要之前 Client 的資料夾"
+  "detect.only_previous_client_folders": "只要之前 Client 的資料夾",
+  "linkcard.still_signs_in": "你平常用的存取碼仍然可以登入這張卡。",
+  "linkcard.cab_now_uses_it": "裝有你舊卡片檔案的已關閉機台，現在使用這張卡。",
+  "linkcard.press_swap": "要在機台上使用，請在機台頁面按「切換」。",
+  "linkcard.linked_x": "已關聯 {0} 個舊存取碼。",
+  "linkcard.none_match": "沒有關聯任何內容：這些舊卡與已匯入的卡不相符。",
+  "linkcard.none_imported": "這些卡都沒有匯入到這個 Client，所以沒有可關聯的內容。",
+  "linkcard.nothing_new": "沒有需要新關聯的內容：你的舊存取碼已經可用。",
+  "linkcard.x_unmatched": "有 {0} 張卡無法確認相符。",
+  "linkcard.cab_open": "裝有你舊卡片檔案的機台正在執行。請先關閉，再按一次即可把卡交給它。",
+  "linkcard.button": "關聯我的舊存取碼",
+  "linkcard.import_note": "你平常用的存取碼仍可登入匯入的卡，仍保留舊卡片檔案的已關閉機台會自動換上它。",
+  "linkcard.pick_folder_first": "請先選擇舊卡片伺服器的資料夾。"
 }

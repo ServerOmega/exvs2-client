@@ -51,6 +51,24 @@ codes and chip ids) is kept in the data folder.
 
 Owner-only card edits are unchanged: this is a one-shot operator import; it adds no operator card-edit route.
 
+## Signing in with the usual access code
+
+A card that is imported onto a fresh identity keeps the access code its player always used as a second sign-in key. Only a
+keyed hash is stored (table `card_access_linked`, same HMAC key file as `card_access`); the code itself is never stored.
+Typing the old code signs in to the imported card (same trim and upper-case rule as any code). The card keeps its new uid,
+pilot id and leaderboard key: only the sign-in changes, so nothing clashes with a board entry.
+
+- **Closed cabs.** After an import, a cab whose `card.ini` holds one of those old codes gets the imported card as its Client
+  card (the same swap as Cabs › Swap, reversible with Undo). `card.ini` is never written. A cab whose game is running is left
+  alone; a cab whose current Client card has already played is kept as it is. The import note says how many cabs changed.
+- **Link my old access codes** (Settings › Import). For cards imported by an earlier build. It re-reads the same old data
+  (copy only, read-only, the remembered folder unless another is picked) and adds the code hashes to the cards that were
+  already imported. It creates no cards and changes no stats or board keys, and a second press adds nothing. A card is linked
+  only when it is proven to be that player's card: a match on the old battle history, or, when it has none, the same name.
+  Anything else is counted as "not matched" and left alone. `POST /api/op/import/link {path?, serverId}` (operator only).
+- Owner-only edits are unchanged: the code only proves who the player is, and it is already in the old data the operator
+  imported from.
+
 ## Unknown or missing columns
 
 The old database is read by column name. A mapped column that is missing gives the new-card default for its field
@@ -60,7 +78,8 @@ Columns this Client has no field for yet are stored with the card (`legacy_cards
 
 ## Not carried over
 
-- Access code and chip id: used in memory to derive the card key, never stored, logged or shown.
+- Access code and chip id: used in memory to derive the card key, never stored, logged or shown. The one exception is
+  the next section: the access code's keyed hash (never the code) is kept as a second sign-in key.
 - Sessions, upload tokens, the last cabinet, visit tokens and addresses, save-data URLs: dropped on purpose.
 - `exvs2ob_invalid_visit` and any table not linked to a card.
 - Replay and picture files: only the old lists are kept with the card; the files are not copied.

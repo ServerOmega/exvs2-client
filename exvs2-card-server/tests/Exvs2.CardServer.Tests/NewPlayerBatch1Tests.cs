@@ -139,6 +139,10 @@ public class NewPlayerBatch1Tests
         Assert.NotEqual(1_000_001u, neu.PilotId);                                        // not the old public pilot id
         Assert.Equal(neu.PilotId, neu.Profile.PilotId);
         Assert.NotEqual(CardKeys.Derive(a.AccessCode, a.ChipId).LeaderboardKey, CardKeys.Derive(access, chip).LeaderboardKey);
+        Assert.Equal(new[] { neu.CardId }, s.Ctx.Cards.FindByAccessCode(a.AccessCode));          // the old code finds the new card
+        Assert.Equal(new[] { neu.CardId }, s.Ctx.Cards.FindByAccessCode(access));                // and so does its own new code
+        Assert.Equal(new[] { neu.CardId }, s.Ctx.Cards.FindByAccessCode(a.AccessCode));          // the old code finds the new card
+        Assert.Equal(new[] { neu.CardId }, s.Ctx.Cards.FindByAccessCode(access));                // and so does its own new code
 
         var again = LegacyImport.Run(s.Ctx.Cards, Opt(true));
         Assert.Equal((0, 1), (again.Imported, again.AlreadyPresent));                    // never a second copy
@@ -162,8 +166,10 @@ public class NewPlayerBatch1Tests
         var card = Assert.Single(list["cards"]!.AsArray())!;
         Assert.Equal("WEBFRESH (imported)", card["label"]!.GetValue<string>());
         Assert.DoesNotContain("accessCode", list.ToJsonString(), StringComparison.OrdinalIgnoreCase);
-        // the old access code doesn't sign in to the new card
-        Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostRaw("api/card/login", new { accessCode = a.AccessCode })).StatusCode);
+        // the old access code signs in to the NEW card (it is linked to it); the old identity itself stays unused
+        var login = await c.PostRaw("api/card/login", new { accessCode = a.AccessCode });
+        Assert.True(login.IsSuccessStatusCode, await login.Content.ReadAsStringAsync());
+        Assert.Equal("WEBFRESH", (await c.Get("api/card/me"))["name"]!.GetValue<string>());
         Assert.Contains("Your progress was imported onto a new card on this Client", Asset("app.js"));
     }
 

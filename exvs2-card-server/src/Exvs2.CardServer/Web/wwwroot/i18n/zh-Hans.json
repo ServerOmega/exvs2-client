@@ -4819,5 +4819,17 @@
   "detect.some_folders_werent_added": "有些文件夹没有添加。",
   "detect.found_one_not_added": "找到 1 个尚未添加的游戏文件夹。",
   "detect.found_n_not_added": "找到 {0} 个尚未添加的游戏文件夹。",
-  "detect.only_previous_client_folders": "只要之前 Client 的文件夹"
+  "detect.only_previous_client_folders": "只要之前 Client 的文件夹",
+  "linkcard.still_signs_in": "你平时用的访问码仍然可以登录这张卡。",
+  "linkcard.cab_now_uses_it": "装有你旧卡片文件的已关闭机台，现在使用这张卡。",
+  "linkcard.press_swap": "要在机台上使用，请在机台页面按“切换”。",
+  "linkcard.linked_x": "已关联 {0} 个旧访问码。",
+  "linkcard.none_match": "没有关联任何内容：这些旧卡与已导入的卡不匹配。",
+  "linkcard.none_imported": "这些卡都没有导入到这个 Client，所以没有可关联的内容。",
+  "linkcard.nothing_new": "没有需要新关联的内容：你的旧访问码已经可用。",
+  "linkcard.x_unmatched": "有 {0} 张卡无法确认匹配。",
+  "linkcard.cab_open": "装有你旧卡片文件的机台正在运行。请先关闭，再按一次即可把卡交给它。",
+  "linkcard.button": "关联我的旧访问码",
+  "linkcard.import_note": "你平时用的访问码仍可登录导入的卡，仍保留旧卡片文件的已关闭机台会自动换上它。",
+  "linkcard.pick_folder_first": "请先选择旧卡片服务器的文件夹。"
 }

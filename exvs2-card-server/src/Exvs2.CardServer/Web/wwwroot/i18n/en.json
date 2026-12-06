@@ -4819,5 +4819,17 @@
   "detect.some_folders_werent_added": "Some folders weren't added.",
   "detect.found_one_not_added": "Found 1 game folder that isn't added yet.",
   "detect.found_n_not_added": "Found {0} game folders that aren't added yet.",
-  "detect.only_previous_client_folders": "Only the folders from my previous Client"
+  "detect.only_previous_client_folders": "Only the folders from my previous Client",
+  "linkcard.still_signs_in": "Your usual access code still signs you in to it.",
+  "linkcard.cab_now_uses_it": "A closed cab with your old card file now uses it.",
+  "linkcard.press_swap": "To use it in a cab, press Swap on Cabs.",
+  "linkcard.linked_x": "Linked {0} old access code(s).",
+  "linkcard.none_match": "Nothing was linked: those old cards don't match the imported ones.",
+  "linkcard.none_imported": "None of those cards were imported on this Client, so there is nothing to link.",
+  "linkcard.nothing_new": "Nothing new to link: your old access codes already work.",
+  "linkcard.x_unmatched": "{0} card(s) couldn't be matched.",
+  "linkcard.cab_open": "A cab with your old card file is open. Close it and press this again to give it the card.",
+  "linkcard.button": "Link my old access codes",
+  "linkcard.import_note": "Your usual access code still signs you in to the imported card, and a closed cab that still has your old card file gets it automatically.",
+  "linkcard.pick_folder_first": "Pick the old card server's folder first."
 }

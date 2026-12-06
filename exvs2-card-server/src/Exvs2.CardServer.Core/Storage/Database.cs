@@ -141,6 +141,16 @@ public sealed class Database
             board_hidden INTEGER
         );
         """,
+        // 6: a card that an import put on a new identity also signs in with the access code it had before (keyed hash, like
+        // card_access). Several rows per card; the same hash may sit on two cards, and sign-in then refuses it as shared.
+        """
+        CREATE TABLE card_access_linked (
+            card_id     INTEGER NOT NULL REFERENCES cards(card_id) ON DELETE CASCADE,
+            access_hash TEXT NOT NULL,
+            PRIMARY KEY (card_id, access_hash)
+        );
+        CREATE INDEX card_access_linked_hash ON card_access_linked(access_hash);
+        """,
     };
 
     public static int LatestVersion => Migrations.Length;
