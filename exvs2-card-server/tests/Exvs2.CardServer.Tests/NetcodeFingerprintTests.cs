@@ -54,6 +54,14 @@ public sealed class NetcodeFingerprintTests : IDisposable
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "MaxInputDelay", lockedCap + 3))));          // a cab still on a higher cap
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "MaxInputDelay", lockedCap - 1))));
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "PingProfileHigh.SmartDelayMargin", lockedHighMargin + 1))));
+        // the start delay agreement and the over-154 ms profile settings are part of the shared profile
+        Assert.Equal("1", HookDllSettings.NetcodeProfile["AgreedStartDelay"]);
+        Assert.Equal(10, int.Parse(HookDllSettings.NetcodeProfile["PingProfileHigh.MaxInputDelay"]));
+        Assert.Equal(9, lockedCap);
+        Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "AgreedStartDelay", 0))));                   // a pre.5 cab (agreement off)
+        Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "PingProfileHigh.MaxInputDelay", 9))));      // High cap 9
+        Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "PingProfileHigh.SmartDelayMargin", 0))));   // High margin 0
+        Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "PingProfileMid.MaxInputDelay", 10))));      // Mid stays at 9
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Locked().Replace("FramePacer=1\r\n", "FramePacer=0\r\n"))));
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Locked().Replace("Enabled=1\r\n", "Enabled=0\r\n"))));
         // no ini: the DLL runs its built-in defaults, which are not the shared profile

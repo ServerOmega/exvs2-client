@@ -201,7 +201,7 @@ public sealed class HookDllSettings
     /// <summary>
     /// [2026-12-02 items 14 and 15] The shared netcode profile: every player's cabs use these values, so matches agree.
     /// Taken from the delay-netcode hook this Client ships (dly3 / 1.3.0-dev21) as the user's cabs ran it
-    /// (SmartDelay on, PingProfiles on, max delay 9, stall trigger 4). Players can't change these; an operator can
+    /// (SmartDelay on, PingProfiles on, max delay 9 with the over-154 ms High profile at 10, stall trigger 4, AgreedStartDelay on: needs a hook that retries the start delay until GO, older hooks only try once at the battle start). Players can't change these; an operator can
     /// unlock them under Advanced for testing (<see cref="LockNetcode"/>).
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> NetcodeProfile = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -222,7 +222,7 @@ public sealed class HookDllSettings
         ["SmartDelaySpacingMs"] = "1000",
         ["SmartDelayLower"] = "0",
         ["SmartDelayLowerMs"] = "2000",
-        ["AgreedStartDelay"] = "0",
+        ["AgreedStartDelay"] = "1",
         ["AgreedStartDelayMargin"] = "2",
         ["AgreedStartDelayPct"] = "99",
         ["InputRedundancy"] = "4",
@@ -254,10 +254,10 @@ public sealed class HookDllSettings
         ["PingProfileMid.SmartDelayJitter"] = "",
         ["PingProfileMid.SmartDelayLower"] = "1",
         ["PingProfileMid.AgreedStartDelayMargin"] = "1",
-        ["PingProfileHigh.MaxInputDelay"] = "9",
+        ["PingProfileHigh.MaxInputDelay"] = "10",
         ["PingProfileHigh.StallTrigger"] = "4",
         ["PingProfileHigh.InputRedundancy"] = "4",
-        ["PingProfileHigh.SmartDelayMargin"] = "0",
+        ["PingProfileHigh.SmartDelayMargin"] = "1",
         ["PingProfileHigh.SmartDelayJitter"] = "50",
         ["PingProfileHigh.SmartDelayLower"] = "1",
         ["PingProfileHigh.AgreedStartDelayMargin"] = "1",
