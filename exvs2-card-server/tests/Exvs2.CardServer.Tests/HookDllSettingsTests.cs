@@ -247,7 +247,7 @@ public class HookDllSettingsTests
         foreach (var k in HookDllSettings.Extra) Assert.Contains($"{k.Key}={HookDllSettings.RecommendedDefault(k.Key, k.Default)}", ini);
         Assert.Contains("InputRedundancy=4", ini);
         Assert.Contains("AgreedStartDelay=0", ini);
-        Assert.Contains("Overlay=1", ini);
+        Assert.DoesNotContain("\r\nOverlay=", ini);   // the old overlay window is gone
         Assert.Contains("SmartDelayLower=0", ini);
         Assert.Contains("SmartDelay=1", ini);
         Assert.Contains("Log=1", ini);
@@ -267,13 +267,13 @@ public class HookDllSettingsTests
         var s = new HookDllSettings(new Run(), Tmp()) { LockNetcode = false };   // [2026-12-02] unlocked for this test
         File.WriteAllText(Path.Combine(cab, HookDllSettings.IniName), HookDllSettings.DefaultIni());
         s.SetValue(cab, "InputRedundancy", "2");
-        s.Set(cab, "Overlay", true);
+        s.Set(cab, "PingOverlay", true);
         var text = File.ReadAllText(Path.Combine(cab, HookDllSettings.IniName));
         Assert.Contains("InputRedundancy=2", text);
-        Assert.Contains("Overlay=1", text);
+        Assert.Contains("PingOverlay=1", text);
         var st = s.Read(cab);
         Assert.Equal("2", st.Settings.Single(x => x.Key == "InputRedundancy").Value);
-        Assert.Equal("1", st.Settings.Single(x => x.Key == "Overlay").Value);
+        Assert.Equal("1", st.Settings.Single(x => x.Key == "PingOverlay").Value);
         Assert.Throws<GameFolderException>(() => s.SetValue(cab, "Bogus", "1"));
         Assert.Throws<GameFolderException>(() => s.SetValue(cab, "InputRedundancy", "9"));
     }
@@ -290,7 +290,7 @@ public class HookDllSettingsTests
         Assert.Contains("\r\nPingOverlay=0\r\n", ini);
         Assert.Contains("\r\nPingOverlayPos=tr\r\n", ini);
         Assert.Contains("\r\nPingOverlayWhen=battle\r\n", ini);
-        Assert.Contains("\r\nOverlay=1\r\n", ini);
+        Assert.DoesNotContain("\r\nOverlay=", ini);
         Assert.Equal("1", HookDllSettings.NetcodeProfile["DynamicInputDelay"]);
 
         File.WriteAllText(Path.Combine(cab, HookDllSettings.IniName), ini);

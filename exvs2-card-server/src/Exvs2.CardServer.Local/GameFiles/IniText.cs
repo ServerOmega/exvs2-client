@@ -90,6 +90,20 @@ public sealed class IniText
         return true;
     }
 
+    /// <summary>Removes the key's line and, when the line above is its <c>; Key: ...</c> comment, that line too. True when the file changed.</summary>
+    public bool RemoveWithComment(string section, string key)
+    {
+        if (Find(section, key) is not { } f) return false;
+        _lines.RemoveAt(f.Index);
+        if (f.Index > 0)
+        {
+            var above = _lines[f.Index - 1].Trim();
+            if (above.StartsWith("; " + key + ":", StringComparison.OrdinalIgnoreCase) || above.StartsWith(";" + key + ":", StringComparison.OrdinalIgnoreCase))
+                _lines.RemoveAt(f.Index - 1);
+        }
+        return true;
+    }
+
     /// <summary>
     /// Turns an active key into a comment <c># Key=Value  (off yyyyMMdd-HHmmss)</c>, the same form used on 11/20
     /// when a controller section is turned off so a leftover Mode line cannot block the keyboard.
