@@ -160,7 +160,7 @@ public static class CardExchange
                 cmd.ExecuteNonQuery();
             }
         }
-        if (dryRun) tx.Rollback(); else { tx.Commit(); Cards.CardStore.Changed(c); }
+        if (dryRun) tx.Dispose(); else { tx.Commit(); Cards.CardStore.Changed(c); }
         var report = new ImportReport(cards, imported, skipped, conflicts, invalid, results, dryRun);
         report.Problems.AddRange(problems.Take(100));
         return report;

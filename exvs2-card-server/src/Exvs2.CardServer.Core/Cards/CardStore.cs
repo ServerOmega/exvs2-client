@@ -356,10 +356,10 @@ public sealed class CardStore
         {
             using var tx = c.BeginTransaction();
             var card = One(c, tx, "card_id = $i", ("$i", row.CardId));
-            if (card is null) { tx.Rollback(); continue; }
+            if (card is null) { tx.Dispose(); continue; }
             bool changed = false;
             try { changed = apply(card, row.Kind, row.Payload, T(row.Played)); }
-            catch { tx.Rollback(); continue; }
+            catch { tx.Dispose(); continue; }
             if (changed) Write(c, tx, card, card.Revision);
             using (var cmd = c.CreateCommand())
             {

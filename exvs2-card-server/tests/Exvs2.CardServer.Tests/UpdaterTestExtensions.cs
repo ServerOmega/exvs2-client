@@ -7,5 +7,5 @@ namespace Exvs2.CardServer.Tests;
 internal static class UpdaterTestExtensions
 {
     public static string? InstallAndApply(this Updater u) => u.Install() ?? UpdateApply.Apply(u.AppDir, u.DataDir);
-    public static string? RollbackAndApply(this Updater u) => u.Rollback() ?? UpdateApply.Apply(u.AppDir, u.DataDir);
+    public static string? RevertAndApply(this Updater u) => u.Revert() ?? UpdateApply.Apply(u.AppDir, u.DataDir);
 }

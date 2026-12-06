@@ -266,11 +266,11 @@ public class UpdateFlowTests
         Assert.Equal("old-dll", File.ReadAllText(Path.Combine(backup, "XINPUT9_1_0.dll")));
         Assert.Equal("1.0.0", r.U.PreviousVersion());
 
-        // rollback has the same guard, restores the old files, and the rolled-back-from hook isn't offered again
+        // revert has the same guard, restores the old files, and the reverted-from hook isn't offered again
         r.Busy = "a game is running";
-        Assert.NotNull(r.U.Rollback()); Assert.Equal("new-dll", File.ReadAllText(r.Dll));
+        Assert.NotNull(r.U.Revert()); Assert.Equal("new-dll", File.ReadAllText(r.Dll));
         r.Busy = null;
-        Assert.Null(r.U.Rollback());
+        Assert.Null(r.U.Revert());
         Assert.Equal("old-dll", File.ReadAllText(r.Dll));
         r.U.OnManifest(r.Publish("1.1.0", "new-dll"), UpdateChannel.Stable);
         Assert.NotEqual(HookUpdateState.Available, r.U.Status.State);

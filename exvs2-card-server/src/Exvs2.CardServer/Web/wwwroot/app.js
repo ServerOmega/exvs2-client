@@ -3205,14 +3205,14 @@ pages.updates = async () => {
       upstate = !s.selfUpdate ? "This copy can't update itself (not an installed release build)." : u ? `Version ${u.current} · ${u.message}` : "";
     }
     $("#upstate").textContent = upstate;
-    $("#uprollback").hidden = !(u && u.previous); if (u?.previous && !clientUpdating) $("#uprollback").textContent = "Go back to " + u.previous;
-    if (u && u.state === "installing") { clientUpdating = true; $("#uprollback").disabled = true; }
+    $("#uprevert").hidden = !(u && u.previous); if (u?.previous && !clientUpdating) $("#uprevert").textContent = "Go back to " + u.previous;
+    if (u && u.state === "installing") { clientUpdating = true; $("#uprevert").disabled = true; }
     if (u) { status.update = u; renderUpdateUi(status); }
   };
   upDraw(status.update);
   $("#upcheck").disabled = !s.selfUpdate;
   $("#upcheck").addEventListener("click", e => busy(e.target, async () => upDraw(await api("/api/op/update/check", {}))));
-  $("#uprollback").addEventListener("click", async e => { const b = e.currentTarget; if (b.disabled || clientUpdating) return; if (!confirm("Go back to the previous version? The Client restarts.")) return; await updateOnce(b, "/api/op/update/rollback", "Going back, the Client will restart…"); });
+  $("#uprevert").addEventListener("click", async e => { const b = e.currentTarget; if (b.disabled || clientUpdating) return; if (!confirm("Go back to the previous version? The Client restarts.")) return; await updateOnce(b, "/api/op/update/revert", "Going back, the Client will restart…"); });
   $("#upsave").addEventListener("click", e => busy(e.target, async () => {
     await api("/api/op/settings", { update: { channel: $("#upchannel").value, mode: $("#upmode").value, feedUrl: val("upfeed") || "", notify: $("#upnotify").checked, checkOnStart: $("#uponstart").checked, checkHours: Math.max(1, Math.min(48, parseInt($("#uphours").value, 10) || 6)) } });
     banner("Update settings saved.");

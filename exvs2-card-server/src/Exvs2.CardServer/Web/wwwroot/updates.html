@@ -16,7 +16,7 @@
 <label class="check"><input type="checkbox" id="uponstart"> Check when the Client starts</label>
 <label>Check every <input id="uphours" type="number" min="1" max="48" step="1"> hours (1 to 48)</label>
 <label>Update feed <input id="upfeed" spellcheck="false"></label><p class="hint">The feed is a link to a signed update list (manifest.json) that you or your community host. Updates, hook updates and the allowed-hooks list are only used if they are signed with the key built into this program. Nothing installs while a cab, the LM or another Client is running. Settings, cards, databases and the private patches folder are never touched.</p>
-<div class="row"><button type="button" id="upcheck" class="ghost">Check now</button><button type="button" id="uprollback" class="ghost" hidden>Go back</button><button type="button" id="upsave">Save</button></div></section>
+<div class="row"><button type="button" id="upcheck" class="ghost">Check now</button><button type="button" id="uprevert" class="ghost" hidden>Go back</button><button type="button" id="upsave">Save</button></div></section>
 <section class="card update" id="update" hidden></section>
 </main>
 <footer>EXVS2 Client · card server, web UI and stand-in LM in one program</footer></body></html>

@@ -105,7 +105,7 @@ public sealed class ClientF1RegionTests : IDisposable
     public void Higher_seq_beats_newer_last_seen()
     {
         var a = new ClientMasterList.Row { Id = "a", Name = "Old desc", MatchUrl = "http://x.example.net:28090/match", Seq = 7, LastSeen = new DateTime(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc) };
-        var b = new ClientMasterList.Row { Id = "b", Name = "Rolled back", MatchUrl = "http://x.example.net:28090/match", Seq = 3, LastSeen = new DateTime(2026, 11, 20, 12, 5, 0, DateTimeKind.Utc) };
+        var b = new ClientMasterList.Row { Id = "b", Name = "Reverted", MatchUrl = "http://x.example.net:28090/match", Seq = 3, LastSeen = new DateTime(2026, 11, 20, 12, 5, 0, DateTimeKind.Utc) };
         var row = Assert.Single(ClientMasterList.Merge(new[] { new List<ClientMasterList.Row> { b }, new List<ClientMasterList.Row> { a } }));
         Assert.Equal("Old desc", row.Name);
         Assert.Equal(new[] { "b" }, row.Aliases);

@@ -162,7 +162,7 @@ public sealed class Updater
                 if (list.Count == 0) { Set(_status with { State = UpdateState.NoReleases, Message = NoReleases, Available = null, Notes = null, CheckedAt = DateTimeOffset.Now }); return _status; }
             }
             var pick = _manifestSha is not null ? list[0] : ReleaseFeed.Pick(list, s.Channel, Current, Rid);
-            // After a rollback, don't offer (or auto-install) the same version again; a newer one is fine.
+            // After a revert, don't offer (or auto-install) the same version again; a newer one is fine.
             if (pick is not null && SkippedVersion() is { } skip && pick.Version <= skip)
             {
                 _pending = null;
@@ -392,7 +392,7 @@ public sealed class Updater
     }
 
     /// <summary>Goes back to the previous version (the current one is kept as the new "previous"), through the update helper like <see cref="Install"/>.</summary>
-    public string? Rollback()
+    public string? Revert()
     {
         if (_handedOff) return AlreadyUpdating;
         var busy = _guard.Busy();

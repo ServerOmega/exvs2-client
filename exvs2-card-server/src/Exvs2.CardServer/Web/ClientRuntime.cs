@@ -84,7 +84,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public Exvs2.CardServer.Local.Update.HookUpdater? HookUpdate { get; private set; }
     /// <summary>[2026-12-02] What is running that blocks an update (other Clients, cabs, the LM). Tests replace it.</summary>
     public Func<IReadOnlyList<Exvs2.CardServer.Local.Update.Blocker>> ProcessScan { get; set; } = () => Exvs2.CardServer.Local.Update.ProcessGuard.Scan();
-    /// <summary>Raised after an update or rollback swapped the program files: start the new program and exit.</summary>
+    /// <summary>Raised after an update or revert swapped the program files: start the new program and exit.</summary>
     public event Action? RestartRequested;
     private volatile bool _importing;
     public bool Importing { get => _importing; set => _importing = value; }
@@ -260,7 +260,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         HookUpdate = h;
     }
 
-    /// <summary>The shipped hook files changed (update or rollback): push them into game folders that aren't running.</summary>
+    /// <summary>The shipped hook files changed (update or revert): push them into game folders that aren't running.</summary>
     private void OnHookFilesChanged()
     {
         _netCache = null;
@@ -275,10 +275,10 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         return HookUpdate.Install();
     }
 
-    public string? RollbackHookUpdate()
+    public string? RevertHookUpdate()
     {
         if (HookUpdate is null) return "Hook updates aren't available for this copy.";
-        return HookUpdate.Rollback();
+        return HookUpdate.Revert();
     }
 
     public string? InstallUpdate()
@@ -292,11 +292,11 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         return why;
     }
 
-    public string? RollbackUpdate()
+    public string? RevertUpdate()
     {
         if (Updater is null) return "Updates aren't available for this copy.";
         string? why;
-        try { why = Updater.Rollback(); }
+        try { why = Updater.Revert(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         { why = "Couldn't go back (" + ex.Message + "). Nothing was changed."; Log.Warn("update", why); }
         if (why is null) { NoteUiOpen(); RequestRestart(); }
