@@ -45,8 +45,8 @@ public sealed class ServerBrowserDedupeTests : IDisposable
     public void Adding_the_other_scheme_of_a_saved_server_returns_the_same_row()
     {
         var book = new ServerBook(_dir);
-        var a = book.Add(Http, "LA");
-        var b = book.Add(Https, "LA");
+        var a = book.Add(Http, "My server");
+        var b = book.Add(Https, "My server");
         Assert.Equal(a.Id, b.Id);
         Assert.Single(book.List());
         Assert.Equal(a.Id, book.FindByUrl(Https)!.Id);
@@ -210,7 +210,7 @@ public sealed class ServerBrowserDedupeTests : IDisposable
     public async Task Master_list_then_invite_then_save_keeps_one_row_that_holds_the_key_and_ends_on_https()
     {
         using var master = new LoopbackMaster("""
-            {"service":"exvs2-master","servers":[{"id":"la-1","name":"LA","regionCode":"NA","matchUrl":"http://mm.example.net:28090/match"}]}
+            {"service":"exvs2-master","servers":[{"id":"server-1","name":"My server","regionCode":"NA","matchUrl":"http://mm.example.net:28090/match"}]}
             """);
         await using var c = await TestClient.Start();
         c.Rt.PreferHttpsOnAdd = true;
@@ -240,7 +240,7 @@ public sealed class ServerBrowserDedupeTests : IDisposable
     public async Task Importing_a_list_upgrades_a_server_that_answers_on_https_right_away()
     {
         using var master = new LoopbackMaster("""
-            {"service":"exvs2-master","servers":[{"id":"la-1","name":"LA","regionCode":"NA","matchUrl":"http://mm.example.net:28090/match"}]}
+            {"service":"exvs2-master","servers":[{"id":"server-1","name":"My server","regionCode":"NA","matchUrl":"http://mm.example.net:28090/match"}]}
             """);
         await using var c = await TestClient.Start();
         c.Rt.PreferHttpsOnAdd = true;
@@ -256,9 +256,9 @@ public sealed class ServerBrowserDedupeTests : IDisposable
     public async Task Adding_the_https_twin_through_the_add_dialog_upgrades_the_saved_row_and_keeps_its_key()
     {
         await using var c = await TestClient.Start();
-        var a = c.Rt.Servers.Add(Http, "LA");
+        var a = c.Rt.Servers.Add(Http, "My server");
         c.Rt.Servers.SetSecret(a.Id, OwnKey);
-        var add = await c.Post("api/op/servers/add", new { matchUrl = Https, label = "LA" });
+        var add = await c.Post("api/op/servers/add", new { matchUrl = Https, label = "My server" });
         Assert.Equal(a.Id, add["id"]!.GetValue<string>());
         var one = Assert.Single(c.Rt.Servers.List());
         Assert.Equal(Https, one.MatchUrl);
@@ -271,7 +271,7 @@ public sealed class ServerBrowserDedupeTests : IDisposable
         await using var c = await TestClient.Start();
         c.Rt.PreferHttpsOnAdd = true;
         c.Rt.HttpsFirstProbe = (url, _, _) => Task.FromResult(url.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
-        var a = c.Rt.Servers.Add(Http, "LA");
+        var a = c.Rt.Servers.Add(Http, "My server");
         var list = c.Rt.Servers.List();
         list.Add(new ServerBook.Entry { Id = "bbbbbbbbbbbb", Label = "West", MatchUrl = Https });
         File.WriteAllText(Path.Combine(c.Data, "servers.json"), JsonSerializer.Serialize(list, ClientSettings.Json));
@@ -305,11 +305,11 @@ public sealed class ServerBrowserDedupeTests : IDisposable
         await using var c = await TestClient.Start();
         c.Rt.PreferHttpsOnAdd = true;
         c.Rt.HttpsFirstProbe = (url, _, _) => Task.FromResult(url.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
-        var e = c.Rt.Servers.Add(Https, "LA");
-        await c.Post($"api/op/servers/{e.Id}/edit", new { label = "LA", region = "", plainHttp = "true" });
+        var e = c.Rt.Servers.Add(Https, "My server");
+        await c.Post($"api/op/servers/{e.Id}/edit", new { label = "My server", region = "", plainHttp = "true" });
         Assert.Equal(Http, c.Rt.Servers.Get(e.Id).MatchUrl);
         Assert.Equal(HttpsFirst.ModeHttp, c.Rt.Servers.Get(e.Id).HttpsMode);
-        var back = await c.Post($"api/op/servers/{e.Id}/edit", new { label = "LA", region = "", plainHttp = "false" });
+        var back = await c.Post($"api/op/servers/{e.Id}/edit", new { label = "My server", region = "", plainHttp = "false" });
         Assert.Equal(Https, c.Rt.Servers.Get(e.Id).MatchUrl);
         Assert.Equal(HttpsFirst.ModeAuto, c.Rt.Servers.Get(e.Id).HttpsMode);
         Assert.Equal(HttpsFirst.SwitchedHttps, back["httpsNote"]!.GetValue<string>());

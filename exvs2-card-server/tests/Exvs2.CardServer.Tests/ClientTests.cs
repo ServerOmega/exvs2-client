@@ -87,20 +87,20 @@ public class ServerBrowserTests
     public async Task SwitchServers_UsesEachServersOwnSecret_AndNeverReturnsIt()
     {
         await using var c = await TestClient.Start();
-        var a = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:1", label = "Server A", tagSecret = "fake-secret-la" }))["id"]!.GetValue<string>();
-        var b = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:2", label = "EU", tagSecret = "fake-secret-eu" }))["id"]!.GetValue<string>();
+        var a = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:1", label = "Server A", tagSecret = "fake-secret-a" }))["id"]!.GetValue<string>();
+        var b = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:2", label = "Server B", tagSecret = "fake-secret-b" }))["id"]!.GetValue<string>();
         var n = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:3", label = "No secret" }))["id"]!.GetValue<string>();
 
         await c.Post($"api/op/servers/{a}/use", new { });
         await c.WaitRestart();
-        Assert.Equal("fake-secret-la", File.ReadAllText(Live(c)));
+        Assert.Equal("fake-secret-a", File.ReadAllText(Live(c)));
         Assert.Equal("http://127.0.0.1:1/match", c.Rt.Config.Config.Matchmaking.MatchUrl);
         Assert.True(c.Rt.Server!.Context.TagSecretSet);
 
         await c.Post($"api/op/servers/{b}/use", new { });
         await c.WaitRestart();
-        Assert.Equal("fake-secret-eu", File.ReadAllText(Live(c)));
-        Assert.Equal("EU", c.Rt.Config.Config.Matchmaking.Label);
+        Assert.Equal("fake-secret-b", File.ReadAllText(Live(c)));
+        Assert.Equal("Server B", c.Rt.Config.Config.Matchmaking.Label);
 
         // A server without its own secret never gets another server's secret.
         await c.Post($"api/op/servers/{n}/use", new { });

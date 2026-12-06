@@ -16,7 +16,7 @@ namespace Exvs2.CardServer.Web;
 /// shared secret it keeps serverId 0 and answers 400 "serverId is required.", and this Client has no numeric id of its
 /// own to send (inventing one could split a player into two leaderboard rows), so it doesn't submit and says so once.
 /// A refused snapshot is not retried every loop tick: a 4xx (except 429) drops the kick until the next result, a
-/// 429 / 5xx / network error backs off (20 s doubling, at most 10 min). Seen live on 2026-11-23: a 400 every 2 s to LA.
+/// 429 / 5xx / network error backs off (20 s doubling, at most 10 min). Seen live on 2026-11-23: a 400 every 2 s to a matchmaker.
 /// </summary>
 public sealed class LeaderboardSnapshotSubmitter : IAsyncDisposable
 {

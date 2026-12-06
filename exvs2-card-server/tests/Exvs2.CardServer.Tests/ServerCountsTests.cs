@@ -25,8 +25,8 @@ public sealed class ServerCountsTests : IDisposable
             {
                 _ when u.StartsWith("https://master.example.net/api/v1/servers") => """
                     {"service":"exvs2-master","servers":[
-                      {"id":"la","name":"Server A","region":"US-West","matchUrl":"http://server-a.example.net:28090/match","online":99,"searching":99,"inMatch":99},
-                      {"id":"fr","name":"Server B","region":"EU","matchUrl":"http://server-b.example.net:28090/match","online":7,"searching":1,"inMatch":4}]}
+                      {"id":"a","name":"Server A","region":"NA","matchUrl":"http://server-a.example.net:28090/match","online":99,"searching":99,"inMatch":99},
+                      {"id":"b","name":"Server B","region":"EU","matchUrl":"http://server-b.example.net:28090/match","online":7,"searching":1,"inMatch":4}]}
                     """,
                 "http://server-a.example.net:28090/status" => """{"version":"0.7.0+abc","online":5,"searching":1,"inMatch":4,"matches":1}""",
                 "http://server-b.example.net:28090/status" when !SecondDown => """{"version":"0.7.0+abc","online":2,"searching":0,"inMatch":0}""",
@@ -50,13 +50,13 @@ public sealed class ServerCountsTests : IDisposable
         Assert.True(sc.Configured);
         Assert.Equal(1, changed);
         Assert.Equal(new[] { "Server A", "Server B" }, sc.Lines.Select(l => l.Name));
-        var la = sc.Lines[0];
-        Assert.True(la.Current);
-        Assert.Equal("5 online · 1 searching · 4 playing", ServerCounts.Counts(la.Status));   // the server's own /status, not the master's 99s
-        var fr = sc.Lines[1];
-        Assert.False(fr.Current);
-        Assert.Equal(MatchState.Unreachable, fr.Status.State);
-        Assert.Equal("—", ServerCounts.Counts(fr.Status));
+        var serverA = sc.Lines[0];
+        Assert.True(serverA.Current);
+        Assert.Equal("5 online · 1 searching · 4 playing", ServerCounts.Counts(serverA.Status));   // the server's own /status, not the master's 99s
+        var serverB = sc.Lines[1];
+        Assert.False(serverB.Current);
+        Assert.Equal(MatchState.Unreachable, serverB.Status.State);
+        Assert.Equal("—", ServerCounts.Counts(serverB.Status));
         Assert.Contains("http://server-b.example.net:28090/status", h.Urls);
     }
 

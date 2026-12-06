@@ -19,8 +19,8 @@ filled in at runtime.
 
 ## Status
 
-**Prototype.** v0.1.0-pre was tested on 2026-11-17 with **4 cabs** on one stand-in through the
-LA matchmaker: boot, card insert on every cab, matchmaking, a full match and the results screen.
+**Prototype.** v0.1.0-pre was tested on 2026-11-17 with **4 cabs** on one stand-in through a
+test matchmaker: boot, card insert on every cab, matchmaking, a full match and the results screen.
 The test menu's "Exit & Save" works. It has not had a long multi-hour session or a wide tester
 run yet, so expect rough edges and keep the real LM around as a fallback.
 

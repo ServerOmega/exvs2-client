@@ -243,6 +243,6 @@ First public prototype.
 - `standin.json` config with command-line overrides, validation and `"listen": "auto"`.
 - Interactive console: readable event lines, `status`, `cabs`, `log`, `loglevel`, `reload`, `clear`, `quit`.
 - `--headless` mode; log levels, optional raw packet logging, log rotation.
-- Tested with 4 cabs through the LA matchmaker (cards, a full match, results).
+- Tested with 4 cabs through a test matchmaker (cards, a full match, results).
 
 Known gaps: replays (ULG 24/25/26) are not answered; LM settings are a fixed template; 16 seats max.

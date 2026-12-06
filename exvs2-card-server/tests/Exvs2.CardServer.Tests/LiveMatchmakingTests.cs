@@ -25,16 +25,16 @@ public class LiveMatchmakingTests
     public async Task Swap_ChangesUrlAndSecret_AndNeverCarriesTheOldSecret()
     {
         var rec = new Recorder();
-        var live = new LiveMatchmaking(Mm("Server A", "http://10.0.0.1:28090/match"), "fake-la", NullLogger.Instance, () => rec);
+        var live = new LiveMatchmaking(Mm("Server A", "http://10.0.0.1:28090/match"), "fake-a", NullLogger.Instance, () => rec);
         await live.RoomsFor(7, default);
         Assert.Equal(1, live.Generation);
-        live.Swap(Mm("EU", "http://10.0.0.2:28090/match"), null);
+        live.Swap(Mm("Server B", "http://10.0.0.2:28090/match"), null);
         await live.RoomsFor(7, default);
-        Assert.Equal("EU", live.Settings.Label);
+        Assert.Equal("Server B", live.Settings.Label);
         Assert.False(live.TagSecretSet);
         Assert.Equal(2, live.Generation);
         Assert.StartsWith("http://10.0.0.1:28090/tag", rec.Calls[0].Url);
-        Assert.Equal("fake-la", rec.Calls[0].Secret);
+        Assert.Equal("fake-a", rec.Calls[0].Secret);
         Assert.StartsWith("http://10.0.0.2:28090/tag", rec.Calls[1].Url);
         Assert.Null(rec.Calls[1].Secret);
         live.Swap(Mm("offline", ""), "fake-x");
@@ -61,7 +61,7 @@ public class LiveMatchmakingTests
     {
         await using var c = await TestClient.Start();
         var a = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:1", label = "Server A", tagSecret = "fake-a" }))["id"]!.GetValue<string>();
-        var b = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:2", label = "EU", tagSecret = "fake-b" }))["id"]!.GetValue<string>();
+        var b = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:2", label = "Server B", tagSecret = "fake-b" }))["id"]!.GetValue<string>();
         await c.Post($"api/op/servers/{a}/use", new { });
         var busy = true;
         c.Rt.MatchBusyCheck = () => busy;
@@ -69,14 +69,14 @@ public class LiveMatchmakingTests
         Assert.True(r["pending"]!.GetValue<bool>());
         Assert.Equal("Server A", c.Rt.Server!.Context.Matchmaking.Label);   // still on Server A during the match
         var list = await c.Get("api/op/servers");
-        Assert.Equal("EU", list["pending"]!["label"]!.GetValue<string>());
+        Assert.Equal("Server B", list["pending"]!["label"]!.GetValue<string>());
         var rows = list["servers"]!.AsArray();
         Assert.True(rows.Single(x => x!["id"]!.GetValue<string>() == a)!["active"]!.GetValue<bool>());
         Assert.True(rows.Single(x => x!["id"]!.GetValue<string>() == b)!["pending"]!.GetValue<bool>());
         Assert.False(c.Rt.TryApplyPendingSwitch());                   // match still on
         busy = false;
         Assert.True(c.Rt.TryApplyPendingSwitch());
-        Assert.Equal("EU", c.Rt.Server!.Context.Matchmaking.Label);
+        Assert.Equal("Server B", c.Rt.Server!.Context.Matchmaking.Label);
         Assert.Null(c.Rt.PendingMatchSwitch);
         Assert.False(c.Rt.Settings.RestartNeeded);
         var logs = string.Join("\n", c.Rt.Log.Since(0, 5000).Select(l => l.Text));
@@ -88,12 +88,12 @@ public class LiveMatchmakingTests
     public async Task SwitchNow_AppliesAPendingSwitchOnOperatorRequest()
     {
         await using var c = await TestClient.Start();
-        var b = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:2", label = "EU" }))["id"]!.GetValue<string>();
+        var b = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:2", label = "Server B" }))["id"]!.GetValue<string>();
         c.Rt.MatchBusyCheck = () => true;
         await c.Post($"api/op/servers/{b}/use", new { });
         Assert.NotNull(c.Rt.PendingMatchSwitch);
         Assert.True((await c.Post("api/op/servers/switch-now", new { }))["ok"]!.GetValue<bool>());
-        Assert.Equal("EU", c.Rt.Server!.Context.Matchmaking.Label);
+        Assert.Equal("Server B", c.Rt.Server!.Context.Matchmaking.Label);
     }
 
     [Fact]

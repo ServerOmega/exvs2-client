@@ -109,7 +109,7 @@ public class CabMatchServerTests
             cfg["matchmaking"]!["label"] = "Server A";
             File.WriteAllText(path, cfg.ToJsonString());
         });
-        File.WriteAllText(Path.Combine(c.Data, "tag.secret"), "fake-secret-la");
+        File.WriteAllText(Path.Combine(c.Data, "tag.secret"), "fake-secret-a");
         var tw = (await c.Post("api/op/servers/add", new { matchUrl = "server-c.example.invalid:28090", label = "Server C", tagSecret = "fake-secret-tw", confirmPlainHttp = "true" }))["id"]!.GetValue<string>();
         var dir = ParityFixtures.GameFolderOnline(c.Dir, "EXVS2IB_V29_P3");
         File.AppendAllText(Path.Combine(dir, "config.ini"), "IpAddress=10.8.0.3\r\n");

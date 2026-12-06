@@ -94,7 +94,7 @@ public class LeaderboardSnapshotTests : IDisposable
     [Fact]
     public async Task A_shared_secret_never_submits_and_says_so_once()
     {
-        // live 2026-11-23: a pasted shared secret kept serverId 0, so LA answered 400 "serverId is required." every 2 s
+        // live 2026-11-23: a pasted shared secret kept serverId 0, so the matchmaker answered 400 "serverId is required." every 2 s
         var (mm, s, log, _, advance) = Make("pasted-shared-secret-not-real", HttpStatusCode.BadRequest);
         await using var _s = s;
         for (var i = 0; i < 3; i++)
