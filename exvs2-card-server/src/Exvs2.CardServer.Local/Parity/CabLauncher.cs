@@ -44,6 +44,8 @@ public sealed class CabLauncher
     }
     /// <summary>[2026-11-27 plan §9.4] hook DLL hash check before each cab starts.</summary>
     public HookTrust Hooks { get; }
+    /// <summary>[2026-12-06] bngrw.dll allowlist check before each cab starts (read only; never installs or replaces the file).</summary>
+    public CardReaderTrust CardReaders { get; }
     /// <summary>When set, the shipped hook is installed or updated (existing DLL renamed) before the official-hook check, unless that cab is already running.</summary>
     public HookDllSettings? Installer { get; set; }
     /// <summary>[2026-12-05] The card handoff value for this cab's environment (see <see cref="CardHandoff"/>), or null to
@@ -62,6 +64,7 @@ public sealed class CabLauncher
         _checkRunner = startWatch is null && start is null;   // tests inject a starter: nothing real is run, so no runner is needed
         _shim = reuseShim ?? (() => ReuseShim.Locate(new[] { AppContext.BaseDirectory, Path.GetDirectoryName(Environment.ProcessPath) ?? "" }, dataDir));
         Hooks = hooks ?? new HookTrust(dataDir);
+        CardReaders = new CardReaderTrust(dataDir);
         _games = games;
         _running = running ?? new ExactExeRunningCheck();
         _file = Path.Combine(dataDir, "cab-launch.json");
@@ -400,6 +403,10 @@ public sealed class CabLauncher
                 var hook = Hooks.Evaluate(g.Path, requireOfficial, forLaunch: true);
                 if (hook.Kind == HookTrust.Kind.Block) { receipts.Add(new(g.Name, false, hook.Message ?? HookTrust.OnlineLaunchMissing)); continue; }
                 var hookWarn = hook.Kind == HookTrust.Kind.Warn ? hook.Message : null;
+                // [2026-12-06 card reader allowlist] same rule as the hook: online needs a supported bngrw.dll, offline starts with a warning
+                var reader = CardReaders.Evaluate(g.Path, requireOfficial, forLaunch: true);
+                if (reader.Kind == CardReaderTrust.Kind.Block) { receipts.Add(new(g.Name, false, reader.Message ?? CardReaderTrust.LaunchUnsupported)); continue; }
+                if (reader.Kind == CardReaderTrust.Kind.Warn && hookWarn is null) hookWarn = reader.Message;
                 if (!first && between > TimeSpan.Zero) await _delay(between, ct);
                 await ready(ct);
                 if (_running.Running(exe) is not null || Recent(exe)) { receipts.Add(new(g.Name, false, "Not started: already running or starting.")); continue; }

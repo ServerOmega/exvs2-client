@@ -57,8 +57,8 @@ public class CabMatchServerTests
         });
         var laIp = IPAddress.Parse("10.8.0.2");
         var twIp = IPAddress.Parse("10.8.0.3");
-        var laDir = ParityFixtures.GameFolder(c.Dir, "EXVS2IB_V29");
-        var twDir = ParityFixtures.GameFolder(c.Dir, "EXVS2IB_V29_P3");
+        var laDir = ParityFixtures.GameFolderOnline(c.Dir, "EXVS2IB_V29");
+        var twDir = ParityFixtures.GameFolderOnline(c.Dir, "EXVS2IB_V29_P3");
         File.AppendAllText(Path.Combine(laDir, "config.ini"), "IpAddress=10.8.0.2\r\n");
         File.AppendAllText(Path.Combine(twDir, "config.ini"), "IpAddress=10.8.0.3\r\n");
         var laFold = c.Rt.Games.Add(laDir, "Cab 1");
@@ -111,7 +111,7 @@ public class CabMatchServerTests
         });
         File.WriteAllText(Path.Combine(c.Data, "tag.secret"), "fake-secret-la");
         var tw = (await c.Post("api/op/servers/add", new { matchUrl = "server-c.example.invalid:28090", label = "Server C", tagSecret = "fake-secret-tw", confirmPlainHttp = "true" }))["id"]!.GetValue<string>();
-        var dir = ParityFixtures.GameFolder(c.Dir, "EXVS2IB_V29_P3");
+        var dir = ParityFixtures.GameFolderOnline(c.Dir, "EXVS2IB_V29_P3");
         File.AppendAllText(Path.Combine(dir, "config.ini"), "IpAddress=10.8.0.3\r\n");
         var fold = c.Rt.Games.Add(dir, "Cab 3");
         await c.Post("api/op/games/match-server", new { id = fold.Id, serverId = tw });
@@ -156,7 +156,7 @@ public class CabMatchServerTests
             File.WriteAllText(path, cfg.ToJsonString());
         });
         var tw = (await c.Post("api/op/servers/add", new { matchUrl = "server-c.example.invalid:28090", label = "Server C", tagSecret = "fake-secret-tw", confirmPlainHttp = "true" }))["id"]!.GetValue<string>();
-        var dir = ParityFixtures.GameFolder(c.Dir, "EXVS2IB_V29_P3");
+        var dir = ParityFixtures.GameFolderOnline(c.Dir, "EXVS2IB_V29_P3");
         File.WriteAllText(Path.Combine(dir, "config.ini"), "[config]\r\nServer=127.0.0.1:" + extra + "\r\n");
         var fold = c.Rt.Games.Add(dir, "Cab 3");
         Assert.True(string.IsNullOrEmpty(fold.MatchServerId));
@@ -183,7 +183,7 @@ public class CabMatchServerTests
             File.WriteAllText(path, cfg.ToJsonString());
         });
         var fr = (await c.Post("api/op/servers/add", new { matchUrl = "server-b.example.invalid:28090", label = "Server B", tagSecret = "fake-secret-fr", confirmPlainHttp = "true" }))["id"]!.GetValue<string>();
-        var dir = ParityFixtures.GameFolder(c.Dir, "EXVS2IB_V29_P2");
+        var dir = ParityFixtures.GameFolderOnline(c.Dir, "EXVS2IB_V29_P2");
         var fold = c.Rt.Games.Add(dir, "Cab 2");
         var r = await c.Post("api/op/games/match-server", new { id = fold.Id, serverId = fr });
         Assert.False(r["restartNeeded"]!.GetValue<bool>());
@@ -220,7 +220,7 @@ public class CabMatchServerTests
 
     static GameFolderEntry StaleCab(TestClient c, string folder, string name, string server, string serverId)
     {
-        var dir = ParityFixtures.GameFolder(c.Dir, folder);
+        var dir = ParityFixtures.GameFolderOnline(c.Dir, folder);
         File.WriteAllText(Path.Combine(dir, "config.ini"), "[config]\r\nServer=" + server + "\r\n");
         var f = c.Rt.Games.Add(dir, name);
         c.Rt.Games.SetMatchServer(f.Id, serverId);
@@ -320,7 +320,7 @@ public class CabMatchServerTests
         var (c, fr) = await FreshClientWithServerB();
         await using var _ = c;
         var p = FreePort();
-        var dirA = ParityFixtures.GameFolder(c.Dir, "EXVS2IB_V29_P2");
+        var dirA = ParityFixtures.GameFolderOnline(c.Dir, "EXVS2IB_V29_P2");
         File.WriteAllText(Path.Combine(dirA, "config.ini"), "[config]\r\nServer=127.0.0.1:" + p + "\r\n");
         var a = c.Rt.Games.Add(dirA, "Cab 2");                         // no saved server
         var b = StaleCab(c, "EXVS2IB_V29_P3", "Cab 3", "127.0.0.1:" + p, fr);
@@ -346,7 +346,7 @@ public class CabMatchServerTests
         Assert.Empty(c.Rt.Config.Config.Listen.ExtraGame ?? new());
         Assert.Equal(fr, c.Rt.Games.Find(cab.Id).MatchServerId);
         // [2026-12-05] a cab without a saved server whose this-PC port the Client doesn't open is pointed at the main game port
-        var other = ParityFixtures.GameFolder(c.Dir, "EXVS2IB_V29_P4");
+        var other = ParityFixtures.GameFolderOnline(c.Dir, "EXVS2IB_V29_P4");
         File.WriteAllText(Path.Combine(other, "config.ini"), "[config]\r\nServer=127.0.0.1:28099\r\n");
         var f4 = c.Rt.Games.Add(other, "Cab 4");
         await c.Rt.RestartCardServerAsync("(test)");

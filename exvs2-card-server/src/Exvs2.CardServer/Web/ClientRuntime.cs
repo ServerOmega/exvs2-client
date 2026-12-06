@@ -1145,7 +1145,9 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         try { folders = Games.List().Select(g => (g.Name, g.Path)); }
         catch (Exception) { folders = Array.Empty<(string, string)>(); }
         var trust = Parity.Cabs.Hooks;
-        var why = HookPolicy.BlocksOnline(Hooks, trust, folders);
+        var folderList = folders.ToList();
+        // the hook comes first (the Client can install it); then the card reader (read only: the Client never replaces bngrw.dll)
+        var why = HookPolicy.BlocksOnline(Hooks, trust, folderList) ?? CardReaderPolicy.BlocksOnline(Parity.Cabs.CardReaders, folderList);
         HookOnlineWarning = string.IsNullOrWhiteSpace(Config.Config.Matchmaking.MatchUrl) ? why : why;
         // Keep the banner when already online and still blocked; clear it when not going online and nothing is blocked.
         if (string.IsNullOrWhiteSpace(Config.Config.Matchmaking.MatchUrl) && why is null) HookOnlineWarning = null;
@@ -1184,10 +1186,29 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         }
         if (Parity.Cabs.Hooks.OverrideActiveNow())
             Log.Warn("hook", HookTrust.OverrideActive);
+        LogCardReaders();
         if (!string.IsNullOrWhiteSpace(Config.Config.Matchmaking.MatchUrl) && HookBlocksOnline() is { } why)
-            Log.Warn("hook", why + " The Client stays on this server; cabs will not start for online play until the official hook is installed.");
+            Log.Warn("hook", why + (why.StartsWith("Online play is off:", StringComparison.Ordinal)
+                ? " The Client stays on this server; cabs will not start for online play until a supported bngrw.dll is in place."
+                : " The Client stays on this server; cabs will not start for online play until the official hook is installed."));
         else
             HookOnlineWarning = null;
+    }
+
+    /// <summary>[2026-12-06] Logs each game folder whose bngrw.dll isn't a supported one (hash prefix only). Read only; never throws.</summary>
+    void LogCardReaders()
+    {
+        try
+        {
+            foreach (var g in Games.List())
+            {
+                if (!Directory.Exists(g.Path) || !File.Exists(Path.Combine(g.Path, Exvs2.CardServer.Local.Parity.ExactExeRunningCheck.CabExe))) continue;
+                var ev = Parity.Cabs.CardReaders.Evaluate(g.Path, requireSupported: true, forLaunch: false);
+                if (ev.Kind != CardReaderTrust.Kind.Ok) Log.Warn("cabs", CardReaderPolicy.LogLine(g.Name, ev));
+            }
+            if (Parity.Cabs.CardReaders.OverrideActiveNow()) Log.Warn("cabs", "A test bngrw.dll override is active (data/" + CardReaderTrust.OverrideFileName + ").");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { }
     }
 
     /// <summary>A test-hook override file is present and lists at least one SHA-256. Null when the override is off.</summary>

@@ -63,7 +63,23 @@ public sealed class ClientParity : IAsyncDisposable
         IReadOnlyList<string> tags = Array.Empty<string>();
         try { tags = GameFolderService.PcbTags(g.Path); } catch (Exception) { }
         var refusal = tags.Select(t => CardWatch.Refusal(t, running)).FirstOrDefault(x => x is not null);
-        return CardReaderCheck.RowLine(refusal, CardReaderCheck.Inspect(g.Path), tags.Any(t => CardWatch.NoCardSeen(t, running)));
+        var line = CardReaderCheck.RowLine(refusal, CardReaderCheck.Inspect(g.Path), tags.Any(t => CardWatch.NoCardSeen(t, running)));
+        // [2026-12-06] a bngrw.dll that isn't supported: say so on the row while this cab would go online (a refusal still comes first)
+        if (refusal is null && ReaderLine(g) is { } unsupported) return unsupported;
+        return line;
+    }
+
+    /// <summary>[2026-12-06] One plain line when this cab would go online but its bngrw.dll isn't a supported one (or is missing); else null. Read only.</summary>
+    public string? ReaderLine(GameFolderEntry g)
+    {
+        try
+        {
+            if (!File.Exists(Path.Combine(g.Path, ExactExeRunningCheck.CabExe))) return null;
+            if (!Match.FolderGoesOnline(g.Id)) return null;
+            var ev = Cabs.CardReaders.Evaluate(g.Path, requireSupported: true, forLaunch: false);
+            return ev.Kind == CardReaderTrust.Kind.Block ? ev.Message : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return null; }
     }
 
     /// <summary>[2026-12-05] True when this closed cab's Server= is on this PC but on a port this Client doesn't open (the cab row shows
@@ -80,6 +96,8 @@ public sealed class ClientParity : IAsyncDisposable
             {
                 var g = _rt.Games.Find(id);
                 if (CardReaderCheck.Line(CardReaderCheck.Inspect(g.Path)) is { } line) _rt.Log.Warn("cabs", $"{_rt.CabName(g.Id)}: {line}");
+                var reader = Cabs.CardReaders.Evaluate(g.Path, requireSupported: false, forLaunch: false);
+                if (reader.Kind == CardReaderTrust.Kind.Warn && reader.Message is { } rw) _rt.Log.Warn("cabs", $"{_rt.CabName(g.Id)}: {rw}");
                 if (StalePort(g)) _rt.Log.Warn("cabs", $"{_rt.CabName(g.Id)}: {CabMatchBook.StalePortLine}");
             }
             catch (GameFolderException) { }

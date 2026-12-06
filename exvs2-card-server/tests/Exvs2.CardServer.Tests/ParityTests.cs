@@ -47,6 +47,20 @@ public static class ParityFixtures
         return d;
     }
 
+    /// <summary>[2026-12-06] <see cref="GameFolder"/> plus a fixture bngrw.dll that a <see cref="TestClient"/> accepts for online play.
+    /// For tests that switch a cab's server (the card reader gate refuses a folder with no supported bngrw.dll).</summary>
+    public static string GameFolderOnline(string root, string name)
+    {
+        var d = GameFolder(root, name);
+        File.WriteAllBytes(Path.Combine(d, "bngrw.dll"), ReaderFixtureBytes);
+        return d;
+    }
+
+    /// <summary>[2026-12-06] Marker bytes for a fake bngrw.dll (never a real DLL). <see cref="TestClient.Start"/> lists their SHA-256 in the
+    /// Client's local test override, so tests written before the card reader gate can still go online.</summary>
+    public static readonly byte[] ReaderFixtureBytes = System.Text.Encoding.ASCII.GetBytes("exvs2 test card reader fixture, not a DLL");
+    public static string ReaderFixtureSha => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(ReaderFixtureBytes)).ToLowerInvariant();
+
     /// <summary>
     /// [2026-12-04] A fake bundled hook (a few marker bytes, never the real DLL) in <paramref name="root"/>/ship-hook, copied
     /// into each folder, and a <see cref="HookTrust"/> that treats it as the hook this Client shipped. Launch and online tests

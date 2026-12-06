@@ -53,6 +53,13 @@ public static class ExeFingerprints
     /// so it also works next to the patch-pack exe (the other patches still apply).</summary>
     public const string HookDll110Sha256 = "4239309ca898b2424ee127b3184264d7ea926afce3bdb84acfcfe1b3304d3414";
 
+    /// <summary>[2026-12-06 card reader allowlist, Phase 1] SHA-256 of the <c>bngrw.dll</c> builds this Client accepts for online play.
+    /// Hash only: no bytes, no addresses, and the Client never ships or replaces this file. The first entry is the PC loader the
+    /// operator's cabs run (the same file on all four). More builds join through <c>data/dev-cardreader-override.json</c> (local
+    /// test only) or a later Client build. Bandai Namco's own BanaPassRW library is deliberately not listed.</summary>
+    public const string CardDllCommunityLoaderSha256 = "3a73c79115f288de544093d5f9bb77e972f4764e9d3e7688099b443e6675428f";
+    public static readonly IReadOnlyList<string> KnownCardDllSha256 = new[] { CardDllCommunityLoaderSha256 };
+
     public static KnownExe? Find(IEnumerable<KnownExe> list, string target, string sha, long size) =>
         list.FirstOrDefault(k => k.Sha256.Equals(sha, StringComparison.OrdinalIgnoreCase) && k.Size == size
             && Path.GetFileName(k.Target).Equals(Path.GetFileName(target), StringComparison.OrdinalIgnoreCase));

@@ -39,6 +39,8 @@ public sealed class TestClient : IAsyncDisposable
         File.WriteAllText(path, JsonSerializer.Serialize(cfg, ServerConfig.JsonOptions));
         File.WriteAllText(Path.Combine(dir, "data", "client.json"), "{\"lm\":{\"mode\":\"off\"}}");
         prepare?.Invoke(dir);
+        if (bundledHook)   // [2026-12-06] a Client set up like a real one also accepts the fixture card reader (local test override)
+            File.WriteAllText(Path.Combine(dir, "data", Exvs2.CardServer.Local.GameFiles.CardReaderTrust.OverrideFileName), "[\"" + ParityFixtures.ReaderFixtureSha + "\"]");
         var rt = new ClientRuntime(ConfigLoader.Load(path), headless: true) { ImportKeepsCardIdsForTests = !freshImport, WatchNetwork = false, PreferHttpsOnAdd = false };
         rt.ProcessScan = () => Array.Empty<Exvs2.CardServer.Local.Update.Blocker>();   // hermetic: the machine's real Clients / cabs don't count
         if (bundledHook)
