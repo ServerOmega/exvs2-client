@@ -28,6 +28,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public LmModule Lm { get; }
     /// <summary>[2026-12-02 auto network] Keeps the cab, LM and firewall matched to the network this PC is on.</summary>
     public ClientAutoNetwork AutoNetwork { get; }
+    /// <summary>[2026-12-05] Opens the router port of each running cab (UPnP, PCP, NAT-PMP) and removes it when the cab stops.</summary>
+    public ClientPortMap PortMap { get; }
     public MatchmakerProbe Matchmaker { get; } = new();
     public GameFolderService Games { get; }
     /// <summary>Timestamped hook and config copies under each game folder's exvs2-backups/.</summary>
@@ -525,6 +527,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         Settings.RestartNeeded = false;
         Lm = new LmModule(lc.DataDir, Log);
         AutoNetwork = new ClientAutoNetwork(this);
+        PortMap = new ClientPortMap(this);
         Games = new GameFolderService(lc.DataDir, log: Log);
         Backups = new FolderBackups();
         Backups.Options = () => new FolderBackupOptions
@@ -630,7 +633,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         Lm.WatchLanChanges();
         await StartServerAsync();
         Started = true;
-        if (WatchNetwork) AutoNetwork.Start();
+        if (WatchNetwork) { AutoNetwork.Start(); PortMap.Start(); }
         if (Server?.Context.Rooms is Exvs2.CardServer.Core.Matchmaking.LiveMatchmaking live)
             live.OnPilotClaimed = NotePilotClaim;
         WireClientCards();
@@ -1400,6 +1403,12 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (edit.CabUploads is bool cu) Settings.CabUploads = cu;
         if (edit.ClassProgression is bool cp && cp != Settings.ClassProgression) { Settings.ClassProgression = cp; Log.Info("settings", cp ? "Class promotion and demotion turned on." : "Class promotion and demotion turned off."); }
         if (edit.LanWebAccess is bool lan && lan != Settings.LanWebAccess) { Settings.LanWebAccess = lan; Settings.RestartNeeded = true; }
+        if (edit.RouterPortMap is bool rpm && rpm != Settings.RouterPortMap)
+        {
+            Settings.RouterPortMap = rpm;
+            Log.Info("settings", rpm ? "Automatic router port opening turned on." : "Automatic router port opening turned off.");
+            PortMap.Poke();
+        }
         Settings.Save(Config.DataDir);
         Log.Info("settings", "Client settings saved (secrets are never shown).");
         Changed?.Invoke();
@@ -1680,6 +1689,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         _cts.Cancel();
         try { await Discord.DisposeAsync(); } catch { }
         try { await Parity.DisposeAsync(); } catch { }
+        try { await PortMap.DisposeAsync(); } catch { }   // removes the router port mappings
         AutoNetwork.Dispose();
         await Lm.DisposeAsync();
         await _restartGate.WaitAsync();
@@ -1965,6 +1975,7 @@ public sealed class SettingsEdit
     public bool? Teams { get; set; }
     public bool? ReplayDownloadsForOwners { get; set; }
     public bool? LanWebAccess { get; set; }
+    public bool? RouterPortMap { get; set; }
     public bool? CabUploads { get; set; }
     public bool? ClassProgression { get; set; }
     /// <summary>Settings page: the operator confirmed the LM settings preview. A confirmed LM change is refused only while a cab is running; otherwise a running LM is stopped first.</summary>

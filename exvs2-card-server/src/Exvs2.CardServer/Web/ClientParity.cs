@@ -603,6 +603,7 @@ public sealed class ClientParity : IAsyncDisposable
                     {
                         ShareProfile = !hidden && Share.IsSharing(id), Profile = !hidden && Share.IsSharing(id) ? ProfileSummary(ctx, id) : null,
                         // [2026-12-02 version compatibility] the hook build here, so a matchmaker can keep incompatible builds apart
+                        PortMap = _rt.PortMap.Report(),
                         HookVersion = hookNet.Version, NetProto = hookNet.Net.Proto, NetProtoMin = hookNet.Net.Min, NetProtoMax = hookNet.Net.Max, HookSha256 = hookShas,
                     }, ct);
             if (tagRefused) _rt.TagKeys.NoteTagRefused(url);
