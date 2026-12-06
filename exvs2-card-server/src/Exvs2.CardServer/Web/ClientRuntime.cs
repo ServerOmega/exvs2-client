@@ -502,8 +502,22 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         }
         _staleCache = null;
         _netCache = null;
+        _profileCache = null;
         try { Changed?.Invoke(); } catch { }
         return skipped;
+    }
+
+    private (DateTimeOffset At, NetcodeProfileReport R)? _profileCache;
+
+    /// <summary>The netcode settings fingerprints this Client reports to matchmakers (cached for 20 s, like <see cref="HookNet"/>).</summary>
+    public NetcodeProfileReport NetcodeProfile()
+    {
+        if (_profileCache is { } c && DateTimeOffset.UtcNow - c.At < TimeSpan.FromSeconds(20)) return c.R;
+        NetcodeProfileReport r;
+        try { r = HookPolicy.NetcodeReport(Parity.Cabs.Hooks, Games.List().Select(g => g.Path)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { r = NetcodeProfileReport.None; }
+        _profileCache = (DateTimeOffset.UtcNow, r);
+        return r;
     }
 
     /// <summary>
@@ -1161,6 +1175,11 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         {
             try { var n = HookNet(); return (n.Version.Length > 0 ? n.Version : null, n.Net.Known ? $"{n.Net.Proto};{n.Net.Min};{n.Net.Max}" : null); }
             catch (Exception) { return (null, null); }
+        };
+        Exvs2.CardServer.Core.Matchmaking.HookReport.CurrentProfile = () =>
+        {
+            try { return NetcodeProfile().Wire; }
+            catch (Exception) { return null; }
         };
         try
         {

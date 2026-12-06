@@ -578,6 +578,7 @@ public sealed class ClientParity : IAsyncDisposable
         string? q = null, game = null;
         var connByUrl = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var hookNet = _rt.HookNet();
+        var netcodeProfile = _rt.NetcodeProfile().Wire;
         string? hookShas = null;
         try { hookShas = Local.GameFiles.HookPolicy.OfficialFingerprints(Cabs.Hooks, _rt.Games.List().Select(g => g.Path)); } catch (Exception) { }
         var hookByCard = HookKeyByCard();
@@ -611,6 +612,7 @@ public sealed class ClientParity : IAsyncDisposable
                         HookKey = hookByCard.TryGetValue(id, out var hk) ? hk : null,
                         CardDllKey = dllByCard.TryGetValue(id, out var dk) ? dk.CardDll : null,
                         LmDllKey = dllByCard.TryGetValue(id, out dk) ? dk.LmDll : null,
+                        NetcodeProfile = netcodeProfile,
                     }, ct);
             if (tagRefused) _rt.TagKeys.NoteTagRefused(url);
             if (!ok) continue;

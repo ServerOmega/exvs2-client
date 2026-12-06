@@ -273,6 +273,9 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     /// Hash only; older matchmakers ignore them. Used to compare custom card-reader builds (some add a dev menu) after a disputed match.</summary>
     public string? CardDllKey { get; init; }
     public string? LmDllKey { get; init; }
+    /// <summary>Netcode settings fingerprints of this Client's cabs (<see cref="GameFiles.NetcodeFingerprint"/>, comma-separated).
+    /// Older matchmakers ignore it; a matchmaker can pair only players whose fingerprints match.</summary>
+    public string? NetcodeProfile { get; init; }
 }
 
 /// <summary>[2026-12-05] Router port mapping result sent with presence. <see cref="State"/> is "mapped", "partial", "failed",
@@ -532,6 +535,7 @@ public sealed class PlayerListClient
                 hookKey = CleanHashes(r.HookKey),
                 cardDllKey = CleanHashes(r.CardDllKey),
                 lmDllKey = CleanHashes(r.LmDllKey),
+                netcodeProfile = CleanProfiles(r.NetcodeProfile),
                 // [2026-11-20 status] a counter, not a time: it rising tells the matchmaker this card's match is over
                 matchesDone = Math.Max(0, r.MatchesDone),
                 // [2026-11-22 profiles] off (or hidden) = the matchmaker drops any shared profile now; older matchmakers ignore both
@@ -593,6 +597,13 @@ public sealed class PlayerListClient
     /// <summary>Up to 4 lowercase 64-hex hashes joined by commas; "" when none are valid.</summary>
     static string CleanHashes(string? v) => string.Join(",", (v ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Select(x => x.ToLowerInvariant()).Where(x => x.Length == 64 && x.All(Uri.IsHexDigit)).Distinct().Take(4));
+
+    static string? CleanProfiles(string? v)
+    {
+        var s = string.Join(",", (v ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(GameFiles.NetcodeFingerprint.IsValid).Distinct().Take(4));
+        return s.Length == 0 ? null : s;
+    }
 
     static ConnReply? ParseConnCore(JsonObject? o)
     {
