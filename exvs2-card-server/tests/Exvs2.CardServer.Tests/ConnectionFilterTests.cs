@@ -297,7 +297,7 @@ public sealed class ConnFilterWebTests
         foreach (var bad in new[] { "127.0.0.1", card.AccessCode, "aabbccddeeff", "pilot" }) Assert.DoesNotContain(bad, text, StringComparison.OrdinalIgnoreCase);
         // presence bodies never carry adapter names, MACs or addresses
         foreach (var call in mm.Snapshot().Where(x => x.Path == "/tag/presence"))
-            Assert.Equal(new[] { "badgeId", "classId", "clientVersion", "connection", "connFilter", "favMsId", "gameVersion", "grade", "hidden", "matchesDone", "minBars", "name", "noWiden", "pilotId", "probeSession", "profile", "quality", "region", "regionFilter", "shareProfile", "strictWired" },
+            Assert.Equal(new[] { "badgeId", "classId", "clientVersion", "connection", "connFilter", "favMsId", "gameVersion", "grade", "hidden", "matchesDone",             "minBars", "name", "netcodeProfile", "noWiden", "pilotId", "probeSession", "profile", "quality", "region", "regionFilter", "shareProfile", "strictWired" },
                 JsonNode.Parse(call.Body)!.AsObject().Select(kv => kv.Key).Where(k => !k.StartsWith("hook") && !k.StartsWith("netProto")).Order());
     }
 

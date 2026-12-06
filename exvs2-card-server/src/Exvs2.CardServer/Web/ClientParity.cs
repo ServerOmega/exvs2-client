@@ -578,6 +578,7 @@ public sealed class ClientParity : IAsyncDisposable
         string? q = null, game = null;
         var connByUrl = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var hookNet = _rt.HookNet();
+        var netcodeProfile = _rt.NetcodeProfile().Wire;
         string? hookShas = null;
         try { hookShas = Local.GameFiles.HookPolicy.OfficialFingerprints(Cabs.Hooks, _rt.Games.List().Select(g => g.Path)); } catch (Exception) { }
         foreach (var id in ids)
@@ -604,6 +605,7 @@ public sealed class ClientParity : IAsyncDisposable
                         ShareProfile = !hidden && Share.IsSharing(id), Profile = !hidden && Share.IsSharing(id) ? ProfileSummary(ctx, id) : null,
                         // [2026-12-02 version compatibility] the hook build here, so a matchmaker can keep incompatible builds apart
                         HookVersion = hookNet.Version, NetProto = hookNet.Net.Proto, NetProtoMin = hookNet.Net.Min, NetProtoMax = hookNet.Net.Max, HookSha256 = hookShas,
+                        NetcodeProfile = netcodeProfile,
                     }, ct);
             if (tagRefused) _rt.TagKeys.NoteTagRefused(url);
             if (!ok) continue;
