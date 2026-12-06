@@ -85,6 +85,25 @@ public sealed class FlairTests
     }
 
     [Fact]
+    public void Labels_AreKeptUntilTheFileChanges()
+    {
+        // [2026-12-06 perf] read once per change, not per refresh; an edit with the same size is still seen (newer time)
+        var dir = Path.Combine(Path.GetTempPath(), "exvs2-labels-" + Guid.NewGuid().ToString("n")[..8]);
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var file = Path.Combine(dir, FlairLabels.FileName);
+            File.WriteAllText(file, "{\"suits\": {\"1234\": \"Aaaa\"}}");
+            var a = FlairLabels.Load(dir);
+            Assert.Same(a, FlairLabels.Load(dir));
+            File.WriteAllText(file, "{\"suits\": {\"1234\": \"Bbbb\"}}");
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(5));
+            Assert.Equal("Bbbb", FlairLabels.Load(dir).Suits["1234"]);
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Labels_TemplateIsCreatedEmpty_AndOperatorNamesAreRead()
     {
         var dir = Path.Combine(Path.GetTempPath(), "exvs2-labels-" + Guid.NewGuid().ToString("n")[..8]);
