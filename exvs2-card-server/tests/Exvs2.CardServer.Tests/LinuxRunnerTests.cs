@@ -288,7 +288,7 @@ public class LinuxRunnerTests
         {
             var r = await l.StartAsync(new[] { "V29" }, _ => Task.CompletedTask, TimeSpan.Zero);
             Assert.True(r.Single().Started, r.Single().Message);
-            Assert.StartsWith("Started.", r.Single().Message);
+            Assert.Equal("Started.", r.Single().Message);
             var psi = started.Single();
             // no linux-launch.json yet: no wrappers, the same command and variables as the build before this one
             Assert.False(File.Exists(Path.Combine(data, "linux-launch.json")));
@@ -319,7 +319,7 @@ public class LinuxRunnerTests
             l.SaveGlobal(new LinuxGlobal { GameMode = true, Gamescope = new GamescopeOptions { Enabled = true, Window = "fullscreen" }, Env = { ["DXVK_ASYNC"] = "1" } });
             var r = (await l.StartAsync(new[] { "V29" }, _ => Task.CompletedTask, TimeSpan.Zero)).Single();
             Assert.True(r.Started);
-            Assert.StartsWith("Started. " + CabLaunch.GamescopeMissing, r.Message);
+            Assert.Equal("Started. " + CabLaunch.GamescopeMissing, r.Message);
             var psi = started.Single();
             Assert.Equal("/usr/bin/gamemoderun", psi.FileName);
             Assert.Equal("/home/me/.steam/steam/compatibilitytools.d/Proton-GE Latest/proton", psi.ArgumentList[0]);

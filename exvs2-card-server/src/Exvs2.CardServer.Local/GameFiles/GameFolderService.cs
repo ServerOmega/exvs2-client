@@ -153,8 +153,6 @@ public sealed record GameFolderState(
     public string? MatchServerId { get; init; }
     /// <summary>Current TEST menu values from testmode_pcb.json for keys in <see cref="TestMenuOptions"/> (missing key = not in the file).</summary>
     public IReadOnlyDictionary<string, int?>? TestMenuValues { get; init; }
-    /// <summary>[2026-12-05] Set when this Client just wrote 1080p windowed display settings for this cab.</summary>
-    public string? SafeDisplayNotice { get; init; }
     /// <summary>The folder is gone, or it is no longer a game folder (exe missing). Safe to drop from the list.</summary>
     public bool Missing => !Exists || !LooksLikeGame;
 }
@@ -177,7 +175,6 @@ public sealed class GameFolderService
     private readonly Func<DateTime> _now;
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<string, Pending> _pending = new();
-    private readonly ConcurrentDictionary<string, string> _safeDisplayNotices = new(StringComparer.Ordinal);
 
     private sealed record FileWrite(string Path, byte[] Before, byte[] After);
     private sealed record Pending(string Folder, string Fingerprint, List<FileWrite> Writes, DateTime Created);
@@ -683,73 +680,6 @@ public sealed class GameFolderService
         return "Free play on (files backed up first; Undo puts them back).";
     }
 
-    /// <summary>The only game resolution that keeps the 3D view and HUD lined up (the loader leaves the exe alone at 1080p).</summary>
-    public const string SafeResolution = "1080p";
-    /// <summary>Shown when this Client just wrote the safe display settings for a cab.</summary>
-    public const string SafeDisplayNotice = "Display set to 1080p windowed so the game draws correctly.";
-    /// <summary>Standing Graphics hint while cab resolution and exclusive fullscreen are hidden.</summary>
-    public const string SafeDisplayHint = "The game runs at 1080p in a borderless window so it draws correctly.";
-
-    public static bool DisplayFlagOn(string? value) => string.Equals(value, "True", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>True when config.ini already has 1080p, windowed, borderless, and the frame limit on (any capitalization of those values).</summary>
-    public static bool DisplayIsSafe(string? resolution, string? windowed, string? borderless, string? framerateLimit) =>
-        string.Equals(resolution, SafeResolution, StringComparison.OrdinalIgnoreCase)
-        && DisplayFlagOn(windowed) && DisplayFlagOn(borderless) && DisplayFlagOn(framerateLimit);
-
-    /// <summary>
-    /// [2026-12-05] Keep this cab's game display at 1080p, borderless windowed, with the frame limit on.
-    /// The PC loader reads these keys from config.ini (the official bngrw.dll, and a card-emulator bngrw.dll that still
-    /// contains the same patch, both do; bngrw_orig.dll is only a backup of the official file). At any other resolution
-    /// the 3D view and HUD drift apart. The frame limit is only applied in a window, so exclusive fullscreen follows the
-    /// monitor refresh and can run the game too fast. Uses the same preview + save as the page (a timestamped .bak-web-
-    /// backup first, other keys and line endings left as they are, Undo puts the files back). Skipped while the cab is
-    /// running, when config.ini is missing, or when the values are already safe. The LM window's lmnfig.ini is not changed.
-    /// Returns <see cref="SafeDisplayNotice"/> when the files were written, otherwise null.
-    /// </summary>
-    public string? EnsureSafeDisplay(string name)
-    {
-        var e = Find(name);
-        if (_running.RunningIn(e.Path) is not null) return null;
-        var cfgPath = System.IO.Path.Combine(e.Path, ConfigIni);
-        var cfgB = Read(cfgPath);
-        if (cfgB is null) return null;
-        var cfg = IniText.Parse(cfgB);
-        if (DisplayIsSafe(cfg.Get("display", "Resolution"), cfg.Get("config", "Windowed"), cfg.Get("config", "BorderlessWindow"), cfg.Get("display", "FramerateLimit")))
-            return null;
-        var pv = Preview(name, new GameFolderEdit
-        {
-            Resolution = SafeResolution,
-            Windowed = true,
-            BorderlessWindow = true,
-            FramerateLimit = true,
-        });
-        if (string.IsNullOrEmpty(pv.Id)) return null;
-        var r = Apply(pv.Id, recordHistory: false);
-        if (!r.Ok) throw new GameFolderException("Couldn't set display to 1080p windowed: " + r.Message);
-        _safeDisplayNotices[e.Id] = SafeDisplayNotice;
-        _log?.Info("gamefolders", $"'{e.Name}': {SafeDisplayNotice}");
-        return SafeDisplayNotice;
-    }
-
-    /// <summary>Apply <see cref="EnsureSafeDisplay"/> to every listed cab. Failures on one cab are logged and the rest still run.</summary>
-    public IReadOnlyList<(string Name, string Notice)> EnsureSafeDisplayAll()
-    {
-        var done = new List<(string Name, string Notice)>();
-        foreach (var e in List())
-        {
-            try
-            {
-                if (EnsureSafeDisplay(e.Id) is { } notice) done.Add((e.Name, notice));
-            }
-            catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException)
-            {
-                _log?.Warn("gamefolders", $"'{e.Name}': couldn't set display to 1080p windowed: {ex.Message}");
-            }
-        }
-        return done;
-    }
-
     /// <summary>
     /// [2026-12-06] Before a cab starts, if its config.ini has both InterfaceName and IpAddress set, comment out
     /// InterfaceName (IpAddress is left as-is) and keep a timestamped backup. Skipped while the cab is running, when
@@ -916,7 +846,6 @@ public sealed class GameFolderService
             UseGamePad = tm is not null && tm.Ints.TryGetValue(TestModeFile.UseGamePadKey, out var ugp) ? (int)ugp.Value : null,
             MatchServerId = string.IsNullOrWhiteSpace(e.MatchServerId) ? null : e.MatchServerId.Trim(),
             TestMenuValues = ReadTestMenu(tm),
-            SafeDisplayNotice = _safeDisplayNotices.GetValueOrDefault(e.Id),
         };
     }
 
@@ -1182,13 +1111,13 @@ public sealed class GameFolderService
     /// <summary>Optional catalog of timestamped hook and config copies under exvs2-backups/.</summary>
     public FolderBackups? Catalog { get; set; }
 
-    public GameFolderResult Apply(string previewId, bool recordHistory = true)
+    public GameFolderResult Apply(string previewId)
     {
         Interlocked.Increment(ref _busy);
-        try { return ApplyCore(previewId, recordHistory); } finally { Interlocked.Decrement(ref _busy); }
+        try { return ApplyCore(previewId); } finally { Interlocked.Decrement(ref _busy); }
     }
 
-    private GameFolderResult ApplyCore(string previewId, bool recordHistory = true)
+    private GameFolderResult ApplyCore(string previewId)
     {
         if (string.IsNullOrEmpty(previewId) || !_pending.TryRemove(previewId, out var p)) return new(false, "That preview is gone (expired or already saved). Preview again.", Array.Empty<string>());
         lock (_gate)
@@ -1223,14 +1152,11 @@ public sealed class GameFolderService
                 return new(false, "Not saved: " + ex.Message + ". Every file was put back.", Array.Empty<string>());
             }
             foreach (var (path, _) in done) Prune(path);
-            if (recordHistory)
-            {
-                var hist = History();
-                hist.Add(new SaveRecord { Folder = p.Folder, At = _now(), Files = done.Select(d => new[] { d.Path, d.Backup }).ToList() });
-                SaveHistory(hist);
-            }
+            var hist = History();
+            hist.Add(new SaveRecord { Folder = p.Folder, At = _now(), Files = done.Select(d => new[] { d.Path, d.Backup }).ToList() });
+            SaveHistory(hist);
             var names = done.Select(d => System.IO.Path.GetRelativePath(p.Folder, d.Path)).ToList();
-            _log?.Info("gamefolders", $"saved {string.Join(", ", names)} in {System.IO.Path.GetFileName(p.Folder)} (backups made{(recordHistory ? "" : "; not added to Undo")})");
+            _log?.Info("gamefolders", $"saved {string.Join(", ", names)} in {System.IO.Path.GetFileName(p.Folder)} (backups made)");
             var running = _running.RunningIn(p.Folder);
             return new(true, running is null
                 ? "Saved. Backups were made first; Undo puts them back."
