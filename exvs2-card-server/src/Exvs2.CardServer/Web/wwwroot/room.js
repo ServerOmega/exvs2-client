@@ -22,6 +22,13 @@
     }
     return JSON.stringify(c);
   }
+  // Seats in the order the page draws them: grouped by team. The server sends them in the matchmaker's order, which
+  // differs when the game set other teams (shuffle / mix match), so drawing and patching must both use this order.
+  function seatsByTeam(seats) {
+    const list = seats || [];
+    const teams = [...new Set(list.map(s => s.team))].sort();
+    return teams.flatMap(t => list.filter(s => s.team === t));
+  }
   function roomMetaText(r, live) {
     return `${live ? "Room formed" : "Room from"} ${age(r.ageSeconds)} ago · cards here: ${(r.cards || []).join(", ") || "—"}`;
   }
@@ -195,9 +202,10 @@
     // [2026-12-04 EXV-144] plain one-line notes: teams before the result, suit names without an image folder
     if (live && r.teamsMayChange) box.append(el("p", { class: "hint", "data-room-teams-note": "", text: "Teams show as the matchmaker paired them. The game may set them differently; the result shows the real teams." }));
     if (r.suitNamesMissing) box.append(el("p", { class: "hint", "data-room-images-note": "", text: "Suit names need the game's image folder. Set it in Settings > Images." }));
-    const teams = [...new Set((r.seats || []).map(s => s.team))].sort();
+    const ordered = seatsByTeam(r.seats);
+    const teams = [...new Set(ordered.map(s => s.team))];
     for (const t of teams) {
-      const seats = r.seats.filter(s => s.team === t);
+      const seats = ordered.filter(s => s.team === t);
       const mine = seats.some(s => s.you) ? " (your team)" : "";
       box.append(el("h3", { text: `Team ${t}${mine}` }),
         el("div", { class: "scrollx" },
@@ -249,7 +257,7 @@
       const meta = box.querySelector("[data-room-meta]");
       if (!meta) return false;
       meta.textContent = roomMetaText(room, live);
-      const seats = room.seats || [];
+      const seats = seatsByTeam(room.seats);
       const seatRows = [...box.querySelectorAll("table.roomtbl:not(.nettbl) tbody tr")];
       if (seatRows.length !== seats.length) return false;
       seats.forEach((s, j) => patchSeatRow(seatRows[j], s, live));
