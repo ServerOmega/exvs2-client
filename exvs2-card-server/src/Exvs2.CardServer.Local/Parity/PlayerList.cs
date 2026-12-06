@@ -178,10 +178,19 @@ public static class FlairLabels
             if (!File.Exists(file)) { Directory.CreateDirectory(dataDir); File.WriteAllText(file, Template); return Empty; }
             var info = new FileInfo(file);
             if (info.Length > 1024 * 1024) return Empty;
-            return Parse(File.ReadAllText(file));
+            // [2026-12-06 perf] Kept until the file changes (time or size): the Current room, player list, card editor and
+            // match history ask for it on every refresh, and a filled-in file (up to 5000 names a list) was parsed each time.
+            var stamp = (info.LastWriteTimeUtc.Ticks, info.Length);
+            if (Volatile.Read(ref _cache) is { } c && c.File == file && c.Stamp == stamp) return c.Labels;
+            var labels = Parse(File.ReadAllText(file));
+            Volatile.Write(ref _cache, new Cached(file, stamp, labels));
+            return labels;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Empty; }
     }
+
+    private sealed record Cached(string File, (long Ticks, long Length) Stamp, Labels Labels);
+    private static Cached? _cache;   // one reference: swapped whole, never read half-written
 
     public static Labels Parse(string? json)
     {
