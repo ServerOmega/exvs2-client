@@ -4798,5 +4798,20 @@
   "cardreader.couldnt_backup": "无法备份此文件夹的读卡器，因此没有任何更改。",
   "cardreader.copy_didnt_match": "复制结果与受支持的读卡器不符，因此未保留。原来的文件仍在此文件夹中。",
   "cardreader.restore_suffix_unsupported": "此读卡器不受支持，因此在此文件夹放入受支持的读卡器之前，在线对战保持关闭。",
-  "app.adopted_addresses_kept": "机台和 LM 的地址已经可以在这台电脑上使用，所以保持不变。"
+  "app.adopted_addresses_kept": "机台和 LM 的地址已经可以在这台电脑上使用，所以保持不变。",
+  "detect.no_card_file_yet": "还没有卡片文件",
+  "detect.from_your_previous_client": "来自你之前的 Client",
+  "detect.next_to_a_common_game_location": "在常见的游戏位置旁",
+  "detect.listed_in_a_previous_client": "在之前的 Client 中列出",
+  "detect.next_to_your_other_game_folders": "在你其他游戏文件夹旁",
+  "detect.sibling_of": "与 {0} 同一位置",
+  "detect.find_game_folders_on_this_pc": "在这台电脑上查找游戏文件夹",
+  "detect.no_new_game_folders_found": "在这台电脑上没有找到新的游戏文件夹。按“加入文件夹”自己选择一个。",
+  "detect.add_selected_folders": "添加选中的文件夹",
+  "detect.tick_at_least_one_folder": "请先勾选至少一个文件夹。",
+  "detect.folders_added": "已添加文件夹。",
+  "detect.some_folders_werent_added": "有些文件夹没有添加。",
+  "detect.found_one_not_added": "找到 1 个尚未添加的游戏文件夹。",
+  "detect.found_n_not_added": "找到 {0} 个尚未添加的游戏文件夹。",
+  "detect.only_previous_client_folders": "只要之前 Client 的文件夹"
 }

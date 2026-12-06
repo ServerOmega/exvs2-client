@@ -113,6 +113,23 @@ public static class ClientLmQuickStart
         items = r.Items.Select(i => new { id = i.Id, level = i.Level.ToString().ToLowerInvariant(), message = i.Message, fix = i.Fix }).ToList(),
     };
 
+    /// <summary>[2026-12-06 EXV-90] Cab folders on this PC (read-only scan): a previous Client's list, the folders next to the ones
+    /// already added, and the usual game locations (Windows and Linux).</summary>
+    public static IReadOnlyList<DetectedGameFolder> DetectFolders(ClientRuntime rt)
+    {
+        var listed = rt.Games.List().Select(e => e.Path).ToList();
+        var prev = PreviousClientData.Find(rt.Config.DataDir, Path.GetDirectoryName(rt.Config.Path)).Select(c => c.Path).ToList();
+        return GameFolderDetect.Find(listed, previousClientDirs: prev, nextToRoots: GameFolderDetect.ParentsOf(listed));
+    }
+
+    /// <summary>One found folder for the pages: its cab and LM addresses and its card masked to the last 4 only.</summary>
+    public static object DetectDto(DetectedGameFolder f)
+    {
+        var info = GameFolderDetect.Describe(f.Path);
+        return new { path = f.Path, name = f.Name, reason = f.Reason, listed = f.Listed, previous = f.Reason == GameFolderDetect.ReasonPrevious,
+            cabIp = info.CabIp, lmIp = info.LmIp, card = info.Card };
+    }
+
     public static void Map(WebApplication app, ClientRuntime rt)
     {
         var sec = rt.Security;
@@ -125,20 +142,28 @@ public static class ClientLmQuickStart
         app.MapGet("/api/op/lm/quick/detect", (HttpContext h) =>
         {
             Op(h);
-            var listed = rt.Games.List().Select(e => e.Path).ToList();
-            var prev = PreviousClientData.Find(rt.Config.DataDir, Path.GetDirectoryName(rt.Config.Path)).Select(c => c.Path).ToList();
-            var found = GameFolderDetect.Find(listed, previousClientDirs: prev);
+            var found = DetectFolders(rt);
             var adapters = rt.AutoNetwork.Adapters();
             var mode = LmQuickStart.DefaultMode(adapters, found.Count);
             return Ok(new
             {
-                folders = found.Select(f => new { path = f.Path, name = f.Name, reason = f.Reason, listed = f.Listed }),
+                folders = found.Select(DetectDto),
+                previousCount = found.Count(f => !f.Listed && f.Reason == GameFolderDetect.ReasonPrevious),
                 // [2026-12-03] The page picks the mode from how many folders are ticked (one cab = single IP), not from
                 // how many were found next to each other (_P2 to _P4 siblings made a one-cab player get loopback).
                 singleIpAvailable = adapters.Any(LmLanPick.Usable),
                 defaultMode = mode == LmNetworkMode.SingleIp ? "singleip" : mode.ToString().ToLowerInvariant(),
                 defaultModeLabel = LmQuickStart.Label(mode),
             });
+        });
+
+        // [2026-12-06 EXV-90] Cabs > Game folders: the same read-only scan, only the folders not added yet. Adding goes through
+        // /api/op/games/add (backups first), one folder at a time.
+        app.MapGet("/api/op/games/detect", (HttpContext h) =>
+        {
+            Op(h);
+            var found = DetectFolders(rt).Where(f => !f.Listed).ToList();
+            return Ok(new { folders = found.Select(DetectDto), previousCount = found.Count(f => f.Reason == GameFolderDetect.ReasonPrevious) });
         });
 
         app.MapPost("/api/op/lm/quick/preview", async (HttpContext h) =>

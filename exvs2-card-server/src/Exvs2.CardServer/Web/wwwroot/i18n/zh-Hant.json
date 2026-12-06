@@ -4798,5 +4798,20 @@
   "cardreader.couldnt_backup": "無法備份此資料夾的讀卡機，因此沒有任何變更。",
   "cardreader.copy_didnt_match": "複製結果與支援的讀卡機不符，因此未保留。原來的檔案仍在此資料夾中。",
   "cardreader.restore_suffix_unsupported": "此讀卡機不受支援，因此在此資料夾放入支援的讀卡機之前，線上對戰保持關閉。",
-  "app.adopted_addresses_kept": "機台和 LM 的位址已經可以在這台電腦上使用，所以保持不變。"
+  "app.adopted_addresses_kept": "機台和 LM 的位址已經可以在這台電腦上使用，所以保持不變。",
+  "detect.no_card_file_yet": "還沒有卡片檔案",
+  "detect.from_your_previous_client": "來自你之前的 Client",
+  "detect.next_to_a_common_game_location": "在常見的遊戲位置旁",
+  "detect.listed_in_a_previous_client": "在之前的 Client 中列出",
+  "detect.next_to_your_other_game_folders": "在你其他遊戲資料夾旁",
+  "detect.sibling_of": "與 {0} 同一位置",
+  "detect.find_game_folders_on_this_pc": "在這台電腦上尋找遊戲資料夾",
+  "detect.no_new_game_folders_found": "在這台電腦上沒有找到新的遊戲資料夾。按「加入資料夾」自己選擇一個。",
+  "detect.add_selected_folders": "新增選取的資料夾",
+  "detect.tick_at_least_one_folder": "請先勾選至少一個資料夾。",
+  "detect.folders_added": "已新增資料夾。",
+  "detect.some_folders_werent_added": "有些資料夾沒有新增。",
+  "detect.found_one_not_added": "找到 1 個尚未新增的遊戲資料夾。",
+  "detect.found_n_not_added": "找到 {0} 個尚未新增的遊戲資料夾。",
+  "detect.only_previous_client_folders": "只要之前 Client 的資料夾"
 }

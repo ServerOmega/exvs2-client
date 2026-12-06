@@ -678,6 +678,10 @@ body:not(.standin) .percab{display:none}.percab-hub{display:none}.relay .percab-
 /* [2026-11-30] Quick start and stand-in LM health checklist */
 .qs-folders{display:flex;flex-direction:column;gap:6px;margin:8px 0 12px}
 .qs-folders .qs-folder{display:flex;gap:8px;align-items:flex-start}
+/* [2026-12-06 EXV-90] found cab folders: name and path, then cab IP, LM IP, masked card and where it was found (flat, no effects) */
+.detfolder .detmain{display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere}
+.detfacts{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;align-items:center}
+.detbox{margin:8px 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
 .qs-preview{margin:12px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card-bg,transparent)}
 #qs-admin{margin:0 0 12px;max-width:none}
 .qs-preview table{width:100%;border-collapse:collapse}

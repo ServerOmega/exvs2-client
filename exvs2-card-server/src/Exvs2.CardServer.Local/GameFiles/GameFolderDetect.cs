@@ -6,6 +6,9 @@ namespace Exvs2.CardServer.Local.GameFiles;
 /// <summary>A folder that looks like an EXVS2 cab install, found next to known game locations or a previous Client.</summary>
 public sealed record DetectedGameFolder(string Path, string Name, string Reason, bool Listed);
 
+/// <summary>[2026-12-06 EXV-90] A found folder's cab and LM addresses and its card, masked to the last 4 only.</summary>
+public sealed record DetectedFolderInfo(string? CabIp, string? LmIp, string? Card);
+
 /// <summary>
 /// [2026-11-30] EXV-90: find cab folders that already have vsac29_Release.exe (plus config.ini or
 /// 29/testmode_pcb.json) next to common game locations, Steam libraries, sibling _P2.._Pn folders, and
@@ -22,7 +25,8 @@ public static class GameFolderDetect
         IEnumerable<string>? extraRoots = null,
         IEnumerable<string>? previousClientDirs = null,
         IEnumerable<string>? defaultRoots = null,
-        Func<string, string?>? folderProblem = null)
+        Func<string, string?>? folderProblem = null,
+        IEnumerable<string>? nextToRoots = null)
     {
         var listed = new HashSet<string>((alreadyListed ?? Array.Empty<string>()).Select(Norm), StringComparer.OrdinalIgnoreCase);
         var problem = folderProblem ?? GameFolderService.FolderProblem;
@@ -62,14 +66,19 @@ public static class GameFolderDetect
             }
         }
 
-        foreach (var root in (defaultRoots ?? DefaultRoots()).Concat(extraRoots ?? Array.Empty<string>()))
-            Walk(root, Consider, "Next to a common game location");
-
+        // [2026-12-06 EXV-90] A previous Client's list first, so those folders say where they came from.
         foreach (var dir in previousClientDirs ?? Array.Empty<string>())
         {
             foreach (var path in PathsFromPreviousClient(dir))
-                Consider(path, "Listed in a previous Client");
+                Consider(path, ReasonPrevious);
         }
+
+        // [2026-12-06 EXV-90] The folders that hold the game folders already added (a copied cab usually sits next to them).
+        foreach (var root in nextToRoots ?? Array.Empty<string>())
+            Walk(root, Consider, ReasonNextTo);
+
+        foreach (var root in (defaultRoots ?? DefaultRoots()).Concat(extraRoots ?? Array.Empty<string>()))
+            Walk(root, Consider, ReasonCommon);
 
         return found.Values
             .OrderBy(f => f.Listed ? 1 : 0)
@@ -77,6 +86,39 @@ public static class GameFolderDetect
             .ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase)
             .Take(MaxResults)
             .ToList();
+    }
+
+    public const string ReasonCommon = "Next to a common game location";
+    public const string ReasonPrevious = "Listed in a previous Client";
+    public const string ReasonNextTo = "Next to your other game folders";
+
+    /// <summary>[2026-12-06 EXV-90] The parent folders of the game folders already added (each once), for <c>nextToRoots</c>.</summary>
+    public static IReadOnlyList<string> ParentsOf(IEnumerable<string> listed)
+    {
+        var r = new List<string>();
+        foreach (var p in listed ?? Array.Empty<string>())
+        {
+            try
+            {
+                var full = Path.GetFullPath(p.Trim().Trim('"')).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var parent = Path.GetDirectoryName(full);
+                if (!string.IsNullOrEmpty(parent) && Directory.Exists(parent)) r.Add(parent);
+            }
+            catch (Exception ex) when (Inaccessible(ex)) { }
+        }
+        return r.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>[2026-12-06 EXV-90] What a found folder already has: its cab and LM addresses (config.ini, lmnfig.ini) and its
+    /// card masked to the last 4 characters ("•••• 1234"), or null when there is no card.ini. Read-only; never the card itself.</summary>
+    public static DetectedFolderInfo Describe(string path)
+    {
+        Exvs2.CardServer.Local.Net.QuickFolderIn? f = null;
+        try { f = ReadFolder(path, false); } catch (Exception ex) when (Inaccessible(ex)) { }
+        string? card = null;
+        try { card = CardIdentity.ReadFolder(path)?.Masked; } catch (Exception ex) when (Inaccessible(ex)) { }
+        return new DetectedFolderInfo(Clean(f?.PcbIp), Clean(f?.LmIp), card);
+        static string? Clean(string? ip) => Exvs2.CardServer.Local.Lm.LmLanPick.ParseV4(ip)?.ToString();
     }
 
     /// <summary>Usual places to look, on this OS. Tests pass their own roots and can skip this.</summary>

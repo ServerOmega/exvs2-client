@@ -1859,6 +1859,71 @@ function showLmHealth(report) {
 // siblings when they're found), writes its seat and addresses, installs the hook and starts the built-in stand-in LM,
 // all with the Quick start planner: backups first, at most one Windows prompt (firewall / address), nothing to type.
 // Official, Lite, Custom and Relay LMs are in Settings only. The address plan stays under Details.
+// [2026-12-06 EXV-90] One found cab folder: a checkbox, its name and path, then what it already has (cab IP, LM IP and its
+// card, masked to the last 4) and where it was found. Used by Setup and by Cabs > Game folders. Reading only; nothing is changed.
+function detectedFolderRow(f, onToggle) {
+  const lab = el("label", { class: "inline qs-folder detfolder" });
+  const cb = el("input", { type: "checkbox" });
+  cb.checked = f.ticked !== false;
+  cb.addEventListener("change", () => { f.ticked = cb.checked; onToggle?.(f); });
+  const facts = el("span", { class: "detfacts" });
+  const fact = (label, value) => facts.append(el("span", { class: "detfact" }, el("span", { class: "muted", text: label }), " ", el("b", { translate: "no", text: value })));
+  if (f.cabIp) fact("Cab IP", f.cabIp);
+  if (f.lmIp) fact("LM IP", f.lmIp);
+  if (f.card) fact("Card", f.card); else facts.append(el("span", { class: "detfact muted", text: "No card file yet" }));
+  if (f.previous) facts.append(el("span", { class: "pill ok", text: "From your previous Client" }));
+  else if (f.reason) facts.append(el("span", { class: "pill", text: f.reason }));
+  lab.append(cb, el("span", { class: "detmain" }, el("span", {}, el("b", { text: f.name || f.path }), " ", el("span", { class: "muted", translate: "no", text: f.path })), facts));
+  return lab;
+}
+
+// [2026-12-06 EXV-90] Cabs > Game folders: "Find game folders on this PC" lists the cab folders that aren't added yet, ticked,
+// and adds the ticked ones with the usual Add folder (files backed up first). The scan only reads.
+function mountFolderFinder(opts) {
+  const row = document.querySelector(".addfolder-row");
+  if (!row || document.getElementById("detfind")) return;
+  const find = el("button", { type: "button", class: "ghost", id: "detfind", text: "Find game folders on this PC" });
+  row.insertBefore(find, row.querySelector("#rmmissing"));
+  const box = el("div", { class: "detbox", id: "detbox", hidden: true });
+  row.after(box);
+  let found = [];
+  const msg = el("p", { class: "stepmsg", role: "status" });
+  const draw = () => {
+    if (!found.length) { box.replaceChildren(el("p", { class: "muted", text: "No new game folders found on this PC. Press Add folder to pick one yourself." }), msg); return; }
+    const n = found.filter(f => f.ticked !== false).length;
+    const add = el("button", { type: "button", text: "Add selected folders" });
+    add.disabled = n === 0;
+    add.addEventListener("click", ev => busy(ev.target, async () => {
+      const pick = found.filter(f => f.ticked !== false);
+      if (!pick.length) { msg.textContent = "Tick at least one folder first."; return; }
+      const lines = [];
+      let ok = 0;
+      for (const f of pick) {
+        try { const r = await api("/api/op/games/add", { path: f.path }); ok++; if (r.addresses?.message) lines.push(f.name + ": " + r.addresses.message); }
+        catch (e) { lines.push(f.name + ": " + (e.message || String(e))); }
+      }
+      banner((ok === pick.length ? (ok === 1 ? "Folder added." : "Folders added.") : "Some folders weren't added.") + (lines.length ? " " + lines.join(" ") : ""), ok === pick.length ? "" : "warn");
+      box.hidden = true; found = [];
+      if (opts?.afterAdd) await opts.afterAdd();
+    }));
+    const prev = found.filter(f => f.previous).length;
+    const kids = [el("p", { class: "muted", text: found.length === 1 ? "Found 1 game folder that isn't added yet." : `Found ${found.length} game folders that aren't added yet.` })];
+    if (prev && prev < found.length) {
+      const only = el("button", { type: "button", class: "ghost", text: "Only the folders from my previous Client" });
+      only.addEventListener("click", () => { found.forEach(f => { f.ticked = !!f.previous; }); draw(); });
+      kids.push(el("div", { class: "row" }, only));
+    }
+    kids.push(el("div", { class: "qs-folders" }, ...found.map(f => detectedFolderRow(f, draw))), el("div", { class: "row" }, add), msg);
+    box.replaceChildren(...kids);
+  };
+  find.addEventListener("click", ev => busy(ev.target, async () => {
+    box.hidden = false;
+    box.replaceChildren(el("p", { class: "muted", text: "Looking for cab folders on this PC…" }));
+    try { found = ((await api("/api/op/games/detect")).folders || []).map(f => ({ ...f, ticked: true })); draw(); }
+    catch (e) { box.replaceChildren(el("p", { class: "stepmsg bad", text: e.message || String(e) })); }
+  }));
+}
+
 function mountQuickStart() {
   const box = $("#qs-folders");
   if (!box) return;
@@ -1929,14 +1994,15 @@ function mountQuickStart() {
       ? (isListed(todo[0].path) ? "This game folder is already set up. Press Set up this game folder again to change the mode or rewrite its addresses." : "Found your game folder. Press Set up this game folder.")
       : `Found ${todo.length} game folders. Untick any you don't want, then press Set up these game folders.`;
     if (apply) apply.textContent = todo.filter(f => f.ticked !== false).length > 1 ? "Set up these game folders" : "Set up this game folder";
-    box.replaceChildren(...todo.map(f => {
-      const lab = el("label", { class: "inline qs-folder" });
-      const cb = el("input", { type: "checkbox" });
-      cb.checked = f.ticked !== false;
-      cb.addEventListener("change", () => { f.ticked = cb.checked; renderFolders(); refreshPreview(); });
-      lab.append(cb, el("span", {}, el("b", { text: f.name || f.path }), " ", el("span", { class: "muted", translate: "no", text: f.path }), f.reason ? el("span", { class: "hint", text: " — " + f.reason }) : null));
-      return lab;
-    }));
+    const rows = todo.map(f => detectedFolderRow(f, () => { renderFolders(); refreshPreview(); }));
+    // [2026-12-06 EXV-90] Folders a previous Client test build had: one click keeps just those.
+    const prev = todo.filter(f => f.previous && !isListed(f.path)).length;
+    if (prev && prev < todo.length) {
+      const only = el("button", { type: "button", class: "ghost", text: "Only the folders from my previous Client" });
+      only.addEventListener("click", () => { folders.forEach(f => { f.ticked = !!f.previous || isListed(f.path); }); renderFolders(); refreshPreview(); });
+      rows.unshift(el("div", { class: "row" }, only));
+    }
+    box.replaceChildren(...rows);
   }
   function addPath(path, reason) {
     path = (path || "").trim();
@@ -4048,6 +4114,7 @@ function bindAddFolder(opts) {
     if (opts?.afterAdd) await opts.afterAdd(r);
   }); });
   form.querySelector(".browse")?.addEventListener("click", e => busy(e.target, () => browseFolder("path")));
+  mountFolderFinder(opts);
 }
 
 pages.games = async () => {
