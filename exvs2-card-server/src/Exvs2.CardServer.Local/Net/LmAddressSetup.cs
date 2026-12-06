@@ -381,7 +381,7 @@ public static class LmAddressSetup
     /// <summary>Production process runner: no shell, captured output, hard timeout, system bus address repaired when a parent left it dangling.</summary>
     public static async Task<ProcResult> RunProcess(string file, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct)
     {
-        var psi = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = false, UseShellExecute = false };
+        var psi = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = false, UseShellExecute = false, CreateNoWindow = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
         psi.Environment["LC_ALL"] = "C";
         var bus = Environment.GetEnvironmentVariable("DBUS_SYSTEM_BUS_ADDRESS");
