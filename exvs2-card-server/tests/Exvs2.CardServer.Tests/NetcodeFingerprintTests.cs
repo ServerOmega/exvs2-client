@@ -18,6 +18,14 @@ public sealed class NetcodeFingerprintTests : IDisposable
     static IniText Ini(string text) => IniText.Parse(Encoding.UTF8.GetBytes(text));
     static string Locked() => HookDllSettings.DefaultIni(lockNetcode: true);
 
+    /// <summary>The locked ini with one key set to another number (fails when the key isn't written, so a test can't pass by doing nothing).</summary>
+    static string Replace(string ini, string key, int value)
+    {
+        var line = key + "=" + HookDllSettings.NetcodeProfile[key] + "\r\n";
+        Assert.Contains(line, ini);
+        return ini.Replace(line, key + "=" + value + "\r\n");
+    }
+
     [Fact]
     public void A_locked_ini_matches_the_shared_profile_and_spelling_the_dll_reads_the_same_doesnt_change_it()
     {
@@ -29,14 +37,21 @@ public sealed class NetcodeFingerprintTests : IDisposable
         Assert.Equal(NetcodeFingerprint.Shared, NetcodeFingerprint.Of(Ini(respelled)));
 
         // overlay and other non-netcode keys don't count
-        Assert.Equal(NetcodeFingerprint.Shared, NetcodeFingerprint.Of(Ini(Locked().Replace("Overlay=1\r\n", "Overlay=0\r\n"))));
+        var overlayOn = Locked().Replace("PingOverlay=0\r\n", "PingOverlay=1\r\n");
+        Assert.NotEqual(Locked(), overlayOn);
+        Assert.Equal(NetcodeFingerprint.Shared, NetcodeFingerprint.Of(Ini(overlayOn)));
     }
 
     [Fact]
     public void A_changed_netcode_key_a_disabled_hook_or_a_missing_ini_gives_a_different_fingerprint()
     {
         var shared = NetcodeFingerprint.Shared;
-        Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Locked().Replace("MaxInputDelay=12\r\n", "MaxInputDelay=8\r\n"))));
+        // the values come from the locked profile, so a change to the cap or a High margin keeps the test valid
+        var lockedCap = int.Parse(HookDllSettings.NetcodeProfile["MaxInputDelay"]);
+        var lockedHighMargin = int.Parse(HookDllSettings.NetcodeProfile["PingProfileHigh.SmartDelayMargin"]);
+        Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "MaxInputDelay", lockedCap + 3))));          // a cab still on a higher cap
+        Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "MaxInputDelay", lockedCap - 1))));
+        Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "PingProfileHigh.SmartDelayMargin", lockedHighMargin + 1))));
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Locked().Replace("FramePacer=1\r\n", "FramePacer=0\r\n"))));
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Locked().Replace("Enabled=1\r\n", "Enabled=0\r\n"))));
         // no ini: the DLL runs its built-in defaults, which are not the shared profile
