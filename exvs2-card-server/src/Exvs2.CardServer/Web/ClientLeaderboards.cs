@@ -61,8 +61,8 @@ public static class ClientLeaderboards
                 local,
                 community,
                 communityRule = ConfirmedOnly,
-                // [2026-12-06 combined board] "All servers": every listed matchmaker, one row per server a pilot played on
-                combined = new { available = combined.Available, reason = combined.Reason, note = combined.Note,
+                // [2026-12-06 combined board] "All servers": the master's merged board (one row per pilot), else every listed matchmaker (one row per server a pilot played on)
+                combined = new { available = combined.Available, merged = combined.Merged, reason = combined.Reason, note = combined.Note,
                     listed = combined.Servers.Listed, answered = combined.Servers.Answered, boards = combined.Pages },
                 matchmaker = label,
                 topClass = PlayStats.TopClass,
@@ -74,6 +74,10 @@ public static class ClientLeaderboards
     static async Task<CombinedBoards.Result> Combined(ClientRuntime rt, CombinedBoards boards, CancellationToken ct)
     {
         var list = new ClientMasterList(rt.Config.DataDir, MasterHandler);
+        // [2026-12-06 combined board] the master's own merged board first (one row per pilot, no ids); when the player's master
+        // list doesn't offer it yet, the servers' public boards below (one row per server a pilot played on)
+        var merged = await MasterBoards.Fetch(list.Masters, MasterHandler, 200, ct);
+        if (merged.Available) return merged;
         ClientMasterList.Result fetched;
         try { fetched = await list.FetchAsync(ct); }
         catch (Exception) { return CombinedBoards.Unavailable("The server list could not be reached."); }

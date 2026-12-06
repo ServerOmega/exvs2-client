@@ -48,6 +48,9 @@ public sealed class CombinedBoards(HttpMessageHandler? handler = null) : IDispos
     public sealed class Result
     {
         public bool Available { get; set; }
+        /// <summary>[2026-12-06] True when the master merged the boards (one row per pilot, see <see cref="MasterBoards"/>);
+        /// false for the per-server fallback (a pilot appears once per server they played on).</summary>
+        public bool Merged { get; set; }
         /// <summary>One plain line, set when not available.</summary>
         public string? Reason { get; set; }
         public ServersNote Servers { get; set; } = new();
