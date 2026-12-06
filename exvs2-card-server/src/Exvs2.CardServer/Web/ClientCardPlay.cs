@@ -30,11 +30,11 @@ public static class ClientCardPlay
             if (!rt.Settings.SetupComplete && WebSecurity.Loopback(h)) return Results.Redirect("/setup");
             return Results.Bytes(ClientWeb.Asset("history.html")!, "text/html; charset=utf-8");
         });
-        app.MapGet("/history.js", () => Results.Bytes(ClientWeb.Asset("history.js")!, "text/javascript; charset=utf-8"));
-        app.MapGet("/cardplay.js", () => Results.Bytes(ClientWeb.Asset("cardplay.js")!, "text/javascript; charset=utf-8"));
+        app.MapGet("/history.js", () => ClientWeb.Static(ClientWeb.Asset("history.js"), "text/javascript; charset=utf-8"));
+        app.MapGet("/cardplay.js", () => ClientWeb.Static(ClientWeb.Asset("cardplay.js"), "text/javascript; charset=utf-8"));
         // [2026-11-22] date / "My matches" / player + suit search shared by Replays and Match history
-        app.MapGet("/matchfilter.js", () => Results.Bytes(ClientWeb.Asset("matchfilter.js")!, "text/javascript; charset=utf-8"));
-        app.MapGet("/cardplay.css", () => Results.Bytes(ClientWeb.Asset("cardplay.css")!, "text/css; charset=utf-8"));
+        app.MapGet("/matchfilter.js", () => ClientWeb.Static(ClientWeb.Asset("matchfilter.js"), "text/javascript; charset=utf-8"));
+        app.MapGet("/cardplay.css", () => ClientWeb.Static(ClientWeb.Asset("cardplay.css"), "text/css; charset=utf-8"));
 
         // [2026-11-20] Cards the viewer may open on Match history: the signed-in card, or every card for the operator.
         app.MapGet("/api/card/history/cards", (HttpContext h) =>

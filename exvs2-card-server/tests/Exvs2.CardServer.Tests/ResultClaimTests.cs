@@ -51,6 +51,22 @@ public class ResultClaimTests : IDisposable
         new(Url, pilot, room, outcome, "sha256:abc", new uint[] { 1_000_002, 0, pilot }, at ?? DateTimeOffset.UtcNow);
 
     [Fact]
+    public async Task An_idle_round_does_not_rewrite_the_queue_file()
+    {
+        // [2026-12-06 perf] nothing due and nothing expired: the file is left alone (it was rewritten every 15 s)
+        var mm = new Mm();
+        await using var q = Queue(mm);
+        Assert.True(q.Enqueue(Claim()));
+        Assert.Equal(1, await q.SendDueAsync());
+        var stamp = DateTime.UtcNow.AddMinutes(-5);
+        File.SetLastWriteTimeUtc(File1, stamp);
+        Assert.Equal(0, await q.SendDueAsync());
+        Assert.Equal(stamp, File.GetLastWriteTimeUtc(File1));
+        Assert.True(q.Enqueue(Claim(pilot: 1_000_003)));   // a new claim is still written at once
+        Assert.NotEqual(stamp, File.GetLastWriteTimeUtc(File1));
+    }
+
+    [Fact]
     public async Task A_claim_is_sent_once_with_the_tag_secret_and_only_ids_and_outcome()
     {
         var mm = new Mm();

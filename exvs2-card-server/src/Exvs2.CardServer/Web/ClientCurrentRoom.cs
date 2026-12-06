@@ -590,7 +590,7 @@ public static class ClientCurrentRoom
             if (!rt.Settings.SetupComplete && WebSecurity.Loopback(h)) return Results.Redirect("/setup");
             return Results.Bytes(ClientWeb.Asset("room.html")!, "text/html; charset=utf-8");
         });
-        app.MapGet("/room.js", () => Results.Bytes(ClientWeb.Asset("room.js")!, "text/javascript; charset=utf-8"));
+        app.MapGet("/room.js", () => ClientWeb.Static(ClientWeb.Asset("room.js"), "text/javascript; charset=utf-8"));
 
         app.MapGet("/api/room/current", (HttpContext h, int? lite) =>
         {

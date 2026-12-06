@@ -41,7 +41,16 @@ public static class ClientWeb
         return r.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase);
     }
 
-    public static byte[]? Asset(string name)
+    /// <summary>[2026-12-06 perf] The embedded files never change while the Client runs, so each is read (and each page's links
+    /// versioned) once and kept: every page load asked for about 40 of them, each copied out of the program again.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]?> AssetCache = new(StringComparer.Ordinal);
+
+    public static byte[]? Asset(string name) => AssetCache.GetOrAdd(name, ReadAsset);
+
+    /// <summary>[2026-12-06 perf] One of the web UI's own files (not a page): tagged and revalidated instead of re-sent, see <see cref="StaticAssetResult"/>.</summary>
+    public static IResult Static(byte[]? bytes, string contentType) => bytes is null ? Results.NotFound() : new StaticAssetResult(bytes, contentType);
+
+    private static byte[]? ReadAsset(string name)
     {
         var res = "Exvs2.CardServer.Web.wwwroot." + name;
         using var s = typeof(ClientWeb).Assembly.GetManifestResourceStream(res);
@@ -58,6 +67,9 @@ public static class ClientWeb
         new(@"(src|href)=""(/[A-Za-z0-9_-]+\.(?:js|css))""", System.Text.RegularExpressions.RegexOptions.Compiled);
     public static byte[] VersionAssetLinks(byte[] html) =>
         System.Text.Encoding.UTF8.GetBytes(AssetLink.Replace(System.Text.Encoding.UTF8.GetString(html), m => $"{m.Groups[1].Value}=\"{m.Groups[2].Value}?v={AssetVersion}\""));
+
+    /// <summary>How long an /api/status answer is reused (0 = never). Tests that change state behind the web UI's back set it.</summary>
+    public static TimeSpan StatusCacheFor { get; set; } = TimeSpan.FromSeconds(1);
 
     private const long MaxTablesFile = 4L << 20;   // the real file is about 30 KB
     private static IResult Ok(object o) => Results.Json(o, Json);
@@ -161,7 +173,7 @@ public static class ClientWeb
             if (!rt.Settings.SetupComplete && WebSecurity.Loopback(h)) return Results.Redirect("/setup");
             return Results.Bytes(Asset("settings.html")!, "text/html; charset=utf-8");
         });
-        app.MapGet("/settings-tabs.js", () => Results.Bytes(Asset("settings-tabs.js")!, "text/javascript; charset=utf-8"));
+        app.MapGet("/settings-tabs.js", () => ClientWeb.Static(Asset("settings-tabs.js"), "text/javascript; charset=utf-8"));
 
         // ---- pages ----
         app.MapGet("/{page?}", (HttpContext h, string? page) =>
@@ -174,12 +186,12 @@ public static class ClientWeb
                 // [2026-11-22] icons.svg isn't shipped (any more): a missing asset is a 404, not a 500 from Bytes(null)
                 var bytes = Asset(page);
                 if (bytes is null) return Results.NotFound();
-                return Results.Bytes(bytes, page.EndsWith(".css") ? "text/css; charset=utf-8" : page.EndsWith(".js") ? "text/javascript; charset=utf-8" : "image/svg+xml");
+                return Static(bytes, page.EndsWith(".css") ? "text/css; charset=utf-8" : page.EndsWith(".js") ? "text/javascript; charset=utf-8" : "image/svg+xml");
             }
             // [2026-11-22] Matching original EX favicon; browsers ask for it even without a link tag.
-            if (page == "favicon.ico") return ClientWeb.Asset("favicon.ico") is { } ico ? Results.Bytes(ico, "image/x-icon") : Results.NoContent();
+            if (page == "favicon.ico") return ClientWeb.Asset("favicon.ico") is { } ico ? Static(ico, "image/x-icon") : Results.NoContent();
             // [2026-11-23] The Windows Client's own icon (src/Exvs2.Client/client.ico): the VS Mobile look's top-left logo.
-            if (page == "exvs2-icon.png") return ClientWeb.Asset("exvs2-icon.png") is { } png ? Results.Bytes(png, "image/png") : Results.NotFound();
+            if (page == "exvs2-icon.png") return ClientWeb.Asset("exvs2-icon.png") is { } png ? Static(png, "image/png") : Results.NotFound();
             if (!Pages.Contains(page)) return Results.NotFound();
             if (page == "setup" && !sec.Operator(h)) return Results.StatusCode(403);
             // First run: a page load from this PC goes to setup until it is finished or skipped.
@@ -208,11 +220,40 @@ public static class ClientWeb
             var bytes = Asset("fonts." + file);
             if (bytes is null) return Results.NotFound();
             var type = file.EndsWith(".woff2", StringComparison.OrdinalIgnoreCase) ? "font/woff2" : "text/plain; charset=utf-8";   // OFL.txt, OFL-skins.txt
-            return Results.Bytes(bytes, type);
+            return Static(bytes, type);
         });
 
         // ---- public status ----
+        // [2026-12-06 perf] The answer is kept for 1 s per kind of viewer (operator / this PC / signed-in card): every open page asks
+        // every 1.5-3 s and each answer looks at the cabs, the network and the LM. Anything that changes state drops it at once: every
+        // write request (before and after it runs), the Client's own change events, and ?fresh=1 (the "Check again" button). A
+        // request that started before a change never stores its older answer.
+        long statusEpoch = 0;
+        var statusCache = new System.Collections.Concurrent.ConcurrentDictionary<int, (long Epoch, long At, byte[] Body)>();
+        void StatusChanged() => Interlocked.Increment(ref statusEpoch);
+        rt.Changed += StatusChanged;
+        rt.Lm.Changed += StatusChanged;
+        app.Use(async (h, next) =>
+        {
+            var write = !HttpMethods.IsGet(h.Request.Method) && !HttpMethods.IsHead(h.Request.Method) && !HttpMethods.IsOptions(h.Request.Method);
+            if (write) StatusChanged();
+            try { await next(h); }
+            finally { if (write) StatusChanged(); }
+        });
         app.MapGet("/api/status", (HttpContext h) =>
+        {
+            var key = (sec.Operator(h) ? 1 : 0) | (WebSecurity.Loopback(h) ? 2 : 0) | (sec.Owner(h) is not null ? 4 : 0);
+            var fresh = h.Request.Query.ContainsKey("fresh");
+            var epoch = Interlocked.Read(ref statusEpoch);
+            var now = Environment.TickCount64;
+            if (!fresh && StatusCacheFor > TimeSpan.Zero && statusCache.TryGetValue(key, out var hit) && hit.Epoch == epoch && now - hit.At < StatusCacheFor.TotalMilliseconds)
+                return Results.Bytes(hit.Body, "application/json; charset=utf-8");
+            var body = JsonSerializer.SerializeToUtf8Bytes(StatusBody(h), Json);
+            // stored only when nothing changed while it was being worked out
+            if (Interlocked.Read(ref statusEpoch) == epoch) statusCache[key] = (epoch, now, body);
+            return Results.Bytes(body, "application/json; charset=utf-8");
+        });
+        object StatusBody(HttpContext h)
         {
             var lm = rt.Lm.Status();
             var mm = rt.Matchmaker.Last;
@@ -224,7 +265,7 @@ public static class ClientWeb
             var modeLine = Exvs2.CardServer.Local.Net.LmModeLine.Compute(lm.Mode.ToString(), lm.State == Exvs2.CardServer.Local.Lm.LmState.Running, lm.LanIp, modeLineCabs);
             // [2026-12-03] Settings > LM checkbox: ticked = one cab whose config.ini address is this PC's own and the LM entry is the same one.
             var (oneCab, singleIp) = op ? ClientLmQuickStart.SingleIpState(rt) : (false, false);
-            return Ok(new
+            return new
             {
                 name = rt.Settings.Name, version = ServerContext.Version,
                 // [2026-11-23] stable per data folder, not a secret: the web UI scopes Recent cards with this
@@ -260,8 +301,8 @@ public static class ClientWeb
                 lmHealth = op ? ClientLmQuickStart.HealthDto(ClientLmQuickStart.Health(rt)) : null,
                 hookTest = op ? rt.HookTestWarning : null,
                 pilotClaim = op && rt.LastPilotClaim is { } pc ? new { at = pc.At, holder = pc.Holder, message = pc.Message } : null,
-            });
-        });
+            };
+        }
 
         // ---- operator ----
         app.MapPost("/api/op/login", async (HttpContext h) => { Write(h); var b = await Body<Dictionary<string, string>>(h); sec.LoginOperator(h, b.GetValueOrDefault("password")); return Ok(new { ok = true }); });

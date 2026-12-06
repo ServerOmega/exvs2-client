@@ -151,9 +151,10 @@ public sealed class ResultClaimQueue : IAsyncDisposable
         {
             var now = Now();
             List<Item> due;
+            bool pruned;
             lock (_gate)
             {
-                Prune(now);
+                pruned = Prune(now);
                 due = _st.Items.Where(x => x.Next <= now.ToUnixTimeSeconds()).Select(Copy).ToList();
             }
             var ok = 0;
@@ -183,7 +184,9 @@ public sealed class ResultClaimQueue : IAsyncDisposable
                     }
                 }
             }
-            lock (_gate) Save();
+            // [2026-12-06 perf] Written only when something changed (or the last write failed): before, the file was rewritten
+            // every 15 s even with nothing queued.
+            if (pruned || due.Count > 0 || _saveFailed) lock (_gate) Save();
             return ok;
         }
         finally { _sending.Release(); }
@@ -233,14 +236,17 @@ public sealed class ResultClaimQueue : IAsyncDisposable
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException && !ct.IsCancellationRequested) { return Result.Retry; }
     }
 
-    private void Prune(DateTimeOffset now)
+    /// <summary>Drops expired items and old done-marks. True when anything was dropped.</summary>
+    private bool Prune(DateTimeOffset now)
     {
         var cut = (now - MaxAge).ToUnixTimeSeconds();
+        var doneBefore = _st.Done.Count;
         var old = _st.Items.RemoveAll(x => x.At < cut);
         Dropped += old;
         foreach (var k in _st.Done.Where(kv => kv.Value < cut).Select(kv => kv.Key).ToList()) _st.Done.Remove(k);
         while (_st.Done.Count > 4 * MaxItems)
             _st.Done.Remove(_st.Done.MinBy(kv => kv.Value).Key);
+        return old > 0 || _st.Done.Count != doneBefore;
     }
 
     private static Item Copy(Item x) => new()
@@ -267,6 +273,8 @@ public sealed class ResultClaimQueue : IAsyncDisposable
         }
     }
 
+    private bool _saveFailed;
+
     private void Save()
     {
         try
@@ -275,8 +283,9 @@ public sealed class ResultClaimQueue : IAsyncDisposable
             var tmp = _path + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(_st, Json));
             File.Move(tmp, _path, overwrite: true);
+            _saveFailed = false;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* kept in memory; next save retries */ }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _saveFailed = true; /* kept in memory; next save retries */ }
     }
 
     public async ValueTask DisposeAsync()

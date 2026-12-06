@@ -165,8 +165,21 @@ public sealed class Database
             }
             tx.Commit();
         }
+        using (var idx = c.CreateCommand()) { idx.CommandText = string.Join("\n", Indexes); idx.ExecuteNonQuery(); }
         return (from, LatestVersion);
     }
+
+    /// <summary>
+    /// [2026-12-06 perf] Extra indexes for lookups on hot paths, created when missing. They are not a numbered migration on
+    /// purpose: an index changes no data, and keeping user_version where it is means a Client that goes back to an older
+    /// build still opens the database (older builds simply don't use the index). Only CREATE INDEX IF NOT EXISTS here.
+    /// </summary>
+    internal static readonly string[] Indexes =
+    {
+        // A match's rows from every card (MatchNetStore.Siblings: the Current room after a match and a match history row's
+        // summary) looked through the whole results table, payloads included, on every ask.
+        "CREATE INDEX IF NOT EXISTS results_kind_played ON results(kind, played_at);",
+    };
 
     public static int UserVersion(SqliteConnection c)
     {

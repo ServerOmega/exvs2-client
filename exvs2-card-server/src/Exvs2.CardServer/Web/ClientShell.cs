@@ -58,8 +58,8 @@ public static class ClientShell
         }
         void Write(HttpContext h) { if (!WebSecurity.SameOrigin(h)) throw new ApiException(403, "cross_site", "Blocked: the request didn't come from this web UI."); }
 
-        app.MapGet("/home.js", () => Results.Bytes(ClientWeb.Asset("home.js")!, "text/javascript; charset=utf-8"));
-        app.MapGet("/home.css", () => Results.Bytes(ClientWeb.Asset("home.css")!, "text/css; charset=utf-8"));
+        app.MapGet("/home.js", () => ClientWeb.Static(ClientWeb.Asset("home.js"), "text/javascript; charset=utf-8"));
+        app.MapGet("/home.css", () => ClientWeb.Static(ClientWeb.Asset("home.css"), "text/css; charset=utf-8"));
 
         // The built-in window opens its first page through here: a session cookie in its own web view profile tells the
         // pages to show Back / Reload / Open in browser. A normal browser never gets it (it never loads this URL).

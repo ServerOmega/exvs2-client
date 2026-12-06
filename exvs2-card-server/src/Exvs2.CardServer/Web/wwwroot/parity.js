@@ -174,7 +174,7 @@ window.exvs2HubLms = (host, m, opt = {}) => {
 };
 if ((document.body?.dataset.page === "home" || document.body?.dataset.page === "index") && $("#seatmap")) {
   const drawMap = async () => { try { const m = await api("/api/lm/seats"); window.exvs2SeatMap($("#seatmap"), m); window.exvs2HubLms($("#hublms"), m); } catch { } };
-  drawMap(); setInterval(drawMap, 5000);
+  drawMap(); pollVisible(drawMap, 5000);
 }
 
 pages.players = async () => {
@@ -266,7 +266,7 @@ pages.players = async () => {
     $("#plsave").addEventListener("click", e => busy(e.target, async () => { await api("/api/op/parity", { playerList: $("#plon").checked }); banner("Saved."); await draw(); }));
     $("#plserver")?.addEventListener("change", () => draw().catch(err => banner(err.message, "bad")));
   }
-  await draw(); setInterval(() => draw().catch(() => { }), 10000);
+  await draw(); pollVisible(() => draw(), 10000);
 };
 
 // [2026-12-04] Cabs sub-tabs: Game folders first (default), then Seat map, Cards in cabs, Multi-cab IPs, Arrange windows.
@@ -669,7 +669,7 @@ pages.cabs = async () => {
       $("#seatmap").replaceChildren(el("p", { class: "muted", text: e.message }));
     }
   };
-  setInterval(() => { if (!$("#seatdlg").open) drawMap(); }, 5000);
+  pollVisible(() => { if (!$("#seatdlg").open) return drawMap(); }, 5000);
   // [2026-11-22] /cabs?cab=<folder id> (the Client window's per-cab Settings button): show that cab's row.
   const wantCab = new URLSearchParams(location.search).get("cab");
   if (wantCab) setTimeout(async () => {
@@ -859,7 +859,7 @@ pages.cabs = async () => {
     banner(r.results.some(x => x.started) ? "Done. Watch the cab windows." : "No cab was started.", r.results.some(x => x.started) ? "" : "warn");
     await draw();
   }));
-  setInterval(() => draw().catch(() => { }), 5000);
+  pollVisible(() => draw(), 5000);
 };
 
 // [2026-11-19] Per replay: Download (read-only) and Copy to another game folder (preview, backup, refused while that cab runs).

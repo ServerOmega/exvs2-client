@@ -16,6 +16,8 @@
     <!-- ICU is required on Windows so IANA time zones like America/Los_Angeles resolve. -->
     <InvariantGlobalization>false</InvariantGlobalization>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <!-- [2026-12-06 perf] Single-file publishes are not compressed: a compressed file unpacks itself on every launch (about 0.3 s slower to start). -->
+    <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.2.3" />

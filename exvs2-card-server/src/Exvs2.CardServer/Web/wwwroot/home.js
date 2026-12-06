@@ -14,7 +14,7 @@ pages.home = async () => {
   bindStatusOperator();
   if (status?.operatorAccess) window.exvs2MountPlayerCounts($("#srvsum"));
   if (!localOp) {
-    setInterval(async () => { try { bindStatusOperator.refresh ? await bindStatusOperator.refresh() : drawStatusCards(await loadStatus()); } catch { } }, 3000);
+    pollVisible(async () => { bindStatusOperator.refresh ? await bindStatusOperator.refresh() : drawStatusCards(await loadStatus()); }, 3000);
     return;
   }
   let data = null, cabBusy = new Set(), drawing = false, lmPending = null;
@@ -34,6 +34,7 @@ pages.home = async () => {
       lines.unshift({ cls: "bad", text: `⚠ LM address mismatch: ${lm.mismatch.join(", ")} (lmnfig.ini), but the LM is on ${lm.lanIp}. Use LM IP… to fix it.` });
     }
     const mmLine = mm.state === "notSet" ? mm.message : mm.state === "online" ? `${mm.label ? mm.label + " · " : ""}${mm.counts}${mm.version ? " · v" + mm.version : ""}` : mm.message;
+    if (!drawKeyChanged($("#h-lights"), JSON.stringify([d.cardServer, lmDot, lines, mm.state, mmLine]))) return;   // [2026-12-06 perf] unchanged
     $("#h-lights").replaceChildren(
       light(d.cardServer.running ? "ok" : "bad", "Card server", d.cardServer.running ? `Running · ${d.cardServer.url}` : "Not running"),
       light(lmDot, "Live Monitor", ...lines),
