@@ -226,6 +226,33 @@ public class LogExportTests : IDisposable
     }
 
     [Fact]
+    public void Session_export_always_includes_the_latest_hook_log_live_file_and_ini_of_a_ticked_cab()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "exvs2-logexport-" + Guid.NewGuid().ToString("n")[..10]);
+        Directory.CreateDirectory(root);
+        try
+        {
+            var data = Path.Combine(root, "data"); Directory.CreateDirectory(data);
+            var cab = Path.Combine(root, "CAB1"); Directory.CreateDirectory(cab);
+            // The run that froze ended before the Client was restarted: all of these files are older than this session.
+            var old = new DateTime(2026, 12, 5, 12, 0, 0, DateTimeKind.Utc);
+            foreach (var n in new[] { "xinput-hook.log", "xinput-hook-live.json", "xinput-hook.ini", "xinput-hook-trace.log", "exvs2-frametiming.ini" })
+            {
+                var f = Path.Combine(cab, n); File.WriteAllText(f, "x\n"); File.SetLastWriteTimeUtc(f, old);
+            }
+            var now = new DateTimeOffset(2026, 12, 6, 8, 0, 0, TimeSpan.Zero);
+            var o = new LogExportOptions { Range = "session", IncludeRender = false, RedactIps = true, MaxMb = 50 };
+            var plan = ClientLogExport.BuildPlan(data, null, new[] { new LogExportCab("CAB1", "id", cab, null, null) }, Array.Empty<LogLine>(), o, "info", now);
+            foreach (var n in new[] { "xinput-hook.log", "xinput-hook-live.json", "xinput-hook.ini" })
+                Assert.True(plan.Files.Single(f => f.ZipPath.EndsWith("/" + n)).Included, n);
+            // other old files still follow the range
+            Assert.Equal("outside time range", plan.Files.Single(f => f.ZipPath.EndsWith("xinput-hook-trace.log")).SkipReason);
+            Assert.Equal("outside time range", plan.Files.Single(f => f.ZipPath.EndsWith("exvs2-frametiming.ini")).SkipReason);
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    [Fact]
     public void Settings_and_status_have_the_export_ui()
     {
         var settings = Encoding.UTF8.GetString(ClientWeb.Asset("settings.html")!);

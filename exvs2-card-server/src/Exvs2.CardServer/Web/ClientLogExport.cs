@@ -583,7 +583,9 @@ public static class ClientLogExport
                 items.Add(new LogExportItem(prefix + name, path, "render", SizeOf(path), false, "render logs off"));
                 continue;
             }
-            MaybeAdd(items, path, prefix + name, kind, since);
+            // [2026-12-06] The latest hook log, live file and hook ini of a ticked cab always go in, whatever the range: a freeze or crash
+            // happens in the run before the Client was restarted, and that run's files are older than this session's start.
+            MaybeAdd(items, path, prefix + name, kind, since, force: IsLatestHookFile(name));
         }
 
         foreach (var sub in new[] { "logs", "frametiming", "exvs2-diag" })
@@ -597,6 +599,12 @@ public static class ClientLogExport
             }, includeRender);
         }
     }
+
+    /// <summary>The three files that say what the hook did in a cab's latest run (the hook's own log, its live file and its ini).</summary>
+    public static bool IsLatestHookFile(string name)
+        => name.Equals("xinput-hook.log", StringComparison.OrdinalIgnoreCase)
+           || name.Equals("xinput-hook-live.json", StringComparison.OrdinalIgnoreCase)
+           || name.Equals(HookDllSettings.IniName, StringComparison.OrdinalIgnoreCase);
 
     static string? KindOfCabFile(string name, bool includeRender)
     {
