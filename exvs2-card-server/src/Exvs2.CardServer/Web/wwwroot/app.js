@@ -79,10 +79,17 @@ function errorText(j, fallback) {
 }
 // [2026-11-27 plan §9.2] the per-browser CSRF cookie, echoed on every call (needed from other devices on the LAN)
 function csrfToken() { const m = document.cookie.match(/(?:^|;\s*)exvs2-csrf=([0-9a-f]+)/); return m ? m[1] : ""; }
-async function api(path, body) {
+// [2026-12-05 controller freeze] A page that polls can pass { timeoutMs }: a request the Client never answers is given up on,
+// so the poll loop that was waiting on it carries on instead of stopping for good.
+async function api(path, body, limit) {
   const opt = { headers: { "X-Requested-With": "exvs2", "X-CSRF-Token": csrfToken() }, credentials: "same-origin" };
   if (body !== undefined) { opt.method = "POST"; opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
-  const r = await fetch(path, opt);
+  let timer = 0;
+  if (limit && limit.timeoutMs > 0 && typeof AbortController === "function") { const ac = new AbortController(); opt.signal = ac.signal; timer = setTimeout(() => ac.abort(), limit.timeoutMs); }
+  let r;
+  try { r = await fetch(path, opt); }
+  catch (e) { if (e && e.name === "AbortError") throw new Error("The Client didn't answer in time."); throw e; }
+  finally { if (timer) clearTimeout(timer); }
   let j = null; try { j = await r.json(); } catch { }
   if (!r.ok) { const e = new Error(errorText(j, `Request failed (${r.status}).`)); e.status = r.status; e.code = j && typeof j.error === "string" ? j.error : ""; throw e; }
   if (body !== undefined) editDirty = false;   // a save went through: nothing left unsaved

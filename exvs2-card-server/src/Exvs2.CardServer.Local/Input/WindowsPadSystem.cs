@@ -82,13 +82,34 @@ public sealed class WindowsPadSystem : IPadSystem
         return null;
     }
 
-    private (DateTime At, IReadOnlyList<HidInfo> List) _hid = (DateTime.MinValue, Array.Empty<HidInfo>());
+    private sealed record HidCache(DateTime At, IReadOnlyList<HidInfo> List);
+    private volatile HidCache _hid = new(DateTime.MinValue, Array.Empty<HidInfo>());
+    private readonly object _hidGate = new();
 
-    /// <summary>HID devices with their VID/PID, product string and IG_ flag. Cached for 5 s (the page asks often).</summary>
+    /// <summary>HID devices with their VID/PID, product string and IG_ flag. Cached for 5 s (the page asks often).
+    /// [2026-12-05 controller freeze] Asking each HID device for its product string can take seconds on a PC with many
+    /// peripherals (wireless dongles, RGB, headsets). One scan runs at a time and anyone who arrives meanwhile gets the
+    /// previous list; only the very first scan is waited for.</summary>
     public IReadOnlyList<HidInfo> HidDevices()
     {
         if (!Available) return Array.Empty<HidInfo>();
-        if (DateTime.UtcNow - _hid.At < TimeSpan.FromSeconds(5)) return _hid.List;
+        var c = _hid;
+        if (DateTime.UtcNow - c.At < TimeSpan.FromSeconds(5)) return c.List;
+        var have = c.At != DateTime.MinValue;
+        if (!Monitor.TryEnter(_hidGate, have ? 0 : Timeout.Infinite)) return c.List;
+        try
+        {
+            c = _hid;
+            if (DateTime.UtcNow - c.At < TimeSpan.FromSeconds(5)) return c.List;
+            var l = ScanHid();
+            _hid = new HidCache(DateTime.UtcNow, l);
+            return l;
+        }
+        finally { Monitor.Exit(_hidGate); }
+    }
+
+    private List<HidInfo> ScanHid()
+    {
         var l = new List<HidInfo>();
         try
         {
@@ -113,7 +134,6 @@ public sealed class WindowsPadSystem : IPadSystem
             finally { SetupDiDestroyDeviceInfoList(set); }
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
-        _hid = (DateTime.UtcNow, l);
         return l;
     }
 

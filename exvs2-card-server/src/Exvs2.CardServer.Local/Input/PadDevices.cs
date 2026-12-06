@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace Exvs2.CardServer.Local.Input;
@@ -284,10 +285,36 @@ public sealed class WindowsPadSource : IPadSource
     /// no registry or HID scan, so it is cheap enough to run every second.</summary>
     public string Probe() => "x:" + string.Join(",", _sys.XInputSlots()) + ";d:" + string.Join(",", _sys.Joysticks().Select(j => $"{j.Id}/{j.Mid}/{j.Pid}/{j.WinmmName}"));
 
+    // [2026-12-05 controller freeze] The live view (about 8 reads a second), a Bind capture (about 33 a second) and the hotplug
+    // check can all be asking at once, and each read walks 4 XInput slots and up to 16 WinMM joysticks. One read runs at a time:
+    // a read newer than StateFor is shared, and a caller that can't get in within a moment gets the last read, so a slow
+    // driver can't stack up request threads.
+    private readonly object _stGate = new();
+    private IReadOnlyList<PadState> _st = Array.Empty<PadState>();
+    private long _stAt;
+    private bool _stHave;
+    /// <summary>How long one read of the pads may be shared with the next caller.</summary>
+    public static TimeSpan StateFor { get; set; } = TimeSpan.FromMilliseconds(25);
+    /// <summary>How long a caller waits for a read that is already running before it takes the last one.</summary>
+    public static TimeSpan StateWait { get; set; } = TimeSpan.FromMilliseconds(250);
+
     public IReadOnlyList<PadState> States()
     {
+        if (!Available) return Array.Empty<PadState>();
+        if (!Monitor.TryEnter(_stGate, StateWait)) return _st;
+        try
+        {
+            if (_stHave && Stopwatch.GetElapsedTime(_stAt) < StateFor) return _st;
+            var l = ReadStates();
+            _st = l; _stAt = Stopwatch.GetTimestamp(); _stHave = true;
+            return l;
+        }
+        finally { Monitor.Exit(_stGate); }
+    }
+
+    private IReadOnlyList<PadState> ReadStates()
+    {
         var l = new List<PadState>();
-        if (!Available) return l;
         try
         {
             for (var i = 0; i < 4; i++)
