@@ -137,7 +137,7 @@ public static class HookPlayerOptions
         "MaxInputDelay", "MinInputDelay", "StallTrigger", "FramePacer", "TimeSync", "TimeSyncTarget", "TimeSyncMaxUs",
         "SmartDelay", "SmartDelayMargin", "SmartDelayJitter", "SmartDelayConfirmMs", "SmartDelaySpacingMs", "SmartDelayLower", "SmartDelayLowerMs",
         "AgreedStartDelay", "AgreedStartDelayMargin", "AgreedStartDelayPct",
-        "InputRedundancy", "InputRedundancyFill", "FillOverdueMs", "JitterAwareDelay", "JitterDelayPct", "EarlyInputSend",
+        "InputRedundancy", "InputRedundancyFill", "FillOverdueMs", "JitterAwareDelay", "JitterDelayPct", "JitterHoldMs", "JitterLowerStepMs", "JitterRaiseBurst", "EarlyInputSend",
         "PingProfiles", "PingProfileSuggest", "PingProfileLowMaxMs", "PingProfileMidMaxMs", "PingProfilePct",
     };
 
