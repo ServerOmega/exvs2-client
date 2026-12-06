@@ -747,6 +747,9 @@ public class CurrentRoomTests
         Assert.Contains("delete s.pingMs; delete s.pingMaxMs; delete s.pingSource; delete s.liveNet; delete s.preRttMs;", room);
         Assert.Contains("if (key === last && patchVolatile(r)) return;", room);
         Assert.Contains("patchSeatRow(", room);
+        // rows are patched in the order they are drawn (grouped by team), not the server's seat order
+        Assert.Contains("const seats = seatsByTeam(room.seats);", room);
+        Assert.Contains("const ordered = seatsByTeam(r.seats);", room);
         Assert.Contains("data-room-meta", room);
         Assert.Contains("window.exvs2RoomStableKey = stableKey", room);
         // Suit cell is not swapped on a volatile patch
@@ -890,6 +893,11 @@ public class CurrentRoomTests
         const c = { rooms: [{ key: "r1", state: "finished", ageSeconds: 13, seats: [{ name: "B", pingMs: 40, liveNet: { rttMs: 40 } }] }] };
         assert.strictEqual(sk(a), sk(b), "age and live ping must not change the stable key");
         assert.notStrictEqual(sk(a), sk(c), "a real seat change must change the key");
+        const byTeam = vm.runInContext("seatsByTeam", ctx);
+        // matchmaker order with the game's teams: the page draws team 1 (you + partner) first, so patching must too
+        const seatsIn = [{ name: "You", team: 1 }, { name: "Foe A", team: 2 }, { name: "Partner", team: 1 }, { name: "Foe B", team: 2 }];
+        assert.strictEqual(byTeam(seatsIn).map(s => s.name).join(","), "You,Partner,Foe A,Foe B");
+        assert.strictEqual(byTeam(null).length, 0);
         console.log("ok");
         """;
 
