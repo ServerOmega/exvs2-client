@@ -589,6 +589,10 @@ function navLink([href, text, op, icon, sub], here, side) {
 // heading) come from skins.js and are redrawn live when the look changes (theme.js fires "exvs2:skin").
 function skinParts() { const S = window.exvs2Skins, k = document.documentElement.getAttribute("data-skin") || "vsm"; return S?.parts?.[k] || S?.parts?.vsm || null; }
 function setHtml(node, html) { if (node.dataset.html !== html) { node.innerHTML = html; node.dataset.html = html; } }
+// [2026-12-06 perf] True when a block must be rebuilt: what it shows (key) differs from the last time. The status refresh (every
+// 2-3 s on Home and Settings) rebuilt the same lights, health checklist, Fix buttons and versions table each time.
+function drawKeyChanged(node, key) { if (!node) return false; if (node.__drawKey === key) return false; node.__drawKey = key; return true; }
+function setTextIfChanged(node, text) { if (node && node.textContent !== text) node.textContent = text; }
 function renderSkinChrome() {
   const top = $("header.top"), p = skinParts(); if (!top) return;
   const k = document.documentElement.getAttribute("data-skin") || "vsm";
@@ -820,8 +824,8 @@ renderNav();
 
 async function loadStatus() {
   status = await api("/api/status");
-  $("#srvname").textContent = status.name;
-  document.title = document.title.replace(/· .*$/, "· " + status.name);
+  setTextIfChanged($("#srvname"), status.name);
+  { const t = document.title.replace(/· .*$/, "· " + status.name); if (t !== document.title) document.title = t; }
   $$("[data-op]").forEach(n => n.hidden = !status.operatorAccess);
   updateWho();
   renderNav();
@@ -852,7 +856,7 @@ async function loadStatus() {
   const foot = $("footer");
   if (foot && status.client) {
     foot.dataset.base ??= foot.textContent;
-    foot.textContent = `${foot.dataset.base} · ${status.client.version} · game ${status.client.game}`;
+    setTextIfChanged(foot, `${foot.dataset.base} · ${status.client.version} · game ${status.client.game}`);
   }
   return status;
 }
@@ -1612,7 +1616,7 @@ function drawStatusCards(s) {
   if (!s) return;
   const lm = s.lm, mm = s.matchmaking;
   const versions = $("#versions");
-  if (versions) {
+  if (versions && drawKeyChanged(versions, JSON.stringify([s.client, s.version, mm.label, mm.version, mm.state]))) {
     const c = s.client || {};
     versions.replaceChildren(
       el("tr", {}, el("th", { text: "This Client" }), el("td", { text: c.version || s.version || "—" })),
@@ -1620,7 +1624,7 @@ function drawStatusCards(s) {
       el("tr", {}, el("th", { text: "Matchmaking server" + (mm.label ? " · " + mm.label : "") }), el("td", { text: mm.version || (mm.state === "online" ? "not reported (older server)" : "—") })));
   }
   const lights = $("#lights") || $("#h-lights");
-  if (lights && !s._skipLights) {
+  if (lights && !s._skipLights && drawKeyChanged(lights, JSON.stringify([s.cardServer, lm.hubProblem, lm.state, lm.mode, lm.message, mm]))) {
     const lmDot = lm.hubProblem ? "bad" : ({ running: "ok", checking: "warn", blocked: "warn", error: "bad" }[lm.state] || "off");
     const mmDot = { online: "ok", checking: "warn", unreachable: "bad" }[mm.state] || "off";
     lights.replaceChildren(
@@ -1738,9 +1742,11 @@ function showLmHealth(report) {
   // [2026-12-02 item 27] One plain line (the first problem) and one Fix; the full checklist is under Details.
   const items = report.items || [];
   const first = items.find(i => i.level === "bad") || items.find(i => i.level === "warn");
-  if (msg) { msg.textContent = report.ready || !first ? "Ready to play." : first.message; msg.className = first && first.level === "bad" ? "bad" : "muted"; }
-  if (list) list.replaceChildren(...(report.items || []).map(healthItem));
+  if (msg) { setTextIfChanged(msg, report.ready || !first ? "Ready to play." : first.message); const mc = first && first.level === "bad" ? "bad" : "muted"; if (msg.className !== mc) msg.className = mc; }
+  if (list && drawKeyChanged(list, JSON.stringify(report.items || []))) list.replaceChildren(...(report.items || []).map(healthItem));
   if (!actions) return;
+  // the buttons depend only on which fixes are offered (each click asks the Client again)
+  if (!drawKeyChanged(actions, JSON.stringify([...new Set((report.items || []).map(i => i.fix).filter(Boolean))].sort()))) return;
   const btns = [];
   const recheck = el("button", { type: "button", class: "ghost", text: "Check again" });
   recheck.addEventListener("click", () => busy(recheck, loadStatus));
@@ -4043,7 +4049,7 @@ function whoLabel() {
   if (status.signedInCard) w = (w ? w + " · " : "") + (status.cardName || "Card signed in");
   return w;
 }
-function updateWho() { const n = $("#who"); if (n) n.textContent = whoLabel(); }
+function updateWho() { setTextIfChanged($("#who"), whoLabel()); }
 
 const RECENT_CARDS = "exvs2-recent-cards";
 function maskAccess(code) {
