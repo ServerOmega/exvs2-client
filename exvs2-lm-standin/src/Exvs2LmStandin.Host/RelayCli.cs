@@ -35,7 +35,7 @@ public static class RelayCli
                                      (make it with relay-token; it must differ from the relay token)
               --seat-hold-s N        after a web seat change, keep that seat for the relay N s (default 120)
               --card-signin FILE     players may join with their card instead of the token (JSON, docs/CARD-SIGNIN.md):
-                                     {"issuers":[{"iss":"la","publicKey":"..."},{"url":"http://127.0.0.1:28080/hub/pass-key"}],
+                                     {"issuers":[{"iss":"srv-a","publicKey":"..."},{"url":"http://127.0.0.1:28080/hub/pass-key"}],
                                       "maxCabsPerCard":2,"maxCardsPerIp":4,"maxCardRelays":32,"bannedCards":[]}
               --hub-key-file FILE    the hub's identity key for card sign-in (made on first start, owner-only;
                                      default hub-identity.key next to the --card-signin file)
