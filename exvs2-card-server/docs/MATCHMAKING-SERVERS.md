@@ -180,6 +180,6 @@ ini can be edited by hand. So the Client also reports what its cabs actually run
   non-netcode keys are not included. Every cab with netcode locked (the default) reports the same value.
 - A matchmaker can pair only players whose fingerprints are equal, or warn, the same way it treats the protocol window.
   The value says nothing about the player beyond which netcode settings their cabs run.
-- When two game folders on one Client report different fingerprints, Home shows a "Netcode mismatch" notice, because
-  those cabs would stall against each other.
+- When two game folders on one Client report different fingerprints, Home shows a one-line notice ("Your cabs use different
+  delay settings. ..."), because those cabs would stall against each other.
 - Code: `src/Exvs2.CardServer.Local/GameFiles/NetcodeFingerprint.cs`, `HookPolicy.NetcodeReport`.

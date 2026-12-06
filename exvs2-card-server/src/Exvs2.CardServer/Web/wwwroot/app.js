@@ -955,7 +955,7 @@ function renderUpdatePanel(box, st, card) {
     }
   }
   if (compat && !dismissed) {
-    const c = el("div", { class: "upcompat" }, el("b", { text: compat.state === "conflict" ? "Hook mismatch: " : compat.state === "netcode_mismatch" ? "Netcode mismatch: " : "Heads-up: " }), el("span", { text: compat.message }));
+    const c = el("div", { class: "upcompat" }, el("b", { text: compat.state === "conflict" ? "Hook mismatch: " : "Heads-up: " }), el("span", { text: compat.message }));
     if (!card && !items.length) {
       const x = el("button", { type: "button", class: "ghost uplater", text: "Hide" });
       x.addEventListener("click", () => { localStorage.setItem(UP_DISMISS, key); box.hidden = true; });
