@@ -10,6 +10,9 @@ Current room page shows one red line at the top of that room:
 > Your game fell out of sync with the other players. Finish or leave this match.
 
 The line is never shown for a finished room, and it goes away by itself when the match ends or the next match starts.
+The line and a disconnected player's row share a soft red outline that pulses about every 1.8 seconds
+(class `room-sync-alert`). When motion is reduced, the outline stays still. A disconnected seat already has a
+`dropped` flag from the matchmaker or a failed-match report; the row shows a "Disconnected" label.
 
 ## The contract (what the hook has to write)
 
