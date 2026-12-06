@@ -59,6 +59,13 @@ public static class ParityFixtures
     /// <summary>[2026-12-06] Marker bytes for a fake bngrw.dll (never a real DLL). <see cref="TestClient.Start"/> lists their SHA-256 in the
     /// Client's local test override, so tests written before the card reader gate can still go online.</summary>
     public static readonly byte[] ReaderFixtureBytes = System.Text.Encoding.ASCII.GetBytes("exvs2 test card reader fixture, not a DLL");
+    /// <summary>[2026-12-06] SHA-256 of the fixture game exes tests write (an empty file, and one marker byte). <see cref="TestClient.Start"/>
+    /// lists them in the Client's local test override so tests written before the game exe check can still go online.</summary>
+    public static readonly string[] ExeFixtureShas =
+    {
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Array.Empty<byte>())).ToLowerInvariant(),
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(new byte[] { 9 })).ToLowerInvariant(),
+    };
     public static string ReaderFixtureSha => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(ReaderFixtureBytes)).ToLowerInvariant();
 
     /// <summary>
@@ -73,6 +80,11 @@ public static class ParityFixtures
         var dll = Path.Combine(ship, ExeFingerprints.HookDllName);
         if (!File.Exists(dll)) File.WriteAllBytes(dll, System.Text.Encoding.ASCII.GetBytes("exvs2 test hook fixture, not a DLL"));
         foreach (var f in folders) File.Copy(dll, Path.Combine(f, ExeFingerprints.HookDllName), true);
+        // [2026-12-06] the fixture game exes (empty file, one marker byte) count as a local test exe here, so launches that were written
+        // before the game exe check start without its warning. A test that wants the real rule writes its own override file first.
+        Directory.CreateDirectory(dataDir);
+        var exeOverride = Path.Combine(dataDir, GameExeTrust.OverrideFileName);
+        if (!File.Exists(exeOverride)) File.WriteAllText(exeOverride, "[\"" + ExeFixtureShas[0] + "\", \"" + ExeFixtureShas[1] + "\"]");
         return new HookTrust(dataDir, () => dll);
     }
 

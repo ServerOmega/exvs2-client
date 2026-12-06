@@ -4819,5 +4819,17 @@
   "detect.some_folders_werent_added": "Some folders weren't added.",
   "detect.found_one_not_added": "Found 1 game folder that isn't added yet.",
   "detect.found_n_not_added": "Found {0} game folders that aren't added yet.",
-  "detect.only_previous_client_folders": "Only the folders from my previous Client"
+  "detect.only_previous_client_folders": "Only the folders from my previous Client",
+  "exe.online_modified": "Online play is off: this game exe has been modified. Offline play still works. Restore the original game exe to play online.",
+  "exe.online_unreadable": "Online play is off: this game exe couldn't be checked. Close any program using it, then try again.",
+  "exe.online_missing": "Online play is off: this folder has no game exe. Put the original game exe in it to play online.",
+  "exe.online_folders": "Online play is off: some game folders have a game exe that has been modified. Offline play still works. Restore the original game exe in each to play online.",
+  "exe.launch_modified": "Not started: this game exe has been modified, so online play is off. Restore the original game exe to play online.",
+  "exe.launch_unreadable": "Not started: this game exe couldn't be checked, so online play is off. Close any program using it, then try again.",
+  "exe.launch_missing": "Not started: this folder has no game exe. Put the original game exe in it to play online.",
+  "exe.warn_offline_modified": "Started with a modified game exe. Offline play works; online play stays off until the original is restored.",
+  "exe.warn_test_override": "Started with a test game exe. This is for local testing only.",
+  "exe.lm_online_modified": "Online play is off: the LM exe has been modified. Offline play still works. Restore the original LM exe to play online.",
+  "exe.lm_online_unreadable": "Online play is off: the LM exe couldn't be checked. Close any program using it, then try again.",
+  "exe.lm_launch_modified": "Not started: the LM exe has been modified, so online play is off. Restore the original LM exe to play online."
 }

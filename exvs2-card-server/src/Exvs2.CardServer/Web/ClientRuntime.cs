@@ -1179,7 +1179,9 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         var trust = Parity.Cabs.Hooks;
         var folderList = folders.ToList();
         // the hook comes first (the Client can install it); then the card reader (the Client never ships one; a swap is only when the player asks)
-        var why = HookPolicy.BlocksOnline(Hooks, trust, folderList) ?? CardReaderPolicy.BlocksOnline(Parity.Cabs.CardReaders, folderList);
+        // the game exe is last: the Client never ships or replaces one, so it only says what to restore
+        var why = HookPolicy.BlocksOnline(Hooks, trust, folderList) ?? CardReaderPolicy.BlocksOnline(Parity.Cabs.CardReaders, folderList)
+            ?? GameExePolicy.BlocksOnline(Parity.Cabs.GameExes, folderList, OfficialLmExeToCheck());
         HookOnlineWarning = string.IsNullOrWhiteSpace(Config.Config.Matchmaking.MatchUrl) ? why : why;
         // Keep the banner when already online and still blocked; clear it when not going online and nothing is blocked.
         if (string.IsNullOrWhiteSpace(Config.Config.Matchmaking.MatchUrl) && why is null) HookOnlineWarning = null;
@@ -1225,12 +1227,44 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (Parity.Cabs.Hooks.OverrideActiveNow())
             Log.Warn("hook", HookTrust.OverrideActive);
         LogCardReaders();
+        LogGameExes();
         if (!string.IsNullOrWhiteSpace(Config.Config.Matchmaking.MatchUrl) && HookBlocksOnline() is { } why)
-            Log.Warn("hook", why + (why.StartsWith("Online play is off:", StringComparison.Ordinal)
+            Log.Warn("hook", why + (why.Contains("game exe", StringComparison.Ordinal) || why.Contains("LM exe", StringComparison.Ordinal)
+                ? " The Client stays on this server; cabs will not start for online play until the original game exe is restored."
+                : why.StartsWith("Online play is off:", StringComparison.Ordinal)
                 ? " The Client stays on this server; cabs will not start for online play until a supported bngrw.dll is in place."
                 : " The Client stays on this server; cabs will not start for online play until the official hook is installed."));
         else
             HookOnlineWarning = null;
+    }
+
+    /// <summary>[2026-12-06 game exe allowlist] The official LM exe the Client would start, or null when the LM isn't in Official mode
+    /// (the stand-in, Lite and Custom start no game exe, so none is judged).</summary>
+    public string? OfficialLmExeToCheck()
+    {
+        try { return Lm.Settings.Mode == Exvs2.CardServer.Local.Lm.LmMode.Official ? Lm.ResolveOfficialExe() : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return null; }
+    }
+
+    /// <summary>[2026-12-06 game exe allowlist] Logs each game folder whose game exe isn't the original (hash prefix only). Read only; never throws.</summary>
+    void LogGameExes()
+    {
+        try
+        {
+            foreach (var g in Games.List())
+            {
+                if (!Directory.Exists(g.Path) || !File.Exists(GameExeTrust.CabPath(g.Path))) continue;
+                var ev = Parity.Cabs.GameExes.Evaluate(g.Path, requireOfficial: true, forLaunch: false);
+                if (ev.Kind != GameExeTrust.Kind.Ok) Log.Warn("cabs", GameExePolicy.LogLine(g.Name, GameExeTrust.CabFileName, ev));
+            }
+            if (OfficialLmExeToCheck() is { } lm && File.Exists(lm))
+            {
+                var ev = Parity.Cabs.GameExes.EvaluateLm(lm, requireOfficial: true, forLaunch: false);
+                if (ev.Kind != GameExeTrust.Kind.Ok) Log.Warn("cabs", GameExePolicy.LogLine("LM", GameExeTrust.LmFileName, ev));
+            }
+            if (Parity.Cabs.GameExes.OverrideActiveNow()) Log.Warn("cabs", "A test game exe override is active (data/" + GameExeTrust.OverrideFileName + ").");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { }
     }
 
     /// <summary>[2026-12-06] Logs each game folder whose bngrw.dll isn't a supported one (hash prefix only). Read only; never throws.</summary>

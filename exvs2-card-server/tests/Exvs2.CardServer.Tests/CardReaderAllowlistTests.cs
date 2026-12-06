@@ -191,7 +191,7 @@ public class CardReaderAllowlistTests : IDisposable
         Assert.Equal(CardReaderTrust.LaunchMissing, missingOnline.Single().Message);
         var missingOffline = await Start(Cab("L4"), false, new List<string>());
         Assert.True(missingOffline.Single().Started);
-        Assert.StartsWith("Started.", missingOffline.Single().Message);
+        Assert.StartsWith(GameExeTrust.WarnTestOverride, missingOffline.Single().Message);   // the fixture exe counts as a local test exe (see ParityFixtures.BundledHook)
     }
 
     [Fact]

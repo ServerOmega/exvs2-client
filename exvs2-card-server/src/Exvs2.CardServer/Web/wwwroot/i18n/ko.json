@@ -4819,5 +4819,17 @@
   "detect.some_folders_werent_added": "일부 폴더는 추가되지 않았습니다.",
   "detect.found_one_not_added": "아직 추가되지 않은 게임 폴더를 1개 찾았습니다.",
   "detect.found_n_not_added": "아직 추가되지 않은 게임 폴더를 {0}개 찾았습니다.",
-  "detect.only_previous_client_folders": "이전 클라이언트의 폴더만"
+  "detect.only_previous_client_folders": "이전 클라이언트의 폴더만",
+  "exe.online_modified": "온라인 대전이 꺼졌습니다: 이 게임 exe가 수정되었습니다. 오프라인 플레이는 계속 가능합니다. 온라인으로 플레이하려면 원본 게임 exe로 복원하세요.",
+  "exe.online_unreadable": "온라인 대전이 꺼졌습니다: 이 게임 exe를 확인할 수 없습니다. 사용 중인 프로그램을 닫은 뒤 다시 시도하세요.",
+  "exe.online_missing": "온라인 대전이 꺼졌습니다: 이 폴더에 게임 exe가 없습니다. 온라인으로 플레이하려면 원본 게임 exe를 넣으세요.",
+  "exe.online_folders": "온라인 대전이 꺼졌습니다: 일부 게임 폴더의 게임 exe가 수정되었습니다. 오프라인 플레이는 계속 가능합니다. 온라인으로 플레이하려면 각 폴더를 원본 게임 exe로 복원하세요.",
+  "exe.launch_modified": "시작하지 않았습니다: 이 게임 exe가 수정되어 온라인 대전이 꺼져 있습니다. 온라인으로 플레이하려면 원본 게임 exe로 복원하세요.",
+  "exe.launch_unreadable": "시작하지 않았습니다: 이 게임 exe를 확인할 수 없어 온라인 대전이 꺼져 있습니다. 사용 중인 프로그램을 닫은 뒤 다시 시도하세요.",
+  "exe.launch_missing": "시작하지 않았습니다: 이 폴더에 게임 exe가 없습니다. 온라인으로 플레이하려면 원본 게임 exe를 넣으세요.",
+  "exe.warn_offline_modified": "수정된 게임 exe로 시작했습니다. 오프라인 플레이는 가능하지만, 원본으로 복원하기 전까지 온라인 대전은 꺼진 상태입니다.",
+  "exe.warn_test_override": "테스트용 게임 exe로 시작했습니다. 로컬 테스트 전용입니다.",
+  "exe.lm_online_modified": "온라인 대전이 꺼졌습니다: LM exe가 수정되었습니다. 오프라인 플레이는 계속 가능합니다. 온라인으로 플레이하려면 원본 LM exe로 복원하세요.",
+  "exe.lm_online_unreadable": "온라인 대전이 꺼졌습니다: LM exe를 확인할 수 없습니다. 사용 중인 프로그램을 닫은 뒤 다시 시도하세요.",
+  "exe.lm_launch_modified": "시작하지 않았습니다: LM exe가 수정되어 온라인 대전이 꺼져 있습니다. 온라인으로 플레이하려면 원본 LM exe로 복원하세요."
 }

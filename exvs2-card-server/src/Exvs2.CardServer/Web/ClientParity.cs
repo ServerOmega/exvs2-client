@@ -66,6 +66,8 @@ public sealed class ClientParity : IAsyncDisposable
         var line = CardReaderCheck.RowLine(refusal, CardReaderCheck.Inspect(g.Path), tags.Any(t => CardWatch.NoCardSeen(t, running)));
         // [2026-12-06] a bngrw.dll that isn't supported: say so on the row while this cab would go online (a refusal still comes first)
         if (refusal is null && ReaderLine(g) is { } unsupported) return unsupported;
+        // [2026-12-06 game exe allowlist] a game exe that isn't the original: same place, same kind of line
+        if (refusal is null && ExeLine(g) is { } modified) return modified;
         return line;
     }
 
@@ -78,6 +80,19 @@ public sealed class ClientParity : IAsyncDisposable
             if (!Match.FolderGoesOnline(g.Id)) return null;
             var ev = Cabs.CardReaders.Evaluate(g.Path, requireSupported: true, forLaunch: false);
             return ev.Kind == CardReaderTrust.Kind.Block ? ev.Message : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return null; }
+    }
+
+    /// <summary>[2026-12-06 game exe allowlist] One plain line when this cab would go online but its game exe isn't the original; else null. Read only.</summary>
+    public string? ExeLine(GameFolderEntry g)
+    {
+        try
+        {
+            if (!File.Exists(GameExeTrust.CabPath(g.Path))) return null;
+            if (!Match.FolderGoesOnline(g.Id)) return null;
+            var ev = Cabs.GameExes.Evaluate(g.Path, requireOfficial: true, forLaunch: false);
+            return ev.Kind == GameExeTrust.Kind.Block ? ev.Message : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return null; }
     }
@@ -98,6 +113,8 @@ public sealed class ClientParity : IAsyncDisposable
                 if (CardReaderCheck.Line(CardReaderCheck.Inspect(g.Path)) is { } line) _rt.Log.Warn("cabs", $"{_rt.CabName(g.Id)}: {line}");
                 var reader = Cabs.CardReaders.Evaluate(g.Path, requireSupported: false, forLaunch: false);
                 if (reader.Kind == CardReaderTrust.Kind.Warn && reader.Message is { } rw) _rt.Log.Warn("cabs", $"{_rt.CabName(g.Id)}: {rw}");
+                var exeAdvice = Cabs.GameExes.Evaluate(g.Path, requireOfficial: false, forLaunch: false);
+                if (exeAdvice.Kind == GameExeTrust.Kind.Warn && exeAdvice.Message is { } ew) _rt.Log.Warn("cabs", $"{_rt.CabName(g.Id)}: {ew}");
                 if (StalePort(g)) _rt.Log.Warn("cabs", $"{_rt.CabName(g.Id)}: {CabMatchBook.StalePortLine}");
             }
             catch (GameFolderException) { }
@@ -187,6 +204,7 @@ public sealed class ClientParity : IAsyncDisposable
         Match = new CabMatchBook(rt, this);
         Cabs.Installer ??= rt.Hooks;
         Cabs.OfficialHookRequiredFor ??= name => Match.FolderGoesOnline(name);
+        Cabs.OfficialLmExePath ??= () => rt.OfficialLmExeToCheck();
         Link.Changed += () =>
         {
             // adapter changed (cable pulled, Wi-Fi joined, VPN up): re-detect and tell the matchmaker now

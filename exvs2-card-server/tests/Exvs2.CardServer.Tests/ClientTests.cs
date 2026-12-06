@@ -41,6 +41,8 @@ public sealed class TestClient : IAsyncDisposable
         prepare?.Invoke(dir);
         if (bundledHook)   // [2026-12-06] a Client set up like a real one also accepts the fixture card reader (local test override)
             File.WriteAllText(Path.Combine(dir, "data", Exvs2.CardServer.Local.GameFiles.CardReaderTrust.OverrideFileName), "[\"" + ParityFixtures.ReaderFixtureSha + "\"]");
+        if (bundledHook)   // [2026-12-06] and the fixture game exes the tests write (empty file, one marker byte): a local test override too
+            File.WriteAllText(Path.Combine(dir, "data", Exvs2.CardServer.Local.GameFiles.GameExeTrust.OverrideFileName), "[\"" + ParityFixtures.ExeFixtureShas[0] + "\", \"" + ParityFixtures.ExeFixtureShas[1] + "\"]");
         var rt = new ClientRuntime(ConfigLoader.Load(path), headless: true) { ImportKeepsCardIdsForTests = !freshImport, WatchNetwork = false, PreferHttpsOnAdd = false };
         rt.ProcessScan = () => Array.Empty<Exvs2.CardServer.Local.Update.Blocker>();   // hermetic: the machine's real Clients / cabs don't count
         if (bundledHook)

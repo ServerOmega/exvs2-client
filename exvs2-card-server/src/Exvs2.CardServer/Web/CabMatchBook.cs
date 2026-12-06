@@ -169,7 +169,8 @@ public sealed class CabMatchBook
             _rt.TagKeys.ThrowIfBlocked(def.Id);
         var nextUrl = serverId.Length > 0 ? _rt.Servers.Get(serverId).MatchUrl : _rt.Config.Config.Matchmaking.MatchUrl;
         var e0 = _rt.Games.Find(folder);
-        if (!string.IsNullOrWhiteSpace(nextUrl) && (HookPolicy.BlocksOnline(_rt.Hooks, _parity.Cabs.Hooks, new[] { (e0.Name, e0.Path) }) ?? CardReaderPolicy.BlocksOnline(_parity.Cabs.CardReaders, new[] { (e0.Name, e0.Path) })) is { } why)
+        if (!string.IsNullOrWhiteSpace(nextUrl) && (HookPolicy.BlocksOnline(_rt.Hooks, _parity.Cabs.Hooks, new[] { (e0.Name, e0.Path) }) ?? CardReaderPolicy.BlocksOnline(_parity.Cabs.CardReaders, new[] { (e0.Name, e0.Path) })
+            ?? GameExePolicy.BlocksOnline(_parity.Cabs.GameExes, new[] { (e0.Name, e0.Path) }, _rt.OfficialLmExeToCheck())) is { } why)
             throw new ApiException(409, "hook_required", why);
         var e = _rt.Games.SetMatchServer(folder, serverId);
         var st = _rt.Games.State(e.Id);

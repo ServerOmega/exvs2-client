@@ -4819,5 +4819,17 @@
   "detect.some_folders_werent_added": "有些資料夾沒有新增。",
   "detect.found_one_not_added": "找到 1 個尚未新增的遊戲資料夾。",
   "detect.found_n_not_added": "找到 {0} 個尚未新增的遊戲資料夾。",
-  "detect.only_previous_client_folders": "只要之前 Client 的資料夾"
+  "detect.only_previous_client_folders": "只要之前 Client 的資料夾",
+  "exe.online_modified": "線上對戰已關閉：此遊戲 exe 已被修改。離線遊玩仍可使用。請還原為原版遊戲 exe 以進行線上對戰。",
+  "exe.online_unreadable": "線上對戰已關閉：無法檢查此遊戲 exe。請關閉正在使用它的程式，然後重試。",
+  "exe.online_missing": "線上對戰已關閉：此資料夾中沒有遊戲 exe。請放入原版遊戲 exe 以進行線上對戰。",
+  "exe.online_folders": "線上對戰已關閉：部分遊戲資料夾中的遊戲 exe 已被修改。離線遊玩仍可使用。請將每個資料夾還原為原版遊戲 exe 以進行線上對戰。",
+  "exe.launch_modified": "未啟動：此遊戲 exe 已被修改，因此線上對戰已關閉。請還原為原版遊戲 exe 以進行線上對戰。",
+  "exe.launch_unreadable": "未啟動：無法檢查此遊戲 exe，因此線上對戰已關閉。請關閉正在使用它的程式，然後重試。",
+  "exe.launch_missing": "未啟動：此資料夾中沒有遊戲 exe。請放入原版遊戲 exe 以進行線上對戰。",
+  "exe.warn_offline_modified": "已使用被修改的遊戲 exe 啟動。離線遊玩可用；在還原原版之前，線上對戰將保持關閉。",
+  "exe.warn_test_override": "已使用測試用遊戲 exe 啟動。僅供本機測試。",
+  "exe.lm_online_modified": "線上對戰已關閉：LM exe 已被修改。離線遊玩仍可使用。請還原為原版 LM exe 以進行線上對戰。",
+  "exe.lm_online_unreadable": "線上對戰已關閉：無法檢查 LM exe。請關閉正在使用它的程式，然後重試。",
+  "exe.lm_launch_modified": "未啟動：LM exe 已被修改，因此線上對戰已關閉。請還原為原版 LM exe 以進行線上對戰。"
 }
