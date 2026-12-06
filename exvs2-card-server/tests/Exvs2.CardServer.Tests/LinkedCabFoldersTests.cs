@@ -11,7 +11,7 @@ public class LinkedCabFoldersTests : IDisposable
 
     private sealed class NotRunning : ICabRunningCheck { public HashSet<string> Busy = new(); public string? RunningIn(string f) => Busy.Contains(CabRunningCheck.Norm(f)) ? "running" : null; }
 
-    /// <summary>Fails on the Nth link, to test rollback.</summary>
+    /// <summary>Fails on the Nth link, to test revert.</summary>
     private sealed class FlakyLinker(int failAt) : IDirLinker
     {
         private readonly DefaultDirLinker _real = new(); private int _n;

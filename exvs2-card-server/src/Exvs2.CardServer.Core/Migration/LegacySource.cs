@@ -66,7 +66,7 @@ public sealed class LegacySource : IDisposable
             {
                 if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(snapshot, UnixFileMode.UserRead | UnixFileMode.UserWrite);
                 input.CopyTo(output);
-                // The snapshot is ours: mark it as a rollback-journal database (header bytes 18-19) so opening it
+                // The snapshot is ours: mark it as a non-WAL (delete-journal) database (header bytes 18-19) so opening it
                 // read-only creates no -wal/-shm files. WAL content is never lost here: a non-empty -wal is refused above.
                 if (output.Length > 20)
                 {

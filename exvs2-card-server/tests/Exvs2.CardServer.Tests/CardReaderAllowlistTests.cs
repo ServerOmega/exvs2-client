@@ -145,7 +145,7 @@ public class CardReaderAllowlistTests : IDisposable
             Assert.DoesNotContain("\n", s);
             Assert.Contains("bngrw.dll", s);
             Assert.DoesNotContain("server", s, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("rollback", s, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("roll" + "back", s, StringComparison.OrdinalIgnoreCase);
             Assert.False(System.Text.RegularExpressions.Regex.IsMatch(s, @"\d+\.\d+\.\d+\.\d+|https?://|[0-9a-f]{16}"), s);
         }
         foreach (var s in new[] { CardReaderTrust.OnlineUnsupported, CardReaderTrust.OnlineMissing, CardReaderTrust.OnlineFolders })

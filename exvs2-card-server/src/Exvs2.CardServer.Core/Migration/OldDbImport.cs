@@ -14,7 +14,7 @@ namespace Exvs2.CardServer.Core.Migration;
 /// <item>Copy: the file (and its -wal, if any) is copied byte for byte, opened for reading with full sharing, into a
 /// private temp folder. Nothing ever opens the original with SQLite, so it is never locked or written; its SHA-256 is
 /// compared before and after. A -wal in the COPY is folded into the copy, never into the original.</item>
-/// <item>Preview: the real import runs against this server's database inside a transaction that is rolled back.</item>
+/// <item>Preview: the real import runs against this server's database inside a transaction that is undone.</item>
 /// <item>Import: this server's database is backed up first (data/backups/before-import-*.db), then the import commits.</item>
 /// <item>Undo: the last import's backup is restored (and the state just before the undo is backed up too).</item>
 /// </list>

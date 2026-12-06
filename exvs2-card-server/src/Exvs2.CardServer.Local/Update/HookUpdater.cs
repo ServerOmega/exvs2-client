@@ -41,7 +41,7 @@ public sealed record HookUpdateStatus(HookUpdateState State, string Message, str
 /// The feed's manifest is verified first (signature), then the archive's SHA-256 from it, then the DLL's own SHA-256
 /// from it again after unpacking. Nothing in hook\ changes until <see cref="Install"/>, which refuses while any cab or LM
 /// (or another Client) runs, backs the old files up to hook\previous\&lt;version&gt;\ and swaps each file in with a same-folder
-/// rename, undoing the swap if any step fails. <see cref="Rollback"/> puts the last backup back under the same rule.
+/// rename, undoing the swap if any step fails. <see cref="Revert"/> puts the last backup back under the same rule.
 /// Game folders are not touched here: the Client's normal "install the shipped hook into folders that aren't running" step
 /// runs afterwards (<see cref="Installed"/>), and it also skips any running folder.
 /// </summary>
@@ -62,7 +62,7 @@ public sealed class HookUpdater
     private HookUpdateStatus _status = new(HookUpdateState.None, "No hook update.", null, null, null, false, null);
 
     public event Action? Changed;
-    /// <summary>Raised after the shipped hook files were swapped (or rolled back): push the shipped hook into idle game folders.</summary>
+    /// <summary>Raised after the shipped hook files were swapped (or reverted): push the shipped hook into idle game folders.</summary>
     public event Action? Installed;
     public HookUpdateStatus Status => _status with { PreviousVersion = PreviousVersion() };
     public string ShippedDir => _shipped;
@@ -86,7 +86,7 @@ public sealed class HookUpdater
         var cur = ShippedHookInfo.Read(_shipped);
         AppVersion? curVer = AppVersion.TryParse(cur.Version, out var v) ? v : null;
         var pick = ReleaseManifest.PickHook(releases, channel, curVer, cur.Sha256, _client);
-        // after a rollback don't offer (or auto-install) the same hook again; a newer one is fine
+        // after a revert don't offer (or auto-install) the same hook again; a newer one is fine
         if (pick is not null && SkippedVersion() is { } skip && pick.Version <= skip) pick = null;
         if (_status.State is HookUpdateState.Ready && pick is not null && _status.Available == pick.Version.ToString()) return;   // already staged
         _pending = pick;
@@ -313,7 +313,7 @@ public sealed class HookUpdater
     }
 
     /// <summary>Puts the newest backup's files back (same busy rule). The replaced files are kept as a new backup.</summary>
-    public string? Rollback()
+    public string? Revert()
     {
         if (_busy() is { } busy) return "Not now: " + busy + ".";
         if (!_gate.Wait(0)) return "A hook check or download is still running; try again in a moment.";
@@ -322,7 +322,7 @@ public sealed class HookUpdater
             var root = Path.Combine(_shipped, PreviousDir);
             var d = Directory.Exists(root) ? new DirectoryInfo(root).GetDirectories().OrderByDescending(x => x.CreationTimeUtc).FirstOrDefault() : null;
             if (d is null) return "There is no previous hook to go back to.";
-            var hold = Path.Combine(_work, "rollback-" + Guid.NewGuid().ToString("N")[..8]);
+            var hold = Path.Combine(_work, "revert-" + Guid.NewGuid().ToString("N")[..8]);
             Directory.CreateDirectory(hold);
             foreach (var f in d.GetFiles()) if (FileNames.Contains(f.Name)) f.CopyTo(Path.Combine(hold, f.Name), true);
             if (!File.Exists(Path.Combine(hold, ExeFingerprints.HookDllName))) { try { Directory.Delete(hold, true); } catch { } return "The backup has no hook DLL."; }

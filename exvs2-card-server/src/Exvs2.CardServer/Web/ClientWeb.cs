@@ -724,8 +724,8 @@ public static class ClientWeb
             if (why is not null) throw new ApiException(409, "hook_update", why);
             return Ok(new { ok = true, message = Local.GameFiles.HookFreshness.FixedMessage });
         });
-        app.MapPost("/api/op/update/hook/rollback", (HttpContext h) => { Op(h); Write(h); var why = rt.RollbackHookUpdate(); if (why is not null) throw new ApiException(409, "update", why); return Ok(new { ok = true }); });
-        app.MapPost("/api/op/update/rollback", (HttpContext h) => { Op(h); Write(h); var why = rt.RollbackUpdate(); if (why is not null) throw new ApiException(409, "update", why); return Ok(new { ok = true, restarting = true }); });
+        app.MapPost("/api/op/update/hook/revert", (HttpContext h) => { Op(h); Write(h); var why = rt.RevertHookUpdate(); if (why is not null) throw new ApiException(409, "update", why); return Ok(new { ok = true }); });
+        app.MapPost("/api/op/update/revert", (HttpContext h) => { Op(h); Write(h); var why = rt.RevertUpdate(); if (why is not null) throw new ApiException(409, "update", why); return Ok(new { ok = true, restarting = true }); });
         app.MapPost("/api/op/restart", (HttpContext h) => { Op(h); Write(h); rt.RestartSoon(); return Ok(new { ok = true, restarting = true }); });
         // "Restart card server" on the status page: check first (what is running), then restart only the card server.
         app.MapGet("/api/op/cardserver/restart-check", (HttpContext h) => { Op(h); var r = rt.RestartCheck(); return Ok(new { warnings = r.Warnings, cabRunning = r.CabRunning, matchLikely = r.MatchLikely, openCabs = r.OpenCabs, cabSession = r.OpenCabs > 0 ? RestartRisk.OpenCabsWarning(r.OpenCabs) : r.CabRunning ? RestartRisk.CabSessionNote : null }); });

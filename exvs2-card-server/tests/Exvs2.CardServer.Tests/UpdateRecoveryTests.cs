@@ -56,7 +56,7 @@ public class UpdateRecoveryTests
             var again = new Updater(app, data, new Guard(), null, AppVersion.Parse("0.1.0"), "linux-x64", feed, new[] { FakeRelease.Key.Public });
             Assert.Contains("didn't start", again.Status.Message);
             Assert.Contains("0.1.1", again.Status.Message);
-            Assert.DoesNotContain("rollback", again.Status.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("roll" + "back", again.Status.Message, StringComparison.OrdinalIgnoreCase);
             Assert.Null(UpdateRecovery.TakeNote(data));
             Assert.Equal(UpdateState.UpToDate, (await again.CheckAsync(ask)).State);
         }

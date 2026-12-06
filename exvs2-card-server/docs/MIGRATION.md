@@ -9,7 +9,7 @@ Related documents: [PLAN.md](PLAN.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROAD
 ## Rules that cannot be relaxed
 
 1. **Player stats are preserved.** After import, a card shows the same profile, unlocks, play counts, win/loss, class/rank, and match history the previous server showed.
-2. **The importer never writes the original database.** It reads only a copy. Rollback is "keep using the previous server."
+2. **The importer never writes the original database.** It reads only a copy. Revert is "keep using the previous server."
 3. **Card identity does not change.** The fields the cabinet uses to recognize a card, referred to here as ChipId and AccessCode, are copied as-is. They are not regenerated, re-encoded, or replaced. A card that logged in before must still match after the switch.
 4. **Global leaderboard identity stays the same.** Submissions after import use the same card identity and the same submission keys, so this operator's community entries do not duplicate or reset. Which matchmaking server was used is metadata, not part of the identity. Resubmission is idempotent. Details are in [MATCHMAKING-SERVERS.md](MATCHMAKING-SERVERS.md).
 5. **Switching is opt-in and reversible.** An operator chooses when to point a launcher at this server. Pointing it back at the previous server, with the original database untouched, must still work.
@@ -92,11 +92,11 @@ A production switch happens only when cabinets are idle: no card login in progre
 8. If those pass, point the launcher at this server (game-facing URL, admin API, and the already-configured matchmaking URL and tag secret pair).
 9. Keep the previous server and its original database until the operator is satisfied. There is no deadline in this document for deleting them.
 
-If any step fails, stop. The rollback is to start the previous server again and point the launcher at it. Because the original database was never written, player stats are where they were at the freeze.
+If any step fails, stop. The revert is to start the previous server again and point the launcher at it. Because the original database was never written, player stats are where they were at the freeze.
 
-## Rollback
+## Revert
 
-Rollback does not try to write data back into the previous server.
+Revert does not try to write data back into the previous server.
 
 - Leave the original database untouched.
 - Start the previous server.
@@ -121,7 +121,7 @@ The following rows in the [ROADMAP.md](ROADMAP.md) parity matrix are the officia
 
 - Migrated test card logs in; dry-run counts and checksums match the import.
 - Stats parity on the in-game stats screen, side by side with the previous server.
-- Rollback to the previous server still works.
+- Revert to the previous server still works.
 - A later matchmaking-server-switch round trip (own Server A → own EU → a third-party test server → back to own Server A), described in [MATCHMAKING-SERVERS.md](MATCHMAKING-SERVERS.md), still shows the same stats and the same identity on this operator's leaderboard.
 
 ## What stays out of this repository

@@ -287,7 +287,7 @@ public class UpdateTests
     private static readonly UpdateSettings Ask = new() { FeedUrl = FakeRelease.FeedUrl, Mode = UpdateMode.Ask, Channel = UpdateChannel.Stable };
 
     [Fact]
-    public async Task CheckDownloadInstallRollback_KeepsSettingsAndData()
+    public async Task CheckDownloadInstallRevert_KeepsSettingsAndData()
     {
         using var t = new Install();
         FakeRelease.Publish(t.Feed, FakeRelease.Add(t.Feed, "v0.1.1", false, "linux-x64", notes: "Fixed the thing."));
@@ -307,14 +307,14 @@ public class UpdateTests
         Assert.Equal("client v0.1.0", File.ReadAllText(Path.Combine(t.App, "previous", "exvs2-client")));
         t.Untouched();
 
-        // Now running 0.1.1: roll back.
+        // Now running 0.1.1: go back.
         var u2 = t.Make("0.1.1");
-        Assert.Null(u2.RollbackAndApply());
+        Assert.Null(u2.RevertAndApply());
         Assert.Equal("client v0.1.0", t.Client);
         Assert.Equal("0.1.1", u2.PreviousVersion());
         t.Untouched();
 
-        // The rolled-back version isn't offered again (no auto-reinstall loop); a newer one is.
+        // The reverted version isn't offered again (no auto-reinstall loop); a newer one is.
         var u3 = t.Make("0.1.0");
         Assert.Equal(UpdateState.UpToDate, (await u3.CheckAsync(Ask)).State);
         FakeRelease.Publish(t.Feed, FakeRelease.Add(t.Feed, "v0.1.1", false, "linux-x64"), FakeRelease.Add(t.Feed, "v0.1.2", false, "linux-x64"));
@@ -367,7 +367,7 @@ public class UpdateTests
     }
 
     [Fact]
-    public async Task Guard_BlocksInstallAndRollback_WhileACabRuns()
+    public async Task Guard_BlocksInstallAndRevert_WhileACabRuns()
     {
         using var t = new Install();
         FakeRelease.Publish(t.Feed, FakeRelease.Add(t.Feed, "v0.1.1", false, "linux-x64"));
@@ -379,7 +379,7 @@ public class UpdateTests
         t.Guard.Why = null;
         Assert.Null(u.InstallAndApply());
         t.Guard.Why = "a game folder is being saved";
-        Assert.NotNull(t.Make("0.1.1").RollbackAndApply());
+        Assert.NotNull(t.Make("0.1.1").RevertAndApply());
         Assert.Equal("client v0.1.1", t.Client);
     }
 
@@ -465,7 +465,7 @@ public class UpdateApiTests
         Assert.Equal(HttpStatusCode.Conflict, (await c.PostRaw("api/op/update/install", new { })).StatusCode);
 
         // Not this PC (foreign Host = not operator) and no CSRF header: refused.
-        foreach (var path in new[] { "api/op/update/install", "api/op/update/rollback", "api/op/update/check" })
+        foreach (var path in new[] { "api/op/update/install", "api/op/update/revert", "api/op/update/check" })
         {
             var req = new HttpRequestMessage(HttpMethod.Post, path) { Content = new StringContent("{}", Encoding.UTF8, "application/json") }; req.Headers.Host = "evil.example";
             Assert.Equal(HttpStatusCode.Forbidden, (await c.Http.SendAsync(req)).StatusCode);

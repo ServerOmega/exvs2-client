@@ -90,7 +90,7 @@ public static class AllowedHooks
 
 /// <summary>
 /// The Client's held copy of the allowed-hooks list (data/allowed-hooks.json + .sig). The signature is checked again every
-/// time the file is loaded, and a list with a lower serial than the held one is refused (no rolling back to an older list).
+/// time the file is loaded, and a list with a lower serial than the held one is refused (no reverting to an older list).
 /// </summary>
 public sealed class AllowedHooksStore
 {

@@ -118,7 +118,7 @@ It should not embed a second matchmaker unless a later, separate decision says o
 
 ## Migration from an existing card server database
 
-Preserving player stats when an operator moves to this server is a **gating requirement for 1.0**. The procedure, mapping spec rules, dry-run reports, parity checks, freeze window, and rollback path are in [MIGRATION.md](MIGRATION.md).
+Preserving player stats when an operator moves to this server is a **gating requirement for 1.0**. The procedure, mapping spec rules, dry-run reports, parity checks, freeze window, and revert path are in [MIGRATION.md](MIGRATION.md).
 
 Before any importer is written:
 

@@ -21,10 +21,10 @@ Players choose the channel in **Settings → Updates**. For now the dropdown lis
 * **Auto**: as above, then install by itself when nothing is busy (tries every 5 minutes).
 * **Off**: never contacts the feed.
 
-Install (and rollback) is refused while a cab is busy: a game process is running, a cab started from the Cabs page
+Install (and revert) is refused while a cab is busy: a game process is running, a cab started from the Cabs page
 is running, cabs are being started, cabs are connected to the built-in LM, an exe is being patched, a game folder
 is being saved, or cards are being imported. Only the operator (this PC, or signed in with the operator password)
-can install, roll back or change update settings. The installer only swaps program files in the app folder (and
+can install, go back or change update settings. The installer only swaps program files in the app folder (and
 keeps a previous/ copy there). It never writes the private patches folder, card databases, or settings. Download
 staging stays under data/updates/ only.
 
@@ -41,7 +41,7 @@ staging stays under data/updates/ only.
    `exvs2-card-server.runtimeconfig.json`, `cardserver.example.json`, `README-CLIENT.md`). Links, sub-folders and
    `..` paths are skipped. Staging is in `data/updates/<version>/staged`.
 
-## Install, restart, rollback
+## Install, restart, revert
 
 Install renames the current program files into `previous/` next to the program (renaming a running exe is allowed on
 Windows and Linux), moves the new ones in and restarts: the old process stops its servers, frees the data-folder
@@ -49,7 +49,7 @@ lock, starts the new exe with the same arguments plus `--wait-pid <old pid>`, an
 every file is put back and nothing changes. `cardserver.json`, `data/` (settings, cards, databases, logs) are never
 moved or written.
 
-**Roll back** (Settings → Updates or the Updates window) swaps `previous/` back and restarts. The rolled-back version
+**Go back** (Settings → Updates or the Updates window) swaps `previous/` back and restarts. The reverted version
 is remembered in `data/updates/skip.txt`, so Auto mode won't reinstall it; the next newer release is offered as usual.
 
 Self-update only runs for the published single-file programs. A developer build (`dotnet run`, a folder with
@@ -121,7 +121,7 @@ The repo's GitHub → Discord webhook posts every release, including Beta pre-re
 2. Unpacked 0.1.0 linux-x64 into a temp folder; served a fake `releases.json` (0.1.1 Stable + a 0.1.2-beta.1 whose
    archive was tampered) with `python3 -m http.server` on 127.0.0.1; feed URL pointed at it.
 3. Headless 0.1.0 found 0.1.1 (Stable ignored the beta), downloaded and verified it; operator install restarted into
-   0.1.1 with `previous/` = 0.1.0; settings, `cardserver.json` and `data/` unchanged. Rollback restarted into 0.1.0
+   0.1.1 with `previous/` = 0.1.0; settings, `cardserver.json` and `data/` unchanged. Revert restarted into 0.1.0
    and 0.1.1 was then not offered again. Beta channel picked 0.1.2-beta.1 and rejected it ("doesn't match its
    checksum"). Auto mode on Stable installed 0.1.1 by itself within seconds.
 

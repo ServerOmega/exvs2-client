@@ -21,7 +21,7 @@ The field-level mapping for the previous card server's database is in [LEGACY-IM
    never with SQLite, never for writing, never locked). If the old server is still running and its `-wal` file has
    data, the `-wal` is copied too and folded into *our copy* only; the preview warns that the old server should be
    closed for a guaranteed-complete copy. The copy is checked (`PRAGMA quick_check`), then the real import runs
-   against this Client's database in a transaction that is rolled back. The preview shows:
+   against this Client's database in a transaction that is undone. The preview shows:
    - cards in the old database, players with a name, how many would be imported / skipped / overwritten, match history
      rows, tag teams, the stats check, and whether the old file is byte-for-byte unchanged;
    - a table of data types: **imported**, **kept with the card (not used yet)**, or **missing** in the old database;

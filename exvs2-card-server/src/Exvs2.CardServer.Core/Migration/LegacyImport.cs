@@ -51,7 +51,7 @@ public sealed class LegacyImportOptions
     /// <summary>Extra "already used" check for a minted identity (cabs, the saved card list). Args: access code, chip id.</summary>
     public Func<string, string, bool>? IdentityTaken { get; init; }
     /// <summary>Called once per fresh card AFTER the import committed (label, access code, chip id), so the Client can keep
-    /// the new card's secrets in its sealed saved-card list. Never called for a preview or a rolled-back import.</summary>
+    /// the new card's secrets in its sealed saved-card list. Never called for a preview or a reverted import.</summary>
     public Action<string, string, string>? SaveFreshCard { get; init; }
     /// <summary>[2026-11-25 server package] The previous server's leaderboard salt (its leaderboard_salt.txt, base64).
     /// Set: every imported card keeps the board key that server gave it (<see cref="LegacyImport.OldBoardKey"/>), so the
@@ -78,7 +78,7 @@ public sealed record ImportConflictInfo(string OldName, string ExistingName, str
 /// tag teams and boards keep pointing at the same player.</item>
 /// <item>Idempotent: a card whose uid (or old server id + local id) is already here is skipped, history rows carry
 /// idempotency keys, and the whole run is one transaction.</item>
-/// <item>Dry run unless Apply: the same code path runs and the transaction is rolled back.</item>
+/// <item>Dry run unless Apply: the same code path runs and the transaction is undone.</item>
 /// </list>
 /// </summary>
 public static class LegacyImport
@@ -456,13 +456,13 @@ public static class LegacyImport
             rep.ImportedTotalLose += p.TotalLose;
         }
         rep.ParityOk = rep.ImportedTotalWin == rep.SourceTotalWin && rep.ImportedTotalLose == rep.SourceTotalLose && rep.Imported + rep.Overwritten == rep.Importable;
-        if (!rep.ParityOk) { tx.Rollback(); rep.Problems.Add("stats read back did not match the source; nothing was written"); rep.DryRun = true; }
+        if (!rep.ParityOk) { tx.Dispose(); rep.Problems.Add("stats read back did not match the source; nothing was written"); rep.DryRun = true; }
         else if (o.Apply)
         {
             tx.Commit(); Cards.CardStore.Changed(c);
             foreach (var f in fresh) o.SaveFreshCard?.Invoke(f.Label, f.Access, f.Chip);   // after commit only
         }
-        else tx.Rollback();
+        else tx.Dispose();
 
         rep.SourceUnchanged = src.HashSourceNow() == src.SourceSha256Before;
         if (!rep.SourceUnchanged) rep.Problems.Add("the source file changed while it was being read: something else is writing to it; use a copy");

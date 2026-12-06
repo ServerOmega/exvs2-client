@@ -54,7 +54,7 @@ public class UpdateHandOffTests
         Assert.Equal(Updater.HandOffMessage, u.Status.Message);
         Assert.True(u.HandedOff);
         Assert.Equal(Updater.AlreadyUpdating, u.Install());
-        Assert.Equal(Updater.AlreadyUpdating, u.Rollback());
+        Assert.Equal(Updater.AlreadyUpdating, u.Revert());
         var requests = t.Feed.Requests;
         Assert.Equal(UpdateState.Installing, (await u.CheckAsync(Ask)).State);
         Assert.Equal(UpdateState.Installing, (await u.DownloadAsync()).State);
@@ -84,7 +84,7 @@ public class UpdateHandOffTests
 
         // go back the same way, from 0.1.1
         var u2 = t.Make("0.1.1");
-        Assert.Null(u2.Rollback());
+        Assert.Null(u2.Revert());
         Assert.Equal("client v0.1.1", t.Client);
         Assert.Equal(UpdateApply.KindGoBack, UpdateApply.ReadPlan(t.Data)!.Kind);
         Assert.Null(UpdateApply.Apply(t.App, t.Data));
