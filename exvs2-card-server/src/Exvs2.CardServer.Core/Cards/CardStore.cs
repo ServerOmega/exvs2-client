@@ -432,17 +432,86 @@ public sealed class CardStore
         return id;
     }
 
+    /// <summary>
+    /// The open session for this id. [2026-12-05] The id is trimmed and compared in lower case (ids are lower-case hex), so a cab
+    /// that sends it with stray spaces or upper-case letters still finds its session.
+    /// </summary>
     public SessionInfo? GetSession(string? sessionId)
     {
-        if (string.IsNullOrEmpty(sessionId) || sessionId.Length > 64) return null;
+        var id = NormalizeSessionId(sessionId);
+        if (id is null) return null;
         using var c = _db.Open();
         using var cmd = c.CreateCommand();
         cmd.CommandText = "SELECT session_id, card_id, pending_key, pcb, expires_at FROM card_sessions WHERE session_id=$s AND expires_at > $n";
-        cmd.Parameters.AddWithValue("$s", sessionId);
+        cmd.Parameters.AddWithValue("$s", id);
         cmd.Parameters.AddWithValue("$n", U(Now));
         using var r = cmd.ExecuteReader();
         if (!r.Read()) return null;
         return new SessionInfo(r.GetString(0), r.IsDBNull(1) ? null : r.GetInt64(1), r.IsDBNull(2) ? null : (byte[])r[2], r.GetString(3), T(r.GetInt64(4)));
+    }
+
+    /// <summary>Trimmed, lower-case session id, or null when it is empty or too long to be one of ours.</summary>
+    internal static string? NormalizeSessionId(string? sessionId)
+    {
+        var id = (sessionId ?? "").Trim();
+        return id.Length is 0 or > 64 ? null : id.ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// [2026-12-05] The still-open session this cab (redacted PCB tag) holds for a new card with exactly this key, if any. A repeat
+    /// card read of the same card then keeps the session the create-card screen is waiting on.
+    /// </summary>
+    public SessionInfo? FindPendingSession(string pcb, byte[] key)
+    {
+        if (string.IsNullOrEmpty(pcb) || key is not { Length: > 0 }) return null;
+        using var c = _db.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT session_id, card_id, pending_key, pcb, expires_at FROM card_sessions WHERE pcb=$p AND pending_key IS NOT NULL AND expires_at > $n ORDER BY created_at DESC";
+        cmd.Parameters.AddWithValue("$p", pcb);
+        cmd.Parameters.AddWithValue("$n", U(Now));
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var k = (byte[])r[2];
+            if (k.AsSpan().SequenceEqual(key))
+                return new SessionInfo(r.GetString(0), r.IsDBNull(1) ? null : r.GetInt64(1), k, r.GetString(3), T(r.GetInt64(4)));
+        }
+        return null;
+    }
+
+    /// <summary>True when this cab holds any open session still waiting for its card to be registered.</summary>
+    public bool HasPendingSession(string pcb)
+    {
+        if (string.IsNullOrEmpty(pcb)) return false;
+        using var c = _db.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM card_sessions WHERE pcb=$p AND pending_key IS NOT NULL AND expires_at > $n LIMIT 1";
+        cmd.Parameters.AddWithValue("$p", pcb);
+        cmd.Parameters.AddWithValue("$n", U(Now));
+        return cmd.ExecuteScalar() is not null;
+    }
+
+    /// <summary>Keeps one session open a full time limit longer.</summary>
+    public void ExtendSession(string sessionId, TimeSpan ttl)
+    {
+        using var c = _db.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE card_sessions SET expires_at=$e WHERE session_id=$s";
+        cmd.Parameters.AddWithValue("$e", U(Now + ttl));
+        cmd.Parameters.AddWithValue("$s", sessionId);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Ends every open session on this cab except one (the one being kept).</summary>
+    public int EndSessionsByPcbExcept(string pcb, string keepSessionId)
+    {
+        if (string.IsNullOrEmpty(pcb)) return 0;
+        using var c = _db.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "DELETE FROM card_sessions WHERE pcb=$p AND session_id<>$s";
+        cmd.Parameters.AddWithValue("$p", pcb);
+        cmd.Parameters.AddWithValue("$s", keepSessionId);
+        return cmd.ExecuteNonQuery();
     }
 
     public void BindSession(string sessionId, long cardId, TimeSpan ttl)

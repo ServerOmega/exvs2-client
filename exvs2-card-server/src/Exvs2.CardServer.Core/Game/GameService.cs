@@ -467,8 +467,19 @@ public sealed class GameService
                 _log.LogInformation("card login refused (registration closed) {Pcb} card={Card}", pcb, keys.Hint);
                 return;
             }
-            _cards.EndSessionsByPcb(pcb);   // [2026-12-05] a card read means the cab is between players: its old card's game is over
-            r.SessionId = _cards.OpenSession(null, keys.Key, pcb, SessionTtl);
+            // [2026-12-05] A repeat read of the same new card on this cab (a retry or a second tap) keeps the session the create-card
+            // screen is waiting on. Any other session on this cab is over: a card read means the cab is between players.
+            if (_cards.FindPendingSession(pcb, keys.Key) is { } kept)
+            {
+                _cards.EndSessionsByPcbExcept(pcb, kept.SessionId);
+                _cards.ExtendSession(kept.SessionId, SessionTtl);
+                r.SessionId = kept.SessionId;
+            }
+            else
+            {
+                _cards.EndSessionsByPcb(pcb);
+                r.SessionId = _cards.OpenSession(null, keys.Key, pcb, SessionTtl);
+            }
             r.IsNewCard = true;
             resp.PreLoadCard = r;
             CardNote(pcb, CardEventKind.Accepted);
@@ -507,17 +518,49 @@ public sealed class GameService
         NoteSignedIn(pcb, keys.Uid);
     }
 
+    /// <summary>Why a RegisterCard was refused (internal log only; the game always gets the same "unknown session" error).</summary>
+    internal enum RegisterRefusal { None, EmptySessionId, NotFound, NoCardValues, KeyMismatch }
+
+    internal static RegisterRefusal ClassifyRegister(string? sessionId, SessionInfo? s, CardKeys? keys)
+    {
+        if (s is null) return string.IsNullOrWhiteSpace(sessionId) ? RegisterRefusal.EmptySessionId : RegisterRefusal.NotFound;
+        if (keys is null) return RegisterRefusal.NoCardValues;
+        if (s.PendingKey is { } pk && !pk.AsSpan().SequenceEqual(keys.Key)) return RegisterRefusal.KeyMismatch;
+        return RegisterRefusal.None;
+    }
+
+    private static string RefusalText(RegisterRefusal r) => r switch
+    {
+        RegisterRefusal.EmptySessionId => "the cab sent an empty session id",
+        RegisterRefusal.NotFound => "no open session has the id the cab sent (ended, expired or never opened)",
+        RegisterRefusal.NoCardValues => "the cab sent no card values and the session has none",
+        RegisterRefusal.KeyMismatch => "the card the cab sent is not the card the session was opened for",
+        _ => "refused",
+    };
+
     private void RegisterCard(Request req, Response resp, string pcb)
     {
         var p = req.RegisterCard ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         var keys = KeysFor(pcb, p.IsCard, p.AccessCode, p.ChipId, out var notedAccess);
-        var s = _cards.GetSession(p.SessionId);
+        var found = _cards.GetSession(p.SessionId);
         // A cab that sends no card values on this step still finishes the card the session opened.
-        if (keys is null && s?.PendingKey is { Length: 32 } sk) keys = CardKeys.FromKey(sk);
-        if (s is null || keys is null || (s.PendingKey is { } pk && !pk.AsSpan().SequenceEqual(keys.Key)))
+        if (keys is null && found?.PendingKey is { Length: 32 } sk) keys = CardKeys.FromKey(sk);
+        // [2026-12-05] If the id the game sent doesn't match an open session, this cab's own pending session for this same card
+        // (same cab, same card key) is the one it means. Only a card whose values the cab just proved can finish that way.
+        var viaCab = false;
+        if (found is null && keys is not null && _cards.FindPendingSession(pcb, keys.Key) is { } own) { found = own; viaCab = true; }
+        var refusal = ClassifyRegister(p.SessionId, found, keys);
+        if (refusal != RegisterRefusal.None)
+        {
+            // Lengths and yes/no only: never an id, card value or key.
+            _log.LogWarning("card registration refused on {Pcb}: {Reason} (session id length {IdLen}, access code length {AcLen}, chip id length {ChipLen}, is_card={IsCard}, cab has a pending card={Pending})",
+                pcb, RefusalText(refusal), (p.SessionId ?? "").Trim().Length, (p.AccessCode ?? "").Trim().Length, (p.ChipId ?? "").Trim().Length, p.IsCard, _cards.HasPendingSession(pcb));
             throw new GameRequestException(Error.ErrRequest, "unknown session");
+        }
+        if (viaCab) _log.LogInformation("card registration on {Pcb} used the cab's pending session (the session id sent did not match, length {IdLen})", pcb, (p.SessionId ?? "").Trim().Length);
+        var s = found!; var k = keys!;
         if (!Cfg.Cards.AllowRegistration) throw new GameRequestException(Error.ErrServiceSuspend, "registration closed");
-        var (card, created) = _cards.Create(keys, Cfg);
+        var (card, created) = _cards.Create(k, Cfg);
         _cards.BindSession(s.SessionId, card.CardId, SessionTtl);
         try { _cards.NoteAccessCode(card.CardId, notedAccess); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException) { _log.LogWarning("access index not updated: {Why}", ex.GetType().Name); }
@@ -526,8 +569,8 @@ public sealed class GameService
         {
             SessionId = s.SessionId, PilotId = card.PilotId, IsRegistered = true, AcidError = AcidError.AcidSuccess,
         };
-        _log.LogInformation("card registered {Pcb} card={Card} pilot={Pilot} new={New}", pcb, keys.Hint, card.PilotId, created);
-        NoteSignedIn(pcb, keys.Uid);
+        _log.LogInformation("card registered {Pcb} card={Card} pilot={Pilot} new={New}", pcb, k.Hint, card.PilotId, created);
+        NoteSignedIn(pcb, k.Uid);
     }
 
     /// <summary>
