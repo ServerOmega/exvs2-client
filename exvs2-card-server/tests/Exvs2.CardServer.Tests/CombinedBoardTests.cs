@@ -301,6 +301,24 @@ public class CombinedBoardTests
     }
 
     [Fact]
+    public void The_page_opens_on_All_servers_and_a_narrow_row_keeps_its_class_on_one_line()
+    {
+        var js = Asset("leaderboard.js");
+        // the first source is the one shown, and "All servers" is first whenever the master offers it
+        Assert.Contains("const src = { cur: sources[0] };", js);
+        Assert.Contains("const srvSel = el(\"select\"", js);
+        Assert.True(js.IndexOf("...sources.map(x => el(\"option\"", StringComparison.Ordinal) > 0);
+        Assert.DoesNotContain("srvSel.value =", js);
+        // the "N of M servers answered" note goes on the merged board's hint too, not only the per-server fallback's
+        Assert.Contains("hint.textContent = base + (cmb.note ? \" \" + cmb.note : \"\")", js);   // nothing moves the picker off the first source on load
+        var css = Asset("app.css");
+        var narrow = css[css.IndexOf("@media (max-width:799px){.lbx-head{display:none}", StringComparison.Ordinal)..];
+        narrow = narrow[..narrow.IndexOf('\n')];
+        Assert.Contains(".lbx-row{grid-template-columns:repeat(4,minmax(0,1fr))", narrow);
+        Assert.Contains(".lbx-cls{grid-column:1/-1}", narrow);
+    }
+
+    [Fact]
     public void The_server_picker_offers_All_servers_first_and_shows_no_address()
     {
         var js = Asset("leaderboard.js");
