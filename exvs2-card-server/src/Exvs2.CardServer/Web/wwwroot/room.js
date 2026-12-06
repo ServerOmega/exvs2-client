@@ -280,7 +280,11 @@
       banner(e.target.checked ? "Current room will open when a match starts." : "Current room will stay closed when a match starts.");
     }));
     let timer = 0;
-    const tick = () => { timer = setTimeout(() => draw().then(() => tick()).catch(() => tick()), gap); };
-    window.exvs2LoadSuitNames?.().finally(() => { draw().finally(() => tick()); });
+    // [2026-12-06 perf] This page only redraws the room. A tab in the background redraws every 15 s and redraws at once when
+    // it comes back. (The focus request and the reload on a new game come from the Client's tab events, not from this loop.)
+    let started = false;
+    const tick = () => { timer = setTimeout(() => draw().then(() => tick()).catch(() => tick()), document.hidden ? Math.max(gap, 15000) : gap); };
+    document.addEventListener("visibilitychange", () => { if (started && !document.hidden) { clearTimeout(timer); draw().then(() => tick()).catch(() => tick()); } });
+    window.exvs2LoadSuitNames?.().finally(() => { draw().finally(() => { started = true; tick(); }); });
   });
 })();

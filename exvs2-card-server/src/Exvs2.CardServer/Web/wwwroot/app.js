@@ -19,6 +19,17 @@
     }, ms);
   };
 })();
+// [2026-12-06 perf] pollVisible(fn, ms, hiddenMs): a display refresh. It runs every ms while the tab is showing; a tab in the
+// background runs it only every hiddenMs (30 s by default) and runs it again at once when the tab comes back. Only for polls
+// that just redraw the page. Polls that raise notifications, open the Current room or flash the title (notifyLoop,
+// roomAutoOpenLoop, the focus events) never use it and keep their own rate in every tab.
+window.pollVisible = (fn, ms, hiddenMs = 30000) => {
+  let last = 0;
+  const run = async () => { last = Date.now(); try { await fn(); } catch { } };
+  const id = setInterval(() => { if (document.hidden && Date.now() - last < hiddenMs - 500) return; return run(); }, ms);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) run(); });
+  return id;
+};
 // [2026-11-22 tag keys] the Client's own key per server: status word -> [short text, pill class]. Never the key.
 const KEY_STATUS = {
   "own-key": ["Connected (own key)", "ok"], shared: ["Private key saved", "ok"], env: ["From EXVS2_TAG_SECRET", "ok"],
@@ -1621,7 +1632,7 @@ window.exvs2MountPlayerCounts = function (host) {
   };
   const stop = () => { stopped = true; if (timer) clearInterval(timer); timer = 0; };
   refresh();
-  timer = setInterval(() => refresh().catch(() => { }), 15000);
+  timer = pollVisible(() => refresh(), 15000);
   return { refresh, stop };
 };
 
@@ -1706,7 +1717,7 @@ pages.index = async () => {
   // Old Status URL: the server redirects to Home. If this page is still opened, show the same cards.
   bindStatusOperator();
   if (status.operatorAccess) window.exvs2MountPlayerCounts($("#srvsum"));
-  setInterval(async () => { try { (bindStatusOperator.refresh ? await bindStatusOperator.refresh() : drawStatusCards(await loadStatus())); } catch { } }, 3000);
+  pollVisible(async () => { (bindStatusOperator.refresh ? await bindStatusOperator.refresh() : drawStatusCards(await loadStatus())); }, 3000);
 };
 
 
@@ -2991,7 +3002,7 @@ pages.settings = async () => {
       location.reload();   // the saved LM address changed: reload so Save below doesn't write the old one back
     } catch (err) { banner(err.message || String(err), "warn"); e.target.checked = !on; }
   }));
-  setInterval(async () => { try { paintLmLive(await loadStatus()); } catch { } }, 3000);
+  pollVisible(async () => { paintLmLive(await loadStatus()); }, 3000);
   $("#lmsettoggle")?.addEventListener("click", async e => {
     const action = e.currentTarget.dataset.action; if (!action || lmSetPending) return;
     lmSetPending = action; paintLmLive({ lm: { ...(status && status.lm || {}), state: lmSetState } });
@@ -3550,7 +3561,7 @@ pages.servers = async () => {
   document.addEventListener("keydown", e => { if (e.key === "Escape") hideMenu(); });
 
   await draw();
-  setInterval(() => draw().catch(() => { }), 15000);
+  pollVisible(() => draw(), 15000);
   setInterval(tickUpdated, 1000);
 };
 
@@ -4003,7 +4014,7 @@ pages.games = async () => {
     p.className = "lmline " + (lm.hubProblem || lm.state === "error" || mismatch ? "bad" : lm.state === "running" ? "ok" : "muted");
     p.replaceChildren(el("b", { text: label }), document.createTextNode((lm.message || lm.state) + " · " + hubStateText(lm) + mismatch));
   };
-  lmLine(status); setInterval(async () => { try { lmLine(await api("/api/status")); } catch { } }, 10000);
+  lmLine(status); pollVisible(async () => { lmLine(await api("/api/status")); }, 10000);
   if (typeof pages.cabs === "function") await pages.cabs();
   try { lmLine(await api("/api/status")); } catch { }
 };
@@ -4613,7 +4624,7 @@ async function noCardWatch() {
     } catch { }
   };
   await once();
-  setInterval(once, 3000);
+  pollVisible(once, 3000);
 }
 function drawPilotClaim(claim) {
   let box = document.getElementById("pilot-claim-warning");
