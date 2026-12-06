@@ -839,8 +839,6 @@ public static class ClientWeb
                 string? freePlay = null;
                 if (b.GetValueOrDefault("freePlay") is "1" or "true" or "on")
                     try { freePlay = rt.Games.FreePlayDefaults(e.Id); } catch (GameFolderException ex) { freePlay = "Free play not set: " + ex.Message; }
-                string? display = null;
-                try { display = rt.Games.EnsureSafeDisplay(e.Id); } catch (GameFolderException ex) { display = "Couldn't set display to 1080p windowed: " + ex.Message; }
                 // The hook DLL is always installed when this Client has a bundled hook (required for online play).
                 // "hook": "0" / Setup "no patches" still copies the DLL but turns the optional QoL patches off.
                 // "1" installs even when the saved choice is none (all on then); no "hook" = follow the saved switches.
@@ -858,7 +856,7 @@ public static class ClientWeb
                 var addr = ClientLmQuickStart.AutoAddresses(rt, e);
                 if (addr.State != "ok") _ = Task.Run(() => rt.Lm.FollowLmIniAsync());   // the LM IP follows the new folder's lmnfig.ini
                 _ = rt.Games.EnsureSeats();
-                return new { e.Id, e.Name, e.Path, e.LaunchWithPlay, devMenu = dev, freePlay, displayNotice = display, hook, cardNote = rt.Games.LastCardNote,
+                return new { e.Id, e.Name, e.Path, e.LaunchWithPlay, devMenu = dev, freePlay, hook, cardNote = rt.Games.LastCardNote,
                     message = rt.Games.LastAddMessage, replaced = rt.Games.LastAddMessage is not null,
                     addresses = new { state = addr.State, message = addr.Message, fix = addr.QuickStartFix ? "/setup/quick" : null } };
             });
