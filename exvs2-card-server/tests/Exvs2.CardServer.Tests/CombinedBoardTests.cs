@@ -7,6 +7,7 @@ using Exvs2.CardServer.Web;
 namespace Exvs2.CardServer.Tests;
 
 /// <summary>[2026-12-06 combined board] The "All servers" community board and the Community / This Client tabs.</summary>
+[Collection("MasterHandler")]
 public class CombinedBoardTests
 {
     static string Asset(string n) => Encoding.UTF8.GetString(ClientWeb.Asset(n)!);
