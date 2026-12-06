@@ -14,7 +14,7 @@ pages.home = async () => {
   bindStatusOperator();
   if (status?.operatorAccess) window.exvs2MountPlayerCounts($("#srvsum"));
   if (!localOp) {
-    setInterval(async () => { try { bindStatusOperator.refresh ? await bindStatusOperator.refresh() : drawStatusCards(await loadStatus()); } catch { } }, 3000);
+    pollVisible(async () => { bindStatusOperator.refresh ? await bindStatusOperator.refresh() : drawStatusCards(await loadStatus()); }, 3000);
     return;
   }
   let data = null, cabBusy = new Set(), drawing = false, lmPending = null;
