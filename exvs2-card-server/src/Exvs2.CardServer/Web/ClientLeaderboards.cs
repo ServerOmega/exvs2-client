@@ -13,6 +13,12 @@ public static class ClientLeaderboards
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     /// <summary>Tests can swap the HTTP handler used to reach the matchmaker.</summary>
     public static HttpMessageHandler? MatchmakerHandler { get; set; }
+    /// <summary>[2026-12-06 combined board] Tests can swap the HTTP handler used for the master list and public boards.</summary>
+    public static HttpMessageHandler? MasterHandler { get; set; }
+
+    /// <summary>Shown on the community boards: they only count confirmed online matches, not this PC's own LM.</summary>
+    public const string ConfirmedOnly =
+        "These boards only count confirmed online matches. Matches on this PC stay on This Client.";
 
     public static void Map(WebApplication app, ClientRuntime rt, ServerContext ctx)
     {
@@ -37,21 +43,53 @@ public static class ClientLeaderboards
         {
             var me = Viewer(h);
             var local = stats.Boards(me);
-            IReadOnlyList<CommunityBoards.Page> community;
             var mm = ctx.Rooms is LiveMatchmaking live ? live.Settings : ctx.Config.Config.Matchmaking;
             var secret = ConfigLoader.TagSecret(ctx.Config);
             using var boards = new CommunityBoards(MatchmakerHandler);
-            community = await boards.Fetch(mm, secret, 200, ct);
+            using var combinedBoards = new CombinedBoards(MasterHandler);
+            // [2026-12-06 combined board] both asked at once, so the page waits for the slower one, not both
+            var communityTask = boards.Fetch(mm, secret, 200, ct);
+            var combinedTask = Combined(rt, combinedBoards, ct);
+            var community = await communityTask;
+            var combined = await combinedTask;
             // [2026-11-24 leaderboard-fix] why the community boards may be empty: this Client's last snapshot try
             var last = sec.Operator(h) ? rt.Parity.Boards.Last : null;
+            // never send an address: a missing saved name is omitted and the page says "This server"
+            var label = string.IsNullOrWhiteSpace(mm.Label) || mm.Label.Contains("://", StringComparison.Ordinal) ? null : mm.Label;
             return Results.Json(new
             {
                 local,
                 community,
-                matchmaker = string.IsNullOrWhiteSpace(mm.Label) ? mm.EffectiveTagUrl() : mm.Label,
+                communityRule = ConfirmedOnly,
+                // [2026-12-06 combined board] "All servers": the master's merged board (one row per pilot), else every listed matchmaker (one row per server a pilot played on)
+                combined = new { available = combined.Available, merged = combined.Merged, reason = combined.Reason, note = combined.Note,
+                    listed = combined.Servers.Listed, answered = combined.Servers.Answered, boards = combined.Pages },
+                matchmaker = label,
                 topClass = PlayStats.TopClass,
                 snapshot = last is null ? null : new { at = last.At, ok = last.Ok, status = last.Status, error = last.Error, message = last.Message, cards = last.Cards },
             }, Json);
         });
+    }
+
+    static async Task<CombinedBoards.Result> Combined(ClientRuntime rt, CombinedBoards boards, CancellationToken ct)
+    {
+        var list = new ClientMasterList(rt.Config.DataDir, MasterHandler);
+        // [2026-12-06 combined board] the master's own merged board first (one row per pilot, no ids); when the player's master
+        // list doesn't offer it yet, the servers' public boards below (one row per server a pilot played on)
+        var merged = await MasterBoards.Fetch(list.Masters, MasterHandler, 200, ct);
+        if (merged.Available) return merged;
+        ClientMasterList.Result fetched;
+        try { fetched = await list.FetchAsync(ct); }
+        catch (Exception) { return CombinedBoards.Unavailable("The server list could not be reached."); }
+        var listed = new List<CombinedBoards.Listed>();
+        foreach (var row in fetched.Rows)
+        {
+            var saved = rt.Servers.FindByUrl(row.MatchUrl)?.Label
+                ?? (row.HttpsUrl is { Length: > 0 } hu ? rt.Servers.FindByUrl(hu)?.Label : null);
+            var name = CombinedBoards.CleanText(!string.IsNullOrWhiteSpace(saved) ? saved : row.Name, CombinedBoards.MaxNameChars);
+            if (name.Length == 0) continue;
+            listed.Add(new CombinedBoards.Listed(name, row.MatchUrl, row.HttpsUrl));
+        }
+        return await boards.Fetch(listed, 200, ct);
     }
 }
