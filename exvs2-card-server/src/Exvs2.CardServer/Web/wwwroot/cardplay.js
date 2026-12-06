@@ -127,6 +127,8 @@ window.exvs2FillMatchHistory = (host, data) => {
       el("header", { class: "hm-head" },
         el("span", { class: "hm-res", text: res === "win" ? "WIN" : res === "lose" ? "LOSE" : "—" }),
         el("span", { class: "hm-mode", text: modeName(r.mode) }),
+        // [2026-12-06 room data] a rematch / return match in the same room
+        r.rematch ? el("span", { class: "pill", title: r.revenge > 1 ? `Rematch ${r.revenge} in the same room` : "Rematch in the same room", text: "Rematch" }) : null,
         // [2026-11-24] CPU / practice / stage-mode rows keep their route stage number here (their stageId isn't a map);
         // a versus row's battle stage sits in the middle, between the two teams
         histRoute(r),
@@ -144,7 +146,9 @@ window.exvs2FillMatchHistory = (host, data) => {
         ...facts.map(([k, v]) => el("span", { class: "hm-fact" }, el("span", { class: "muted", text: k }), el("b", { text: v }))),
         !r.online ? null : el("span", { class: "hm-net" },
           el("button", { type: "button", class: "small", text: "Summary", title: r.hasNet ? "Post-match summary: battle stats and network" : "Post-match summary: battle stats (this match has no network data)", onclick: () => window.exvs2OpenNetSummary(r.resultId, `Post-match summary · ${whenPlayed(r.playedAt)}`) }),
-          r.hasNet ? null : el("span", { class: "muted hist-nonet", text: "no network data" }))));
+          r.hasNet ? null : el("span", { class: "muted hist-nonet", text: "no network data" })),
+        // [2026-12-06 room data] the replay a cab saved for this match (best guess by time and suit)
+        r.replay ? el("a", { class: "small hm-replay", href: `/api/replays/download?folder=${encodeURIComponent(r.replay.folder)}&file=${encodeURIComponent(r.replay.file)}`, title: "Download the replay a cab saved for this match", text: "Replay" }) : null));
   };
   $in("#history-rows").replaceChildren(...(hist.length ? hist.map(card) : [el("p", { class: "muted", text: "No battle history yet." })]));
 };

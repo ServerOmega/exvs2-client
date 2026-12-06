@@ -171,6 +171,13 @@ public static class CardImages
         app.MapGet("/cardedit.css", () => Results.Bytes(ClientWeb.Asset("cardedit.css")!, "text/css; charset=utf-8"));
         app.MapGet("/api/img/{**path}", (HttpContext h, string? path) => Serve(h, "images", path, ImageExt, MaxImageBytes));
         app.MapGet("/api/catalog/{**path}", (HttpContext h, string? path) => Serve(h, "data", path, new[] { ".json" }, MaxJsonBytes));
+        // [2026-12-06 room data] every suit name this Client knows (image folder, own labels, learned from its servers)
+        app.MapGet("/api/suit-names", (HttpContext h) =>
+        {
+            Reader(h);
+            h.Response.Headers.CacheControl = "private, max-age=300";
+            return Results.Json(new { suits = SuitNames.All(rt) });
+        });
         app.MapGet("/api/imagesource", (HttpContext h) =>
         {
             Reader(h);

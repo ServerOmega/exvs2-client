@@ -110,7 +110,7 @@ public static class MatchNet
     public sealed record Link(string From, string To, uint Rtt, uint MaxRtt, double LossPercent);
 
     public sealed record Summary(bool HasNetwork, string? Note, ulong PlayedAt, bool Win, string Mode, int Reporters, IReadOnlyList<Player> Players,
-        IReadOnlyList<Link> Links, IReadOnlyList<string> Flags, uint ElapsedSeconds = 0, bool HasBattle = false);
+        IReadOnlyList<Link> Links, IReadOnlyList<string> Flags, uint ElapsedSeconds = 0, bool HasBattle = false, int SharedReports = 0);
 
     /// <summary>The game's end-of-match flags, in plain words (only the set ones).</summary>
     public static IReadOnlyList<string> Feats(Battle b)
@@ -182,7 +182,10 @@ public static class MatchNet
     /// at this Client (same room, revenge and start time). <paramref name="nameOf"/> names a pilot that has a card here
     /// (null = not ours). <paramref name="seats"/> is the room view the matchmaker gave while the match was on (may be empty).
     /// </summary>
-    public static Summary Summarize(Report viewer, IReadOnlyList<Report> others, Func<uint, string?> nameOf, IReadOnlyList<SeatInfo> seats)
+    /// <param name="shared">[2026-12-06 room data] Reports other players' own Clients shared through the matchmaker (any
+    /// match; only this one's are used, and never for a player whose own result is saved here).</param>
+    public static Summary Summarize(Report viewer, IReadOnlyList<Report> others, Func<uint, string?> nameOf, IReadOnlyList<SeatInfo> seats,
+        IReadOnlyList<SharedReport>? shared = null)
     {
         var all = new List<Report> { viewer };
         all.AddRange(others.Where(o => o.PilotId != viewer.PilotId && o.RoomId == viewer.RoomId && o.Revenge == viewer.Revenge && o.PlayedAt == viewer.PlayedAt).GroupBy(o => o.PilotId).Select(g => g.First()));
@@ -197,6 +200,13 @@ public static class MatchNet
         string PK(uint pilot) => pilot == 0 ? "" : SeatKeys.Pilot(viewer.RoomId, pilot);
         SeatInfo? SeatOf(uint pilot) { var k = PK(pilot); return k.Length == 0 ? null : seats.FirstOrDefault(s => s.PilotKey == k); }
         Report? ReportOf(uint pilot) => pilot == 0 ? null : all.FirstOrDefault(r => r.PilotId == pilot);
+        // [2026-12-06 room data] shared reports of this match, for players whose own result is not saved here
+        var localPks = all.Where(r => r.PilotId != 0).Select(r => PK(r.PilotId)).ToHashSet(StringComparer.Ordinal);
+        var sharedBy = (shared ?? Array.Empty<SharedReport>())
+            .Where(x => MatchShare.SameMatch(x, viewer) && !localPks.Contains(x.Pk))
+            .GroupBy(x => x.Pk, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
+        SharedReport? SharedOf(uint pilot) => pilot == 0 ? null : sharedBy.GetValueOrDefault(PK(pilot));
+        string? PersonOfPk(string? pk) => pk is null ? null : people.FirstOrDefault(x => x.Pilot != 0 && PK(x.Pilot) == pk).Key;
 
         // serial -> player key: (1) elimination between this Client's own reports, (2) the matchmaker's serial keys
         var serialTo = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -207,6 +217,14 @@ public static class MatchNet
             var seen = withNet.Where(o => o != r).SelectMany(o => o.Net!.Peers.Select(p => p.Serial)).Where(s => !mine.Contains(s)).Distinct(StringComparer.Ordinal).ToList();
             var who = people.FirstOrDefault(x => x.Pilot == r.PilotId && x.Pilot != 0).Key;
             if (seen.Count == 1 && who is not null) serialTo.TryAdd(seen[0], who);
+        }
+        // [2026-12-06 room data] a shared report names its own cab's key: that cab is that player
+        foreach (var serial in withNet.SelectMany(r => r.Net!.Peers.Select(p => p.Serial)).Distinct(StringComparer.Ordinal))
+        {
+            if (serialTo.ContainsKey(serial)) continue;
+            var sk = SeatKeys.Serial(viewer.RoomId, serial);
+            var owner = sharedBy.Values.FirstOrDefault(x => x.Sk == sk);
+            if (owner is not null && PersonOfPk(owner.Pk) is { } who && !serialTo.ContainsValue(who)) serialTo[serial] = who;
         }
         foreach (var serial in withNet.SelectMany(r => r.Net!.Peers.Select(p => p.Serial)).Distinct(StringComparer.Ordinal))
         {
@@ -233,6 +251,21 @@ public static class MatchNet
             foreach (var p in r.Net!.Peers)
                 links.Add(new Link(from, serialTo[p.Serial], p.Rtt, p.MaxRtt, LossPercent(p.Loss)));
         }
+        // [2026-12-06 room data] the other direction: links the other players' own Clients shared
+        string? ToOf(string toSk)
+        {
+            foreach (var kv in serialTo) if (SeatKeys.Serial(viewer.RoomId, kv.Key) == toSk && !kv.Value.StartsWith("other-", StringComparison.Ordinal)) return kv.Value;
+            if (sharedBy.Values.FirstOrDefault(x => x.Sk == toSk) is { } o && PersonOfPk(o.Pk) is { } w1) return w1;
+            if (seats.FirstOrDefault(x => x.SerialKey == toSk)?.PilotKey is { } spk && PersonOfPk(spk) is { } w2) return w2;
+            return null;
+        }
+        foreach (var x in sharedBy.Values)
+        {
+            if (PersonOfPk(x.Pk) is not { } from) continue;
+            foreach (var l in x.Links)
+                if (ToOf(l.ToSk) is { } to && to != from)
+                    links.Add(new Link(from, to, l.Rtt, l.MaxRtt ?? l.Rtt, l.LossPercent ?? 0));
+        }
 
         var players = new List<Player>();
         var opp = 0;
@@ -241,16 +274,22 @@ public static class MatchNet
             var seat = x.Cpu ? null : SeatOf(x.Pilot);
             var local = x.Cpu ? null : nameOf(x.Pilot);
             var rep = ReportOf(x.Pilot);
+            var sh = rep is null && !x.Cpu ? SharedOf(x.Pilot) : null;
             var hidden = local is null && seat?.Hidden == true;
             string name = x.Cpu ? "CPU" : !string.IsNullOrEmpty(local) ? local! : hidden ? "Hidden player" : !string.IsNullOrEmpty(seat?.Name) ? seat!.Name! :
                 x.You ? "You" : x.Team == "yours" ? "Teammate" : "Opponent " + (++opp).ToString(CultureInfo.InvariantCulture);
             var touching = links.Where(l => l.From == x.Key || l.To == x.Key).ToList();
-            players.Add(new Player(x.Key, x.Team, x.You, rep is not null, x.Cpu, name, hidden, x.Suit, seat?.Server, hidden ? null : seat?.Region,
-                seat?.Bars ?? 0, seat?.Connection ?? "unknown",
-                rep?.Net is { } n ? new PlayerNet(n.InputDelay, n.StartDelay, DelaySourceName(n.DelaySource), n.Stalls, n.StallFrames, DelayLabel: n.InputDelay.ToString(CultureInfo.InvariantCulture) + "f") : null,
+            var net = rep?.Net is { } n ? new PlayerNet(n.InputDelay, n.StartDelay, DelaySourceName(n.DelaySource), n.Stalls, n.StallFrames, DelayLabel: n.InputDelay.ToString(CultureInfo.InvariantCulture) + "f")
+                : sh is not null ? MatchShare.NetOf(sh) : null;
+            var battle = sh is not null && MatchShare.BattleOf(sh) is { } sb
+                ? (BattleOf(x.Pilot, x.Cpu, x.Team, viewer, all, null) is { ShotDownByHere: { } byHere } seen ? sb with { ShotDownByHere = byHere } : sb)
+                : BattleOf(x.Pilot, x.Cpu, x.Team, viewer, all, x.You ? viewer : rep);
+            var suit = x.Suit != 0 ? x.Suit : sh?.SuitId ?? 0;
+            players.Add(new Player(x.Key, x.Team, x.You, rep is not null, x.Cpu, name, hidden, suit, seat?.Server, hidden ? null : seat?.Region,
+                seat?.Bars ?? 0, seat?.Connection ?? "unknown", net,
                 touching.Count == 0 ? null : touching.Max(l => l.Rtt), touching.Count == 0 ? null : touching.Max(l => l.MaxRtt),
                 touching.Count == 0 ? null : touching.Max(l => l.LossPercent), x.Cpu || x.Pilot == 0 ? null : PK(x.Pilot),
-                BattleOf(x.Pilot, x.Cpu, x.Team, viewer, all, x.You ? viewer : rep)));
+                battle));
         }
         if (otherN > 0)
             for (var i = 1; i <= otherN; i++)
@@ -273,9 +312,10 @@ public static class MatchNet
         var delays = players.Where(p => p.Net is not null).Select(p => p.Net!.InputDelay).Distinct().ToList();
         if (delays.Count > 1) flags.Add($"Input delay differed between cabs ({string.Join(", ", players.Where(p => p.Net is not null).Select(p => $"{p.Name} {p.Net!.InputDelay}f"))}).");
 
-        var has = withNet.Count > 0;
+        var usedShared = sharedBy.Values.Where(x => PersonOfPk(x.Pk) is not null).ToList();
+        var has = withNet.Count > 0 || usedShared.Any(x => x.Net is not null || x.Links.Count > 0);
         return new Summary(has, has ? null : "No network data", viewer.PlayedAt, viewer.Win, mode, withNet.Count, players, links, flags,
-            viewer.Battle?.ElapsedSeconds ?? 0, all.Any(r => r.Battle is not null));
+            viewer.Battle?.ElapsedSeconds ?? 0, all.Any(r => r.Battle is not null) || usedShared.Any(x => x.Battle is not null), usedShared.Count);
     }
 }
 
