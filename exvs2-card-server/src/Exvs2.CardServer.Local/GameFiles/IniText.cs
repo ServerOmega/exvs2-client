@@ -119,6 +119,20 @@ public sealed class IniText
         return next;
     }
 
+    /// <summary>
+    /// Turns an active key into a comment by putting a semicolon in front of the existing line, leaving the rest of
+    /// the line unchanged. Returns the new line when the file changed; otherwise null.
+    /// </summary>
+    public string? CommentWithSemicolon(string section, string key)
+    {
+        if (Find(section, key) is not { } f) return null;
+        var line = _lines[f.Index];
+        if (IsComment(line)) return null;
+        var next = ";" + line;
+        _lines[f.Index] = next;
+        return next;
+    }
+
     /// <summary>Sets the value. True when the file changed.</summary>
     public bool Set(string section, string key, string value)
     {

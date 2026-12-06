@@ -751,6 +751,28 @@ public sealed class GameFolderService
     }
 
     /// <summary>
+    /// [2026-12-06] Before a cab starts, if its config.ini has both InterfaceName and IpAddress set, comment out
+    /// InterfaceName (IpAddress is left as-is) and keep a timestamped backup. Skipped while the cab is running, when
+    /// the file is missing, or when only one of the two keys is set. Returns <see cref="ConfigConflictFix.Notice"/>
+    /// when the file was written, otherwise null.
+    /// </summary>
+    public string? EnsureNetworkConfig(string name)
+    {
+        var e = Find(name);
+        if (_running.RunningIn(e.Path) is not null) return null;
+        try
+        {
+            var notice = ConfigConflictFix.TryFix(System.IO.Path.Combine(e.Path, ConfigIni));
+            if (notice is not null) _log?.Info("gamefolders", $"'{e.Name}': {notice}");
+            return notice;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new GameFolderException(ConfigConflictFix.WriteFailed);
+        }
+    }
+
+    /// <summary>
     /// Drop a folder from the Client list only (gamefolders.json). Never deletes, unlinks, or otherwise
     /// changes anything inside the cab directory, including data/mods junctions or symlinks.
     /// </summary>
