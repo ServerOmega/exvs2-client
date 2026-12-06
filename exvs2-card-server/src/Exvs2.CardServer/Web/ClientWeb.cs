@@ -68,6 +68,9 @@ public static class ClientWeb
     public static byte[] VersionAssetLinks(byte[] html) =>
         System.Text.Encoding.UTF8.GetBytes(AssetLink.Replace(System.Text.Encoding.UTF8.GetString(html), m => $"{m.Groups[1].Value}=\"{m.Groups[2].Value}?v={AssetVersion}\""));
 
+    /// <summary>How long an /api/status answer is reused (0 = never). Tests that change state behind the web UI's back set it.</summary>
+    public static TimeSpan StatusCacheFor { get; set; } = TimeSpan.FromSeconds(1);
+
     private const long MaxTablesFile = 4L << 20;   // the real file is about 30 KB
     private static IResult Ok(object o) => Results.Json(o, Json);
     public sealed class PortBody { public int Port { get; set; } public List<string>? Folders { get; set; } public bool Confirm { get; set; } }
@@ -221,7 +224,36 @@ public static class ClientWeb
         });
 
         // ---- public status ----
+        // [2026-12-06 perf] The answer is kept for 1 s per kind of viewer (operator / this PC / signed-in card): every open page asks
+        // every 1.5-3 s and each answer looks at the cabs, the network and the LM. Anything that changes state drops it at once: every
+        // write request (before and after it runs), the Client's own change events, and ?fresh=1 (the "Check again" button). A
+        // request that started before a change never stores its older answer.
+        long statusEpoch = 0;
+        var statusCache = new System.Collections.Concurrent.ConcurrentDictionary<int, (long Epoch, long At, byte[] Body)>();
+        void StatusChanged() => Interlocked.Increment(ref statusEpoch);
+        rt.Changed += StatusChanged;
+        rt.Lm.Changed += StatusChanged;
+        app.Use(async (h, next) =>
+        {
+            var write = !HttpMethods.IsGet(h.Request.Method) && !HttpMethods.IsHead(h.Request.Method) && !HttpMethods.IsOptions(h.Request.Method);
+            if (write) StatusChanged();
+            try { await next(h); }
+            finally { if (write) StatusChanged(); }
+        });
         app.MapGet("/api/status", (HttpContext h) =>
+        {
+            var key = (sec.Operator(h) ? 1 : 0) | (WebSecurity.Loopback(h) ? 2 : 0) | (sec.Owner(h) is not null ? 4 : 0);
+            var fresh = h.Request.Query.ContainsKey("fresh");
+            var epoch = Interlocked.Read(ref statusEpoch);
+            var now = Environment.TickCount64;
+            if (!fresh && StatusCacheFor > TimeSpan.Zero && statusCache.TryGetValue(key, out var hit) && hit.Epoch == epoch && now - hit.At < StatusCacheFor.TotalMilliseconds)
+                return Results.Bytes(hit.Body, "application/json; charset=utf-8");
+            var body = JsonSerializer.SerializeToUtf8Bytes(StatusBody(h), Json);
+            // stored only when nothing changed while it was being worked out
+            if (Interlocked.Read(ref statusEpoch) == epoch) statusCache[key] = (epoch, now, body);
+            return Results.Bytes(body, "application/json; charset=utf-8");
+        });
+        object StatusBody(HttpContext h)
         {
             var lm = rt.Lm.Status();
             var mm = rt.Matchmaker.Last;
@@ -233,7 +265,7 @@ public static class ClientWeb
             var modeLine = Exvs2.CardServer.Local.Net.LmModeLine.Compute(lm.Mode.ToString(), lm.State == Exvs2.CardServer.Local.Lm.LmState.Running, lm.LanIp, modeLineCabs);
             // [2026-12-03] Settings > LM checkbox: ticked = one cab whose config.ini address is this PC's own and the LM entry is the same one.
             var (oneCab, singleIp) = op ? ClientLmQuickStart.SingleIpState(rt) : (false, false);
-            return Ok(new
+            return new
             {
                 name = rt.Settings.Name, version = ServerContext.Version,
                 // [2026-11-23] stable per data folder, not a secret: the web UI scopes Recent cards with this
@@ -269,8 +301,8 @@ public static class ClientWeb
                 lmHealth = op ? ClientLmQuickStart.HealthDto(ClientLmQuickStart.Health(rt)) : null,
                 hookTest = op ? rt.HookTestWarning : null,
                 pilotClaim = op && rt.LastPilotClaim is { } pc ? new { at = pc.At, holder = pc.Holder, message = pc.Message } : null,
-            });
-        });
+            };
+        }
 
         // ---- operator ----
         app.MapPost("/api/op/login", async (HttpContext h) => { Write(h); var b = await Body<Dictionary<string, string>>(h); sec.LoginOperator(h, b.GetValueOrDefault("password")); return Ok(new { ok = true }); });

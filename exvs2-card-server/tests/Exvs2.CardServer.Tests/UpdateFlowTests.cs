@@ -416,6 +416,7 @@ public class UpdateFlowTests
         Assert.False(pre["ok"]!.GetValue<bool>());
         Assert.Equal(new[] { "cab", "client", "lm" }, pre["processes"]!.AsArray().Select(p => p!["kind"]!.GetValue<string>()).ToArray());
         Assert.Contains("4242", pre["processes"]![0]!["text"]!.GetValue<string>());
+        c.Rt.NotifyChanged();   // [2026-12-06 perf] the test changed the process scan directly: drop the 1 s status reuse
         var st = await c.Get("api/status");
         Assert.Equal(3, st["update"]!["blockers"]!["processes"]!.AsArray().Count);
         Assert.DoesNotContain(c.Dir, st.ToJsonString());                              // no paths in the status

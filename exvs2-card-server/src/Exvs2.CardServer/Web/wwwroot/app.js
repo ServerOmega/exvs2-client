@@ -822,8 +822,8 @@ window.addEventListener("hashchange", () => renderNav());
 let status = null;
 renderNav();
 
-async function loadStatus() {
-  status = await api("/api/status");
+async function loadStatus(fresh) {
+  status = await api(fresh === true ? "/api/status?fresh=1" : "/api/status");   // fresh: skip the Client's 1 s reuse (Check again)
   setTextIfChanged($("#srvname"), status.name);
   { const t = document.title.replace(/· .*$/, "· " + status.name); if (t !== document.title) document.title = t; }
   $$("[data-op]").forEach(n => n.hidden = !status.operatorAccess);
@@ -1749,7 +1749,7 @@ function showLmHealth(report) {
   if (!drawKeyChanged(actions, JSON.stringify([...new Set((report.items || []).map(i => i.fix).filter(Boolean))].sort()))) return;
   const btns = [];
   const recheck = el("button", { type: "button", class: "ghost", text: "Check again" });
-  recheck.addEventListener("click", () => busy(recheck, loadStatus));
+  recheck.addEventListener("click", () => busy(recheck, () => loadStatus(true)));
   btns.push(recheck);
   const fixes = new Set((report.items || []).map(i => i.fix).filter(Boolean));
   if (fixes.has("start_lm")) {
