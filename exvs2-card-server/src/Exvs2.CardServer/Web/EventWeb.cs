@@ -79,7 +79,7 @@ public static class EventWeb
             if (!rt.Settings.SetupComplete && WebSecurity.Loopback(h)) return Results.Redirect("/setup");
             return Results.Redirect("/settings/event");   // [2026-11-22] inline in Settings now
         });
-        app.MapGet("/event.js", () => Results.Bytes(ClientWeb.Asset("event.js")!, "text/javascript; charset=utf-8"));
+        app.MapGet("/event.js", () => ClientWeb.Static(ClientWeb.Asset("event.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/api/op/event", (HttpContext h) => { Op(h); return Results.Json(Status(), Json); });
         app.MapPost("/api/op/event", async (HttpContext h) =>
         {

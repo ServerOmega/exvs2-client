@@ -529,7 +529,7 @@ public static class ClientLogExport
         void Write(HttpContext h) { if (!WebSecurity.SameOrigin(h)) throw new ApiException(403, "cross_site", "Blocked: the request didn't come from this web UI."); }
         IResult Ok(object o) => Results.Json(o, Json);
 
-        app.MapGet("/log-export.js", () => Results.Bytes(ClientWeb.Asset("log-export.js")!, "text/javascript; charset=utf-8"));
+        app.MapGet("/log-export.js", () => ClientWeb.Static(ClientWeb.Asset("log-export.js"), "text/javascript; charset=utf-8"));
 
         app.MapGet("/api/op/logs/export/preview", (HttpContext h, string? range, bool? includeRender, bool? redactIps, int? maxMb) =>
         {

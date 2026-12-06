@@ -33,20 +33,20 @@ public static class ClientI18n
     public static void Map(WebApplication app, ClientRuntime rt, ServerContext ctx)
     {
         var sec = rt.Security;
-        app.MapGet("/i18n.js", () => Results.Bytes(ClientWeb.Asset("i18n.js")!, "text/javascript; charset=utf-8"));
-        app.MapGet("/i18n.css", () => Results.Bytes(ClientWeb.Asset("i18n.css")!, "text/css; charset=utf-8"));
+        app.MapGet("/i18n.js", () => ClientWeb.Static(ClientWeb.Asset("i18n.js"), "text/javascript; charset=utf-8"));
+        app.MapGet("/i18n.css", () => ClientWeb.Static(ClientWeb.Asset("i18n.css"), "text/css; charset=utf-8"));
         app.MapGet("/i18n/{file}", (string file) =>
         {
             var loc = file.EndsWith(".json", StringComparison.Ordinal) ? file[..^5] : "";
             if (!Locales.Contains(loc)) return Results.NotFound();
             var bytes = ClientWeb.Asset("i18n." + loc + ".json");
-            return bytes is null ? Results.NotFound() : Results.Bytes(bytes, "application/json; charset=utf-8");
+            return ClientWeb.Static(bytes, "application/json; charset=utf-8");
         });
         app.MapGet("/fonts/cjk/{file}", (string file) =>
         {
             if (!CjkFonts.Contains(file)) return Results.NotFound();
             var bytes = ClientWeb.Asset("fonts.cjk." + file);
-            return bytes is null ? Results.NotFound() : Results.Bytes(bytes, file.EndsWith(".txt") ? "text/plain; charset=utf-8" : "font/woff2");
+            return ClientWeb.Static(bytes, file.EndsWith(".txt") ? "text/plain; charset=utf-8" : "font/woff2");
         });
         // Public: every page (player pages too) reads the Client's default language. No secrets.
         app.MapGet("/api/i18n", () => Results.Json(new { language = rt.Settings.Language, locales = Locales }, Json));

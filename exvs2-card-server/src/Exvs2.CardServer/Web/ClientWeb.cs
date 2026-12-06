@@ -41,7 +41,16 @@ public static class ClientWeb
         return r.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase);
     }
 
-    public static byte[]? Asset(string name)
+    /// <summary>[2026-12-06 perf] The embedded files never change while the Client runs, so each is read (and each page's links
+    /// versioned) once and kept: every page load asked for about 40 of them, each copied out of the program again.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]?> AssetCache = new(StringComparer.Ordinal);
+
+    public static byte[]? Asset(string name) => AssetCache.GetOrAdd(name, ReadAsset);
+
+    /// <summary>[2026-12-06 perf] One of the web UI's own files (not a page): tagged and revalidated instead of re-sent, see <see cref="StaticAssetResult"/>.</summary>
+    public static IResult Static(byte[]? bytes, string contentType) => bytes is null ? Results.NotFound() : new StaticAssetResult(bytes, contentType);
+
+    private static byte[]? ReadAsset(string name)
     {
         var res = "Exvs2.CardServer.Web.wwwroot." + name;
         using var s = typeof(ClientWeb).Assembly.GetManifestResourceStream(res);
@@ -161,7 +170,7 @@ public static class ClientWeb
             if (!rt.Settings.SetupComplete && WebSecurity.Loopback(h)) return Results.Redirect("/setup");
             return Results.Bytes(Asset("settings.html")!, "text/html; charset=utf-8");
         });
-        app.MapGet("/settings-tabs.js", () => Results.Bytes(Asset("settings-tabs.js")!, "text/javascript; charset=utf-8"));
+        app.MapGet("/settings-tabs.js", () => ClientWeb.Static(Asset("settings-tabs.js"), "text/javascript; charset=utf-8"));
 
         // ---- pages ----
         app.MapGet("/{page?}", (HttpContext h, string? page) =>
@@ -174,12 +183,12 @@ public static class ClientWeb
                 // [2026-11-22] icons.svg isn't shipped (any more): a missing asset is a 404, not a 500 from Bytes(null)
                 var bytes = Asset(page);
                 if (bytes is null) return Results.NotFound();
-                return Results.Bytes(bytes, page.EndsWith(".css") ? "text/css; charset=utf-8" : page.EndsWith(".js") ? "text/javascript; charset=utf-8" : "image/svg+xml");
+                return Static(bytes, page.EndsWith(".css") ? "text/css; charset=utf-8" : page.EndsWith(".js") ? "text/javascript; charset=utf-8" : "image/svg+xml");
             }
             // [2026-11-22] Matching original EX favicon; browsers ask for it even without a link tag.
-            if (page == "favicon.ico") return ClientWeb.Asset("favicon.ico") is { } ico ? Results.Bytes(ico, "image/x-icon") : Results.NoContent();
+            if (page == "favicon.ico") return ClientWeb.Asset("favicon.ico") is { } ico ? Static(ico, "image/x-icon") : Results.NoContent();
             // [2026-11-23] The Windows Client's own icon (src/Exvs2.Client/client.ico): the VS Mobile look's top-left logo.
-            if (page == "exvs2-icon.png") return ClientWeb.Asset("exvs2-icon.png") is { } png ? Results.Bytes(png, "image/png") : Results.NotFound();
+            if (page == "exvs2-icon.png") return ClientWeb.Asset("exvs2-icon.png") is { } png ? Static(png, "image/png") : Results.NotFound();
             if (!Pages.Contains(page)) return Results.NotFound();
             if (page == "setup" && !sec.Operator(h)) return Results.StatusCode(403);
             // First run: a page load from this PC goes to setup until it is finished or skipped.
@@ -208,7 +217,7 @@ public static class ClientWeb
             var bytes = Asset("fonts." + file);
             if (bytes is null) return Results.NotFound();
             var type = file.EndsWith(".woff2", StringComparison.OrdinalIgnoreCase) ? "font/woff2" : "text/plain; charset=utf-8";   // OFL.txt, OFL-skins.txt
-            return Results.Bytes(bytes, type);
+            return Static(bytes, type);
         });
 
         // ---- public status ----

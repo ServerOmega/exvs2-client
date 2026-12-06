@@ -168,7 +168,7 @@ public static class CardImages
             h.Response.Headers["X-Content-Type-Options"] = "nosniff";
             return Results.File(file, Mime(file), enableRangeProcessing: false);
         }
-        app.MapGet("/cardedit.css", () => Results.Bytes(ClientWeb.Asset("cardedit.css")!, "text/css; charset=utf-8"));
+        app.MapGet("/cardedit.css", () => ClientWeb.Static(ClientWeb.Asset("cardedit.css"), "text/css; charset=utf-8"));
         app.MapGet("/api/img/{**path}", (HttpContext h, string? path) => Serve(h, "images", path, ImageExt, MaxImageBytes));
         app.MapGet("/api/catalog/{**path}", (HttpContext h, string? path) => Serve(h, "data", path, new[] { ".json" }, MaxJsonBytes));
         app.MapGet("/api/imagesource", (HttpContext h) =>

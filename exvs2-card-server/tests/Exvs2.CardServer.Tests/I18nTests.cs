@@ -178,7 +178,9 @@ public class I18nTests
         {
             var r = await c.Http.GetAsync(name);
             Assert.Equal(HttpStatusCode.OK, r.StatusCode);
-            Assert.Contains("no-store", r.Headers.CacheControl!.ToString());
+            // [2026-12-06 perf] never served from a stale cache: revalidated every time (no-cache + a content tag), see StaticAssetsTests
+            Assert.True(r.Headers.CacheControl!.NoCache);
+            Assert.NotNull(r.Headers.ETag);
         }
         var bad = await c.PostRaw("api/op/language", new { language = "fr" });
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
