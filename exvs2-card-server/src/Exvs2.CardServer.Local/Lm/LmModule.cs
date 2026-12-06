@@ -320,6 +320,22 @@ public sealed partial class LmModule : IAsyncDisposable
 
     /// <summary>True when <paramref name="lan"/> is the one listed cab's own address on this PC's network (single IP: the cab and the LM share it).
     /// Only for exactly one cab: with several cabs each one needs its own address, and the LM never takes one of theirs.</summary>
+    /// <summary>
+    /// [2026-12-05] Names went blank after a loss: with the hook's never-ending free play on, the cab plays on without reading the
+    /// card again, but the LM's leave message told every cab to wipe that player's name. When a Play-ticked game folder has that
+    /// hook patch on, the stand-in keeps the name (LmBootSettings.KeepNamesOnLeave). An operator value in the LM settings wins.
+    /// Returns the settings to send (null = the captured template).
+    /// </summary>
+    public static Exvs2LmStandin.Lm.LmBootSettings? WithKeepNames(Exvs2LmStandin.Lm.LmBootSettings? boot, IReadOnlyList<LmFolderLan> folders)
+    {
+        if (boot?.KeepNamesOnLeave is null && folders.Any(f => f.Play && f.KeepsPlaying))
+        {
+            boot = boot?.Clone() ?? new Exvs2LmStandin.Lm.LmBootSettings();
+            boot.KeepNamesOnLeave = true;
+        }
+        return boot is { IsEmpty: false } ? boot : null;
+    }
+
     public static bool IsSharedCabAddress(IPAddress lan, IReadOnlyList<LmFolderLan> folders)
     {
         if (IPAddress.IsLoopback(lan)) return false;
@@ -937,7 +953,7 @@ public sealed partial class LmModule : IAsyncDisposable
                 TrafficLogDir = s.TrafficLog ? Path.Combine(_dataDir, "logs") : null,
                 ReplayRejectDir = Path.Combine(_dataDir, "replay-rejected"),
                 ReplaySaved = r => { LastReplay = r; try { Changed?.Invoke(); } catch { } },
-                LmSettings = s.BootSettings is { IsEmpty: false } boot ? boot : null,
+                LmSettings = WithKeepNames(s.BootSettings, folders),
                 SeatConflict = string.Equals(s.SeatConflict, "replace", StringComparison.OrdinalIgnoreCase) ? SeatConflictPolicy.Replace : SeatConflictPolicy.Keep,
                 AllowedCabs = (s.AllowCabs is { Count: > 0 } list) ? new CabAllowList(list.Select(IPAddress.Parse)) : new CabAllowList(),
                 Info = m => { _log.Info("lm", Scrub(m)); if (m.StartsWith("connected to", StringComparison.Ordinal) && m.Contains("hub", StringComparison.Ordinal)) _hubProblem = null; },

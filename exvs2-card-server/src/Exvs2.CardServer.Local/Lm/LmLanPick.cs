@@ -8,8 +8,10 @@ namespace Exvs2.CardServer.Local.Lm;
 /// <summary>One IPv4 on this PC, with the adapter's prefix so we can tell what is on the same subnet.</summary>
 public sealed record LmLanCandidate(string Interface, IPAddress Address, int PrefixLength, bool HasGateway, bool IsUp, bool IsLoopbackOrTunnel, int Order, string? Description = null);
 
-/// <summary>Cab (config.ini) and LM (lmnfig.ini) addresses from one configured game folder. <c>Play</c> = ticked to launch with Play.</summary>
-public sealed record LmFolderLan(string? PcbIp, string? LmIp, string? Name = null, bool Play = true);
+/// <summary>Cab (config.ini) and LM (lmnfig.ini) addresses from one configured game folder. <c>Play</c> = ticked to launch with Play.
+/// <c>KeepsPlaying</c> (2026-12-05) = the folder's hook DLL is on and a free play session never ends (FreePlayNoEnd or FreePlayNoLimit),
+/// so the cab goes on without reading the card again and the LM must not wipe the player's name after a loss.</summary>
+public sealed record LmFolderLan(string? PcbIp, string? LmIp, string? Name = null, bool Play = true, bool KeepsPlaying = false);
 
 public enum LmLanPickKind { Manual, PreferredLmIni, SameSubnet, Primary, None }
 
