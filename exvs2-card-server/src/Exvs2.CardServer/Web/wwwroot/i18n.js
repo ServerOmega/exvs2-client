@@ -51,7 +51,10 @@
         if (lit < 2) continue;
         // "cab{1}" / "card{0} in": a placeholder glued to a word holds an English plural or verb ending ("s", "s are", " is").
         var suffix = {}; v.replace(/[A-Za-z]\{(\d+)\}/g, function (_, n) { suffix[n] = true; return _; });
-        try { pats.push({ re: new RegExp(re), key: k, order: order, lit: lit, suffix: suffix }); } catch (e) { }
+        // Required literals (length >= 2) let us skip a regex when the string can't match. Without that, 768 patterns
+        // that use (.*?) take several seconds on one long Settings hint and freeze the web UI while the language switches.
+        var lits = v.split(/\{\d+\}/).filter(function (p) { return p.length >= 2; });
+        try { pats.push({ re: new RegExp(re), key: k, order: order, lit: lit, suffix: suffix, lits: lits }); } catch (e) { }
       } else if (!exact.has(v)) exact.set(v, k);
     }
     pats.sort(function (a, b) { return b.lit - a.lit; });   // the most specific pattern wins
@@ -67,14 +70,17 @@
     if (k) return text(k);
     if (depth > 1 || s.length > 2000) return null;
     for (var i = 0; i < pats.length; i++) {
-      var m = pats[i].re.exec(s); if (!m) continue;
+      var p = pats[i], miss = false;
+      for (var li = 0; li < p.lits.length; li++) if (s.indexOf(p.lits[li]) < 0) { miss = true; break; }
+      if (miss) continue;
+      var m = p.re.exec(s); if (!m) continue;
       var args = [];
-      for (var j = 0; j < pats[i].order.length; j++) {
-        var a = m[j + 1], n = pats[i].order[j];
-        if (pats[i].suffix[n] && PLURAL.test(a)) { args[n] = ""; continue; }   // other languages don't inflect: drop it
+      for (var j = 0; j < p.order.length; j++) {
+        var a = m[j + 1], n = p.order[j];
+        if (p.suffix[n] && PLURAL.test(a)) { args[n] = ""; continue; }   // other languages don't inflect: drop it
         var t = tr(a, (depth || 0) + 1); args[n] = t != null ? t : a;
       }
-      return fill(text(pats[i].key), args);
+      return fill(text(p.key), args);
     }
     // "First sentence. Second sentence." built from two strings: translate the parts.
     var parts = s.split(/(?<=[.!?…:])\s+(?=[A-Z(“"])/);
