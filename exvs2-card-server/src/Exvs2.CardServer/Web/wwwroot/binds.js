@@ -120,12 +120,17 @@
   const padName = key => { const p = padOf(key); return p ? `${p.name} (${where(p)})` : key; };
   // [2026-12-03 hotplug] A pad plugged in or unplugged while this screen is open shows up at once: the live pad poll
   // carries the server's pad-list revision (listRev), and a new revision reloads the list here. No Refresh needed.
-  let padsSeq = 0;
+  let padsSeq = 0, padsLoading = false;
   async function loadServerPads({ announce = false } = {}) {
     const seq = ++padsSeq, before = srv?.available ? (srv.pads || []) : null;
     let next;
-    try { next = await api("/api/op/pads"); } catch { next = null; }
+    padsLoading = true;
+    try { next = await api("/api/op/pads", undefined, { timeoutMs: 15000 }); } catch { next = null; }
+    finally { if (seq === padsSeq) padsLoading = false; }
     if (seq !== padsSeq) return;   // a newer reload started: never draw an older list over it
+    // [2026-12-05 controller freeze] A reload the live view started itself that fails or times out keeps the list on screen:
+    // dropping it here used to stop the live pad view until Refresh was pressed. It tries again in a couple of seconds.
+    if (!next && announce && srv?.available) { srvListAt = Date.now() + 1700; return; }
     srv = next;
     drawServerPads();
     if (announce && before && srv?.available) padsChanged(before, srv.pads || []);
@@ -248,24 +253,30 @@
     vizPads(hits, srvStates.map(x => ({ dpad: x.dpad, axes: x.axes, pressed: x.pressed.length, gamepad: x.key?.[0] === "x" })));
     return true;
   }
+  let srvFails = 0;
   async function pollServerPads() {
     if (!pageOn()) { srvTimer = null; return; }
     // [2026-12-03 hotplug] The live poll runs whenever this program can read pads (even with none plugged in), so a
     // pad plugged in later is seen within about a second; listRev tells when the list changed.
+    // [2026-12-05 controller freeze] Each ask gives up after 4 s (a request nobody answers used to end this loop for good), a
+    // pad list reload no longer holds the live view up while it runs, only one reload runs at a time, and a failing Client is
+    // asked less often until it answers again.
     if (srv?.available && !document.hidden) {
       try {
-        const st = await api("/api/op/pads/state");
-        if (st.listRev != null && srv.listRev != null && st.listRev !== srv.listRev && Date.now() - srvListAt > 300) { srvListAt = Date.now(); await loadServerPads({ announce: true }); }
+        const st = await api("/api/op/pads/state", undefined, { timeoutMs: 4000 });
+        srvFails = 0;
+        if (st.listRev != null && srv?.listRev != null && st.listRev !== srv.listRev && !padsLoading && Date.now() - srvListAt > 300) { srvListAt = Date.now(); loadServerPads({ announce: true }); }
         srvStates = st.pads; noteServerPresses(st.pads); drawServerTest(); drawPadLive();
         for (const p of st.pads) {
           const dev = padOf(p.key); if (dev && dev.keys?.length > 1 && p.key !== dev.keys[0]) continue;   // one live line per pad
           const td = $(`tr[data-pad="${dev ? dev.key : p.key}"] .live`); if (!td) continue;
           const axes = Object.entries(p.axes).map(([k, v]) => `${k} ${v >= 0 ? "+" : ""}${v.toFixed(2)}`).join(" · ");
-          td.textContent = `Buttons: ${p.pressed.join(", ") || "—"} · D-pad: ${p.dpad || "—"} · ${axes}`;
+          const text = `Buttons: ${p.pressed.join(", ") || "—"} · D-pad: ${p.dpad || "—"} · ${axes}`;
+          if (td.textContent !== text) td.textContent = text;   // no DOM write (and no observer pass) when nothing moved
         }
-      } catch { }
+      } catch { srvFails++; }
     }
-    srvTimer = setTimeout(pollServerPads, srv?.pads?.length ? 120 : 1000);
+    srvTimer = setTimeout(pollServerPads, (srv?.pads?.length ? 120 : 1000) * (1 + Math.min(srvFails, 8)));
   }
   // [2026-11-20 item 15] A section on XInput (Mode xinput-native) only leaves it when the person says so: a Controls save at
   // 11:38 dropped cab 2's XInput mode by accident. The server keeps the Mode line too unless modeChangeConfirmed is sent.
