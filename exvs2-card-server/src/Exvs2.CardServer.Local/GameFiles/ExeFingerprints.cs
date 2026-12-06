@@ -38,18 +38,20 @@ public static class ExeFingerprints
 
     /// <summary>[2026-11-19] Our XINPUT9_1_0.dll hook (in-memory patches; the exe on disk stays original). Hash only.</summary>
     public const string HookDllName = "XINPUT9_1_0.dll";
-    /// <summary>[2026-12-06] The hook this release ships (1.3.3 delay netcode: 1.3.2 without the old window overlay; release build).
-    /// A newer one comes through the signed allowed-hooks list or a newer Client.</summary>
-    public const string CurrentHookDllSha256 = "9184312bf8d3bb4f3fb07742219724ec01aea9e81b770f2ca1c090c4f7f0cff2";
-    /// <summary>[2026-12-06] Hook 1.3.2, shipped in 0.1.0-pre.4. Still official: its netcode is the same as 1.3.3 (only the old
-    /// window overlay is gone), so a cab that still has it can play online and match players on 1.3.3. Play still replaces it
-    /// with the bundled 1.3.3 when the cab is closed.</summary>
+    /// <summary>[2026-12-06] The hook this release ships (1.3.4 delay netcode: 1.3.3 with a steadier in-game ping overlay that
+    /// recovers after a resize; release build). A newer one comes through the signed allowed-hooks list or a newer Client.</summary>
+    public const string CurrentHookDllSha256 = "01feffe80a49ae477bf58ffb454cbf6ee5e34a5c1ee1c4748d8dbecb3176407f";
+    /// <summary>[2026-12-06] Hook 1.3.3. Still official: its netcode is the same as 1.3.4 (only the ping overlay is steadier), so a
+    /// cab that still has it can play online and match players on 1.3.4. Play still replaces it with the bundled 1.3.4 when the cab is closed.</summary>
+    public const string Hook133Sha256 = "9184312bf8d3bb4f3fb07742219724ec01aea9e81b770f2ca1c090c4f7f0cff2";
+    /// <summary>[2026-12-06] Hook 1.3.2, shipped in 0.1.0-pre.4. Still official: its netcode is the same as 1.3.4, so a cab that
+    /// still has it can play online and match players on 1.3.4. Play still replaces it with the bundled 1.3.4 when the cab is closed.</summary>
     public const string Hook132Sha256 = "796403656ff19abaddd8c5be57b7f61362b10a640f9d96e842bf73edfd6bd01a";
-    /// <summary>[0.1.0-pre.4] Hook 1.3.1, shipped in 0.1.0-pre.3. Still official: its netcode is the same as 1.3.3 (only the card
-    /// handoff and the overlay removal are new), so a cab that still has it (for example one that was running when the Client updated)
-    /// can play online and match players on 1.3.3. Play still replaces it with the bundled 1.3.3 when the cab is closed.</summary>
+    /// <summary>[0.1.0-pre.4] Hook 1.3.1, shipped in 0.1.0-pre.3. Still official: its netcode is the same as 1.3.4, so a cab that
+    /// still has it (for example one that was running when the Client updated) can play online and match players on 1.3.4. Play
+    /// still replaces it with the bundled 1.3.4 when the cab is closed.</summary>
     public const string Hook131Sha256 = "c4a4e0a47937a9251cce35cf0d0f852f4890711b3adf755c6392605317c1a641";
-    public static readonly IReadOnlyList<string> KnownHookDllSha256 = new[] { CurrentHookDllSha256, Hook132Sha256, Hook131Sha256 };
+    public static readonly IReadOnlyList<string> KnownHookDllSha256 = new[] { CurrentHookDllSha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
     /// <summary>[2026-12-04] Older official hook builds. No longer trusted online; Play still replaces them with the
     /// bundled hook and calls that an update (not a foreign DLL).</summary>
     public static readonly IReadOnlyList<string> RetiredHookDllSha256 = new[] { "8ddf93a2ba154aa036f1f21400c312bc77962f8498a666d0586258434abe2700", "8da80c2b7f6f1ea63280ef354c80e93cb4aa340f9db76efc81d54fed5469b650", "9adad7d07644a65453a01d6ffed4c3a0f8e6b1217873e27d222d7d2b331e9e7c", HookDll110Sha256 };

@@ -350,9 +350,14 @@ public class LogExportTests : IDisposable
     public void HookIdentity_labels_official_and_custom_builds()
     {
         ClientLogExport.HookIdentity(ExeFingerprints.CurrentHookDllSha256, null, null, out var label, out var kind);
+        Assert.Equal("1.3.4", label);
+        Assert.Equal("official", kind);
+        Assert.Equal("1.3.4", ClientLogExport.OfficialHookVersion);
+
+        // 1.3.3 is still official and keeps its own public version
+        ClientLogExport.HookIdentity(ExeFingerprints.Hook133Sha256, null, null, out label, out kind);
         Assert.Equal("1.3.3", label);
         Assert.Equal("official", kind);
-        Assert.Equal("1.3.3", ClientLogExport.OfficialHookVersion);
 
         // the pre.4 hook is still official and keeps its own public version
         ClientLogExport.HookIdentity(ExeFingerprints.Hook132Sha256, null, null, out label, out kind);
@@ -365,7 +370,7 @@ public class LogExportTests : IDisposable
         Assert.Equal("official", kind);
 
         ClientLogExport.HookIdentity("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", null, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", out label, out kind);
-        Assert.Equal("1.3.3", label);
+        Assert.Equal("1.3.4", label);
         Assert.Equal("official", kind);
 
         ClientLogExport.HookIdentity("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", null, null, out label, out kind);
