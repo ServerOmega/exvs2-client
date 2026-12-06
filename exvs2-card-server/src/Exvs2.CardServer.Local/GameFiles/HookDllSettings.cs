@@ -698,8 +698,8 @@ public sealed class HookDllSettings
         return list;
     }
 
-    /// <summary>[2026-11-20 auto-install] What happened to one folder: installed / already / updated / replaced (a DLL that
-    /// isn't ours was backed up first) / kept-test (a test-hook override) / skipped (cab running, no cab exe, nothing shipped) / error.</summary>
+    /// <summary>[2026-11-20 auto-install] What happened to one folder: installed / already / updated (an older EXVS2 hook, official or
+    /// a test build, was backed up first) / replaced (a DLL that isn't ours was backed up first) / kept-test (a test-hook override) / skipped (cab running, no cab exe, nothing shipped) / error.</summary>
     public sealed record AutoResult(string State, string Message, bool KeptIni);
 
     /// <summary>
@@ -736,13 +736,14 @@ public sealed class HookDllSettings
                         tail += $" Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate and AllowOnlineSkip).";
                     return new("kept-test", HookTrust.KeptTestHook(hash) + tail, hadIni);
                 }
-                state = cur.AsSpan().SequenceEqual(File.ReadAllBytes(ShippedDll)) ? "already" : (ExeFingerprints.KnownHookDllSha256.Contains(hash) || ExeFingerprints.RetiredHookDllSha256.Contains(hash)) ? "updated" : "replaced";
+                state = cur.AsSpan().SequenceEqual(File.ReadAllBytes(ShippedDll)) ? "already"
+                    : (ExeFingerprints.KnownHookDllSha256.Contains(hash) || ExeFingerprints.RetiredHookDllSha256.Contains(hash) || ExeFingerprints.LooksLikeExvs2Hook(cur)) ? "updated" : "replaced";
             }
             Install(folder, switches);
             var lead = state switch
             {
                 "already" => "Patches already installed (hook DLL is this version).",
-                "updated" => "Patches updated to this Client's hook DLL (the older one was backed up).",
+                "updated" => "Patches updated. An older EXVS2 hook was here; it was backed up first.",
                 "replaced" => $"Patches installed. A different {ExeFingerprints.HookDllName} that isn't the EXVS2 hook was here; it was backed up first.",
                 _ => "Patches installed (hook DLL).",
             };

@@ -3511,7 +3511,7 @@
   "server.patches_installed_hook_dll": "已安裝修補（Hook DLL）。",
   "server.patches_not_installed": "未安裝修補：",
   "server.patches_not_installed_the_game": "未安裝修補：此資料夾中的遊戲正在執行（{0}）。請關閉它並在「Exe 修補」上按「安裝」。",
-  "server.patches_updated_to_this_client": "修補已更新為此 Client 的 Hook DLL（舊的已備份）。",
+  "server.patches_updated_an_older_exvs2_hook": "已更新修補。此處原有較舊的 EXVS2 Hook；已先備份。",
   "server.patches_x_and_x_overlap": "修補 '{0}' 與 '{1}' 以不同位元組重疊；未套用。",
   "server.pcb_ipaddress": "PCB_IpAddress",
   "server.per_cab_lms": "各機台的 LM",

@@ -14,20 +14,20 @@ public static class SetupHookStep
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>One folder on the hook page. State: ready (this Client's hook), test (a listed test hook), old (an older
-    /// EXVS2 hook), other (a DLL that isn't the EXVS2 hook), missing, or gone (the folder isn't there).</summary>
+    /// EXVS2 hook: official, or any other EXVS2 hook build such as an earlier test hook), other (a DLL that isn't the EXVS2 hook), missing, or gone (the folder isn't there).</summary>
     public sealed record FolderHook(string Name, string State, string Text, bool Running);
 
     public sealed record View(bool Shipped, bool Ready, string Summary, IReadOnlyList<FolderHook> Folders);
 
     /// <summary>Classifies one folder's hook DLL. Pure, so the wording is tested without a game.</summary>
-    public static FolderHook Classify(string name, bool folderExists, string? dllSha, string? shippedSha, bool official, bool testHook, string? running)
+    public static FolderHook Classify(string name, bool folderExists, string? dllSha, string? shippedSha, bool official, bool testHook, string? running, bool exvs2Hook = false)
     {
         var run = running is not null;
         if (!folderExists) return new(name, "gone", "This folder isn't there any more. Remove it on Cabs, or add it again.", run);
         if (dllSha is null) return new(name, "missing", run ? "No hook yet. Close this cab, then press Install the hook." : "No hook yet. Press Install the hook.", run);
         if (shippedSha is not null && string.Equals(dllSha, shippedSha, StringComparison.OrdinalIgnoreCase)) return new(name, "ready", "Hook installed. Ready for online play.", run);
         if (testHook) return new(name, "test", "A test hook is installed (kept as it is).", run);
-        if (official) return new(name, "old", run ? "An older hook is installed. Close this cab, then press Install the hook to update it." : "An older hook is installed. Press Install the hook to update it.", run);
+        if (official || exvs2Hook) return new(name, "old", run ? "An older EXVS2 hook is installed. Close this cab, then press Install the hook to update it." : "An older EXVS2 hook is installed. Press Install the hook to update it.", run);
         return new(name, "other", run
             ? "A different XINPUT9_1_0.dll is here, so online play is blocked. Close this cab, then press Install the hook (the old file is backed up first)."
             : "A different XINPUT9_1_0.dll is here, so online play is blocked. Press Install the hook (the old file is backed up first).", run);
@@ -60,7 +60,10 @@ public static class SetupHookStep
             try { running = exists ? new CabRunningCheck().RunningIn(e.Path) : null; } catch { }
             var official = sha is not null && (trust?.Official(sha) ?? ExeFingerprints.KnownHookDllSha256.Contains(sha, StringComparer.OrdinalIgnoreCase));
             var test = sha is not null && trust?.DevOverride(sha) == true;
-            list.Add(Classify(e.Name, exists, sha, shippedSha, official, test, running));
+            var ours = false;
+            if (sha is not null && !official && !test)
+                try { ours = ExeFingerprints.LooksLikeExvs2Hook(File.ReadAllBytes(dll)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            list.Add(Classify(e.Name, exists, sha, shippedSha, official, test, running, ours));
         }
         var ready = shipped && list.Count > 0 && list.All(f => f.State is "ready" or "test");
         return new View(shipped, ready, Summarize(shipped, list), list);

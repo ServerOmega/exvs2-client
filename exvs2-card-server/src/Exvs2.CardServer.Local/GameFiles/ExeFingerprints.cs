@@ -60,6 +60,14 @@ public static class ExeFingerprints
     /// <summary>[2026-12-04] Older official hook builds. No longer trusted online; Play still replaces them with the
     /// bundled hook and calls that an update (not a foreign DLL).</summary>
     public static readonly IReadOnlyList<string> RetiredHookDllSha256 = new[] { "8ddf93a2ba154aa036f1f21400c312bc77962f8498a666d0586258434abe2700", "8da80c2b7f6f1ea63280ef354c80e93cb4aa340f9db76efc81d54fed5469b650", "9adad7d07644a65453a01d6ffed4c3a0f8e6b1217873e27d222d7d2b331e9e7c", HookDll110Sha256 };
+    /// <summary>[0.1.0-pre.5] True when a DLL's bytes look like an EXVS2 hook build of any version (official, retired or a test build):
+    /// every build names its own xinput-hook.ini. Only used for wording (an older EXVS2 hook rather than a different DLL); it never
+    /// makes a DLL official or lets it go online.</summary>
+    public static bool LooksLikeExvs2Hook(ReadOnlySpan<byte> dll) =>
+        dll.IndexOf(HookIniWide) >= 0 || dll.IndexOf("xinput-hook.ini"u8) >= 0;
+
+    private static readonly byte[] HookIniWide = System.Text.Encoding.Unicode.GetBytes("xinput-hook.ini");
+
     /// <summary>[2026-11-20] Hook 1.1.0: adds DynamicInputDelay, and a site already patched in the exe on disk counts as done,
     /// so it also works next to the patch-pack exe (the other patches still apply).</summary>
     public const string HookDll110Sha256 = "4239309ca898b2424ee127b3184264d7ea926afce3bdb84acfcfe1b3304d3414";

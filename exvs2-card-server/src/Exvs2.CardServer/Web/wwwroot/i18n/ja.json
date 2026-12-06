@@ -3511,7 +3511,7 @@
   "server.patches_installed_hook_dll": "パッチをインストールしました（フックDLL）。",
   "server.patches_not_installed": "パッチは未インストール：",
   "server.patches_not_installed_the_game": "パッチは未インストール：このフォルダーのゲームが動作中です（{0}）。閉じてからexeパッチで「インストール」を押してください。",
-  "server.patches_updated_to_this_client": "パッチをこのClientのフックDLLに更新しました（古いものはバックアップしました）。",
+  "server.patches_updated_an_older_exvs2_hook": "パッチを更新しました。古いEXVS2フックがあったため、先にバックアップしました。",
   "server.patches_x_and_x_overlap": "パッチ'{0}'と'{1}'が異なるバイトで重なっているため、適用しませんでした。",
   "server.pcb_ipaddress": "PCB_IpAddress",
   "server.per_cab_lms": "筐体ごとのLM",

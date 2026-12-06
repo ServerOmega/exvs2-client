@@ -3511,7 +3511,7 @@
   "server.patches_installed_hook_dll": "패치를 설치했습니다 (훅 DLL).",
   "server.patches_not_installed": "패치 설치 안 됨:",
   "server.patches_not_installed_the_game": "패치 설치 안 됨: 이 폴더의 게임이 실행 중입니다 ({0}). 닫은 뒤 exe 패치에서 설치를 누르세요.",
-  "server.patches_updated_to_this_client": "패치를 이 Client의 훅 DLL로 업데이트했습니다 (예전 것은 백업함).",
+  "server.patches_updated_an_older_exvs2_hook": "패치를 업데이트했습니다. 예전 EXVS2 훅이 있어서 먼저 백업했습니다.",
   "server.patches_x_and_x_overlap": "패치 '{0}'와(과) '{1}'이(가) 다른 바이트로 겹쳐 적용하지 않았습니다.",
   "server.pcb_ipaddress": "PCB_IpAddress",
   "server.per_cab_lms": "기체별 LM",

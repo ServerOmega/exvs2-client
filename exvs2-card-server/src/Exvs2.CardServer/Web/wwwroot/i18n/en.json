@@ -3511,7 +3511,7 @@
   "server.patches_installed_hook_dll": "Patches installed (hook DLL).",
   "server.patches_not_installed": "Patches not installed:",
   "server.patches_not_installed_the_game": "Patches not installed: the game in this folder is running ({0}). Close it, then press Install the hook.",
-  "server.patches_updated_to_this_client": "Patches updated to this Client's hook DLL (the older one was backed up).",
+  "server.patches_updated_an_older_exvs2_hook": "Patches updated. An older EXVS2 hook was here; it was backed up first.",
   "server.patches_x_and_x_overlap": "Patches '{0}' and '{1}' overlap with different bytes; they weren't applied.",
   "server.pcb_ipaddress": "PCB_IpAddress",
   "server.per_cab_lms": "Per-cab LMs",

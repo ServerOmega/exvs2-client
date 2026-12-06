@@ -3511,7 +3511,7 @@
   "server.patches_installed_hook_dll": "已安装补丁（Hook DLL）。",
   "server.patches_not_installed": "未安装补丁：",
   "server.patches_not_installed_the_game": "未安装补丁：此文件夹中的游戏正在运行（{0}）。请关闭它并在“Exe 补丁”上按“安装”。",
-  "server.patches_updated_to_this_client": "补丁已更新为此 Client 的 Hook DLL（旧的已备份）。",
+  "server.patches_updated_an_older_exvs2_hook": "已更新补丁。此处原有较旧的 EXVS2 Hook；已先备份。",
   "server.patches_x_and_x_overlap": "补丁 '{0}' 与 '{1}' 以不同字节重叠；未应用。",
   "server.pcb_ipaddress": "PCB_IpAddress",
   "server.per_cab_lms": "各机台的 LM",
