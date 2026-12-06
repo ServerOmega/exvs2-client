@@ -195,7 +195,7 @@ public static class ClientLogExport
         return l;
     }
 
-    /// <summary>Classify a hook SHA for the export. The official shipped build shows its public version (1.3.4), and the older official 1.3.3, 1.3.2 and 1.3.1 show their own. Other official hashes say official with no invented version. Anything else present is "custom/dev build".</summary>
+    /// <summary>Classify a hook SHA for the export. The official shipped build shows its public version (1.3.4), and the older official 1.3.4 (without spike hold), 1.3.3, 1.3.2 and 1.3.1 show their own. Other official hashes say official with no invented version. Anything else present is "custom/dev build".</summary>
     public static void HookIdentity(string? sha, HookTrust? trust, string? shippedSha, out string? label, out string? kind)
     {
         label = null;
@@ -206,6 +206,12 @@ public static class ClientLogExport
         if (officialShipped)
         {
             label = OfficialHookVersion;
+            kind = "official";
+            return;
+        }
+        if (sha.Equals(ExeFingerprints.Hook134Sha256, StringComparison.OrdinalIgnoreCase) && trust?.Official(sha) != false)
+        {
+            label = "1.3.4";
             kind = "official";
             return;
         }

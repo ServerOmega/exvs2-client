@@ -64,6 +64,7 @@ public class ShippedHookRefreshTests : IDisposable
     public void Builds_without_a_copy_do_nothing_and_131_is_replaceable()
     {
         Assert.Null(ShippedHookRefresh.BuiltInCopy());   // test builds never embed the hook
+        Assert.Contains(ExeFingerprints.Hook134Sha256, ExeFingerprints.KnownHookDllSha256);
         Assert.Contains(ExeFingerprints.Hook133Sha256, ExeFingerprints.KnownHookDllSha256);
         Assert.Contains(ExeFingerprints.Hook132Sha256, ExeFingerprints.KnownHookDllSha256);
         Assert.Contains(ExeFingerprints.Hook131Sha256, ExeFingerprints.KnownHookDllSha256);
