@@ -106,6 +106,7 @@ pages.home = async () => {
     launch.addEventListener("change", () => busy(null, async () => { await api("/api/op/cabs/launch-with-play", { name: c.id, on: launch.checked }); }));
     const name = el("div", { class: "nmt", translate: "no" });
     const cardLine = el("div", { class: "cabcard", role: "status", hidden: true });
+    const readerActs = el("div", { class: "row cab-reader-acts", hidden: true });
     // [2026-12-05] a closed cab whose Server= is on this PC but on a port the Client doesn't open: one line and a Fix button
     const portText = el("span", {});
     const portFix = el("button", { type: "button", class: "ghost", text: "Fix", title: "Point this cab at the port the Client listens on" });
@@ -127,15 +128,16 @@ pages.home = async () => {
       const x = await api("/api/op/vault/autotap", { folder: c.id, on: autoInp.checked });
       if (x && x.message) banner(x.message);
     }));
-    const nameCell = el("td", { class: "nm" }, name, cardLine, portLine, autoLab);
+    const nameCell = el("td", { class: "nm" }, name, cardLine, readerActs, portLine, autoLab);
     const tr = el("tr", {}, el("td", {}, launch), nameCell, state, el("td", { class: "acts" }, toggle, pick, change, undo, settings));
-    return { tr, launch, name, cardLine, portLine, portText, autoInp, autoLab, state, toggle, pick, change, cab: c };
+    return { tr, launch, name, cardLine, readerActs, portLine, portText, autoInp, autoLab, state, toggle, pick, change, cab: c };
   };
   const updateRow = (r, c) => {
     r.cab = c;
     if (document.activeElement !== r.launch && r.launch.checked !== !!c.launchWithPlay) r.launch.checked = !!c.launchWithPlay;
     setText(r.name, c.title); r.name.title = c.title;
     setText(r.cardLine, c.cardLine || ""); r.cardLine.hidden = !c.cardLine;   // [2026-12-05] plain card line from the Client
+    fillCardReaderActions(r.readerActs, c.id, c.cardReader, refresh);
     r.autoLab.hidden = !c.hookCard;
     r.autoInp.setAttribute("aria-label", "Tap my card automatically on " + c.name);
     if (document.activeElement !== r.autoInp && r.autoInp.checked !== !!c.autoTap) r.autoInp.checked = !!c.autoTap;

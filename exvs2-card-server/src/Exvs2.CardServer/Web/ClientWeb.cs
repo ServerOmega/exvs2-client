@@ -318,6 +318,7 @@ public static class ClientWeb
                         {
                             e.Id, e.Kind, e.Source, e.OriginalName, e.RelPath, e.Sha256, e.Version, e.Note, at = e.At,
                             official = e.Kind == FolderBackups.KindHook && e.Sha256 is { } sha && rt.Backups.OfficialSha?.Invoke(sha) == true,
+                            supportedCard = e.Kind == FolderBackups.KindCardReader && e.Sha256 is { } csha && rt.Backups.SupportedCardSha?.Invoke(csha) == true,
                         });
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -334,7 +335,7 @@ public static class ClientWeb
                 var e = rt.Games.Find(b.GetValueOrDefault("folder") ?? b.GetValueOrDefault("name") ?? "");
                 var r = rt.Backups.Restore(e.Path, b.GetValueOrDefault("id") ?? "", new CabRunningCheck());
                 rt.NotifyChanged();
-                return new { ok = true, unofficialHook = r.UnofficialHook, message = r.Message, id = r.Entry.Id, originalName = r.Entry.OriginalName };
+                return new { ok = true, unofficialHook = r.UnofficialHook, unsupportedCardReader = r.UnsupportedCardReader, message = r.Message, id = r.Entry.Id, originalName = r.Entry.OriginalName };
             });
         });
         app.MapPost("/api/op/backups/open", async (HttpContext h) =>
@@ -1265,6 +1266,7 @@ public static class ClientWeb
         ClientParity.Map(app, rt, ctx);
         ClientArrange.Map(app, rt);   // [2026-11-27] Cabs › Arrange windows
         ClientShell.Map(app, rt);     // [2026-12-01] Home: what the old Client window showed and did
+        ClientCardReader.Map(app, rt); // [2026-12-06] swap in a supported bngrw.dll already on this PC, and restore
         TabHub.Map(app, rt);   // [2026-11-22] one web UI tab
         ClientBinds.Map(app, rt, ctx);
         ClientCardEditor.Map(app, rt, ctx);

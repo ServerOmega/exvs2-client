@@ -9,7 +9,7 @@ namespace Exvs2.CardServer.Local.GameFiles;
 /// not call it supported. Off when the file is missing or empty.
 /// Offline and local play always start. An unsupported or missing file blocks online play only.
 /// This type only reads: it never writes, replaces, renames, backs up or deletes any file in a game folder, and it never opens
-/// <c>card.ini</c>, the card store or <c>bngrw_orig.dll</c>. (Phase 2 is allowlist only: the Client never ships or auto-replaces a bngrw.dll.)
+/// <c>card.ini</c>, the card store or <c>bngrw_orig.dll</c>. A swap the player asks for is <see cref="CardReaderSwap"/> (the Client still never ships a bngrw.dll).
 /// </summary>
 public sealed class CardReaderTrust(string dataDir, IReadOnlyCollection<string>? supported = null)
 {

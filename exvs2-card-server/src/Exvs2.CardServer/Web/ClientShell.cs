@@ -192,6 +192,8 @@ public static class ClientShell
                 settings = "/cabs?cab=" + Uri.EscapeDataString(g.Id),
                 // [2026-12-05] one plain line about this cab's card (refusal, a card the game can't read, or none read yet)
                 cardLine = SafeCardLine(rt, g, on),
+                // [2026-12-06] swap/restore a supported bngrw.dll already on this PC (null when neither applies)
+                cardReader = ClientCardReader.ViewOf(rt, g, on),
                 hookCard = rt.Games.HookCard.On(g.Id),
                 autoTap = rt.Games.AutoTap.On(g.Id),
                 // [2026-12-05] a closed cab whose Server= is on this PC but on a port the Client doesn't open (the row adds a Fix button)

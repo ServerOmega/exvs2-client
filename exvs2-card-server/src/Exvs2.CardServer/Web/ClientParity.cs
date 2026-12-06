@@ -1309,6 +1309,8 @@ public sealed class ClientParity : IAsyncDisposable
                 matchSplitWarning = p.Match.SplitWarning(),
                 // [2026-12-05] one plain line per cab about its card (refusal, a card the game can't read, or none read yet)
                 cardLines = CardLines(),
+                // [2026-12-06] swap/restore a supported bngrw.dll already on this PC
+                cardReaders = ClientCardReader.Views(rt),
                 // [2026-12-05] cabs whose Server= is on this PC but on a port the Client doesn't open: the row shows a line and a Fix button
                 portLine = CabMatchBook.StalePortLine, stalePorts = rt.Games.List().Where(g => p.StalePort(g)).Select(g => g.Id).ToList(),
             });

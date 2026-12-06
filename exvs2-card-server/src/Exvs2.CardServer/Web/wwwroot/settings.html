@@ -155,7 +155,7 @@
 <p class="row"><a class="btn" href="/setup/quick">Set up the stand-in LM</a> <a class="btn ghost" href="/setup" id="rerunsetup">Run setup again</a> <span class="hint">Home shows a Setup button only while setup isn't finished (or no game folder is set).</span></p></section>
 <section class="card" data-stab="backups" id="backupssec">
 <h2>Backups</h2>
-<p class="muted">The Client keeps timestamped copies of hooks and config files in each game folder's <code>exvs2-backups</code> folder. Restoring a hook that isn't the official EXVS2 hook blocks online play.</p>
+<p class="muted">The Client keeps timestamped copies of hooks, config files and the card reader (bngrw.dll) in each game folder's <code>exvs2-backups</code> folder. Restoring a hook that isn't the official EXVS2 hook, or a card reader that isn't supported, blocks online play.</p>
 <label class="check"><input type="checkbox" id="backupotherhooks" checked> Back up other hooks and proxy DLLs (XINPUT, DirectInput, Direct3D) that aren't ours, before they are replaced</label>
 <p class="hint">When this is on, a third-party hook found next to the game is copied into the catalog before the Client's hook replaces it.</p>
 <label class="check"><input type="checkbox" id="backupconfigs" checked> Back up my configs before the Client writes its own</label>
@@ -163,7 +163,7 @@
 <div class="row"><label class="inline">Keep at most <input id="backupkeep" type="number" min="0" max="9999" value="0" inputmode="numeric" autocomplete="off" aria-label="Number of backups to keep"> copies of each kind</label></div>
 <p class="hint">0 or empty keeps every backup. A number only then drops the oldest extra copies. Backups are never deleted unless you set this.</p>
 <div id="backupslist"></div>
-<div class="row"><button type="button" class="ghost" id="backupnow">Back up hooks and configs now</button></div>
+<div class="row"><button type="button" class="ghost" id="backupnow">Back up hooks, configs and card reader now</button></div>
 <p class="hint" id="backupsmsg" hidden role="status"></p>
 </section>
 
