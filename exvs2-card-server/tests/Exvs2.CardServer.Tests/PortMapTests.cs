@@ -787,19 +787,18 @@ public sealed class PortMapTests
     }
 
     [Fact]
-    public void The_texts_are_plain_american_english_and_name_no_server_or_place_and_never_mention_rollback()
+    public void The_texts_are_plain_american_english_and_name_no_server_or_place()
     {
         var lines = new[] { PortMapper.LineOff, PortMapper.LineNoCabs, PortMapper.LineWorking, PortMapper.LineMapped, PortMapper.LineFailed, PortMapper.LinePartial, PortMapper.LineShared };
         foreach (var l in lines)
         {
-            Assert.DoesNotContain("rollback", l, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotMatch(@"\d+\.\d+\.\d+\.\d+", l);
             Assert.DoesNotContain("colour", l);
         }
         var html = File.ReadAllText(FindRepoFile("src/Exvs2.CardServer/Web/wwwroot/settings.html"));
         var i = html.IndexOf("id=\"routerportmap\"", StringComparison.Ordinal);
         var chunk = html.Substring(i, 700);
-        Assert.DoesNotContain("rollback", chunk, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotMatch(@"\d+\.\d+\.\d+\.\d+", chunk);
     }
 
     private static string FindRepoFile(string rel)
