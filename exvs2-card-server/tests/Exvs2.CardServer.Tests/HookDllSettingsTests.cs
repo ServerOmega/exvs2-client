@@ -292,6 +292,10 @@ public class HookDllSettingsTests
         Assert.Contains("\r\nPingOverlayWhen=battle\r\n", ini);
         Assert.DoesNotContain("\r\nOverlay=", ini);
         Assert.Equal("1", HookDllSettings.NetcodeProfile["DynamicInputDelay"]);
+        Assert.Equal("9", HookDllSettings.NetcodeProfile["MaxInputDelay"]);
+        Assert.Equal("9", HookDllSettings.NetcodeProfile["PingProfileLow.MaxInputDelay"]);
+        Assert.Equal("9", HookDllSettings.NetcodeProfile["PingProfileMid.MaxInputDelay"]);
+        Assert.Equal("9", HookDllSettings.NetcodeProfile["PingProfileHigh.MaxInputDelay"]);
 
         File.WriteAllText(Path.Combine(cab, HookDllSettings.IniName), ini);
         var ex = Assert.Throws<GameFolderException>(() => s.SetValue(cab, "InputRedundancy", "2"));
