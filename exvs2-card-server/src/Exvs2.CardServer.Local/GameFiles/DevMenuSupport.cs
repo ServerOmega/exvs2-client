@@ -39,22 +39,19 @@ public static class DevMenuSupport
         (RouteBattleStageKey, "CPU route stage count (routeBattleStageNum)", 0, 99),
     };
 
-    /// <summary>True when the folder's bngrw.dll contains the config key, false when it doesn't, null when there is no bngrw.dll.</summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long Len, DateTime Stamp, bool Knows)> DllMemo = new(StringComparer.OrdinalIgnoreCase);
-
+    /// <summary>True when the folder's bngrw.dll contains the config key, false when it doesn't, null when there is no bngrw.dll.
+    /// Uses <see cref="CachedFileHash"/> (size and time), shared with the hash sent in presence and log exports, so a
+    /// status poll and a presence heartbeat read the file at most once until it changes.</summary>
     public static bool? DllKnowsKey(string folder)
     {
-        var p = Path.Combine(folder, DllName);
-        var info = new FileInfo(p);
-        if (!info.Exists) return null;
-        if (info.Length > 64L * 1024 * 1024) return false;
-        // [2026-12-05 settings freeze] The DLL was read in full on every folder state (several times per status answer). The
-        // answer only changes with the file, so it is kept by size and time.
-        var stamp = info.LastWriteTimeUtc;
-        if (DllMemo.TryGetValue(p, out var m) && m.Len == info.Length && m.Stamp == stamp) return m.Knows;
-        var knows = Contains(File.ReadAllBytes(p), Encoding.ASCII.GetBytes(Key));
-        DllMemo[p] = (info.Length, stamp, knows);
-        return knows;
+        try
+        {
+            var hit = CachedFileHash.Probe(Path.Combine(folder, DllName), Encoding.ASCII.GetBytes(Key));
+            if (hit is null) return null;
+            if (hit.Value.TooBig) return false;
+            return hit.Value.Found;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     internal static bool Contains(ReadOnlySpan<byte> hay, ReadOnlySpan<byte> needle) => hay.IndexOf(needle) >= 0;

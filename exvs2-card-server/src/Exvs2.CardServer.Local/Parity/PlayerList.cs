@@ -269,6 +269,10 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     /// <summary>[2026-12-05 hook lock] SHA-256 of the hook DLL at the cab this card is in (null when not known). A matchmaker with the
     /// hook lock on pairs only players with the same key; older matchmakers ignore it.</summary>
     public string? HookKey { get; init; }
+    /// <summary>[2026-12-05 hook lock] SHA-256 of bngrw.dll (card reader) and lmgrw.dll (LM library) at this card's cab.
+    /// Hash only; older matchmakers ignore them. Used to compare custom card-reader builds (some add a dev menu) after a disputed match.</summary>
+    public string? CardDllKey { get; init; }
+    public string? LmDllKey { get; init; }
 }
 
 /// <summary>[2026-12-05] Router port mapping result sent with presence. <see cref="State"/> is "mapped", "partial", "failed",
@@ -526,6 +530,8 @@ public sealed class PlayerListClient
                 hookSha256 = CleanHashes(r.HookSha256),
                 // [2026-12-05 hook lock] the hook at this card's cab (one SHA-256); older matchmakers ignore it
                 hookKey = CleanHashes(r.HookKey),
+                cardDllKey = CleanHashes(r.CardDllKey),
+                lmDllKey = CleanHashes(r.LmDllKey),
                 // [2026-11-20 status] a counter, not a time: it rising tells the matchmaker this card's match is over
                 matchesDone = Math.Max(0, r.MatchesDone),
                 // [2026-11-22 profiles] off (or hidden) = the matchmaker drops any shared profile now; older matchmakers ignore both

@@ -39,7 +39,7 @@ public sealed class LogExportOptions
     }
 }
 
-/// <summary>One cab folder considered for the export (name, path, hook hash, runner, hook label/kind, game build, Play tick).</summary>
+/// <summary>One cab folder considered for the export (name, path, hook / bngrw / lmgrw hashes, runner, hook label/kind, game build, Play tick).</summary>
 public sealed record LogExportCab(
     string Name,
     string Id,
@@ -50,7 +50,9 @@ public sealed record LogExportCab(
     string? HookKind = null,
     string? GameBuild = null,
     bool Play = true,
-    IReadOnlyList<string>? Settings = null);
+    IReadOnlyList<string>? Settings = null,
+    string? CardDllSha256 = null,
+    string? LmDllSha256 = null);
 
 /// <summary>One file in the plan: a disk file or a generated text entry, included or skipped with a reason.</summary>
 public sealed record LogExportItem(
@@ -130,8 +132,10 @@ public static class ClientLogExport
         try { if (rt.Hooks.HasShipped) shippedSha = HookTrust.HashOf(rt.Hooks.ShippedDll); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         foreach (var e in rt.Games.List())
         {
-            string? sha = null, runner = null, label = null, kind = null, build = null;
+            string? sha = null, runner = null, label = null, kind = null, build = null, card = null, lm = null;
             try { sha = HookTrust.HashOf(System.IO.Path.Combine(e.Path, ExeFingerprints.HookDllName)); } catch (IOException) { }
+            try { card = GameDlls.CardSha256(e.Path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            try { lm = GameDlls.LmSha256(e.Path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             HookIdentity(sha, trust, shippedSha, out label, out kind);
             try { build = GameBuildOf(e.Path); } catch { }
             try
@@ -146,7 +150,7 @@ public static class ClientLogExport
             catch { }
             IReadOnlyList<string>? settings = null;
             try { settings = CabSettingsLines(rt.Games.State(e.Id), server => CabGamePorts.IsOurs(rt, server)); } catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException) { }
-            list.Add(new LogExportCab(e.Name, e.Id, e.Path, sha, runner, label, kind, build, e.LaunchWithPlay, settings));
+            list.Add(new LogExportCab(e.Name, e.Id, e.Path, sha, runner, label, kind, build, e.LaunchWithPlay, settings, card, lm));
         }
         return list;
     }
@@ -243,12 +247,27 @@ public static class ClientLogExport
         return s;
     }
 
+    /// <summary>One cab's hash for bngrw.dll or lmgrw.dll (hash only; "no …" when the file is missing).</summary>
+    public static string GameDllLine(LogExportCab c, string fileName, string? sha)
+    {
+        var name = SafeName(c.Name);
+        return string.IsNullOrWhiteSpace(sha) ? name + ": (no " + fileName + ")" : name + ": SHA-256 " + sha;
+    }
+
     public static string ManifestText(LogExportPlan plan)
     {
         var sb = new StringBuilder();
         sb.AppendLine("Hook DLLs:");
         if (plan.Cabs.Count == 0) sb.AppendLine("  (none)");
         else foreach (var c in plan.Cabs) sb.AppendLine("  " + HookLine(c));
+        sb.AppendLine();
+        sb.AppendLine("Card reader DLLs (bngrw):");
+        if (plan.Cabs.Count == 0) sb.AppendLine("  (none)");
+        else foreach (var c in plan.Cabs) sb.AppendLine("  " + GameDllLine(c, GameDlls.CardDllName, c.CardDllSha256));
+        sb.AppendLine();
+        sb.AppendLine("LM DLLs (lmgrw):");
+        if (plan.Cabs.Count == 0) sb.AppendLine("  (none)");
+        else foreach (var c in plan.Cabs) sb.AppendLine("  " + GameDllLine(c, GameDlls.LmDllName, c.LmDllSha256));
         sb.AppendLine();
         sb.AppendLine("path	size	kind	status");
         foreach (var f in plan.Files)
@@ -295,6 +314,14 @@ public static class ClientLogExport
             sb.AppendLine("Hook:");
             if (cabs.Count == 0) sb.AppendLine("  (none)");
             else foreach (var c in cabs) sb.AppendLine("  " + HookLine(c));
+            sb.AppendLine();
+            sb.AppendLine("Card reader (bngrw):");
+            if (cabs.Count == 0) sb.AppendLine("  (none)");
+            else foreach (var c in cabs) sb.AppendLine("  " + GameDllLine(c, GameDlls.CardDllName, c.CardDllSha256));
+            sb.AppendLine();
+            sb.AppendLine("LM library (lmgrw):");
+            if (cabs.Count == 0) sb.AppendLine("  (none)");
+            else foreach (var c in cabs) sb.AppendLine("  " + GameDllLine(c, GameDlls.LmDllName, c.LmDllSha256));
             sb.AppendLine();
             LogExportHardware.HardwareSnapshot hw;
             try { hw = LogExportHardware.Collect(cabs.Select(c => c.Path)); }

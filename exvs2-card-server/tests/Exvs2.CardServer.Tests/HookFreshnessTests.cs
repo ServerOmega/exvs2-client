@@ -118,6 +118,10 @@ public class HookFreshnessTests
         var dir = ParityFixtures.GameFolder(c.Dir, "CAB1");
         File.AppendAllText(Path.Combine(dir, "config.ini"), "IpAddress=127.0.0.1\r\n");
         File.Copy(c.Rt.Hooks.ShippedDll, Path.Combine(dir, ExeFingerprints.HookDllName), true);
+        var bngrw = Encoding.ASCII.GetBytes("MZ custom bngrw fixture");
+        var lmgrw = Encoding.ASCII.GetBytes("MZ lmgrw fixture");
+        File.WriteAllBytes(Path.Combine(dir, GameDlls.CardDllName), bngrw);
+        File.WriteAllBytes(Path.Combine(dir, GameDlls.LmDllName), lmgrw);
         c.Rt.Games.Add(dir, "CAB1");
         var other = ParityFixtures.GameFolder(c.Dir, "CAB2");
         File.AppendAllText(Path.Combine(other, "config.ini"), "IpAddress=127.0.0.2\r\n");
@@ -136,6 +140,61 @@ public class HookFreshnessTests
         var body = bodies.Last();
         Assert.Equal(want, body["hookKey"]!.GetValue<string>());
         Assert.Contains(want, body["hookSha256"]!.GetValue<string>());                 // older matchmakers still get the list
+        Assert.Equal(Sha(bngrw), body["cardDllKey"]!.GetValue<string>());
+        Assert.Equal(Sha(lmgrw), body["lmDllKey"]!.GetValue<string>());
+        foreach (var bad in new[] { dir, GameDlls.CardDllName, "EnableFullDevMenu" })
+            Assert.DoesNotContain(bad, body["cardDllKey"]!.GetValue<string>() + body["lmDllKey"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Bngrw_hash_and_the_dev_menu_probe_share_one_read_and_only_re_read_when_the_file_changes()
+    {
+        var dir = Directory.CreateTempSubdirectory("gamedlls").FullName;
+        try
+        {
+            var p = Path.Combine(dir, GameDlls.CardDllName);
+            File.WriteAllBytes(p, new byte[64]);
+            Assert.False(DevMenuSupport.DllKnowsKey(dir));
+            var sha = GameDlls.CardSha256(dir);
+            Assert.Equal(Sha(new byte[64]), sha);
+            Assert.False(DevMenuSupport.DllKnowsKey(dir));          // same size and time: no second read needed
+            var bytes = new byte[64]; Encoding.ASCII.GetBytes(DevMenuSupport.Key).CopyTo(bytes, 0);
+            File.WriteAllBytes(p, bytes); File.SetLastWriteTimeUtc(p, DateTime.UtcNow.AddMinutes(5));
+            Assert.True(DevMenuSupport.DllKnowsKey(dir));
+            Assert.Equal(Sha(bytes), GameDlls.CardSha256(dir));
+            File.Delete(p);
+            Assert.Null(DevMenuSupport.DllKnowsKey(dir));
+            Assert.Null(GameDlls.CardSha256(dir));
+            Assert.Null(GameDlls.LmSha256(dir));                   // no lmgrw.dll
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Log_export_manifest_lists_bngrw_and_lmgrw_hashes_and_never_a_path()
+    {
+        var card = Sha(Encoding.ASCII.GetBytes("bngrw"));
+        var lm = Sha(Encoding.ASCII.GetBytes("lmgrw"));
+        var cabs = new[]
+        {
+            new Exvs2.CardServer.Web.LogExportCab("CAB1", "id", "/secret/path/CAB1", "abcd1234", "Windows (native)", CardDllSha256: card, LmDllSha256: lm),
+            new Exvs2.CardServer.Web.LogExportCab("CAB2", "id2", "/secret/path/CAB2", null, null),
+        };
+        var plan = new Exvs2.CardServer.Web.LogExportPlan { Files = Array.Empty<Exvs2.CardServer.Web.LogExportItem>(), TotalBytes = 0, SystemInfo = "", FileName = "x.zip", Cabs = cabs };
+        var man = Exvs2.CardServer.Web.ClientLogExport.ManifestText(plan);
+        Assert.Contains("Hook DLLs:", man);
+        Assert.Contains("Card reader DLLs (bngrw):", man);
+        Assert.Contains("LM DLLs (lmgrw):", man);
+        Assert.Contains("SHA-256 " + card, man);
+        Assert.Contains("SHA-256 " + lm, man);
+        Assert.Contains("(no " + GameDlls.CardDllName + ")", man);
+        Assert.Contains("(no " + GameDlls.LmDllName + ")", man);
+        Assert.DoesNotContain("/secret/path", man);
+        var info = Exvs2.CardServer.Web.ClientLogExport.SystemInfoText(cabs, new Exvs2.CardServer.Web.LogExportOptions(), DateTimeOffset.UnixEpoch, null, "test");
+        Assert.Contains("Card reader (bngrw):", info);
+        Assert.Contains("LM library (lmgrw):", info);
+        Assert.Contains(card, info);
+        Assert.DoesNotContain("/secret/path", info);
     }
 
     [Fact]

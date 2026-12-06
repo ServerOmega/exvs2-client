@@ -67,6 +67,12 @@ window, and the operator commands (`import-legacy`, `admin`, ...).
   `POST /api/op/parity {"gameVersion":"…"}`, `""` = automatic). TODO: the game itself reports `m_GameVersion`
   (major/minor/micro) with replay/result data (ReplayStore parses it); check that its 13.x maps to 1.13 and use it
   once read.
+- Hook and game DLL fingerprints (2026-12-05): presence also sends `hookKey` (SHA-256 of the hook DLL at the cab the
+  card is in), `cardDllKey` (SHA-256 of that folder's `bngrw.dll`) and `lmDllKey` (SHA-256 of `lmgrw.dll`). Hashes only,
+  never the file or its path. Older matchmakers ignore the new fields. A log export's `manifest.txt` (and system-info)
+  lists the same hashes per cab, so two players' exports can be compared after a disputed match. Custom `bngrw.dll`
+  builds (some add a dev menu) show up as a different hash. The bngrw hash shares the Client's existing file memo, so a
+  status poll does not re-read the DLL until it changes.
 - Player flair (2026-11-19): presence also sends the card's `classId` (solo class; team only when solo is 0) and
   optional `grade`, `favMsId` (first non-zero favorite slot, not LoadCard's Triad partner suit) and `badgeId`. A hidden
   player sends none of it (and is left off the list). The Players page shows Favorite suit, Badge and Class/Grade for

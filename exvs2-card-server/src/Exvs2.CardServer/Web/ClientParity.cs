@@ -581,6 +581,7 @@ public sealed class ClientParity : IAsyncDisposable
         string? hookShas = null;
         try { hookShas = Local.GameFiles.HookPolicy.OfficialFingerprints(Cabs.Hooks, _rt.Games.List().Select(g => g.Path)); } catch (Exception) { }
         var hookByCard = HookKeyByCard();
+        var dllByCard = DllKeysByCard();
         foreach (var id in ids)
         {
             // [2026-11-20 split cabs] a card at a routed cab reports to that cab's server with its own secret
@@ -608,6 +609,8 @@ public sealed class ClientParity : IAsyncDisposable
                         HookVersion = hookNet.Version, NetProto = hookNet.Net.Proto, NetProtoMin = hookNet.Net.Min, NetProtoMax = hookNet.Net.Max, HookSha256 = hookShas,
                         // [2026-12-05 hook lock] the hook at the cab this card is in, so the matchmaker only pairs the same build
                         HookKey = hookByCard.TryGetValue(id, out var hk) ? hk : null,
+                        CardDllKey = dllByCard.TryGetValue(id, out var dk) ? dk.CardDll : null,
+                        LmDllKey = dllByCard.TryGetValue(id, out dk) ? dk.LmDll : null,
                     }, ct);
             if (tagRefused) _rt.TagKeys.NoteTagRefused(url);
             if (!ok) continue;
@@ -623,21 +626,41 @@ public sealed class ClientParity : IAsyncDisposable
         }
     }
 
-    /// <summary>[2026-12-05 hook lock] Card id → SHA-256 of the hook DLL in the game folder that card was last seen at (official or
+    /// <summary>[2026-12-05 hook lock] Hashes of the hook, bngrw.dll and lmgrw.dll in a game folder (hash only, never a path).</summary>
+    internal readonly record struct CabDllKeys(string? Hook, string? CardDll, string? LmDll);
+
+    /// <summary>Card id → SHA-256 of the hook DLL in the game folder that card was last seen at (official or
     /// test-hook override builds only, like <see cref="Local.GameFiles.HookPolicy.OfficialFingerprints"/>). A card not seen at any
     /// folder is left out, so the matchmaker falls back to this Client's list of hooks. Never throws.</summary>
     internal Dictionary<long, string> HookKeyByCard()
     {
         var map = new Dictionary<long, string>();
+        foreach (var (id, k) in DllKeysByCard())
+            if (k.Hook is { Length: > 0 } h) map[id] = h;
+        return map;
+    }
+
+    /// <summary>[2026-12-05 hook lock] Card id → hook (official or test-hook override only), plus bngrw.dll and lmgrw.dll
+    /// hashes for every readable file (custom card-reader builds included). Never throws; hashes only.</summary>
+    internal Dictionary<long, CabDllKeys> DllKeysByCard()
+    {
+        var map = new Dictionary<long, CabDllKeys>();
         try
         {
             foreach (var g in _rt.Games.List())
             {
-                string? sha;
-                try { sha = Local.GameFiles.HookTrust.HashOf(Path.Combine(g.Path, Local.GameFiles.ExeFingerprints.HookDllName)); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
-                if (sha is null || !(Cabs.Hooks.Official(sha) || Cabs.Hooks.DevOverride(sha))) continue;
-                foreach (var id in CardsInFolder(g.Path)) map[id] = sha.ToLowerInvariant();
+                string? hook = null, card = null, lm = null;
+                try
+                {
+                    hook = Local.GameFiles.HookTrust.HashOf(Path.Combine(g.Path, Local.GameFiles.ExeFingerprints.HookDllName));
+                    if (hook is not null && !(Cabs.Hooks.Official(hook) || Cabs.Hooks.DevOverride(hook))) hook = null;
+                    else if (hook is not null) hook = hook.ToLowerInvariant();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                try { card = Local.GameFiles.GameDlls.CardSha256(g.Path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                try { lm = Local.GameFiles.GameDlls.LmSha256(g.Path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                if (hook is null && card is null && lm is null) continue;
+                foreach (var id in CardsInFolder(g.Path)) map[id] = new(hook, card, lm);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { }
