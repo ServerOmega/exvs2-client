@@ -11,6 +11,7 @@ public class SingleIpCheckboxTests
 {
     static async Task<(bool one, bool single)> State(TestClient c)
     {
+        c.Rt.NotifyChanged();   // [2026-12-06 perf] the test changed the runtime directly: drop the 1 s status reuse
         var st = await c.Get("api/status");
         return (st["lm"]!["oneCab"]!.GetValue<bool>(), st["lm"]!["singleIp"]!.GetValue<bool>());
     }
