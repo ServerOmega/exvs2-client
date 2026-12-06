@@ -134,6 +134,8 @@ public sealed class HookDllSettings
         ("RenderScale", "3D render scale (%)", "3D scene resolution as a percent of 1080p, 50-100. 100 = full quality (off). The HUD stays at 1080p. Built-in default is 100.", "100", "int"),
         // [2026-12-05] Hook res-test1 (older hooks ignore this key). Hidden with the scaler keys until it is finished.
         ("NativeResolution", "3D view follows the game resolution", "Makes the 3D view follow the game resolution set in config.ini (0 = off, 1 = on, 2 = also smaller passes, 3 = log only). Off by default.", "0", "int"),
+        // [2026-12-06] Hook nofs1 (older hooks ignore this key). Off by default.
+        ("NoFullscreenFlash", "No fullscreen flash at launch", "With Windowed on and a resolution other than 1080p, the game briefly switches to exclusive fullscreen at launch and back, which blanks the screen. 1 = skip that switch, 2 = skip it without resize events, 0 = off. Off by default.", "0", "int"),
         // [2026-11-27 ping overlay] In-game ping overlay drawn by the hook itself into the game's own frame (D3D12 Present
         // hook). Needs the hook build that adds PingOverlay; older hooks
         // ignore these keys. Master switch off by default; when it is off the hook installs nothing for it.
@@ -182,8 +184,8 @@ public sealed class HookDllSettings
     /// late input). Full version string is
     /// <see cref="ShippedHookVersion"/>. The first line of hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
     /// </summary>
-    public const string ShippedHookLabel = "1.3.4 delay netcode";
-    public const string ShippedHookVersion = "1.3.4-dly3-lmalt1-lsc1-smo1-cc4-hold1";
+    public const string ShippedHookLabel = "1.3.4 delay netcode (test: native resolution, sharp overlay, no launch flash)";
+    public const string ShippedHookVersion = "1.3.4-dly3-lmalt1-lsc1-smo1-cc4-hold1-res2-nofs1";
 
     /// <summary>The first non-empty line of a hook VERSION.txt (a short label). Null when the file is missing or blank.</summary>
     public static string? ReadShippedVersion(string? text)
@@ -312,6 +314,7 @@ public sealed class HookDllSettings
         ["WindowScaleHeight"] = (0, 4320),
         ["RenderScale"] = (50, 100),
         ["NativeResolution"] = (0, 3),
+        ["NoFullscreenFlash"] = (0, 2),
         ["LmDiscoveryAltPort"] = (0, 65535),
     };
 
