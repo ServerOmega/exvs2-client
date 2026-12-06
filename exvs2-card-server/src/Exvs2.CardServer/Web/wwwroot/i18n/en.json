@@ -4855,5 +4855,6 @@
   "linkcard.cab_open": "A cab with your old card file is open. Close it and press this again to give it the card.",
   "linkcard.button": "Link my old access codes",
   "linkcard.import_note": "Your usual access code still signs you in to the imported card, and a closed cab that still has your old card file gets it automatically.",
-  "linkcard.pick_folder_first": "Pick the old card server's folder first."
+  "linkcard.pick_folder_first": "Pick the old card server's folder first.",
+  "extra.netcode_mismatch": "Your cabs use different netcode settings. Give every cab the same settings, or lock them again under Advanced."
 }

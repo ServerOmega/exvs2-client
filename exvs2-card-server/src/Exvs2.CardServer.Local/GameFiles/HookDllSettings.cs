@@ -105,6 +105,8 @@ public sealed class HookDllSettings
         ("JitterLowerStepMs", "Gap between delay lowers (ms)", "Gap in ms between JitterAwareDelay lowers after the first one. 0 = off (the gap is SmartDelaySpacingMs). 1000-60000. The Client default is 5000. Needs JitterAwareDelay on; every cab in a match should use the same setting.", "5000", "int"),
         ("JitterRaiseBurst", "Raise delay by 2 frames when far behind", "When an input arrives late and the wanted delay is 3 or more frames above the current one, raise by 2 frames instead of 1 (never above MaxInputDelay). Off by default. Needs JitterAwareDelay on; every cab in a match should use the same setting.", "0", "onoff"),
         ("EarlyInputSend", "Send inputs a little earlier", "Sends each input a little sooner so a short hitch is less likely to stall the other cab. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
+        // ExactMath (needs a hook build with it, 13.30 exe). Off by default; part of the locked netcode profile so mixed cabs never match.
+        ("ExactMath", "Exact math (Intel/AMD parity)", "Replaces the game's CPU-approximate reciprocal math so Intel and AMD cabs compute identical physics. Off by default; every cab in a match should use the same setting, and it needs a hook build that supports it.", "0", "onoff"),
         // Hook 1.3.0-dev13 mods (older hooks ignore these keys). Off by default; the cab inis can turn them on.
         ("TimeRentalInfinite", "Infinite time rental", "Time Rental never runs out (the timer stays at 30:00). Off by default.", "0", "onoff"),
         ("NoMenuTimers", "No menu timers", "Menu and select countdowns stop at 0 and wait for a button. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
@@ -233,6 +235,7 @@ public sealed class HookDllSettings
         ["JitterAwareDelay"] = "1",
         ["JitterDelayPct"] = "95",
         ["EarlyInputSend"] = "1",
+        ["ExactMath"] = "0",
         ["FramePacer"] = "1",
         ["TimeSync"] = "1",
         ["TimeSyncTarget"] = "1.0",

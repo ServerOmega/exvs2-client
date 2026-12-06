@@ -178,7 +178,7 @@ public sealed class NetcodeFingerprintTests : IDisposable
     [Fact]
     public void The_mismatch_banner_is_one_plain_line()
     {
-        Assert.Equal("Your cabs use different delay settings. Give every cab the same settings, or lock them again under Advanced.", ClientUpdateView.NetcodeMismatchMessage);
+        Assert.Equal("Your cabs use different netcode settings. Give every cab the same settings, or lock them again under Advanced.", ClientUpdateView.NetcodeMismatchMessage);
         Assert.DoesNotContain("\n", ClientUpdateView.NetcodeMismatchMessage);
     }
 
@@ -195,4 +195,23 @@ public sealed class NetcodeFingerprintTests : IDisposable
         }
         finally { HookReport.CurrentProfile = null; }
     }
+
+    [Fact]
+    public void ExactMath_is_in_the_locked_profile_and_changes_the_fingerprint()
+    {
+        // it ships off and locked, so every cab agrees by default
+        Assert.Equal("0", HookDllSettings.NetcodeProfile["ExactMath"]);
+        Assert.Contains("ExactMath=0\r\n", Locked());
+
+        // a cab that turns the floating-point fix on no longer matches an off cab
+        var on = NetcodeFingerprint.Of(Ini(Locked().Replace("ExactMath=0\r\n", "ExactMath=1\r\n")));
+        Assert.NotEqual(NetcodeFingerprint.Shared, on);
+
+        // it is an on/off key: a spelling the DLL reads the same way is the same fingerprint
+        var offSpelled = NetcodeFingerprint.Of(Ini(Locked().Replace("ExactMath=0\r\n", "ExactMath = off\r\n")));
+        Assert.Equal(NetcodeFingerprint.Shared, offSpelled);
+        var onSpelled = NetcodeFingerprint.Of(Ini(Locked().Replace("ExactMath=0\r\n", "ExactMath=true\r\n")));
+        Assert.Equal(on, onSpelled);
+    }
+
 }

@@ -4855,5 +4855,6 @@
   "linkcard.cab_open": "裝有你舊卡片檔案的機台正在執行。請先關閉，再按一次即可把卡交給它。",
   "linkcard.button": "關聯我的舊存取碼",
   "linkcard.import_note": "你平常用的存取碼仍可登入匯入的卡，仍保留舊卡片檔案的已關閉機台會自動換上它。",
-  "linkcard.pick_folder_first": "請先選擇舊卡片伺服器的資料夾。"
+  "linkcard.pick_folder_first": "請先選擇舊卡片伺服器的資料夾。",
+  "extra.netcode_mismatch": "各機台的網路同步設定不同。請讓每台機台使用相同設定，或在進階中重新鎖定。"
 }

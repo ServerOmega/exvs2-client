@@ -4855,5 +4855,6 @@
   "linkcard.cab_open": "装有你旧卡片文件的机台正在运行。请先关闭，再按一次即可把卡交给它。",
   "linkcard.button": "关联我的旧访问码",
   "linkcard.import_note": "你平时用的访问码仍可登录导入的卡，仍保留旧卡片文件的已关闭机台会自动换上它。",
-  "linkcard.pick_folder_first": "请先选择旧卡片服务器的文件夹。"
+  "linkcard.pick_folder_first": "请先选择旧卡片服务器的文件夹。",
+  "extra.netcode_mismatch": "各机台的网络同步设定不同。请让每台机台使用相同设置，或在高级中重新锁定。"
 }

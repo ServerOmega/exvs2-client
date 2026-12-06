@@ -4855,5 +4855,6 @@
   "linkcard.cab_open": "이전 카드 파일이 있는 기기가 열려 있습니다. 닫은 뒤 다시 누르면 카드가 전달됩니다.",
   "linkcard.button": "이전 액세스 코드 연결",
   "linkcard.import_note": "평소 쓰던 액세스 코드로 가져온 카드에도 로그인할 수 있으며, 이전 카드 파일이 남아 있는 꺼진 기기에는 자동으로 전달됩니다.",
-  "linkcard.pick_folder_first": "먼저 이전 카드 서버의 폴더를 선택하세요."
+  "linkcard.pick_folder_first": "먼저 이전 카드 서버의 폴더를 선택하세요.",
+  "extra.netcode_mismatch": "각 캐비닛의 넷코드 설정이 서로 다릅니다. 모든 캐비닛을 같은 설정으로 맞추거나 고급에서 다시 잠그세요."
 }
