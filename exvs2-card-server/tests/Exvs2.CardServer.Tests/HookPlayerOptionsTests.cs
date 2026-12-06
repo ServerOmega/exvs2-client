@@ -154,7 +154,14 @@ public class HookPlayerOptionsTests
         Assert.Contains("\r\nDipMode=0\r\n", text);
         Assert.Contains("\r\nAllowOnlineSkipM2=0\r\n", text);
         Assert.Contains("\r\nSkipMethod=0\r\n", text);
+        Assert.Contains("\r\nDesyncLog=1\r\n", text);
+        Assert.Contains("\r\nDesyncEveryFrame=0\r\n", text);
+        Assert.Contains("\r\nLogicCatchUp=1\r\n", text);
+        Assert.Contains("\r\nLogicCatchUpOnline=1\r\n", text);
+        Assert.Contains("\r\nLogicCatchUpProbe=0\r\n", text);
         Assert.DoesNotContain("HalfRateDraw=0", text);
+        Assert.DoesNotContain("LogicCatchUp=0", text);
+        Assert.DoesNotContain("DesyncLog=0", text);
         Assert.False(text.StartsWith('\uFEFF'));
         Assert.DoesNotContain("'", text);
         Assert.Contains("\r\n", text);
