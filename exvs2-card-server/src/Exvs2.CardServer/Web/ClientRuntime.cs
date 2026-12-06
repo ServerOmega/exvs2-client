@@ -508,6 +508,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     }
 
     private (DateTimeOffset At, NetcodeProfileReport R)? _profileCache;
+    private string? _profileLogged;
 
     /// <summary>The netcode settings fingerprints this Client reports to matchmakers (cached for 20 s, like <see cref="HookNet"/>).</summary>
     public NetcodeProfileReport NetcodeProfile()
@@ -516,6 +517,13 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         NetcodeProfileReport r;
         try { r = HookPolicy.NetcodeReport(Parity.Cabs.Hooks, Games.List().Select(g => g.Path)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { r = NetcodeProfileReport.None; }
+        // debug only, and only when the value changes: what this Client reports to matchmakers (values only, no paths)
+        var wire = r.Conflict ? "conflict:" + r.Wire : r.Wire ?? "none";
+        if (!string.Equals(wire, _profileLogged, StringComparison.Ordinal))
+        {
+            _profileLogged = wire;
+            Log.Debug("netcode", "Netcode settings fingerprint for matchmakers: " + wire);
+        }
         _profileCache = (DateTimeOffset.UtcNow, r);
         return r;
     }
