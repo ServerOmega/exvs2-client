@@ -363,6 +363,7 @@ static class RelayCli
         if (Flag("--lm-peer-sync") is bool ps) (s ??= new()).PeerSync = ps;
         if (Flag("--lan-matching") is bool lan) (s ??= new()).LanMatching = lan;
         if (Flag("--lm-live-monitor") is bool lmon) (s ??= new()).LiveMonitor = lmon;
+        if (Flag("--lm-keep-names") is bool lkn) (s ??= new()).KeepNamesOnLeave = lkn;
         return s is { IsEmpty: false } ? s : null;
     }
 

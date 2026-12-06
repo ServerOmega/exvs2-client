@@ -351,6 +351,13 @@ public sealed class HookDllSettings
             Extra.Where(k => !IsHiddenScalerKey(k.Key)).Select(Setting).ToList(), HasShipped, ver);
     }
 
+    /// <summary>[2026-12-05] The hook is installed and on and a free play session never ends (FreePlayNoEnd or FreePlayNoLimit on): the cab
+    /// then plays on after a loss without a card read, so the stand-in LM keeps that player's name (LmBootSettings.KeepNamesOnLeave).</summary>
+    public static bool KeepsPlaying(HookDllOptions o) =>
+        o.DllPresent && o.Enabled
+        && (o.Patches.Any(p => p.Key == "FreePlayNoEnd" && p.On)
+            || o.Settings.Any(x => x.Key == "FreePlayNoLimit" && Truthy(x.Value)));
+
     /// <summary>The DLL's own words: 0 / false / no / off are off, anything else is on.</summary>
     public static bool Truthy(string v)
     {

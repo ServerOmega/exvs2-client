@@ -1668,6 +1668,14 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         return list;
     }
 
+    /// <summary>[2026-12-05] True when the folder's hook is installed and on with a never-ending free play patch (see <see cref="LmFolderLan.KeepsPlaying"/>).</summary>
+    bool HookKeepsPlaying(string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder)) return false;
+        try { return Exvs2.CardServer.Local.GameFiles.HookDllSettings.KeepsPlaying(Hooks.Read(folder)); }
+        catch (Exception) { return false; }
+    }
+
     /// <summary>Cab (config.ini) and LM (lmnfig.ini) IPs from every configured game folder, for stand-in LM auto-pick.</summary>
     internal IReadOnlyList<LmFolderLan> FolderLanHints()
     {
@@ -1677,7 +1685,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             try
             {
                 var s = Games.State(e.Name);
-                list.Add(new LmFolderLan(s.PcbIp, s.LmIp, e.Name, e.LaunchWithPlay));
+                list.Add(new LmFolderLan(s.PcbIp, s.LmIp, e.Name, e.LaunchWithPlay, KeepsPlaying: HookKeepsPlaying(s.Path)));
             }
             catch (GameFolderException) { }
         }
