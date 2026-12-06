@@ -404,7 +404,7 @@ public sealed class ParityWebTests
         Assert.False(body["hidden"]!.GetValue<bool>());
         Assert.Equal("wired", body["connection"]!.GetValue<string>());
         Assert.Equal("unknown", body["quality"]!.GetValue<string>());
-        Assert.Equal(new[] { "badgeId", "classId", "clientVersion", "connection", "connFilter", "favMsId", "gameVersion", "grade", "hidden", "matchesDone", "minBars", "name", "noWiden", "pilotId", "probeSession", "profile", "quality", "region", "regionFilter", "shareProfile", "strictWired" }, body.Select(kv => kv.Key).Where(k => !k.StartsWith("hook") && !k.StartsWith("netProto")).Order());   // hook version / protocol keys depend on the hook beside the test run
+        Assert.Equal(new[] { "badgeId", "classId", "clientVersion", "connection", "connFilter", "favMsId", "gameVersion", "grade", "hidden", "matchesDone", "minBars", "name", "netcodeProfile", "noWiden", "pilotId", "probeSession", "profile", "quality", "region", "regionFilter", "shareProfile", "strictWired" }, body.Select(kv => kv.Key).Where(k => !k.StartsWith("hook") && !k.StartsWith("netProto")).Order());   // hook version / protocol keys depend on the hook beside the test run
         Assert.Equal(Exvs2.CardServer.Core.BuildInfo.ClientVersion, body["clientVersion"]!.GetValue<string>());
         Assert.Equal("IB-1.13-b106547", body["gameVersion"]!.GetValue<string>());
         Assert.Equal(1u, body["classId"]!.GetValue<uint>());   // a new card is Pilot; now sent while idle too

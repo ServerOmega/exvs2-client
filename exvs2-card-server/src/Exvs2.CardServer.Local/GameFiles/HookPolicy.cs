@@ -88,4 +88,25 @@ public static class HookPolicy
         }
         return hashes.Count == 0 ? null : string.Join(",", hashes);
     }
+
+    /// <summary>
+    /// The netcode settings fingerprint of every game folder whose hook counts for <see cref="NetReport"/> (official or test override),
+    /// so a matchmaker can keep players whose cabs would run different netcode rules apart. Folders without a trusted hook are skipped.
+    /// </summary>
+    public static NetcodeProfileReport NetcodeReport(HookTrust trust, IEnumerable<string> folders)
+    {
+        var prints = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var path in folders)
+        {
+            if (string.IsNullOrWhiteSpace(path)) continue;
+            try
+            {
+                var sha = HookTrust.HashOf(Path.Combine(path, ExeFingerprints.HookDllName));
+                if (sha is null || !(trust.Official(sha) || trust.DevOverride(sha))) continue;
+                prints.Add(NetcodeFingerprint.OfFolder(path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return prints.Count == 0 ? NetcodeProfileReport.None : new NetcodeProfileReport(prints.ToList());
+    }
 }
