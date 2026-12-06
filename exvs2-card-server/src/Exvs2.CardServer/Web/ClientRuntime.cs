@@ -262,6 +262,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     private void OnHookFilesChanged()
     {
         _netCache = null;
+        _staleCache = null;
         PrepareShippedHooks();
         Changed?.Invoke();
     }
@@ -451,6 +452,56 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { r = Exvs2.CardServer.Local.Update.HookNetReport.None; }
         _netCache = (DateTimeOffset.UtcNow, r);
         return r;
+    }
+
+    // ---- [2026-12-05 hook lock] out-of-date Client / hook notice ----
+
+    private (DateTimeOffset At, IReadOnlyList<string> Folders)? _staleCache;
+
+    /// <summary>Official hook builds that count as "older than the bundled one" when a game folder has them (tests swap it).</summary>
+    public Func<IEnumerable<string>> OlderOfficialHooks { get; set; } = () => ExeFingerprints.KnownHookDllSha256.Concat(ExeFingerprints.RetiredHookDllSha256);
+
+    /// <summary>Game folders still on an older official hook than this Client ships (cached for 20 s; local files only).</summary>
+    public IReadOnlyList<string> StaleHookFolders()
+    {
+        if (_staleCache is { } c && DateTimeOffset.UtcNow - c.At < TimeSpan.FromSeconds(20)) return c.Folders;
+        IReadOnlyList<string> r;
+        try
+        {
+            var shipped = HookTrust.HashOf(Hooks.ShippedDll);
+            r = HookFreshness.StaleFolders(Games.List().Select(g => g.Path), shipped, OlderOfficialHooks(), sha => Parity.Cabs.Hooks.DevOverride(sha));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { r = Array.Empty<string>(); }
+        _staleCache = (DateTimeOffset.UtcNow, r);
+        return r;
+    }
+
+    /// <summary>Is the Client or its hook behind? Uses only the cached update status and local files, so it never delays Play.
+    /// <paramref name="forPlay"/>: the check before Play (game folders on an older hook are left out: Play updates them itself).</summary>
+    public OutOfDateNotice? OutOfDate(bool forPlay) =>
+        HookFreshness.FromStatus(Updater?.Status, HookUpdate?.Status, forPlay ? 0 : StaleHookFolders().Count, forPlay);
+
+    /// <summary>The persistent notice: only game folders on an older hook (a newer Client or hook release already shows in the update panel).</summary>
+    public OutOfDateNotice? HookFolderNotice() => HookFreshness.Decide(false, false, false, StaleHookFolders().Count, forPlay: false);
+
+    /// <summary>The one-click hook fix: installs a downloaded hook update, then puts this Client's hook in every closed game folder that
+    /// still has an older one. Running cabs are left alone. Null when done; otherwise one plain line saying why not.</summary>
+    public string? FixOutOfDateHook()
+    {
+        if (HookUpdate?.Status is { State: Exvs2.CardServer.Local.Update.HookUpdateState.Ready } && InstallHookUpdate() is { } why) return why;
+        _staleCache = null;
+        string? skipped = null;
+        foreach (var f in StaleHookFolders())
+        {
+            if (Hooks.FolderIsRunning(f)) { skipped ??= "Close the running cab first, then press Update again."; continue; }
+            var r = Hooks.AutoInstall(f, trust: Parity.Cabs.Hooks);
+            Log.Info("hook", Path.GetFileName(f.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) + ": " + r.Message);
+            if (r.State is "skipped" or "error") skipped ??= r.Message;
+        }
+        _staleCache = null;
+        _netCache = null;
+        try { Changed?.Invoke(); } catch { }
+        return skipped;
     }
 
     /// <summary>

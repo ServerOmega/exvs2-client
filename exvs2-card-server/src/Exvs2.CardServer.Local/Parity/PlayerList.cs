@@ -263,6 +263,9 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     public int NetProtoMin { get; init; }
     public int NetProtoMax { get; init; }
     public string? HookSha256 { get; init; }
+    /// <summary>[2026-12-05 hook lock] SHA-256 of the hook DLL at the cab this card is in (null when not known). A matchmaker with the
+    /// hook lock on pairs only players with the same key; older matchmakers ignore it.</summary>
+    public string? HookKey { get; init; }
 }
 
 /// <summary>[2026-12-02] A matchmaker's answer about this card's hook: "ok", "update_required" (hook too old for this server),
@@ -511,6 +514,8 @@ public sealed class PlayerListClient
                 hookVersion = Core.BuildInfo.CleanVersion(r.HookVersion),
                 netProto = Math.Clamp(r.NetProto, 0, 1000), netProtoMin = Math.Clamp(r.NetProtoMin, 0, 1000), netProtoMax = Math.Clamp(r.NetProtoMax, 0, 1000),
                 hookSha256 = CleanHashes(r.HookSha256),
+                // [2026-12-05 hook lock] the hook at this card's cab (one SHA-256); older matchmakers ignore it
+                hookKey = CleanHashes(r.HookKey),
                 // [2026-11-20 status] a counter, not a time: it rising tells the matchmaker this card's match is over
                 matchesDone = Math.Max(0, r.MatchesDone),
                 // [2026-11-22 profiles] off (or hidden) = the matchmaker drops any shared profile now; older matchmakers ignore both

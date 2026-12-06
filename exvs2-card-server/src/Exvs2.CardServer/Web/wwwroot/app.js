@@ -959,6 +959,63 @@ function renderUpdatePanel(box, st, card) {
   box.replaceChildren(...rows);
   return true;
 }
+// [2026-12-05 hook lock] Matchmaking pairs only cabs on the same hook build, so an old hook in a game folder gets one plain line and a
+// one-click Update (installs this Client's hook in every closed cab). Not on Setup or inside frames.
+function renderHookStale(st) {
+  let b = document.getElementById("hookstale");
+  const n = st && st.operatorAccess ? st.hookStale : null;
+  const page = document.body.dataset.page || "";
+  if (!n || !n.message || window.top !== window.self || ["setup", "anim-preview"].includes(page)) { b?.remove(); return; }
+  if (b && b.dataset.sig === n.message + n.fix) return;
+  if (!b) {
+    const main = document.querySelector("main"); if (!main) return;
+    b = el("section", { id: "hookstale", class: "updatebar", role: "status" });
+    main.prepend(b);
+  }
+  b.dataset.sig = n.message + n.fix;
+  const go = el("button", { type: "button", class: "upgo", text: "Update" });
+  go.addEventListener("click", () => busy(go, async () => {
+    if (n.fix === "updates") { location.href = "/updates.html"; return; }
+    const r = await api("/api/op/hook/update-now", {});
+    banner(r.message || "Hook updated.");
+    await loadStatus();
+  }));
+  b.replaceChildren(el("div", { class: "uprow" }, el("span", { text: n.message }), el("div", { class: "upacts" }, go)));
+}
+// [2026-12-05 hook lock] Before Play: when the Client or hook is out of date, ask first (Update / Play anyway). It never holds Play up:
+// the check reads only cached state, and with no answer within 1.5 s the cabs start as usual. Resolves true = go ahead with Play.
+async function playGate() {
+  let c = null;
+  try { c = await Promise.race([api("/api/op/play-check"), new Promise(r => setTimeout(() => r(null), 1500))]); } catch { c = null; }
+  if (!c || !c.message) return true;
+  return outOfDateDialog(c);
+}
+function outOfDateDialog(c) {
+  return new Promise(resolve => {
+    const d = el("dialog", { class: "oodlg" });
+    const msg = el("p", { text: c.message });
+    const acts = el("div", { class: "row" });
+    let open = true;
+    const done = v => { if (!open) return; open = false; d.close(); d.remove(); resolve(v); };
+    if (c.fix) {
+      const up = el("button", { type: "button", text: "Update" });
+      up.addEventListener("click", async () => {
+        if (c.fix === "updates") { done(false); location.href = "/updates.html"; return; }
+        up.disabled = true; setText(up, "Updating…");
+        try { const r = await api("/api/op/hook/update-now", {}); banner(r.message || "Hook updated."); done(true); }
+        catch (e) { setText(msg, e.message); up.remove(); }
+      });
+      acts.append(up);
+    }
+    const play = el("button", { type: "button", class: "ghost", text: "Play anyway" });
+    play.addEventListener("click", () => done(true));
+    acts.append(play);
+    d.addEventListener("cancel", e => { e.preventDefault(); done(false); });
+    d.append(msg, acts);
+    document.body.append(d);
+    d.showModal();
+  });
+}
 function renderUpdateUi(st) {
   if (!st) return;
   const page = document.body.dataset.page || "";
@@ -975,6 +1032,7 @@ function renderUpdateUi(st) {
     }
     renderUpdatePanel(b, st, false);
   }
+  renderHookStale(st);
   // while something is waiting to be applied, refresh the blockers every 5 s (cheap: one small call) so the list and "waiting" stay true
   const pending = upItems(st.update).length > 0;
   if (pending && st.operatorAccess && !upPoll) {
@@ -1183,6 +1241,7 @@ function ensurePlayButton() {
         const lines = (r.results || []).map(x => x.name + ": " + x.message);
         banner(lines.length ? lines.join(" ") : "No cab was running.", (r.results || []).some(x => !x.ok) ? "warn" : "");
       } else {
+        if (!await playGate()) return;
         const r = await api("/api/op/cabs/play", {});
         const lines = (r.results || []).map(x => x.name + ": " + x.message);
         playBanner(r.results, r.notice || r.hint || (lines.length ? lines.join(" ") : "Started."), r.hint || (r.results && r.results.some(x => !x.started)) ? "warn" : "");

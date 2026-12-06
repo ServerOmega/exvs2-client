@@ -203,6 +203,7 @@ pages.home = async () => {
         if (x.message) banner(r.cab.title + ": " + x.message);
       } else {
         await refresh(); if (rows.get(id)?.cab.running) return;
+        if (typeof playGate === "function" && !await playGate()) return;
         setText(r.toggle, "Starting…");
         const x = await api("/api/op/cabs/play-one", { name: id });
         if (x.result) playBanner([x.result], `${r.cab.title}: ${x.result.message}`, x.result.started ? "" : "warn");

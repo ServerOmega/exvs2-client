@@ -820,3 +820,4 @@ label.hookopt{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:flex-
   .tbl.cv-compact th,.tbl.cv-compact td{padding:6px 6px}
   #cv-addpanel{max-width:none}
 }
+.oodlg{width:min(520px,94vw)}.oodlg p{margin:0 0 12px}
