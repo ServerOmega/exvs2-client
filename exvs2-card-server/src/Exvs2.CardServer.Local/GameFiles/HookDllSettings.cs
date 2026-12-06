@@ -101,6 +101,9 @@ public sealed class HookDllSettings
         ("FillOverdueMs", "Fill a missed input after (ms)", "How late an input may be before InputRedundancyFill uses an extra copy. Built-in default is 85.", "85", "int"),
         ("JitterAwareDelay", "Delay lowering watches jitter", "Lets the delay come down again only when jitter stays low, so a match doesn't bounce the delay up and down. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
         ("JitterDelayPct", "Delay lowering jitter percentile", "Which jitter percentile Delay lowering watches (50-100). Built-in default is 95.", "95", "int"),
+        ("JitterHoldMs", "Hold a raised delay after a late input (ms)", "After JitterAwareDelay raises the input delay because an input arrived late, do not lower it again for this many ms (another late input restarts the wait). 0 = off; 1000-120000. The Client default is 10000. Needs JitterAwareDelay on; every cab in a match should use the same setting.", "10000", "int"),
+        ("JitterLowerStepMs", "Gap between delay lowers (ms)", "Gap in ms between JitterAwareDelay lowers after the first one. 0 = off (the gap is SmartDelaySpacingMs). 1000-60000. The Client default is 5000. Needs JitterAwareDelay on; every cab in a match should use the same setting.", "5000", "int"),
+        ("JitterRaiseBurst", "Raise delay by 2 frames when far behind", "When an input arrives late and the wanted delay is 3 or more frames above the current one, raise by 2 frames instead of 1 (never above MaxInputDelay). Off by default. Needs JitterAwareDelay on; every cab in a match should use the same setting.", "0", "onoff"),
         ("EarlyInputSend", "Send inputs a little earlier", "Sends each input a little sooner so a short hitch is less likely to stall the other cab. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
         // Hook 1.3.0-dev13 mods (older hooks ignore these keys). Off by default; the cab inis can turn them on.
         ("TimeRentalInfinite", "Infinite time rental", "Time Rental never runs out (the timer stays at 30:00). Off by default.", "0", "onoff"),
@@ -299,6 +302,8 @@ public sealed class HookDllSettings
         ["PingOverlayWarnMs"] = (1, 999),
         ["MinInputDelay"] = (0, 16),
         ["JitterDelayPct"] = (50, 100),
+        ["JitterHoldMs"] = (0, 120000),
+        ["JitterLowerStepMs"] = (0, 60000),
         ["FillOverdueMs"] = (1, 1000),
         ["PingProfileLowMaxMs"] = (1, 999),
         ["PingProfileMidMaxMs"] = (1, 999),
@@ -701,14 +706,14 @@ public sealed class HookDllSettings
         return true;
     }
 
-    /// <summary>The exvs2-frametiming.ini a new folder gets. Matches the hook 1.3.1 built-in defaults (real smoothing on; Enabled=0 turns the module off). CRLF, no BOM.</summary>
+    /// <summary>The exvs2-frametiming.ini a new folder gets. Smoothing matches the hook 1.3.1 built-in defaults (real smoothing on; Enabled=0 turns the module off). Online catch-up and the once-a-second game-state check log are on. CRLF, no BOM.</summary>
     public static string DefaultFrametimingIni()
     {
         var sb = new StringBuilder();
         void L(string t) => sb.Append(t).Append("\r\n");
         L("[frametiming]");
         L("; exvs2-frametiming.ini for hook 1.3.1. Enabled=0 turns the whole frame-timing module off.");
-        L("; With no file, or a missing key, the hook uses these same built-in defaults.");
+        L("; With no file, or a missing key, the hook uses its own built-in value for that key.");
         L("Enabled=1");
         L("; Stop the per-frame CSV after this many minutes (the summary keeps updating); 0 = no limit.");
         L("MaxCsvMinutes=15");
@@ -749,14 +754,17 @@ public sealed class HookDllSettings
         L("MaxBehindFrames=3");
         L("; 1 = SkipMethod=2 may skip (no-vsync) while peers are connected. 0 = off (default). Leave off: a SkipMethod=0 skip hung the game in online matches.");
         L("AllowOnlineSkipM2=0");
-        L("DesyncLog=0");
+        L("; 1 = write a once-a-second game-state check CSV (h_core and h_full) so cabs can be compared; 0 = off. On by default.");
+        L("DesyncLog=1");
         L("DesyncEveryFrame=0");
         L("StallCatchUp=0");
         L("StallCatchUpPct=50");
         L("FdDiag=0");
         L("FdDiagDivider=0");
-        L("LogicCatchUp=0");
-        L("LogicCatchUpOnline=0");
+        L("; 1 = when the cab is behind, catch up by running extra game-logic steps; 0 = off. On by default.");
+        L("LogicCatchUp=1");
+        L("; 1 = also catch up in an online match, only when every peer already has the next frame of input (never predicts). 0 = offline only. On by default.");
+        L("LogicCatchUpOnline=1");
         L("LogicCatchUpProbe=0");
         L("LoadLight=0");
         L("LoadLightHoldMs=2000");
