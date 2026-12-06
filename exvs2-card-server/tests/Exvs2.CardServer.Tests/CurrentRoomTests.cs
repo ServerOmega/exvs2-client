@@ -983,11 +983,41 @@ public class CurrentRoomTests
         var js = Encoding.UTF8.GetString(ClientWeb.Asset("room.js")!);
         var line = js.Split('\n').Single(l => l.Contains("data-room-desync"));
         Assert.Contains("banner bad", line);
+        Assert.Contains("room-sync-alert", line);
         Assert.DoesNotContain("<", line.Split("text:")[1]);
         var text = line.Split("text: \"")[1].Split('"')[0];
         Assert.Equal("Your game fell out of sync with the other players. Finish or leave this match.", text);
         foreach (var bad in new[] { "server", "IP", "hook", "frame", "hash", "rng", "ms" })
             Assert.DoesNotContain(bad, text, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void Current_room_uses_one_pulsing_red_outline_for_the_desync_warning_and_a_disconnected_player()
+    {
+        var js = Encoding.UTF8.GetString(ClientWeb.Asset("room.js")!);
+        var css = Encoding.UTF8.GetString(ClientWeb.Asset("parity.css")!);
+        // the same class wraps the warning and a seat the room already marked dropped (matchmaker or a failed-match report)
+        Assert.Contains("class: \"banner bad room-sync-alert\"", js);
+        Assert.Contains("s.dropped ? \"dropped room-sync-alert\"", js);
+        Assert.Contains("toggle(\"room-sync-alert\", !!s.dropped)", js);
+        Assert.Contains("text: \"Disconnected\"", js);   // short label on the dropped row
+        Assert.Contains("#roomlist .room-sync-alert", css);
+        Assert.Contains("animation: room-sync-alert 1.8s ease-in-out infinite", css);
+        Assert.Contains("@keyframes room-sync-alert", css);
+        Assert.Contains("@media (prefers-reduced-motion: reduce)", css);
+        var reduceAt = css.IndexOf("@media (prefers-reduced-motion: reduce)", StringComparison.Ordinal);
+        var reduce = css.Substring(reduceAt, 280);
+        Assert.Contains("#roomlist .room-sync-alert { animation: none; box-shadow: none; }", reduce);
+        // no shine, sweep or tilt in the pulse itself
+        var pulseAt = css.IndexOf("@keyframes room-sync-alert", StringComparison.Ordinal);
+        var pulse = css.Substring(pulseAt, css.IndexOf("prefers-reduced-motion", pulseAt, StringComparison.Ordinal) - pulseAt);
+        foreach (var bad in new[] { "shine", "sweep", "tilt", "skew", "rotate", "linear-gradient" })
+            Assert.DoesNotContain(bad, pulse, StringComparison.OrdinalIgnoreCase);
+        // match history keeps its own static first-drop outline (the pulse is only on Current room)
+        Assert.Contains("tr.first-drop { outline: 2px solid var(--bad); outline-offset: -2px; }", css);
+        var hist = Encoding.UTF8.GetString(ClientWeb.Asset("cardplay.js")!);
+        Assert.DoesNotContain("room-sync-alert", hist);
+    }
+
 
 }

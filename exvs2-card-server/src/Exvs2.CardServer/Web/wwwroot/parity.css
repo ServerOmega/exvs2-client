@@ -87,9 +87,27 @@ tr.me td { font-weight: 600; }
 tr.laggy td { background: color-mix(in srgb, #e5484d 12%, transparent); }
 tr.dropped td { opacity: .75; }
 tr.dropped td:first-child { opacity: 1; }
-/* [2026-11-24 first drop] static red outline (the --bad token). Outline so the row width does not jump. No animation. */
+/* [2026-11-24 first drop] static red outline (the --bad token). Outline so the row width does not jump. No animation.
+   Match history keeps this. Current room uses .room-sync-alert instead (same outline, with a soft pulse). */
 tr.first-drop { outline: 2px solid var(--bad); outline-offset: -2px; }
 #roomlist .room .banner { max-width: none; margin: 12px 0; }
+/* [2026-12-06] Shared soft red pulse for the out-of-sync warning and a disconnected player's row.
+   Outline + a fading box-shadow only (no shine, sweep or tilt). Scoped to #roomlist so match history stays still. */
+#roomlist .room-sync-alert {
+  outline: 2px solid var(--bad);
+  box-shadow: 0 0 0 0 transparent;
+  animation: room-sync-alert 1.8s ease-in-out infinite;
+}
+#roomlist p.room-sync-alert { outline-offset: 2px; border-radius: 8px; }
+#roomlist tr.room-sync-alert { outline-offset: -2px; }
+#roomlist tr.first-drop.room-sync-alert { outline: 2px solid var(--bad); } /* same outline; the pulse comes from the shared class */
+@keyframes room-sync-alert {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--bad) 45%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #roomlist .room-sync-alert { animation: none; box-shadow: none; }
+}
 .netsum .netflags { margin: .5em 0 .25em 1.2em; }
 .netsum .netflags li { margin: .15em 0; }
 .netdlg { max-width: min(1680px, 96vw); width: min(1680px, 96vw); box-sizing: border-box; }
