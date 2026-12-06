@@ -251,6 +251,9 @@ public class HookDllSettingsTests
         Assert.Contains("SmartDelayLower=0", ini);
         Assert.Contains("SmartDelay=1", ini);
         Assert.Contains("Log=1", ini);
+        Assert.Contains("JitterHoldMs=10000", ini);
+        Assert.Contains("JitterLowerStepMs=5000", ini);
+        Assert.Contains("JitterRaiseBurst=0", ini);
         Assert.DoesNotContain("PairKeepSearching=0", ini);
         var picked = HookDllSettings.DefaultIni(new Dictionary<string, bool> { ["PairKeepSearching"] = false, ["FreePlayNoEnd"] = true, ["DynamicInputDelay"] = false });
         Assert.Contains("PairKeepSearching=0", picked);
@@ -315,5 +318,25 @@ public class HookDllSettingsTests
         Assert.Contains("StartDelayFromPing=0", text);
         Assert.Contains("SmartDelay=1", text);
         Assert.Equal(HookDllSettings.ShippedHookLabel, HookDllSettings.ReadShippedVersion(HookDllSettings.ShippedHookLabel + "\n" + HookDllSettings.ShippedHookVersion));
+    }
+
+    [Fact]
+    public void EnsureIniKeys_adds_missing_hold_keys_at_the_new_defaults_and_keeps_existing_values()
+    {
+        var cab = Tmp();
+        var s = new HookDllSettings(new Run(), Tmp());
+        File.WriteAllText(Path.Combine(cab, HookDllSettings.IniName), "[hook]\r\nEnabled=1\r\nJitterHoldMs=0\r\n");
+        s.EnsureIniKeys(cab);
+        var text = File.ReadAllText(Path.Combine(cab, HookDllSettings.IniName));
+        Assert.Contains("JitterHoldMs=0", text);   // already present: left alone
+        Assert.Contains("JitterLowerStepMs=5000", text);
+        Assert.Contains("JitterRaiseBurst=0", text);
+
+        var fresh = Tmp();
+        s.EnsureIniKeys(fresh);
+        var created = File.ReadAllText(Path.Combine(fresh, HookDllSettings.IniName));
+        Assert.Contains("JitterHoldMs=10000", created);
+        Assert.Contains("JitterLowerStepMs=5000", created);
+        Assert.Contains("JitterRaiseBurst=0", created);
     }
 }
