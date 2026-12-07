@@ -8,8 +8,8 @@
 <div id="banner" class="banner" hidden></div>
 <aside class="side" aria-label="Player pages"><nav class="sidenav"><a href="/card">My card</a><a href="/history">Match history</a><a href="/friends">Friends</a><a href="/friends#teams">Teams</a><a href="/rooms">Custom rooms</a><a href="/replays" data-op>Replays</a><a href="/leaderboards">Leaderboards</a><a href="/stats">Stats</a></nav></aside>
 <main>
-<h1>Players</h1><p class="muted">Everyone with a card in. Names and connection badges only: never IPs, card ids, serials or exact ping. Players can hide themselves on <a href="/card">My card</a>.</p>
-<p id="listoff" class="banner warn" hidden>The player list is turned off for this Client (Settings → Player list).</p>
+<h1>Players</h1><p class="muted">Everyone with a card in. Names and connection badges only: never IPs, card ids, serials or exact ping.</p>
+<p id="listoff" class="banner warn" hidden>The player list is turned off for this Client.</p>
 <section class="card" id="playercounts-card" data-op hidden>
 <div class="srvsum" id="srvsum" aria-live="polite"></div>
 </section>
@@ -19,6 +19,6 @@
 <p class="muted" id="srvmsg"></p>
 <table class="tbl" id="pltbl"><thead><tr><th>Player</th><th>Status</th><th>Mode</th><th>Connection</th><th>Favorite suit</th><th>Badge</th><th>Class/Grade</th><th>Client</th><th>Game</th><th id="plsrvth" hidden>Server</th></tr></thead><tbody id="remote"></tbody></table>
 <p class="hint">Badges are for display only and never change matchmaking. Client and Game are the versions each player's Client reports ("unknown" from older ones); the game version is IB 1.13 (build 106547) unless an operator sets another. Favorite suit, Badge and Class/Grade come from each player's card; suit and badge names come from this Client's data/playerlist-labels.json (yours to fill in), otherwise they show as MS #id / Badge #id.</p></section>
-<section class="card" data-op><h2>Player list</h2><label class="check"><input type="checkbox" id="plon"> Show the player list and report cards to the matchmaker's list (on by default)</label><div class="row end"><button id="plsave">Save</button></div></section>
+<section class="card" data-op><h2>Player list</h2><label class="check"><input type="checkbox" id="plon"> Show the player list on this Client (on by default)</label><div class="row end"><button id="plsave">Save</button></div></section>
 </main>
 <footer>EXVS2 Client · card server, web UI and stand-in LM in one program</footer></body></html>

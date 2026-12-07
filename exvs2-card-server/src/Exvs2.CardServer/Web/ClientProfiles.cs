@@ -62,7 +62,7 @@ public static class ClientProfiles
                 var p = mine || sharing ? lp : lp.BasicOnly();
                 // "Show player level" off in the game's own settings: others don't see the level either
                 if (!mine && card is { User.OpenPlayerLevel: false }) p = p with { Level = 0, Prestige = 0 };
-                var region = rt.Parity.Hidden.IsHidden(cardId) ? "" : rt.Parity.ShownRegion(cardId);
+                var region = rt.Parity.ShownRegion(cardId);
                 return Results.Json(Reply(p, "local", mine, mine || sharing, region, labels, mine && !sharing), Json);
             }
 
@@ -95,7 +95,7 @@ public static class ClientProfiles
         app.MapGet("/api/card/profile-share", (HttpContext h) =>
         {
             var me = Me(h);
-            return Results.Json(new { share = rt.Parity.Share.IsSharing(me.CardId), hiddenFromList = rt.Parity.Hidden.IsHidden(me.CardId), listOn = rt.Parity.Settings.PlayerList,
+            return Results.Json(new { share = rt.Parity.Share.IsSharing(me.CardId),
                 key = profiles.KeyOfCard(me.CardId) }, Json);
         });
         app.MapPost("/api/card/profile-share", async (HttpContext h) =>

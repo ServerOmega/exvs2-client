@@ -492,11 +492,12 @@ public class CurrentRoomTests
         Assert.Equal("SAYLA", seats[2]!["name"]!.GetValue<string>());   // a remote seat is left as its server sent it
         Assert.Equal(2, seats[2]!["bars"]!.GetValue<int>());
 
-        // a card hidden at this Client: the operator still sees the name, but no flair or connection is filled in
+        // the hide switch is gone: a leftover Set call does not strip the local name or connection
         c.Rt.Parity.Hidden.Set(b.Id, true);
         partner = (await c.Get("api/room/current"))["rooms"]![0]!["seats"]![3]!;
-        Assert.Equal(0, partner["bars"]!.GetValue<int>());
-        Assert.Equal("unknown", partner["connection"]!.GetValue<string>());
+        Assert.Equal("SERVER", partner["name"]!.GetValue<string>());
+        Assert.Equal(5, partner["bars"]!.GetValue<int>());
+        Assert.Equal("wired", partner["connection"]!.GetValue<string>());
     }
 
     [Fact]

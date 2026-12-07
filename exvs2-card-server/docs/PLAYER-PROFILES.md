@@ -8,7 +8,7 @@ card" link to Player settings instead.
 
 | Field | Local card, sharing on | Local card, sharing off (others see) | Remote player |
 |---|---|---|---|
-| Name, region (unless hidden from the player list) | yes | yes | from the player list |
+| Name, region | yes | yes | from the player list |
 | Class solo / team (class + grade) | yes, with rate | class + grade only | what the matchmaker shares |
 | Level / prestige | yes (if level display is open) | no | if shared |
 | Favorite suits (pictures) | all (≤5) | first one | if shared |

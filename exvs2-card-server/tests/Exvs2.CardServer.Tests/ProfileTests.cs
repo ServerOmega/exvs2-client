@@ -212,7 +212,7 @@ public sealed class ProfileTests
     }
 
     [Fact]
-    public async Task Hidden_players_send_no_profile()
+    public async Task Sharing_players_send_a_visible_profile()
     {
         var mm = new ProfileMm("""{"players":[]}""");
         var (c, _) = await ParityWebTests.Start();
@@ -222,13 +222,15 @@ public sealed class ProfileTests
         var card = FakeCard.Make(83);
         await ParityWebTests.CardIn(c, card);
         Assert.True((await c.PostRaw("api/card/login", new { accessCode = card.AccessCode, chipId = card.ChipId })).IsSuccessStatusCode);
-        var key = (await c.Get("api/card/profile-share"))["key"]!.GetValue<string>();
-        await c.Post("api/card/playerlist", new { hidden = true });
+        var share = await c.Get("api/card/profile-share");
+        var key = share["key"]!.GetValue<string>();
+        Assert.Null(share["hiddenFromList"]);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostRaw("api/card/playerlist", new { hidden = true })).StatusCode);
         await c.Rt.Parity.SendAsync(c.Rt.Parity.Here.Active(), CancellationToken.None);
         var last = mm.Snapshot().Last(x => x.Path == "/tag/presence");
-        Assert.Contains("\"hidden\":true", last.Body);
-        Assert.Contains("\"shareProfile\":false", last.Body);
-        Assert.DoesNotContain(key, last.Body);
+        Assert.Contains("\"hidden\":false", last.Body);
+        Assert.Contains("\"shareProfile\":true", last.Body);
+        Assert.Contains(key, last.Body);
     }
 
     [Fact]

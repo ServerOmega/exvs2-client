@@ -235,23 +235,24 @@ public class WebUiBugHuntTests
     }
 
     [Fact]
-    public void Player_list_defaults_to_shown_and_only_an_explicit_hide_turns_it_off()
+    public void Player_list_hide_switch_is_gone_and_a_leftover_file_is_retired()
     {
         var dir = Directory.CreateTempSubdirectory("plhide").FullName;
         try
         {
+            File.WriteAllText(Path.Combine(dir, "playerlist-hidden.json"), "[12345]");
             var store = new Exvs2.CardServer.Local.Parity.PlayerHideStore(dir);
-            Assert.False(store.IsHidden(12345));          // no file at all: shown
-            store.Set(12345, true);
-            Assert.True(store.IsHidden(12345));           // an explicit off stays off
-            Assert.False(store.IsHidden(67890));          // other cards keep the default
-            store.Set(12345, false);
             Assert.False(store.IsHidden(12345));
+            Assert.False(store.IsHidden(67890));
+            store.Set(12345, true);
+            Assert.False(store.IsHidden(12345));
+            Assert.False(File.Exists(Path.Combine(dir, "playerlist-hidden.json")));
+            Assert.True(store.BackupPath is { } bak && File.Exists(bak));
         }
         finally { Directory.Delete(dir, true); }
         var js = Asset("parity.js");
-        Assert.Contains("id: \"plshow\", checked: true", js);
-        Assert.Contains("document.addEventListener(\"exvs2:editor\"", js);
+        Assert.DoesNotContain("id: \"plshow\"", js);
+        Assert.DoesNotContain("/api/card/playerlist", js);
     }
 
     [Theory]

@@ -53,7 +53,7 @@ window, and the operator commands (`import-legacy`, `admin`, ...).
   shipped. The cab-is-running check uses the same exact-path rule as cab launching. See [EXE-PATCHES.md](EXE-PATCHES.md).
 - Launcher parity: a Play button on the web toolbar and in the window, and the Cabs page, start configured cabs
   in order after the card server and LM (skipping any that are already running; never closing or restarting one),
-  a Players page with an owner-only hide switch, and a read-only Replays browser. Play is operator / this-PC only.
+  a Players page, and a read-only Replays browser. Play is operator / this-PC only.
   See [spec/PARITY.md](spec/PARITY.md).
 - Game folders: on this PC (loopback operator), Add folder can open a native folder picker (owned by the Client's web UI window, or a tiny helper window in browser mode).
   From another device the path is typed. Headless builds keep the typed path box.

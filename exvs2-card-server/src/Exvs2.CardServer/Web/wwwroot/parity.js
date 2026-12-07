@@ -914,25 +914,3 @@ const replayActs = (folder, file, others) => {
 // [2026-11-22] The Replays page itself (tabs, filters, search, uploads) is replays.js; it uses replayActs for Download / Copy to.
 window.exvs2ReplayActs = replayActs;
 
-// My card: the player-list hide switch, separate from the leaderboard one. Only the card's owner can change it.
-if (document.body?.dataset.page === "card") {
-  const mine = $("#mine");
-  if (mine) {
-    // [2026-11-22] Shown is the default: the box starts ticked, and only an explicit hide from the card's owner
-    // (data/playerlist-hidden.json) unticks it.
-    const box = el("input", { type: "checkbox", id: "plshow", checked: true });
-    const sec = el("section", { class: "card", id: "plcard", hidden: true }, el("h2", { text: "Player list" }),
-      el("label", { class: "check" }, box, "Show me on the player list"),
-      el("p", { class: "hint", text: "Others see your pilot name and connection badges only. This is separate from the leaderboard name setting." }));
-    const host = $("#plcard-host") || mine.parentNode;
-    if (host && host !== mine.parentNode) host.append(sec); else mine.after(sec);
-    const load = async () => { try { const s = await api("/api/card/playerlist"); box.checked = !s.hidden; sec.hidden = false; } catch { sec.hidden = true; } };
-    box.addEventListener("change", () => busy(box, async () => { await api("/api/card/playerlist", { hidden: !box.checked }); banner(box.checked ? "You show on the player list." : "You're hidden from the player list."); }));
-    new MutationObserver(() => { if (!mine.hidden) load(); else sec.hidden = true; }).observe(mine, { attributes: true, attributeFilter: ["hidden"] });
-    // A card switch can keep #mine visible; reload so the box never shows the previous card's setting.
-    document.addEventListener("exvs2:editor", () => { if (!mine.hidden) load(); });
-    if (!mine.hidden) load();
-    // Uploaded replays/screenshots live on Replays, not in Player settings.
-
-  }
-}

@@ -310,18 +310,21 @@ public sealed class ParityUnitTests
     }
 
     [Fact]
-    public void PrivacyFile_Damaged_FailsClosed_AndSettingsPersist()
+    public void HideFile_IsRetiredOnLoad_AndSettingsPersist()
     {
         var root = Path.Combine(Path.GetTempPath(), "exvs2-hide-" + Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root, "playerlist-hidden.json"), "[17]");
         var h = new PlayerHideStore(root);
         Assert.False(h.IsHidden(17));
+        Assert.False(File.Exists(Path.Combine(root, "playerlist-hidden.json")));
+        Assert.True(h.BackupPath is { } bak && File.Exists(bak) && File.ReadAllText(bak) == "[17]");
         h.Set(17, true);
-        Assert.True(new PlayerHideStore(root).IsHidden(17));
-        h.Set(17, false); Assert.False(h.IsHidden(17));
+        Assert.False(h.IsHidden(17));
         File.WriteAllText(Path.Combine(root, "playerlist-hidden.json"), "corrupt");
-        Assert.Throws<IOException>(() => h.IsHidden(17));
-        Assert.Throws<IOException>(() => h.Set(17, false));
+        var h2 = new PlayerHideStore(root);
+        Assert.False(h2.IsHidden(17));
+        Assert.False(File.Exists(Path.Combine(root, "playerlist-hidden.json")));
         var settings = new ParitySettings { PlayerList = false, CabDelaySeconds = 7 };
         settings.Save(root);
         Assert.False(ParitySettings.Load(root).PlayerList);
@@ -450,38 +453,37 @@ public sealed class ParityWebTests
     }
 
     [Fact]
-    public async Task HideSwitch_OwnerOnly_HidesFromBothLists()
+    public async Task HideSwitch_IsGone_AndPresenceStaysVisible()
     {
         var (c, mm) = await Start();
         await using var _ = c;
         var card = FakeCard.Make(42);
+        File.WriteAllText(Path.Combine(c.Rt.Config.DataDir, "playerlist-hidden.json"), "[1]");
+        // A leftover hide file is retired when the store is constructed; this Client already built one at start.
+        // Recreate the store against this data dir to prove retirement, then card-in should still list the player.
+        var retired = new PlayerHideStore(c.Rt.Config.DataDir);
+        Assert.False(retired.IsHidden(1));
+        Assert.False(File.Exists(Path.Combine(c.Rt.Config.DataDir, "playerlist-hidden.json")));
         await CardIn(c, card);
-        // The operator (this PC) has no card session: can't read or change the switch.
-        Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostRaw("api/card/playerlist", new { hidden = true })).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await c.Http.GetAsync("api/card/playerlist")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostRaw("api/card/playerlist", new { hidden = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.Http.GetAsync("api/card/playerlist")).StatusCode);
         Assert.Single((await c.Get("api/players"))["here"]!.AsArray());
-        // The owner signs in with the card and hides.
         Assert.True((await c.PostRaw("api/card/login", new { accessCode = card.AccessCode, chipId = card.ChipId })).IsSuccessStatusCode);
-        Assert.False((await c.Get("api/card/playerlist"))["hidden"]!.GetValue<bool>());
-        await c.Post("api/card/playerlist", new { hidden = true });
-        Assert.Empty((await c.Get("api/players"))["here"]!.AsArray());
-        await Until(() => mm.Snapshot().Any(x => x.Path == "/tag/presence" && x.Body.Contains("\"hidden\":true")));
-        // Cross-site writes are refused.
-        using var raw = new HttpClient { BaseAddress = c.Http.BaseAddress };
-        Assert.Equal(HttpStatusCode.Forbidden, (await raw.PostAsync("api/card/playerlist", new StringContent("{\"hidden\":false}", Encoding.UTF8, "application/json"))).StatusCode);
-        // The leaderboard / card data is untouched by the switch.
-        Assert.True(c.Rt.Parity.Hidden.IsHidden(c.Rt.Server!.Context.Cards.FindByUid(Exvs2.CardServer.Core.Security.CardKeys.Derive(card.AccessCode, card.ChipId).Uid)!.CardId));
+        await Until(() => mm.Snapshot().Any(x => x.Path == "/tag/presence"));
+        Assert.Contains(mm.Snapshot(), x => x.Path == "/tag/presence" && x.Body.Contains("\"hidden\":false"));
+        Assert.DoesNotContain(mm.Snapshot(), x => x.Path == "/tag/presence" && x.Body.Contains("\"hidden\":true"));
+        Assert.False(c.Rt.Parity.Hidden.IsHidden(c.Rt.Server!.Context.Cards.FindByUid(Exvs2.CardServer.Core.Security.CardKeys.Derive(card.AccessCode, card.ChipId).Uid)!.CardId));
     }
 
     [Fact]
-    public async Task PlayerList_OffSetting_ShowsNothing_AndSendsNothing()
+    public async Task PlayerList_OffSetting_HidesLocalPage_ButStillSendsVisiblePresence()
     {
         var (c, mm) = await Start();
         await using var _ = c;
         await c.Post("api/op/parity", new { playerList = false });
         await CardIn(c, FakeCard.Make(43));
-        await Task.Delay(300);
-        Assert.DoesNotContain(mm.Snapshot(), x => x.Path == "/tag/presence");
+        await Until(() => mm.Snapshot().Any(x => x.Path == "/tag/presence"));
+        Assert.Contains(mm.Snapshot(), x => x.Path == "/tag/presence" && x.Body.Contains("\"hidden\":false"));
         var j = await c.Get("api/players");
         Assert.False(j["enabled"]!.GetValue<bool>());
         Assert.Empty(j["here"]!.AsArray());

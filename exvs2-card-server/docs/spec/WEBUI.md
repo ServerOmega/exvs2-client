@@ -15,7 +15,7 @@ This describes **what the pages must do**, not how any other program does it.
 | Who | How recognised | May |
 |---|---|---|
 | Operator | Request from this PC (loopback), or a browser signed in with the operator password | Setup, settings, game folders, import, LM mode, logs |
-| Card owner | Signed in with their card (access code + chip id, or "the card in this PC's game folder" from loopback) | See and rename **their own** card, stats, hide switch |
+| Card owner | Signed in with their card (access code + chip id, or "the card in this PC's game folder" from loopback) | See and rename **their own** card, stats |
 | Anyone on the LAN | — | Status page |
 
 - The operator **can't** edit cards: no operator route takes card credentials or changes card data.
