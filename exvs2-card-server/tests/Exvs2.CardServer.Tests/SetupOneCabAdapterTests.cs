@@ -13,7 +13,9 @@ public class SetupOneCabAdapterTests
     public void Setup_detect_ticks_only_the_primary_folder_from_the_api()
     {
         var js = Asset("app.js");
-        Assert.Contains("folders = (d.folders || []).map(f => ({ ...f, ticked: f.ticked === true }));", js);
+        // Test build merge: fix/setup-folders-unticked is the newer rule, so Setup step 1 starts every detected folder unticked
+        // (the primary-folder tick from the API is not used there).
+        Assert.Contains("folders = (d.folders || []).map(f => ({ ...f, ticked: false }));", js);
         // Cabs > Game folders still ticks every unlisted find, because adding folders there is a separate step.
         Assert.Contains("((await api(\"/api/op/games/detect\")).folders || []).map(f => ({ ...f, ticked: true }))", js);
     }

@@ -10,13 +10,14 @@ public class CurrentHookOnlyTests
     [Fact]
     public void Only_the_current_hook_134_133_132_and_131_are_built_in_official()
     {
-        Assert.Equal(new[] { ExeFingerprints.CurrentHookDllSha256, ExeFingerprints.Hook134Hold1Sha256, ExeFingerprints.Hook134Sha256, ExeFingerprints.Hook133Sha256, ExeFingerprints.Hook132Sha256, ExeFingerprints.Hook131Sha256 }, ExeFingerprints.KnownHookDllSha256);
+        Assert.Equal(new[] { ExeFingerprints.CurrentHookDllSha256, ExeFingerprints.Hook135Sha256, ExeFingerprints.Hook134Hold1Sha256, ExeFingerprints.Hook134Sha256, ExeFingerprints.Hook133Sha256, ExeFingerprints.Hook132Sha256, ExeFingerprints.Hook131Sha256 }, ExeFingerprints.KnownHookDllSha256);
         var dir = Path.Combine(Path.GetTempPath(), "hookonly-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
             var trust = new HookTrust(dir);
             Assert.True(trust.Official(ExeFingerprints.CurrentHookDllSha256));
+            Assert.True(trust.Official(ExeFingerprints.Hook135Sha256));
             Assert.True(trust.Official(ExeFingerprints.Hook134Sha256));
             Assert.True(trust.Official(ExeFingerprints.Hook133Sha256));
             Assert.True(trust.Official(ExeFingerprints.Hook132Sha256));
