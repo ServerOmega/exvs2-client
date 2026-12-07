@@ -54,6 +54,15 @@ Nothing outside the sections above is read for this page; serials, tokens, card 
   Name, DeviceId and Mode: XInput pads get `Mode=xinput-native`, `DeviceId` = slot (buttons 1 A, 2 B, 3 X, 4 Y,
   5 LB, 6 RB, 7 Back, 8 Start, 9 LS, 10 RS); DirectInput sticks get `Mode` blank and `DeviceId` = joystick number
   (buttons as Windows numbers them). Still previewed and confirmed like every other change.
+- **Identical pads (two of the same model):** the game's input hook picks a pad for a controller section when the section's
+  `Path` equals the pad's device path, **or** its `Name` equals the pad's product name, **or** the pad sits at the hook's own
+  number `DeviceId` (the order the hook saw pads arrive, 0-15). `DeviceId` 16 only matches by `Path` or `Name`. Two identical
+  pads share a `Name`, so a `Name` line makes both of them move the cab and no number can undo it. When two pads of one model
+  are plugged in, Controls lists them as "Name (1)" and "Name (2)" (Windows' own order), and "Use this pad" writes `Path` (the pad's
+  Raw Input device name, read by this program and never shown on the page or in a log), `DeviceId=16` and **no** `Name` line.
+  Any other pad pick removes an old `Path` line, and turning a section off comments it out. The same pad can't be given to two cabs.
+  A device path includes the USB port, so after moving an identical pad to another port, pick it again. SnowLauncher.ini has no
+  place for a path.
 - **Keyboard only:** picking "Keyboard only (no pad)" turns that controller section off (`Enabled=False`). A
   disabled section never gets an active `Mode` or `Name` line: those keys are commented out as
   `# Mode=…  (off yyyyMMdd-HHmmss)`, the same form used on 11/20. The page never writes a controller named

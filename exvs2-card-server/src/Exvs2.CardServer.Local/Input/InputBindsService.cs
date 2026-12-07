@@ -14,6 +14,13 @@ public sealed class BindSectionEdit
     public string? DeviceId { get; set; }
     public string? DeviceName { get; set; }
     public string? Mode { get; set; }
+    /// <summary>[2026-12-07 identical pads] The device path of the one pad this section follows (<c>Path=</c>): the game picks a pad
+    /// whose path equals it. Null = leave as is, "" = remove the line. The page never sees a path: it sends <see cref="PadKey"/>
+    /// and the server fills this in.</summary>
+    public string? Path { get; set; }
+    /// <summary>The pad the page picked for this section (its key in the pad list). The server turns it into <see cref="Path"/>
+    /// (identical pads) or clears the path (any other pad). Not read by the preview itself.</summary>
+    public string? PadKey { get; set; }
     /// <summary>[2026-11-20 item 15] Must be true to take a section off XInput (Mode xinput-native → blank/directinput).
     /// Without it the Mode line is kept and the preview says so (a Controls save at 11:38 dropped cab 2's XInput mode).</summary>
     public bool ModeChangeConfirmed { get; set; }
@@ -40,6 +47,9 @@ public sealed record BindSectionState(
 {
     /// <summary>True when this controller section is off but still has an active Mode line. That can stop the keyboard working.</summary>
     public bool DisabledModePresent { get; init; }
+    /// <summary>The <c>Path=</c> line of a controller section. Never sent to a page (<see cref="HasPath"/> says whether there is one).</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string? Path { get; init; }
+    public bool HasPath => !string.IsNullOrWhiteSpace(Path);
 }
 
 public sealed record BindsFolderState(string Name, string Path, bool Exists, string? Running, bool CanUndo, bool HasSnowLauncher, string? XInputEmulated,
@@ -134,7 +144,7 @@ public sealed class InputBindsService
         var hook = InputBindLayout.HookKeys(s.Kind).ToDictionary(k => k, k => InputBindLayout.Split(doc?.Get(s.Section, k), s.Kind));
         var bad = hook.Values.SelectMany(v => v).Where(t => InputBindLayout.Canonical(t, s.Kind) is null).Distinct().ToList();
         var derived = InputBindLayout.Derive(hook, s.Kind);
-        var known = new HashSet<string>(InputBindLayout.HookKeys(s.Kind).Append("Enabled").Concat(s.Kind == BindKind.Controller ? new[] { "DeviceId", "Name", "Mode" } : Array.Empty<string>()), StringComparer.OrdinalIgnoreCase);
+        var known = new HashSet<string>(InputBindLayout.HookKeys(s.Kind).Append("Enabled").Concat(s.Kind == BindKind.Controller ? new[] { "DeviceId", "Name", "Path", "Mode" } : Array.Empty<string>()), StringComparer.OrdinalIgnoreCase);
         var other = doc?.Keys(s.Section).Where(k => !known.Contains(k)).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? new();
         var enabled = doc?.Get(s.Section, "Enabled");
         var mode = s.Kind == BindKind.Controller ? doc?.Get(s.Section, "Mode") : null;
@@ -145,11 +155,18 @@ public sealed class InputBindsService
             mode, other, snow?.HasSection(s.SnowSection) == true)
         {
             DisabledModePresent = s.Kind == BindKind.Controller && !string.Equals(enabled, "true", StringComparison.OrdinalIgnoreCase)
-                && !string.IsNullOrWhiteSpace(mode)
+                && !string.IsNullOrWhiteSpace(mode),
+            Path = s.Kind == BindKind.Controller ? doc?.Get(s.Section, "Path") : null,
         };
     }
 
     // ---------------- preview ----------------
+
+    /// <summary>What the preview shows instead of a device path (the page never shows paths).</summary>
+    public const string PathShown = "(this pad's device path)";
+
+    /// <summary>Longest Path value written: the game's file reader may cut very long lines, so a longer path isn't used.</summary>
+    public const int MaxPathLength = 180;
 
     /// <summary>Device number "Keyboard only" writes: a DirectInput joystick number no PC has, so no pad moves this cab.</summary>
     public const string KeyboardOnlyDeviceId = "15";
@@ -173,16 +190,18 @@ public sealed class InputBindsService
         if (edit.TakePadFrom is not { Count: > 0 } names) return extra;
         static bool Xi(string? m) => string.Equals((m ?? "").Trim(), "xinput-native", StringComparison.OrdinalIgnoreCase);
         var claimed = new List<(bool Xi, string Did)>();
+        var claimedPaths = new List<string>();
         foreach (var (id, se) in edit.Sections ?? new())
         {
             var s = InputBindLayout.Sections.FirstOrDefault(x => x.Id == id);
             if (s is null || s.Kind != BindKind.Controller) continue;
             if (se.Enabled == false) continue;
+            if (!string.IsNullOrWhiteSpace(se.Path)) { claimedPaths.Add(se.Path.Trim()); continue; }
             var did = (se.DeviceId ?? "").Trim();
             if (did is "" or "16" or KeyboardOnlyDeviceId) continue;
             claimed.Add((Xi(se.Mode), did));
         }
-        if (claimed.Count == 0) return extra;
+        if (claimed.Count == 0 && claimedPaths.Count == 0) return extra;
         var stamp = _now().ToString("yyyyMMdd-HHmmss");
         foreach (var raw in names)
         {
@@ -201,19 +220,21 @@ public sealed class InputBindsService
             {
                 if (!string.Equals(doc.Get(s.Section, "Enabled"), "true", StringComparison.OrdinalIgnoreCase)) continue;
                 var did = (doc.Get(s.Section, "DeviceId") ?? "").Trim();
-                if (!claimed.Any(c => c.Did == did && c.Xi == Xi(doc.Get(s.Section, "Mode")))) continue;
+                var otherPath = (doc.Get(s.Section, "Path") ?? "").Trim();
+                var byPath = otherPath.Length > 0 && claimedPaths.Any(c => string.Equals(c, otherPath, StringComparison.OrdinalIgnoreCase));
+                if (!byPath && !(otherPath.Length == 0 && claimed.Any(c => c.Did == did && c.Xi == Xi(doc.Get(s.Section, "Mode"))))) continue;
                 var file = other.Name + " / " + s.File;
                 if (doc.Set(s.Section, "Enabled", "False"))
                 {
                     rows.Add(new ChangeRow(file, $"[{s.Section}] Enabled", "True", "False"));
                     changed = true;
                 }
-                foreach (var key in new[] { "Mode", "Name" })
+                foreach (var key in new[] { "Mode", "Name", "Path" })
                 {
                     while (doc.Get(s.Section, key) is { } oldVal)
                     {
                         if (doc.CommentOut(s.Section, key, stamp) is not { } line) break;
-                        rows.Add(new ChangeRow(file, $"[{s.Section}] {key}", oldVal, line));
+                        rows.Add(new ChangeRow(file, $"[{s.Section}] {key}", key == "Path" ? PathShown : oldVal, key == "Path" ? PathShown : line));
                         changed = true;
                     }
                 }
@@ -238,7 +259,21 @@ public sealed class InputBindsService
         foreach (var (id, se) in edit.Sections ?? new())
         {
             var s = InputBindLayout.Sections.FirstOrDefault(x => x.Id == id);
-            if (s is null || s.Kind != BindKind.Controller || se.DeviceId is not { } did) continue;
+            if (s is null || s.Kind != BindKind.Controller) continue;
+            if (!string.IsNullOrWhiteSpace(se.Path))
+            {
+                var want = se.Path.Trim();
+                foreach (var other in _games.List().Where(f => !string.Equals(f.Path, e.Path, StringComparison.OrdinalIgnoreCase) && !taking.Contains(f.Name)))
+                {
+                    BindsFolderState st;
+                    try { st = State(other.Name); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { continue; }
+                    foreach (var os in st.Sections.Where(x => x.Kind == BindKind.Controller && x.File == GameFolderService.ConfigIni && string.Equals(x.Enabled, "true", StringComparison.OrdinalIgnoreCase)))
+                        if (string.Equals((os.Path ?? "").Trim(), want, StringComparison.OrdinalIgnoreCase))
+                            throw new GameFolderException($"{other.Name} ({os.Label}) already uses this pad. Pick another pad, or give {other.Name} another pad first.");
+                }
+                continue;
+            }
+            if (se.DeviceId is not { } did) continue;
             did = did.Trim();
             if (did is "" or "16" or KeyboardOnlyDeviceId) continue;
             var doc = docs[s.File];
@@ -275,12 +310,13 @@ public sealed class InputBindsService
         {
             var doc = docs[file]!;
             var old = doc.Get(section, key);
+            string Shown(string? v) => key == "Path" && !string.IsNullOrEmpty(v) ? PathShown : v ?? "";
             if (string.IsNullOrEmpty(value))
             {
-                if (doc.Remove(section, key)) rows.Add(new ChangeRow(file, $"[{section}] {key}", old ?? "", "(removed)"));
+                if (doc.Remove(section, key)) rows.Add(new ChangeRow(file, $"[{section}] {key}", Shown(old), "(removed)"));
                 return;
             }
-            if (doc.Set(section, key, value)) rows.Add(new ChangeRow(file, $"[{section}] {key}", old ?? "(none)", value));
+            if (doc.Set(section, key, value)) rows.Add(new ChangeRow(file, $"[{section}] {key}", old is null ? "(none)" : Shown(old), Shown(value)));
         }
 
         void CommentDisabled(string file, string section, string label, IniText d)
@@ -289,14 +325,14 @@ public sealed class InputBindsService
             var leftover = d.Keys(section).Where(k => k.StartsWith("Button", StringComparison.OrdinalIgnoreCase)
                 && !InputBindLayout.HookKeys(BindKind.Controller).Contains(k, StringComparer.OrdinalIgnoreCase)).ToList();
             var had = false;
-            foreach (var key in new[] { "Mode", "Name" }.Concat(leftover))
+            foreach (var key in new[] { "Mode", "Name", "Path" }.Concat(leftover))
             {
                 // Comment every active copy (a section can have two Name lines after a bad edit).
                 while (d.Get(section, key) is { } oldVal)
                 {
                     if (d.CommentOut(section, key, stamp) is not { } line) break;
                     had = true;
-                    rows.Add(new ChangeRow(file, $"[{section}] {key}", oldVal, line));
+                    rows.Add(new ChangeRow(file, $"[{section}] {key}", key == "Path" ? PathShown : oldVal, key == "Path" ? PathShown : line));
                 }
             }
             if (had)
@@ -336,6 +372,17 @@ public sealed class InputBindsService
                         if (was.Equals("xinput-native", StringComparison.OrdinalIgnoreCase) && !m.Equals("xinput-native", StringComparison.OrdinalIgnoreCase) && !se.ModeChangeConfirmed)
                             notes.Add($"{s.Label}: Mode stays xinput-native (XInput). Taking a pad off XInput needs you to confirm it on the page, so it isn't dropped by accident.");
                         else Set(s.File, s.Section, "Mode", m);
+                    }
+                }
+                if (se.Path is { } pth)
+                {
+                    pth = pth.Trim();
+                    if (pth.Length > MaxPathLength || pth.Any(ch => char.IsControl(ch) || ch == ';')) throw new GameFolderException($"{s.Label}: that pad can't be written to the game's file. Pick another pad.");
+                    if (willEnable)
+                    {
+                        Set(s.File, s.Section, "Path", pth);
+                        if (pth.Length > 0 && snowHas)
+                            notes.Add($"{s.Label}: SnowLauncher.ini can't hold a pad's device path. If you start this cab from SnowLauncher, it may write the old pad back.");
                     }
                 }
                 if (se.DeviceName is { } dn)

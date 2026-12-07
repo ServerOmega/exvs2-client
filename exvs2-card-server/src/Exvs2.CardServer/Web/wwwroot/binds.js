@@ -117,7 +117,7 @@
   const padOf = key => srv?.pads.find(x => x.key === key || (x.keys || []).includes(key));
   const where = p => [p.xinputSlot != null ? "XInput slot " + p.xinputSlot : null, p.directInputId != null ? "DirectInput #" + p.directInputId : null].filter(Boolean).join(" · ")
     || (p.api === "xinput" ? "XInput slot " + p.index : "DirectInput #" + p.index);
-  const padName = key => { const p = padOf(key); return p ? `${p.name} (${where(p)})` : key; };
+  const padName = key => { const p = padOf(key); return p ? `${(p.label || p.name)} (${where(p)})` : key; };
   // [2026-12-03 hotplug] A pad plugged in or unplugged while this screen is open shows up at once: the live pad poll
   // carries the server's pad-list revision (listRev), and a new revision reloads the list here. No Refresh needed.
   let padsSeq = 0, padsLoading = false;
@@ -140,8 +140,8 @@
     const had = new Set(before.flatMap(padKeys)), has = new Set(after.flatMap(padKeys));
     const added = after.filter(p => !padKeys(p).some(k => had.has(k)));
     const removed = before.filter(p => !padKeys(p).some(k => has.has(k)));
-    for (const p of added) padToast(`Controller connected: ${p.name}`);
-    for (const p of removed) padToast(`Controller disconnected: ${p.name}`, "warn");
+    for (const p of added) padToast(`Controller connected: ${(p.label || p.name)}`);
+    for (const p of removed) padToast(`Controller disconnected: ${(p.label || p.name)}`, "warn");
     lastSrvTest = ""; lastPadsHtml = "";
     if (folder) {
       const s = pickSection(), ed = s ? edits[s.id] || {} : {};
@@ -167,7 +167,7 @@
     else if (!srv.pads.length) rows.push(el("p", { class: "muted", text: "No pads found on the server PC. Plug one in, then Refresh." }));
     else rows.push(el("table", { class: "tbl" }, el("thead", {}, el("tr", {}, ...["Pad", "Type", "Used by", "Live"].map(t => el("th", { text: t })))),
       el("tbody", {}, ...srv.pads.map(p => el("tr", { "data-pad": p.key },
-        el("td", { text: p.name }),
+        el("td", { text: (p.label || p.name) }),
         el("td", { text: `${where(p)}${p.api === "xinput" ? "" : " · " + p.buttons + " buttons"}${p.modes?.length > 1 ? " · either mode" : ""}` }),
         el("td", { text: srv.sections.filter(x => x.matched === p.key && x.enabled).map(x => `${x.folder} ${x.label}`).join(", ") || "—" }),
         el("td", { class: "mono live", text: "…" }))))));
@@ -184,7 +184,7 @@
   let srvStates = [], srvLast = null, srvPrev = {}, srvListAt = 0;
   const srvPad = padOf;
   const viaKey = key => key?.[0] === "x" ? "XInput slot " + key.slice(1) : "DirectInput #" + key?.slice(1);
-  const padSource = (p, key) => p ? `${p.name} · ${key ? viaKey(key) : where(p)} · read by this program` : "";
+  const padSource = (p, key) => p ? `${(p.label || p.name)} · ${key ? viaKey(key) : where(p)} · read by this program` : "";
   // Which sections of the shown folder read this pad: the one pointed at it, or a section set to all devices of that API.
   const sectionsReading = p => (srv?.sections || []).filter(x => x.folder === folder?.name && x.enabled &&
     (x.matched === p.key || (((x.deviceId ?? "").trim() === "" || (x.deviceId ?? "").trim() === "16") && (x.mode === "XInput" ? p.xinputSlot != null || p.api === "xinput" : p.directInputId != null || p.api !== "xinput"))));
@@ -210,7 +210,7 @@
     if (usedElsewhere(p).length) return;
     autoPicked.add(s.id);
     pickPad(p.key);
-    banner(`Using the pad you just pressed (${p.name}). Press Preview Changes and Save to keep it.`);
+    banner(`Using the pad you just pressed (${(p.label || p.name)}). Press Preview Changes and Save to keep it.`);
   }
   let lastSrvTest = "";
   function drawServerTest() {
@@ -243,7 +243,7 @@
           return el("div", { class: "mono", text: `${s.label} (${viaKey(src.key)}): ${parts.join(" · ") || "—"}` });
         }).filter(Boolean);
         const axes = Object.entries(st.axes).map(([k, v]) => `${k} ${v >= 0 ? "+" : ""}${v.toFixed(2)}`).join(" · ");
-        return el("div", { class: "pad", "data-src": "server", "data-pad": p.key }, el("b", { text: p.name }),
+        return el("div", { class: "pad", "data-src": "server", "data-pad": p.key }, el("b", { text: (p.label || p.name) }),
           el("span", { class: "muted", text: `${where(p)} · read by this program · ${p.buttons} buttons` }),
           ...states.map(({ k, st: x }) => el("div", { class: "mono", text: `${viaKey(k)}: buttons ${x.pressed.map(n => "#" + n).join(", ") || "—"} · D-pad: ${x.dpad || "—"}` })),
           ...(lines.length ? lines : [el("div", { class: "muted", text: "No enabled section in this folder reads this pad (use \"Use this pad\" to pick it)." })]),
@@ -320,7 +320,7 @@
         if (!samePhysicalPad(secs[i], secs[j])) continue;
         const a = secs[i], b = secs[j];
         const p = padOf(a.matched) || padOf(b.matched);
-        const what = p ? p.name : (a.matched || b.matched || "the same pad");
+        const what = p ? (p.label || p.name) : (a.matched || b.matched || "the same pad");
         lines.push(`${a.folder} ${a.label} and ${b.folder} ${b.label} both read ${what}: one pad would move both.`);
       }
     cf.hidden = !lines.length;
@@ -352,8 +352,8 @@
       const where = api === "xinput" ? "XInput slot " + p.xinputSlot : "DirectInput #" + (p.directInputId ?? p.index);
       const usedBy = [...new Set(others.map(x => x.folder))].join(", ");
       const o = el("option", { value: p.key, disabled: others.length > 0 && cur !== p.key, selected: cur === p.key,
-        text: `${p.name} · ${where}${others.length ? " — used by " + usedBy : ""}` });
-      if (others.length && cur !== p.key) o.dataset.why = `${p.name} is used by ${usedBy}.`;
+        text: `${(p.label || p.name)} · ${where}${others.length ? " — used by " + usedBy : ""}` });
+      if (others.length && cur !== p.key) o.dataset.why = `${(p.label || p.name)} is used by ${usedBy}.`;
       opts.push(o);
     }
     opts.push(el("option", { value: "kb", text: "Keyboard only (no pad)", selected: cur === "kb" }));
@@ -371,6 +371,11 @@
     const why = $("#padwhy") || (() => { const p = el("p", { id: "padwhy", class: "hint warn", role: "status", hidden: true }); box.after(p); return p; })();
     const showWhy = (nodes, on = true) => { why.hidden = !on; why.replaceChildren(...(on ? nodes.map(n => typeof n === "string" ? document.createTextNode(n) : n) : [])); };
     showWhy([], false);
+    // Identical pads show as "Name (1)", "Name (2)": say how to tell them apart.
+    const twinHint = $("#padtwin") || (() => { const n = el("p", { id: "padtwin", class: "hint", hidden: true }); box.after(n); return n; })();
+    const twins = (srv?.pads || []).some(x => x.twin);
+    twinHint.hidden = !twins;
+    twinHint.textContent = twins ? "Two pads of the same model are plugged in. Press a button on one and see which one lights up in Test input, then pick it for this cab. Each cab keeps its own pad." : "";
     const markPick = key => {
       // The highlight must follow the click at once, even before the list is rebuilt.
       box.querySelectorAll(".padchoice").forEach(n => { const on = n.dataset.pad === key; n.classList.toggle("on", on); n.setAttribute("aria-selected", String(on)); });
@@ -408,7 +413,7 @@
       // Keyboard only: turn the section off and leave Mode/Name off the write (the server comments them out).
       // Never write Name=Keyboard only or leave a Mode line on a disabled section — that can stop the keyboard working.
       ed.enabled = false;
-      delete ed.deviceId; delete ed.deviceName; delete ed.mode; delete ed.padKey;
+      delete ed.deviceId; delete ed.deviceName; delete ed.mode; delete ed.padKey; delete ed.padPath;
       if (sectionById(tab) === s && $("#secenabled")) $("#secenabled").checked = false;
       banner(`${s.label} will be keyboard only: the controller section is turned off, and Mode and Name are commented out so they can't stop the keyboard working. Not saved yet: Preview Changes and Save, then confirm.`);
     } else {
@@ -420,10 +425,11 @@
       set("mode", as.mode, (s.mode || "").toLowerCase()); set("deviceId", as.deviceId, s.deviceId); set("deviceName", as.name, s.deviceName);
       if (!secEnabled(s)) { ed.enabled = true; if (sectionById(tab) === s) $("#secenabled").checked = true; }
       ed.exclusive = true;
-      ed.padKey = p.key;   // page-only: which pad the unsaved choice is (never sent; buildEdit lists the fields it sends)
+      ed.padKey = p.key;   // which pad the unsaved choice is; sent as padKey so the server can add or clear Path (the page never sees a path)
+      ed.padPath = !!as.usePath;
       const card = $(`[data-sec="${s.id}"]`);
       if (card) { $("[data-f=mode]", card).value = as.mode; $("[data-f=dev]", card).value = as.deviceId; $("[data-f=name]", card).value = as.name; }
-      banner(`${s.label} will use ${p.name} (${isXi(as.mode) ? "XInput slot " + as.deviceId : "DirectInput #" + as.deviceId}). Press its buttons to test it next to the picker. Not saved yet: Preview Changes and Save, then confirm.`);
+      banner(`${s.label} will use ${(p.label || p.name)} (${isXi(as.mode) ? "XInput slot " + as.deviceId : "DirectInput #" + as.deviceId}). Press its buttons to test it next to the picker. Not saved yet: Preview Changes and Save, then confirm.`);
     }
     drawPadPicker();
     refreshConflicts();
@@ -434,7 +440,7 @@
     const why = $("#padwhy") || (() => { const n = el("p", { id: "padwhy", class: "hint warn", role: "status" }); $("#padchoices")?.after(n); return n; })();
     why.hidden = false;
     why.replaceChildren(
-      el("span", { text: `${p.name} is used by ${usedBy}. ` }),
+      el("span", { text: `${(p.label || p.name)} is used by ${usedBy}. ` }),
       el("button", { type: "button", class: "linkish", text: "Use it here instead", onclick: ev => { ev.preventDefault(); takePadHere(p.key, usedBy); } }),
     );
   }
@@ -447,7 +453,7 @@
     const sel = $("#padpick"); if (sel) sel.value = p.key;
     pickPad(p.key, { take: true });
     drawPadLive();
-    banner(`${p.name} will be used here instead of on ${names}. That other cab will be keyboard only. Not saved yet: Preview Changes and Save, then confirm.`);
+    banner(`${(p.label || p.name)} will be used here instead of on ${names}. That other cab will be keyboard only. Not saved yet: Preview Changes and Save, then confirm.`);
   }
   function drawPadLive() {
     const out = $("#padlive"); if (!out) return;
@@ -461,14 +467,14 @@
     const p = padOf(key); if (!p) return;
     const as = (p.modes || []).find(m => m.api === api) || p.assign;
     const ed = edits[s.id] ??= {};
-    if (!okToLeaveXInput(s, as.mode, `${p.name} as DirectInput`)) return;
+    if (!okToLeaveXInput(s, as.mode, `${(p.label || p.name)} as DirectInput`)) return;
     const set = (k, v, orig) => { if ((v ?? "") === (orig ?? "")) delete ed[k]; else ed[k] = v; };
     set("mode", as.mode, (s.mode || "").toLowerCase()); set("deviceId", as.deviceId, s.deviceId); set("deviceName", as.name, s.deviceName);
-    ed.padKey = p.key;
+    ed.padKey = p.key; ed.padPath = !!as.usePath;
     const card = $(`[data-sec="${s.id}"]`);
     if (card) { $("[data-f=mode]", card).value = as.mode; $("[data-f=dev]", card).value = as.deviceId; $("[data-f=name]", card).value = as.name; }
     drawPadPicker();
-    banner(`${s.label} will use ${p.name} as ${as.mode === "xinput-native" ? "XInput slot " + as.deviceId : "DirectInput #" + as.deviceId}: Mode ${as.mode || "blank (DirectInput)"}, device ${as.deviceId}. Not saved yet: Preview Changes and Save, then confirm.`);
+    banner(`${s.label} will use ${(p.label || p.name)} as ${as.mode === "xinput-native" ? "XInput slot " + as.deviceId : "DirectInput #" + as.deviceId}: Mode ${as.mode || "blank (DirectInput)"}, device ${as.deviceId}. Not saved yet: Preview Changes and Save, then confirm.`);
   }
 
 
@@ -512,7 +518,7 @@
     $("#padhint").hidden = list.length > 0 && list.length >= known;
     const exposed = new Set(list.map(p => vidPidOf(p.id)).filter(Boolean));
     const waiting = (srv?.pads || []).filter(x => !x.vidPid || !exposed.has(x.vidPid));
-    const waitRows = list.length < known ? waiting.map(x => el("div", { class: "pad waiting" }, el("b", { text: x.name }), el("span", { class: "muted", text: "Press a button to test" }))) : [];
+    const waitRows = list.length < known ? waiting.map(x => el("div", { class: "pad waiting" }, el("b", { text: (x.label || x.name) }), el("span", { class: "muted", text: "Press a button to test" }))) : [];
     if (!list.length) { const k = "none" + waitRows.length; if (lastPadsHtml !== k) { box.replaceChildren(el("p", { class: "muted", text: "No controller seen yet. Press a button on it." }), ...waitRows); lastPadsHtml = k; } return; }
     const cur = sectionById(tab);
     const ctlSections = folder ? folder.sections.filter(s => s.kind === "controller" && (cur?.kind !== "controller" || s.id === cur.id)) : [];
@@ -651,7 +657,8 @@
         const m = (ed.mode ?? s.mode ?? "") || "DirectInput";
         const d = ed.deviceId ?? s.deviceId ?? "";
         const matched = srvSection(s.id)?.matched;
-        summary.textContent = `${(ed.deviceName ?? s.deviceName) || (matched ? padName(matched) : "no device name")} · ${d === "" ? "default device" : d === "16" ? "all devices" : "#" + d} · ${m} · numbering: ${SCHEME[scheme[s.id] || "auto"]}`;
+        const exact = ed.padPath ?? srvSection(s.id)?.hasPath;   // identical pads: the game follows this one pad by its device path
+        summary.textContent = `${(ed.deviceName ?? s.deviceName) || (matched ? padName(matched) : "no device name")} · ${exact ? "this exact pad" : d === "" ? "default device" : d === "16" ? "all devices" : "#" + d} · ${m} · numbering: ${SCHEME[scheme[s.id] || "auto"]}`;
       };
       pick.addEventListener("change", () => { scheme[s.id] = pick.value; lastPadsHtml = ""; sum(); });
       dev.addEventListener("change", () => { if (dev.value === (s.deviceId ?? "")) delete ed.deviceId; else ed.deviceId = dev.value; sum(); });
@@ -662,7 +669,7 @@
       name.addEventListener("change", () => { if (name.value.trim() === (s.deviceName ?? "")) delete ed.deviceName; else ed.deviceName = name.value.trim(); sum(); });
       const use = el("select", { "aria-label": "Use this pad" }, el("option", { value: "", text: srv?.pads?.length ? "Pick a pad on the server PC…" : "No pads listed (see Pads on the server PC)" }),
         ...(srv?.pads || []).flatMap(p => (p.modes?.length ? p.modes : [{ api: p.api }]).map(m => el("option", { value: p.key + "|" + m.api,
-          text: `${p.name} · ${m.api === "xinput" ? "XInput slot " + (p.xinputSlot ?? p.index) : "DirectInput #" + (p.directInputId ?? p.index)}${p.modes?.length > 1 ? (m.api === "xinput" ? " (XInput mode)" : " (DirectInput mode)") : ""}` }))));
+          text: `${(p.label || p.name)} · ${m.api === "xinput" ? "XInput slot " + (p.xinputSlot ?? p.index) : "DirectInput #" + (p.directInputId ?? p.index)}${p.modes?.length > 1 ? (m.api === "xinput" ? " (XInput mode)" : " (DirectInput mode)") : ""}` }))));
       use.disabled = !srv?.pads?.length;
       use.addEventListener("change", () => { if (use.value) { const [k, api] = use.value.split("|"); usePad(s, k, api); sum(); } use.value = ""; });
       sum();
@@ -820,6 +827,7 @@
       const o = {};
       if (e.enabled !== undefined) o.enabled = e.enabled;
       if (e.binds && Object.keys(e.binds).length) o.binds = e.binds;
+      if (e.padKey) o.padKey = e.padKey;
       for (const k of ["deviceId", "mode", "deviceName"]) if (e[k] !== undefined) o[k] = e[k];
       if (Object.keys(o).length) { if (e.modeConfirmed) o.modeChangeConfirmed = true; sections[id] = o; }
     }
