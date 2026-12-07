@@ -186,12 +186,12 @@ public sealed class HookDllSettings
     };
 
     /// <summary>
-    /// The compiled hook this Client ships: the delay-netcode hook 1.3.6 (1.3.5-nnm1 with ExactMath on by default, so Intel and AMD
-    /// cabs compute the same physics). Full version string is
+    /// The compiled hook this Client ships: the delay-netcode hook 1.3.7 (1.3.6 with the game-start crash fixed, so the game
+    /// starts with ExactMath installed). Full version string is
     /// <see cref="ShippedHookVersion"/>. The first line of hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
     /// </summary>
-    public const string ShippedHookLabel = "1.3.6 delay netcode";
-    public const string ShippedHookVersion = "1.3.6-dly3-lmalt1-lsc1-smo1-cc4";
+    public const string ShippedHookLabel = "1.3.7 delay netcode";
+    public const string ShippedHookVersion = "1.3.7-dly3-lmalt1-lsc1-smo1-cc4";
 
     /// <summary>The first non-empty line of a hook VERSION.txt (a short label). Null when the file is missing or blank.</summary>
     public static string? ReadShippedVersion(string? text)
@@ -355,7 +355,7 @@ public sealed class HookDllSettings
 
     /// <summary>The tester default values: hook ini keys (<see cref="ApplyTesterDefaults"/>) and frametiming ini keys.</summary>
     public const string SpikeHoldMsDefault = "10000", SpikeLowerStepMsDefault = "5000", SpikeRaiseBurstDefault = "0";
-    static readonly string[] TesterFrametimingKeys = { "LogicCatchUp", "LogicCatchUpOnline", "DesyncLog" };
+    static readonly string[] TesterFrametimingKeys = { "DesyncLog" };   // [0.1.0-pre.8] LogicCatchUp / LogicCatchUpOnline are no longer turned on here (see ApplyLogicCatchUpOffDefaults)
 
     /// <summary>
     /// One-time move of an existing xinput-hook.ini to the tester defaults: an ini without <see cref="TesterDefaultsMarker"/> gets
@@ -378,7 +378,7 @@ public sealed class HookDllSettings
     }
 
     /// <summary>
-    /// The frametiming half of the one-time tester move: sets LogicCatchUp=1, LogicCatchUpOnline=1 and DesyncLog=1 in an existing
+    /// The frametiming half of the one-time tester move: sets DesyncLog=1 in an existing
     /// exvs2-frametiming.ini (missing keys are added, everything else stays), after a backup. A missing file is left alone
     /// (<see cref="EnsureFrametimingIni"/> writes it with these values). Written as CRLF without a BOM. True when the file changed.
     /// Called only when <see cref="ApplyTesterDefaults"/> has just added the marker, so it runs once per game folder.
@@ -397,6 +397,7 @@ public sealed class HookDllSettings
             else if (!Truthy(have)) changed |= doc.Set(FrametimingSection, key, "1");
         }
         changed |= ApplyParticleSafeFrametimingDefaults(doc);
+        changed |= ApplyLogicCatchUpOffDefaults(doc);   // [0.1.0-pre.8] last, so the tester move never leaves catch-up on
         if (!changed) return false;
         var bytes = doc.ToBytes();
         var start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
@@ -411,27 +412,27 @@ public sealed class HookDllSettings
 
     const string FrametimingSection = "frametiming";
 
-    static string TesterFrametimingNote(string key) => key switch
-    {
-        "LogicCatchUp" => "1 = when the cab is behind, catch up by running extra game-logic steps; 0 = off. On by default.",
-        "LogicCatchUpOnline" => "1 = also catch up in an online match, only when every peer already has the next frame of input (never predicts). 0 = offline only. On by default.",
-        _ => "1 = write a once-a-second game-state check CSV (h_core and h_full) so cabs can be compared; 0 = off. On by default.",
-    };
+    static string TesterFrametimingNote(string key) =>
+        "1 = write a once-a-second game-state check CSV (h_core and h_full) so cabs can be compared; 0 = off. On by default.";
 
     /// <summary>Marker the Client writes into exvs2-frametiming.ini once it has applied the particle-safe defaults. The hook ignores it.
     /// With the marker present, a player who turns these off keeps them off.</summary>
     public const string ParticleSafeDefaultsMarker = "ClientParticleSafeDefaultsOn";
-    const string ParticleSafeDefaultsMarkerNote = "Set by the EXVS2 Client after it moved this folder to the particle-safe defaults once (SkipStages=none, SkipMethod=2, LogicCatchUpEffectBegin=3). Turning them off again stays off.";
-    const string SkipStagesSafeDefault = "none", SkipMethodSafeDefault = "2", EffectBeginSafeDefault = "3";
-    const string SkipStagesOldDefault = "23", SkipMethodOldDefault = "0";
+    const string ParticleSafeDefaultsMarkerNote = "Set by the EXVS2 Client after it applied the particle-safe defaults once (SkipStages=none, LogicCatchUpEffectBegin=3). Values you change afterwards are kept.";
+    const string SkipStagesSafeDefault = "none", EffectBeginSafeDefault = "3";
+    const string SkipStagesOldDefault = "23";
+    /// <summary>[0.1.0-pre.8] SkipMethod written when the key is missing. The hook uses 2 when the key is missing, so 2 keeps what the
+    /// file already does.</summary>
+    const string SkipMethodMissingDefault = "2";
     const string SkipStagesNote = "none = skip only the screen update (default). 23 dropped the render submit and hid particles with SkipMethod=2. Leave at none.";
-    const string SkipMethodNote = "How a skipped picture is done. 2 = no-vsync present (default; the picture is still presented, only the vsync wait is dropped). 0 and 1 hang the game after a skip, so they now turn present-skip off completely (the cab just draws every frame). Leave at 2.";
+    const string SkipMethodNote = "How a skipped picture is done. 0 = no present-skip (the cab draws every frame; safe). 2 = no-vsync present (the picture is still presented, only the vsync wait is dropped). A missing SkipMethod or 1 also means no present-skip.";
     const string EffectBeginNote = "How effects (particles) are handled on a catch-up step. 3 = run the full effect begin after each catch-up step (default; particles stay correct). 0 = off (particles can go missing during catch-up). Leave at 3.";
 
     /// <summary>
     /// One-time move of an existing exvs2-frametiming.ini to the particle-safe defaults: SkipStages=23 becomes none,
-    /// SkipMethod=0 becomes 2, and a missing LogicCatchUpEffectBegin (or SkipStages / SkipMethod) is added at the safe
-    /// value. Any other value is the player's own and is kept. A marker is written so this never runs again for that
+    /// and a missing LogicCatchUpEffectBegin (or SkipStages / SkipMethod) is added. [0.1.0-pre.8] An existing SkipMethod is
+    /// never changed (pre.6/pre.7 turned SkipMethod=0 into 2; 0 is no present-skip, which is safe). A missing SkipMethod is
+    /// added as 2, the value the hook uses when the key is missing. Any other value is the player's own and is kept. A marker is written so this never runs again for that
     /// file. True when the document changed.
     /// </summary>
     public static bool ApplyParticleSafeFrametimingDefaults(IniText doc)
@@ -442,10 +443,8 @@ public sealed class HookDllSettings
         if (stages is null) changed |= doc.AddMissing(FrametimingSection, "SkipStages", SkipStagesSafeDefault, SkipStagesNote);
         else if (string.Equals(stages.Trim(), SkipStagesOldDefault, StringComparison.OrdinalIgnoreCase))
             changed |= doc.Set(FrametimingSection, "SkipStages", SkipStagesSafeDefault);
-        var method = doc.Get(FrametimingSection, "SkipMethod");
-        if (method is null) changed |= doc.AddMissing(FrametimingSection, "SkipMethod", SkipMethodSafeDefault, SkipMethodNote);
-        else if (method.Trim() == SkipMethodOldDefault)
-            changed |= doc.Set(FrametimingSection, "SkipMethod", SkipMethodSafeDefault);
+        if (doc.Get(FrametimingSection, "SkipMethod") is null)
+            changed |= doc.AddMissing(FrametimingSection, "SkipMethod", SkipMethodMissingDefault, SkipMethodNote);   // [0.1.0-pre.8] never rewrites an existing value
         changed |= doc.AddMissing(FrametimingSection, "LogicCatchUpEffectBegin", EffectBeginSafeDefault, EffectBeginNote);
         changed |= doc.AddMissing(FrametimingSection, ParticleSafeDefaultsMarker, "1", ParticleSafeDefaultsMarkerNote);
         return changed;
@@ -456,15 +455,62 @@ public sealed class HookDllSettings
     /// existing exvs2-frametiming.ini after a backup. A missing file is left alone (<see cref="EnsureFrametimingIni"/>
     /// writes it with these values). Written as CRLF without a BOM. True when the file changed.
     /// </summary>
-    bool MoveFrametimingToParticleSafeDefaults(string folder)
+    bool MoveFrametimingToParticleSafeDefaults(string folder) => MoveFrametimingToParticleSafeDefaults(folder, out _, out _);
+
+    /// <summary>[0.1.0-pre.8] Like <see cref="MoveFrametimingToParticleSafeDefaults(string)"/>, and reports which one-time moves changed the
+    /// file. The particle-safe move and the logic catch-up off move are written together, so the file is backed up once.</summary>
+    bool MoveFrametimingToParticleSafeDefaults(string folder, out bool particleSafe, out bool catchUpOff)
     {
+        particleSafe = false;
+        catchUpOff = false;
         var path = Path.Combine(folder, FrametimingIniName);
         var before = CabFileIo.ReadShared(path);
         if (before is null) return false;
         var doc = IniText.Parse(before);
-        if (!ApplyParticleSafeFrametimingDefaults(doc)) return false;
-        WriteFrametimingDoc(folder, path, doc, "Before particle-safe defaults");
+        particleSafe = ApplyParticleSafeFrametimingDefaults(doc);
+        catchUpOff = ApplyLogicCatchUpOffDefaults(doc);
+        if (!particleSafe && !catchUpOff) return false;
+        WriteFrametimingDoc(folder, path, doc, particleSafe ? "Before particle-safe defaults" : "Before logic catch-up off");
         return true;
+    }
+
+    /// <summary>[0.1.0-pre.8] Marker the Client writes into exvs2-frametiming.ini once it has turned logic catch-up off (LogicCatchUp=0,
+    /// LogicCatchUpOnline=0) until a hook fix for the white flashes lands. The hook ignores it. With the marker present, a player who turns
+    /// catch-up on again keeps it on.</summary>
+    public const string LogicCatchUpOffMarker = "ClientLogicCatchUpOff";
+    const string LogicCatchUpOffMarkerNote = "Set by the EXVS2 Client after it turned logic catch-up off once (LogicCatchUp=0, LogicCatchUpOnline=0) while a hook fix for white flashes is pending. Turning catch-up on again stays on.";
+    static readonly string[] LogicCatchUpKeys = { "LogicCatchUp", "LogicCatchUpOnline" };
+
+    /// <summary>
+    /// [0.1.0-pre.8] One-time move of an existing exvs2-frametiming.ini to logic catch-up off: an ini without
+    /// <see cref="LogicCatchUpOffMarker"/> gets LogicCatchUp=0 and LogicCatchUpOnline=0 (a missing key is added as 0), then the marker, so
+    /// this never runs again for that file. LogicCatchUpEffectBegin and every other value are left alone. True when the document changed.
+    /// </summary>
+    public static bool ApplyLogicCatchUpOffDefaults(IniText doc)
+    {
+        if (doc.Get(FrametimingSection, LogicCatchUpOffMarker) is not null) return false;
+        var changed = false;
+        foreach (var key in LogicCatchUpKeys)
+        {
+            var have = doc.Get(FrametimingSection, key);
+            if (have is null) changed |= doc.AddMissing(FrametimingSection, key, "0", LogicCatchUpOffNote(key));
+            else if (Truthy(have)) changed |= doc.Set(FrametimingSection, key, "0");
+        }
+        changed |= doc.AddMissing(FrametimingSection, LogicCatchUpOffMarker, "1", LogicCatchUpOffMarkerNote);
+        return changed;
+    }
+
+    static string LogicCatchUpOffNote(string key) => key == "LogicCatchUp"
+        ? "1 = when the cab is behind, catch up by running extra game-logic steps; 0 = off. Off by default until a hook fix for white flashes lands."
+        : "1 = also catch up in an online match, only when every peer already has the next frame of input (never predicts). 0 = offline only. Off by default until a hook fix for white flashes lands.";
+
+    /// <summary>[0.1.0-pre.8] What an existing exvs2-frametiming.ini update changed, for the install note.</summary>
+    static string FrametimingUpdateText(bool particleSafe, bool catchUpOff)
+    {
+        var parts = new List<string>();
+        if (particleSafe) parts.Add("moved to the particle-safe defaults (SkipStages=none, LogicCatchUpEffectBegin=3)");
+        if (catchUpOff) parts.Add("logic catch-up turned off (LogicCatchUp=0, LogicCatchUpOnline=0)");
+        return string.Join("; ", parts) + ".";
     }
 
     void WriteFrametimingDoc(string folder, string path, IniText doc, string snapshotNote)
@@ -692,9 +738,13 @@ public sealed class HookDllSettings
         else if (EnsureIniKeys(folder))
             notes.Add($"Missing {IniName} keys were added at their built-in defaults (existing values were kept).");
         if (EnsureFrametimingIni(folder))
-            notes.Add($"Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate, SkipMethod=2, SkipStages=none and LogicCatchUpEffectBegin=3).");
-        else if (MoveFrametimingToParticleSafeDefaults(folder))
-            notes.Add($"Updated {FrametimingIniName} to the particle-safe defaults (SkipStages=none, SkipMethod=2, LogicCatchUpEffectBegin=3). Your other values were kept.");
+            notes.Add($"Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate, SkipStages=none and LogicCatchUpEffectBegin=3) and logic catch-up off.");
+        else
+        {
+            var frametimingUpdated = MoveFrametimingToParticleSafeDefaults(folder, out var particleSafe, out var catchUpOff);
+            if (frametimingUpdated)
+                notes.Add($"Updated {FrametimingIniName}: " + FrametimingUpdateText(particleSafe, catchUpOff) + " Your other values were kept.");
+        }
         notes.Add("The cab reads it when it starts; xinput-hook.log in this folder shows what was patched.");
         return string.Join(" ", notes);
     }
@@ -809,9 +859,13 @@ public sealed class HookDllSettings
                             ? $" Missing {IniName} keys were added at their built-in defaults (existing values were kept)."
                             : $" Your {IniName} switches were kept.";
                     if (EnsureFrametimingIni(folder))
-                        tail += $" Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate, SkipMethod=2, SkipStages=none and LogicCatchUpEffectBegin=3).";
-                    else if (MoveFrametimingToParticleSafeDefaults(folder))
-                        tail += $" Updated {FrametimingIniName} to the particle-safe defaults (SkipStages=none, SkipMethod=2, LogicCatchUpEffectBegin=3). Your other values were kept.";
+                        tail += $" Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate, SkipStages=none and LogicCatchUpEffectBegin=3) and logic catch-up off.";
+                    else
+                    {
+                        var frametimingUpdated = MoveFrametimingToParticleSafeDefaults(folder, out var particleSafe, out var catchUpOff);
+                        if (frametimingUpdated)
+                            tail += $"Updated {FrametimingIniName}: " + FrametimingUpdateText(particleSafe, catchUpOff) + " Your other values were kept.";
+                    }
                     return new("kept-test", HookTrust.KeptTestHook(hash) + tail, hadIni);
                 }
                 state = cur.AsSpan().SequenceEqual(File.ReadAllBytes(ShippedDll)) ? "already"
@@ -905,7 +959,7 @@ public sealed class HookDllSettings
         L("AllowOnlineSkip=1");
         L("; TEST ONLY: 1 = with AllowOnlineSkip=1, DipMode dips also run in online matches. 0 = off (default).");
         L("AllowOnlineDipTest=0");
-        L("; How a skipped picture is done. 2 = no-vsync present (default; the picture is still presented, only the vsync wait is dropped). 0 and 1 hang the game after a skip, so they now turn present-skip off completely (the cab just draws every frame). Leave at 2.");
+        L(string.Concat("; SkipMethod: ", SkipMethodNote));
         L("SkipMethod=2");
         L("HangDump=0");
         L("HangDumpFull=0");
@@ -920,15 +974,17 @@ public sealed class HookDllSettings
         L("StallCatchUpPct=50");
         L("FdDiag=0");
         L("FdDiagDivider=0");
-        L("; 1 = when the cab is behind, catch up by running extra game-logic steps; 0 = off. On by default.");
-        L("LogicCatchUp=1");
-        L("; 1 = also catch up in an online match, only when every peer already has the next frame of input (never predicts). 0 = offline only. On by default.");
-        L("LogicCatchUpOnline=1");
+        L(string.Concat("; LogicCatchUp: ", LogicCatchUpOffNote("LogicCatchUp")));
+        L("LogicCatchUp=0");
+        L(string.Concat("; LogicCatchUpOnline: ", LogicCatchUpOffNote("LogicCatchUpOnline")));
+        L("LogicCatchUpOnline=0");
         L("LogicCatchUpProbe=0");
         L("; How effects (particles) are handled on a catch-up step. 3 = run the full effect begin after each catch-up step (default; particles stay correct). 0 = off (particles can go missing during catch-up). Leave at 3.");
         L("LogicCatchUpEffectBegin=3");
         L(string.Concat("; ", ParticleSafeDefaultsMarker, ": ", ParticleSafeDefaultsMarkerNote));
         L(string.Concat(ParticleSafeDefaultsMarker, "=1"));
+        L(string.Concat("; ", LogicCatchUpOffMarker, ": ", LogicCatchUpOffMarkerNote));
+        L(string.Concat(LogicCatchUpOffMarker, "=1"));
         L("LoadLight=0");
         L("LoadLightHoldMs=2000");
         var text = sb.ToString();

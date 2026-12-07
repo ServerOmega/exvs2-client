@@ -56,14 +56,14 @@ public class ParticleSafeFrametimingMigrationTests
         var ft = Encoding.ASCII.GetString(bytes);
         Assert.DoesNotContain("\n", ft.Replace("\r\n", ""));
         Assert.Contains("\r\nSkipStages=none\r\n", ft);
-        Assert.Contains("\r\nSkipMethod=2\r\n", ft);
+        Assert.Contains("\r\nSkipMethod=0\r\n", ft);   // [0.1.0-pre.8] an existing SkipMethod=0 is no longer rewritten to 2
+        Assert.DoesNotContain("\r\nSkipMethod=2\r\n", ft);
         Assert.Contains("\r\nLogicCatchUpEffectBegin=3\r\n", ft);
         Assert.Contains($"\r\n{Marker}=1\r\n", ft);
         Assert.Contains("\r\nHalfRateDraw=0\r\n", ft);   // the player's own value, not the new default
         Assert.Contains("; mine\r\n", ft);
-        Assert.Contains("\r\nLogicCatchUp=1\r\n", ft);
+        Assert.Contains("\r\nLogicCatchUp=0\r\n", ft);   // [0.1.0-pre.8] logic catch-up off
         Assert.DoesNotContain("SkipStages=23", ft);
-        Assert.DoesNotContain("SkipMethod=0", ft);
         var backup = Assert.Single(Directory.GetFiles(cab, HookDllSettings.FrametimingIniName + HookDllSettings.BackupTag + "*"));
         Assert.Contains("SkipStages=23", File.ReadAllText(backup));
         Assert.Contains("SkipMethod=0", File.ReadAllText(backup));
