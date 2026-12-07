@@ -13,6 +13,7 @@ pages.home = async () => {
   });
   bindStatusOperator();
   if (status?.operatorAccess) window.exvs2MountPlayerCounts($("#srvsum"));
+  if (status?.operatorAccess) window.exvs2MountSearchLine($("#h-searching"));
   if (!localOp) {
     pollVisible(async () => { bindStatusOperator.refresh ? await bindStatusOperator.refresh() : drawStatusCards(await loadStatus()); }, 3000);
     return;

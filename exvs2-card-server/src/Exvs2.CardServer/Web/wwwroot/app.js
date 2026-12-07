@@ -1687,6 +1687,25 @@ window.exvs2MountPlayerCounts = function (host) {
   return { refresh, stop };
 };
 
+// [2026-12-07] Home: one plain line per mode that has searchers, e.g. "3 of 4 players searching Mix Match", so waiting in
+// practice doesn't look broken. Lines come from GET /api/op/servers/summary (searchLines). Nothing is shown (and no error)
+// when the counts are unknown, the matchmaker is older, or this page isn't the operator's.
+window.exvs2MountSearchLine = function (host) {
+  if (!host || host.dataset.searchMounted === "1") return;
+  host.dataset.searchMounted = "1";
+  const paint = (j) => {
+    const lines = j && Array.isArray(j.searchLines) ? j.searchLines.filter((x) => typeof x === "string" && x) : [];
+    host.hidden = lines.length === 0;
+    const key = lines.join("\n");
+    if (host.dataset.key === key) return;   // unchanged: leave the page (and screen readers) alone
+    host.dataset.key = key;
+    host.replaceChildren(...lines.map((t) => el("li", { text: t })));
+  };
+  const refresh = async () => { try { paint(await api("/api/op/servers/summary")); } catch { paint(null); } };
+  refresh();
+  pollVisible(refresh, 10000);
+};
+
 const pages = {};
 // [2026-12-04] Status cards now live on Home. These helpers fill Versions, the LM line, seats caption and
 // operator sign-in, and bind Start/Stop LM, Restart card server and operator login (ids from the old Status page).
