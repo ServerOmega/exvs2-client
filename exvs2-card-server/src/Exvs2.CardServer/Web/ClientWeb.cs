@@ -472,8 +472,13 @@ public static class ClientWeb
             }
             if (errors.Count == 0 && (SetupWizard.Resolve(b.Step) == "card") && (string.IsNullOrEmpty(F("cardmode")) || F("cardmode") == "new"))
             {
-                try { rt.Games.ApplySetupCardName(F("s-cardname")); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { }
+                try
+                {
+                    rt.Games.ApplySetupCardName(F("s-cardname"));
+                    // [2026-12-07] the new card is registered here (named, or as the default name), so the game has nothing left to set up for it
+                    rt.SettleCardNames(force: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { }
             }
             return Ok(new
             {

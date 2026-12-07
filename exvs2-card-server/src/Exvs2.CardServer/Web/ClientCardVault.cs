@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Exvs2.CardServer.Core.Cards;
 using Exvs2.CardServer.Core.Migration;
 using Exvs2.CardServer.Hosting;
 using Exvs2.CardServer.Http;
@@ -30,7 +31,7 @@ public static class ClientCardVault
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new ApiException(409, "io", "A file step failed: " + ex.Message); }
     }
 
-    public sealed class VaultBody { public string? Id { get; set; } public string? Folder { get; set; } public string? Label { get; set; } public bool Archived { get; set; } public bool On { get; set; } }
+    public sealed class VaultBody { public string? Id { get; set; } public string? Folder { get; set; } public string? Label { get; set; } public string? Name { get; set; } public bool Archived { get; set; } public bool On { get; set; } }
     public sealed class ExportBody { public string? Password { get; set; } public bool? IncludeStats { get; set; } }
     public sealed class ImportBody { public string? Data { get; set; } public string? Password { get; set; } }
 
@@ -134,6 +135,7 @@ public static class ClientCardVault
 
         object View(bool archived)
         {
+            try { rt.SettleCardNames(); } catch (Exception) { }
             try { svc.Vault.FillMissingCreated(e => CardVault.CreatedOf(e, ProfileCreated(ctx, e.Uid))); } catch (Exception) { }
             return new
             {
@@ -160,6 +162,7 @@ public static class ClientCardVault
                 var f = rt.Games.List().FirstOrDefault(x => x.Id == b.Folder || x.Name == b.Folder) ?? throw new GameFolderException("Pick a cab.");
                 if (running.RunningIn(f.Path) is null) CabSessions.EndForFolder(rt, f.Path);   // a running cab keeps its game; the next card read ends it
                 var msg = svc.Restore(f.Id, b.Id ?? "");
+                try { rt.SettleCardNames(force: true); } catch (Exception) { }
                 try { if (svc.Vault.Identity(b.Id ?? "") is { } k && !HasProfile(ctx, k)) msg += " This card has no profile on this card server yet, so the game treats it as a new card."; } catch (Exception) { }
                 rt.Log.Info("cards", msg);
                 return new { message = msg, view = View(false) };
@@ -187,7 +190,21 @@ public static class ClientCardVault
                 return new { message = msg, view = View(false) };
             }));
         });
-        app.MapPost("/api/op/vault/rename", async (HttpContext h) => { Op(h); Write(h); var b = await Body<VaultBody>(h); return Ok(G(() => { svc.Vault.Rename(b.Id ?? "", b.Label); return View(false); })); });
+        // [2026-12-07] One name per card: this changes the card's in-game name (the card server's player name) and the list name together.
+        // A card the card server doesn't have yet only gets the list name, and is registered under it when the game first registers it.
+        app.MapPost("/api/op/vault/rename", async (HttpContext h) => { Op(h); Write(h); var b = await Body<VaultBody>(h); return Ok(G(() =>
+        {
+            var id = b.Id ?? "";
+            var name = ClientCardNames.Check(b.Name ?? b.Label);
+            if (svc.Vault.Identity(id) is { } card)
+            {
+                ClientCardNames.Rename(ctx, card, name);
+                new CardSwapper(rt.Config.DataDir, () => rt.Games.List(), running, store: rt.Games.CabCards).RenameCard(card, name);
+            }
+            svc.Vault.Rename(id, name);
+            rt.Log.Info("cards", $"A card was renamed to '{name}'.");
+            return View(false);
+        })); });
         app.MapPost("/api/op/vault/archive", async (HttpContext h) => { Op(h); Write(h); var b = await Body<VaultBody>(h); return Ok(G(() => { svc.Vault.SetArchived(b.Id ?? "", b.Archived); return View(b.Archived); })); });
 
         app.MapPost("/api/op/vault/export", async (HttpContext h) =>

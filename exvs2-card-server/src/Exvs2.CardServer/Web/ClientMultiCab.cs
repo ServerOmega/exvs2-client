@@ -23,7 +23,7 @@ public static class ClientMultiCab
         catch (JsonException) { throw new ApiException(400, "bad_json", "The request body is not valid JSON."); }
     }
     public sealed class LinkedBody { public string? Main { get; set; } public int Count { get; set; } = 1; public List<string>? Paths { get; set; } public string? Folder { get; set; } public bool Confirm { get; set; } }
-    public sealed class CardBody { public string? Folder { get; set; } public string? Id { get; set; } public string? Label { get; set; } public long? CardId { get; set; } }
+    public sealed class CardBody { public string? Folder { get; set; } public string? Id { get; set; } public string? Label { get; set; } public string? Name { get; set; } public long? CardId { get; set; } }
     public sealed class NetBody { public bool FixSkip { get; set; } public bool ConvertDhcp { get; set; } }
 
     private static T G<T>(Func<T> f)
@@ -63,7 +63,7 @@ public static class ClientMultiCab
         void Write(HttpContext h) { if (!WebSecurity.SameOrigin(h)) throw new ApiException(403, "cross_site", "Blocked: the request didn't come from this web UI."); }
         var running = new CabRunningCheck();
         var linked = new LinkedCabFolders(running: running);
-        var cards = new CardSwapper(rt.Config.DataDir, () => rt.Games.List(), running, c => OnServer(ctx, c), store: rt.Games.CabCards, endSessions: c => EndSessionsOf(ctx, c));
+        var cards = new CardSwapper(rt.Config.DataDir, () => rt.Games.List(), running, c => OnServer(ctx, c), store: rt.Games.CabCards, endSessions: c => EndSessionsOf(ctx, c), nameOf: c => ClientCardNames.ServerNameOf(ctx, c));
         var ips = new MultiCabIps(rt.Config.DataDir);
         app.MapGet("/multicab.js", () => ClientWeb.Static(ClientWeb.Asset("multicab.js"), "text/javascript; charset=utf-8"));
 
@@ -239,8 +239,27 @@ public static class ClientMultiCab
         object CardsView() => new { cards = cards.List(), cabs = cards.Cabs(), sessions = Sessions() };
         app.MapGet("/api/op/cards/saved", (HttpContext h) => { Op(h); return Ok(G(CardsView)); });
         app.MapPost("/api/op/cards/add-current", async (HttpContext h) => { Op(h); Write(h); var b = await Body<CardBody>(h); return Ok(G(() => { var v = cards.AddCurrent(Folder(b.Folder).Id, b.Label); rt.Log.Info("cards", $"saved the card in {v.InCab} ({v.Masked}) as '{v.Label}'"); return CardsView(); })); });
-        app.MapPost("/api/op/cards/add-random", async (HttpContext h) => { Op(h); Write(h); var b = await Body<CardBody>(h); return Ok(G(() => { var (v, _) = cards.AddRandom(b.Label); rt.Log.Info("cards", $"new random card {v.Masked} saved as '{v.Label}'"); return CardsView(); })); });
-        app.MapPost("/api/op/cards/rename", async (HttpContext h) => { Op(h); Write(h); var b = await Body<CardBody>(h); return Ok(G(() => { cards.Rename(b.Id ?? "", b.Label); return CardsView(); })); });
+        // [2026-12-07] A new card is named by the player and registered at once: its name is its in-game name, so the game has
+        // nothing left to ask for when the card is first used.
+        app.MapPost("/api/op/cards/add-random", async (HttpContext h) => { Op(h); Write(h); var b = await Body<CardBody>(h); return Ok(G(() =>
+        {
+            var name = ClientCardNames.Check(b.Name ?? b.Label);
+            var (v, card) = cards.AddRandom(name);
+            var registered = false;
+            try { registered = ClientCardNames.Register(ctx, card, name); }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { rt.Log.Warn("cards", "Couldn't register the new card: " + ex.GetType().Name); }
+            rt.Log.Info("cards", $"new card {v.Masked} made as '{name}'" + (registered ? " and registered" : ", not registered yet"));
+            return new { cards = cards.List(), cabs = cards.Cabs(), sessions = Sessions(), name, registered,
+                message = registered ? $"“{name}” is ready. Use it in a cab to play." : $"“{name}” is saved, but it isn't registered yet, so the game will ask you to set it up." };
+        })); });
+        app.MapPost("/api/op/cards/rename", async (HttpContext h) => { Op(h); Write(h); var b = await Body<CardBody>(h); return Ok(G(() =>
+        {
+            var card = cards.Load().FirstOrDefault(x => x.Id == (b.Id ?? ""))?.Card ?? throw new ApiException(404, "card", "That card isn't in the list.");
+            var name = ClientCardNames.Rename(ctx, card, b.Name ?? b.Label);
+            cards.RenameCard(card, name);
+            try { rt.Games.Vault.Rename(rt.Games.Vault.Find(card)?.Id ?? "", name); } catch (GameFolderException) { }
+            return CardsView();
+        })); });
         app.MapPost("/api/op/cards/remove", async (HttpContext h) => { Op(h); Write(h); var b = await Body<CardBody>(h); return Ok(G(() => { cards.Remove(b.Id ?? ""); return CardsView(); })); });
         app.MapPost("/api/op/cards/unlock", async (HttpContext h) =>
         {
@@ -258,7 +277,7 @@ public static class ClientMultiCab
         app.MapPost("/api/op/cards/swap", async (HttpContext h) =>
         {
             Op(h); Write(h); var b = await Body<CardBody>(h);
-            return Ok(G(() => { var f = Folder(b.Folder); if (running.RunningIn(f.Path) is null) CabSessions.EndForFolder(rt, f.Path); var r = cards.Swap(f.Id, b.Id ?? ""); rt.Log.Info("cards", r.Message); return new { message = r.Message, view = CardsView() }; }));
+            return Ok(G(() => { var f = Folder(b.Folder); if (running.RunningIn(f.Path) is null) CabSessions.EndForFolder(rt, f.Path); var r = cards.Swap(f.Id, b.Id ?? ""); rt.Log.Info("cards", r.Message); try { rt.SettleCardNames(force: true); } catch (Exception) { } return new { message = r.Message, view = CardsView() }; }));
         });
         app.MapPost("/api/op/cards/undo", async (HttpContext h) =>
         {

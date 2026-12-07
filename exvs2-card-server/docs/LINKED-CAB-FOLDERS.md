@@ -65,7 +65,7 @@ A new linked cab is about 115 MB instead of ~29 GB.
 * Only a masked ID (`•••• 1234`) is shown in the UI, API responses and logs. Access codes and chip IDs are never shown.
 
 ### Cabs → Cards in cabs (card swapper)
-* Saved cards list (`data/saved-cards.json`): add a cab's current Client card (or its folder card if the Client card is switched off), add a new random card, rename, remove from the list (never deletes server data; cannot remove a card that is in a cab).
+* Saved cards list (`data/saved-cards.json`): add a cab's current Client card (or its folder card if the Client card is switched off), add a new random card (named by the player, and registered on this Client's card server at once so the game doesn't ask to set it up; a Client card with no typed name is registered as PILOT), rename (this is the card's in-game name; see spec/IDENTITY.md "Player name"), remove from the list (never deletes server data; cannot remove a card that is in a cab).
 * Swap a saved card into a cab: refused while that cab's game is running, refused if the card is already the Client card of another cab. The assignment is stored in the Client; the folder's `card.ini` is not written. The previous Client card is kept for **Undo** and added to the list if it is not there yet.
 
 ### Cabs → Multi-cab IPs

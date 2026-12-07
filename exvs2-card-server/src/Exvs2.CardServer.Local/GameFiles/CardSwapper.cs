@@ -1,4 +1,5 @@
 using System.Globalization;
+using Exvs2.CardServer.Core.Cards;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -41,13 +42,16 @@ public sealed class CardSwapper
     private readonly Func<CardIdentity, bool> _onServer;
     private readonly CabCardStore _store;
     private readonly Func<CardIdentity, int>? _endSessions;
+    private readonly Func<CardIdentity, string?>? _nameOf;
     private readonly object _gate = new();
     private readonly bool _knowsServer;
 
+    /// <param name="nameOf">The card's in-game name from the card server (null or the default "PILOT" when it has none): the list shows
+    /// that name, so there is one name per card. The saved label is only the stand-in until then.</param>
     /// <param name="onServer">True when the card server already has this card (used only for new random cards).</param>
     public CardSwapper(string dataDir, Func<IReadOnlyList<GameFolderEntry>> folders, ICabRunningCheck running, Func<CardIdentity, bool>? onServer = null, Func<DateTime>? now = null, CabCardStore? store = null,
-        Func<CardIdentity, int>? endSessions = null)
-    { _file = Path.Combine(dataDir, ListFile); _folders = folders; _running = running; _onServer = onServer ?? (_ => false); _knowsServer = onServer is not null; _ = now; _store = store ?? new CabCardStore(dataDir); _endSessions = endSessions; }
+        Func<CardIdentity, int>? endSessions = null, Func<CardIdentity, string?>? nameOf = null)
+    { _nameOf = nameOf; _file = Path.Combine(dataDir, ListFile); _folders = folders; _running = running; _onServer = onServer ?? (_ => false); _knowsServer = onServer is not null; _ = now; _store = store ?? new CabCardStore(dataDir); _endSessions = endSessions; }
 
     /// <summary>[2026-12-05] After a successful swap or undo, end every open card session for the card that left and the card
     /// that arrived, so an old "already in use" lock can't refuse either one. A failure here never undoes the swap.</summary>
@@ -109,10 +113,18 @@ public sealed class CardSwapper
 
     private IEnumerable<(GameFolderEntry Folder, CardIdentity? Card)> CabCards() => _folders().Select(f => (f, ActiveCard(f)));
 
+    /// <summary>The one name for a saved card: its in-game name, else the saved label.</summary>
+    private string Shown(SavedCard s)
+    {
+        string? n = null;
+        try { n = _nameOf?.Invoke(s.Card); } catch (Exception) { }
+        return PlayerNames.IsDefault(n) ? s.Label : n!.Trim();
+    }
+
     public IReadOnlyList<SavedCardView> List()
     {
         var cabs = CabCards().ToList();
-        return Load().Select(s => new SavedCardView(s.Id, s.Label, s.Card.Masked, cabs.FirstOrDefault(c => c.Card is { } k && k.SameCard(s.Card)).Folder?.Name)).ToList();
+        return Load().Select(s => new SavedCardView(s.Id, Shown(s), s.Card.Masked, cabs.FirstOrDefault(c => c.Card is { } k && k.SameCard(s.Card)).Folder?.Name)).ToList();
     }
 
     public IReadOnlyList<CabCardView> Cabs()
@@ -123,7 +135,7 @@ public sealed class CardSwapper
             var c = ActiveCard(f);
             var s = c is null ? null : saved.FirstOrDefault(x => x.Card.SameCard(c));
             var canUndo = _store.CanUndo(f.Id);
-            return new CabCardView(f.Id, f.Name, c?.Masked, s?.Id, s?.Label, _running.RunningIn(f.Path), canUndo, canUndo ? _store.Get(f.Id)?.PreviousMasked : null);
+            return new CabCardView(f.Id, f.Name, c?.Masked, s?.Id, s is null ? null : Shown(s), _running.RunningIn(f.Path), canUndo, canUndo ? _store.Get(f.Id)?.PreviousMasked : null);
         }).ToList();
     }
 
@@ -179,6 +191,15 @@ public sealed class CardSwapper
         var list = Load();
         var s = list.FirstOrDefault(x => x.Id == id) ?? throw new GameFolderException("That card isn't in the list.");
         s.Label = CleanLabel(label, s.Label); Save(list);
+    }
+
+    /// <summary>[2026-12-07] Sets the saved label of this card (every entry that is this card), so the list name matches its in-game name.</summary>
+    public void RenameCard(CardIdentity card, string label)
+    {
+        var list = Load();
+        var any = false;
+        foreach (var s in list.Where(x => x.Card.SameCard(card))) { if (s.Label != label) { s.Label = label; any = true; } }
+        if (any) Save(list);
     }
 
     /// <summary>Removes the card from this list only. The card server keeps the card and everything on it.</summary>

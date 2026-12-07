@@ -125,7 +125,9 @@ public sealed class CardStore
     public CardRecord? FindByPilot(uint pilot) { using var c = _db.Open(); return One(c, null, "pilot_id = $p", ("$p", (long)pilot)); }
 
     /// <summary>Creates a card for these keys (or returns the existing one: registering twice is harmless).</summary>
-    public (CardRecord Card, bool Created) Create(CardKeys keys, ServerConfig cfg, string origin = "local")
+    /// <param name="playerName">The name to register the card with (already checked with <see cref="PlayerNames"/>); null = the
+    /// server's default name. Ignored when the card already exists: a registered card's name is never replaced here.</param>
+    public (CardRecord Card, bool Created) Create(CardKeys keys, ServerConfig cfg, string origin = "local", string? playerName = null)
     {
         using var c = _db.Open();
         using var tx = c.BeginTransaction();
@@ -140,7 +142,7 @@ public sealed class CardStore
         if (pilot == 0) throw new InvalidOperationException("No free pilot id in the configured range.");
         var now = Now;
         var card = new CardRecord { Uid = keys.Uid, Key = keys.Key, PilotId = pilot, Origin = origin, CreatedAt = now, UpdatedAt = now };
-        NewCardFactory.Initialise(card, cfg);
+        NewCardFactory.Initialise(card, cfg, playerName);
         card.SyncColumns();
         card.CardId = Insert(c, tx, card);
         tx.Commit();

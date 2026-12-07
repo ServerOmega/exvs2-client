@@ -633,7 +633,7 @@ public class CardVaultTests : IDisposable
     }
 
     [Fact]
-    public void TryAdoptPilotName_sets_a_default_label_and_keeps_a_custom_one()
+    public void TryAdoptPilotName_keeps_the_list_name_the_same_as_the_in_game_name()
     {
         var vault = new CardVault(Data);
         var a = CardIdentity.Generate();
@@ -646,15 +646,18 @@ public class CardVaultTests : IDisposable
         Assert.Equal("Cab 1 card", vault.Find(a)!.Label);
         Assert.True(vault.TryAdoptPilotName(CardVault.UidOf(a), "Amuro"));
         Assert.Equal("Amuro", vault.Find(a)!.Label);
-        Assert.False(vault.TryAdoptPilotName(CardVault.UidOf(a), "Char"));
-        Assert.Equal("Amuro", vault.Find(a)!.Label);
+        // [2026-12-07] one name per card: a later in-game name change shows in the list too (same name again changes nothing)
+        Assert.False(vault.TryAdoptPilotName(CardVault.UidOf(a), "Amuro"));
+        Assert.True(vault.TryAdoptPilotName(CardVault.UidOf(a), "Char"));
+        Assert.Equal("Char", vault.Find(a)!.Label);
 
+        // the default in-game name never replaces a name the player chose
         var b = CardIdentity.Generate();
         vault.Remember(b, CardVault.Sources.NewRandom, label: "Nice Nature");
-        Assert.False(vault.TryAdoptPilotName(CardVault.UidOf(b), "Amuro"));
+        Assert.False(vault.TryAdoptPilotName(CardVault.UidOf(b), "PILOT"));
         Assert.Equal("Nice Nature", vault.Find(b)!.Label);
         Assert.Equal("Nice Nature", ClientCardSwitch.PreferredName("PILOT", vault.Find(b)!.Label));
-        Assert.Equal("Amuro", ClientCardSwitch.PreferredName("Amuro", vault.Find(a)!.Label));
+        Assert.Equal("Char", ClientCardSwitch.PreferredName("Char", vault.Find(a)!.Label));
     }
 
     [Fact]
@@ -675,7 +678,8 @@ public class CardVaultTests : IDisposable
         g.ApplySetupCardName("Nice Nature");
         var first = g.CabCards.Identity(a.Id) ?? throw new InvalidOperationException("first card was not minted");
         Assert.Equal("Nice Nature", g.Vault.Find(first)!.Label);
-        Assert.False(g.Vault.TryAdoptPilotName(CardVault.UidOf(first), "Amuro"));
+        Assert.Equal("Nice Nature", g.Vault.PendingName(CardVault.UidOf(first)));   // the game registers it under this name
+        Assert.False(g.Vault.TryAdoptPilotName(CardVault.UidOf(first), "PILOT"));
         Assert.Equal("Nice Nature", g.Vault.Find(first)!.Label);
 
         g.ApplySetupCardName("");

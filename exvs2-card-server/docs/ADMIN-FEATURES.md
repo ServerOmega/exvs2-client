@@ -13,7 +13,7 @@ Legend for **When it applies**:
 
 | Group | What can be changed | Limits seen | When it applies |
 |---|---|---|---|
-| Profile | Player name | 1–12 characters from a restricted set the cab can render (kana, Latin letters, digits, some full-width symbols) | Next insert |
+| Profile | Player name | 1–12 characters the game's font can draw (Latin, kana, kanji, symbols; no emoji, invisible or control characters). It is also the card's name in the Client (see spec/IDENTITY.md "Player name") | Next insert |
 | Profile | Whether the record (wins and losses) and the player level are shown to others | on or off | Next insert |
 | Titles | Three title slots (main, sub 1, sub 2). Each has a text, background, effect and ornament picked from game lists, with a separate set for default, triad and class match titles, plus a custom title text | custom text up to 13 characters | Next insert |
 | BGM | Play mode (none, in order, shuffle), playlist order, and a "game commentary" mode that turns BGM settings off | – | Next insert |

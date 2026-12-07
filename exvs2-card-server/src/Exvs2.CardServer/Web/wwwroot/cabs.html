@@ -91,7 +91,8 @@
 <button type="button" class="ghost" id="cv-choice-new" aria-pressed="false">Make a new card</button>
 <button type="button" class="ghost" id="cv-choice-import" aria-pressed="false">Import a card</button></p>
 <div id="cv-panel-save" class="cv-add-fields" hidden><select id="mc-fromcab" aria-label="Cab"></select><button type="button" id="mc-addcur">Save</button></div>
-<div id="cv-panel-new" class="cv-add-fields" hidden><input id="mc-newlabel" placeholder="Card name (optional)" maxlength="40"><button type="button" id="mc-addrand">Create</button></div>
+<div id="cv-panel-new" class="cv-add-fields" hidden><p class="hint">This name is the player name the game shows. The card is ready to use as soon as you make it.</p>
+<input id="mc-newlabel" placeholder="Player name (1 to 12 characters)" maxlength="12" autocomplete="off" aria-label="Player name"><button type="button" id="mc-addrand">Create</button></div>
 <div id="cv-panel-import" class="cv-add-fields" hidden><p class="hint">From a card backup file</p>
 <input type="file" id="cv-file" accept=".exvs2cards,application/json" aria-label="Backup file">
 <input type="password" id="cv-ipass" placeholder="Password, if it has one" autocomplete="off" maxlength="200" hidden>

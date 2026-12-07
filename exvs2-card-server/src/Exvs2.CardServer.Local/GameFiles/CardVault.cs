@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Exvs2.CardServer.Core.Cards;
 using System.Text.Json;
 using Exvs2.CardServer.Core.Security;
 using Exvs2.CardServer.Core.Security.Secrets;
@@ -51,6 +52,8 @@ public sealed class CardVault
         public bool Clash { get; set; }
         /// <summary>Content hash of the card.ini text this entry was read from (only for game-folder entries).</summary>
         public string? FolderHash { get; set; }
+        /// <summary>[2026-12-07] The one-time check that sets an older card's in-game name from this label has been settled (done, or nothing to do).</summary>
+        public bool NameChecked { get; set; }
     }
 
     /// <summary>What a page may see: no access code, no chip id, no uid.</summary>
@@ -243,15 +246,30 @@ public sealed class CardVault
         }
     }
 
-    /// <summary>[2026-12-05] Label to show: a generic "cab card" / "before swap" / "game folder card" name gives way to
-    /// the profile name when we have one, so the card with your profile is not mistaken for an unused leftover. Custom
-    /// names (like two different cards both called Test) are left as they are.</summary>
+    /// <summary>
+    /// [2026-12-07] The one name to show for a card: the in-game name (the card server's player name) whenever the player has
+    /// one. The list label is only a stand-in for a card the server doesn't know yet, or whose in-game name is still the default
+    /// "PILOT" (an older card that was named only in the Client).
+    /// </summary>
     public static string DisplayLabel(string? label, string? profile, IEnumerable<string>? sources)
     {
         var name = string.IsNullOrWhiteSpace(label) ? "" : label.Trim();
         var p = IsPlaceholderName(profile) || profile!.Trim() == "(no name)" ? null : profile!.Trim();
-        if (p is not null && (GenericLabel(name) || (sources is not null && sources.Contains(Sources.GameFolder)))) return p;
+        if (p is not null) return p;
         return name.Length == 0 ? "Card" : name;
+    }
+
+    /// <summary>The name a card should be registered with when the game registers it, if the player already named it here
+    /// (a card that isn't on the card server yet). Null for a made-up default label, or one the game's name rule refuses.</summary>
+    public string? PendingName(string? uid)
+    {
+        if (string.IsNullOrEmpty(uid)) return null;
+        lock (_gate)
+        {
+            var e = Load().FirstOrDefault(x => x.Uid == uid);
+            if (e is null || IsDefaultLabel(e.Label)) return null;
+            return PlayerNames.TryClean(e.Label, out var clean, out _) ? clean : null;
+        }
     }
 
     /// <summary>The default in-game name is not a name the player chose.</summary>
@@ -268,8 +286,9 @@ public sealed class CardVault
         return false;
     }
 
-    /// <summary>Sets the list name from the first real pilot name, only when the current label is still a default.
-    /// A name the player typed is never replaced. Later in-game name changes are ignored once a real label is set.</summary>
+    /// <summary>[2026-12-07] Keeps the list name the same as the in-game name: a real in-game name (anything but the default
+    /// "PILOT") becomes the list name, whether it was set in the Client, in the web card editor or by a first registration.
+    /// Returns true when the list name changed.</summary>
     public bool TryAdoptPilotName(string? uid, string? pilotName)
     {
         var name = CleanLabel(pilotName);
@@ -278,7 +297,7 @@ public sealed class CardVault
         {
             var list = Load();
             var e = list.FirstOrDefault(x => x.Uid == uid);
-            if (e is null || !IsDefaultLabel(e.Label)) return false;
+            if (e is null || e.Label == name) return false;
             e.Label = name;
             Save(list);
             return true;
@@ -321,6 +340,25 @@ public sealed class CardVault
             list.RemoveAll(e => drop.Contains(e.Id));
             Save(list);
             return drop.Count;
+        }
+    }
+
+    /// <summary>Entries whose one-time in-game name check isn't settled yet, with the card (in this process only; never returned to a page).</summary>
+    public IReadOnlyList<(Entry Entry, CardIdentity Card)> UnsettledNames()
+    {
+        lock (_gate)
+            return Load().Where(e => !e.NameChecked && !e.Archived).Select(e => (e, ReadSecret(e.Id))).Where(x => x.Item2 is not null).Select(x => (x.e, x.Item2!)).ToList();
+    }
+
+    public void MarkNameChecked(string id)
+    {
+        lock (_gate)
+        {
+            var list = Load();
+            var e = list.FirstOrDefault(x => x.Id == id);
+            if (e is null || e.NameChecked) return;
+            e.NameChecked = true;
+            Save(list);
         }
     }
 

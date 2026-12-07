@@ -38,7 +38,11 @@ The LM (live monitor) sends `LoadRoom` (418) and `RegisterRoom` (419).
 - **PreLoadCard**: derives the card key from access code + chip id (see [IDENTITY.md](IDENTITY.md)). Unknown card:
   `is_new_card = true` and a pending session. Known card: profile + user group, a session, and `matching_tag` when the
   card has a picked custom room that is open now. A card arriving at another cab ends its older sessions.
-- **RegisterCard**: only for a pending session from the same card; creates the card and a pilot id.
+- **RegisterCard**: only for a pending session from the same card; creates the card and a pilot id. The request has no name
+  field and the game has no call that sets a name: a card's name is whatever the card server holds in `user.player_name`
+  (default `PILOT`, or the name the Client gave it, see [IDENTITY.md](IDENTITY.md) "Player name"). The game decides "new card" by the
+  absence of `load_player` in the PreLoadCard reply (not by `is_new_card`), so a card that already exists on the card server
+  goes straight to the normal login with no registration step.
 - **LoadCard**: needs the session and pilot id from PreLoad/Register.
 - **SaveVsmOnResult / SaveVsmResult**: stored once in a results ledger (idempotent, see IDENTITY.md) and applied to
   the card's counters in the same transaction. A re-sent result is acknowledged and not counted again.

@@ -1,3 +1,4 @@
+using Exvs2.CardServer.Core.Cards;
 using Exvs2.CardServer.Core.Security;
 using Exvs2.CardServer.Core.Security.Secrets;
 using System.Diagnostics;
@@ -1015,6 +1016,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             g.ClientCardForPcb = pcb => Games.CabCards.OverrideForPcb(pcb, Games.List());
             g.ClientCardMissingForPcb = pcb => Games.CabCards.ClientCardMissingForPcb(pcb, Games.List());
             // [2026-12-05] "Last used" in Your cards = when the card last signed in on a cab (not when it was handed over)
+            // [2026-12-07] a card the player named in the Client but that the card server doesn't have yet gets that name when the game registers it
+            g.NewCardNameFor = uid => Games.Vault.PendingName(uid);
             g.CardSignedIn = (pcb, uid) => System.Threading.Tasks.Task.Run(() =>
             {
                 try { var cab = Games.List().FirstOrDefault(f => GameFolderService.IsPcbOf(f.Path, pcb))?.Name; Games.Vault.MarkUsedUid(uid, cab); }
@@ -1025,16 +1028,74 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         {
             cards.NameSaved = (uid, name) =>
             {
-                try { if (Games.Vault.TryAdoptPilotName(uid, name)) Log.Info("cards", "A new card's list name was set from its first pilot name."); }
+                try { if (Games.Vault.TryAdoptPilotName(uid, name)) Log.Info("cards", "A card's list name was updated to match its in-game name."); }
                 catch (Exception) { }
             };
+        }
+    }
+
+    DateTimeOffset _namesAt = DateTimeOffset.MinValue;
+    readonly object _namesGate = new();
+
+    /// <summary>
+    /// [2026-12-07] Keeps card names and registrations settled, quietly and safely to repeat:
+    /// (1) every Client card on a cab that uses this card server is registered here (with the name the player gave it, else the default
+    /// "PILOT"), so the game never asks to set it up; (2) an older card named only in the Client, whose in-game name is still "PILOT",
+    /// gets that name as its in-game name, once. A card in a cab session is skipped and tried again later. Never changes stats or keys.
+    /// Runs at start, after cards are made, and (at most every 20 seconds) when "Your cards" is read.
+    /// </summary>
+    public void SettleCardNames(bool force = false)
+    {
+        if (Server?.Context is not { } ctx) return;
+        lock (_namesGate)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (!force && now - _namesAt < TimeSpan.FromSeconds(20)) return;
+            _namesAt = now;
+            try
+            {
+                foreach (var g in Games.List())
+                {
+                    try
+                    {
+                        if (Games.CabCards.Get(g.Id) is not { UseClientCard: true }) continue;
+                        if (Games.CabCards.Identity(g.Id) is not { } card || CardTakenOnServer(card)) continue;
+                        var server = Games.State(g.Id).Server;
+                        if (!(CabGamePorts.IsThisPc(server) && CabGamePorts.IsOurs(this, server))) continue;
+                        var name = Games.Vault.PendingName(CardVault.UidOf(card)) ?? PlayerNames.Default;
+                        if (ClientCardNames.Register(ctx, card, name))
+                            Log.Info("cards", $"{g.Name}: its Client card ({card.Masked}) was registered as '{name}', so the game won't ask to set it up.");
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { }
+                }
+                foreach (var (entry, card) in Games.Vault.UnsettledNames())
+                {
+                    try
+                    {
+                        if (CardVault.IsDefaultLabel(entry.Label)) continue;
+                        switch (ClientCardNames.AdoptListName(ctx, card, entry.Label))
+                        {
+                            case ClientCardNames.AdoptResult.Done:
+                                Log.Info("cards", $"An older card ({card.Masked}) now has its list name '{entry.Label}' as its in-game name.");
+                                Games.Vault.MarkNameChecked(entry.Id);
+                                break;
+                            case ClientCardNames.AdoptResult.AlreadyNamed:
+                            case ClientCardNames.AdoptResult.Unusable:
+                                Games.Vault.MarkNameChecked(entry.Id);
+                                break;
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException or InvalidOperationException) { Log.Warn("cards", "Couldn't settle card names: " + ex.GetType().Name); }
         }
     }
 
     /// <summary>[2026-11-30] Mint a Client-owned card for listed folders that have none, while those cabs are closed. Never writes card.ini.</summary>
     public IReadOnlyList<string> EnsureCabCards()
     {
-        try { return Games.EnsureClientCards(CardTakenOnServer); }
+        try { var notes = Games.EnsureClientCards(CardTakenOnServer); SettleCardNames(force: true); return notes; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException)
         {
             Log.Warn("gamefolders", "Couldn't make a Client card: " + ex.GetType().Name);
