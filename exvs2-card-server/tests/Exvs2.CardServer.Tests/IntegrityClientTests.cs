@@ -63,7 +63,9 @@ public class IntegrityClientTests
         await c.Post("api/op/integrity/dismiss", new { keys = new[] { key } });
         Break(dir, ExeFingerprints.HookDllName);
         var next = (await c.Get("api/op/integrity"))["lines"]!.AsArray();
-        Assert.EndsWith(": hook file is modified. Online play is off for this cab.", Assert.Single(next)!.GetValue<string>());
+        var hookLine = Assert.Single(next)!.GetValue<string>();
+        Assert.Contains(": hook file is modified (" + ExeFingerprints.HookDllName + ", found SHA-256 ", hookLine);
+        Assert.EndsWith(". Online play is off for this cab.", hookLine);
     }
 
     [Fact]
@@ -121,12 +123,18 @@ public class IntegrityClientTests
         File.Delete(Path.Combine(c.Data, GameExeTrust.OverrideFileName));       // the real rule: the fixture exe is not an original
         var st = await c.Get("api/status?fresh=1");
         var line = Assert.Single(st["integrity"]!["lines"]!.AsArray())!.GetValue<string>();
-        Assert.EndsWith(": game exe is modified. Online play is off for this cab.", line);
+        Assert.Contains(": game exe is modified (" + ExactExeRunningCheck.CabExe + ", found SHA-256 ", line);
+        Assert.Contains("; approved ", line);
+        Assert.EndsWith(". Online play is off for this cab.", line);
         Assert.StartsWith(c.Rt.CabName(entry.Id), line);
         Assert.Equal(line, st["play"]!["integrity"]!.GetValue<string>());
         Assert.Equal(entry.Id, st["integrity"]!["cabs"]![0]!["id"]!.GetValue<string>());
         Assert.Equal("Game exe is modified. Online play is off for this cab. Use Local Match.", c.Rt.Parity.IntegrityLine(entry));
         Assert.Equal("Game exe is modified. Online play is off for this cab. Use Local Match.", c.Rt.Parity.CardLine(entry, running: false));
+        var item = Assert.Single(st["integrity"]!["items"]!.AsArray())!;
+        Assert.Equal(line, item["text"]!.GetValue<string>());
+        Assert.Equal(64, line.Split("found SHA-256 ", 2)[1].Split(';', 2)[0].Trim().Length);
+
         // the banner's own poll says the same
         Assert.Equal(line, (await c.Get("api/op/integrity"))["lines"]![0]!.GetValue<string>());
         // and it goes away when the file is back
@@ -143,12 +151,15 @@ public class IntegrityClientTests
         Assert.Empty((await c.Get("api/op/integrity"))["lines"]!.AsArray());
         Break(dir, ExeFingerprints.HookDllName);
         var one = (await c.Get("api/op/integrity"))["lines"]!.AsArray();
-        Assert.EndsWith(": hook file is modified. Online play is off for this cab.", Assert.Single(one)!.GetValue<string>());
+        var hookOnly = Assert.Single(one)!.GetValue<string>();
+        Assert.Contains(": hook file is modified (" + ExeFingerprints.HookDllName + ", found SHA-256 ", hookOnly);
+        Assert.EndsWith(". Online play is off for this cab.", hookOnly);
         Break(dir, CardReaderTrust.FileName);
         var two = (await c.Get("api/op/integrity"))["lines"]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
         Assert.Equal(2, two.Count);
-        Assert.Contains(two, l => l.EndsWith(": hook file is modified. Online play is off for this cab."));
-        Assert.Contains(two, l => l.EndsWith(": bngrw.dll isn't a supported one. Online play is off for this cab."));
+        Assert.Contains(two, l => l.Contains(": hook file is modified (" + ExeFingerprints.HookDllName + ", found SHA-256 ") && l.EndsWith(". Online play is off for this cab."));
+        Assert.Contains(two, l => l.Contains(": bngrw.dll isn't a supported one (" + CardReaderTrust.FileName + ", found SHA-256 ") && l.EndsWith(". Online play is off for this cab."));
+
     }
 
     [Fact]
@@ -257,28 +268,63 @@ public class IntegrityClientTests
         var hashes = view["cabs"]![0]!["hashes"]!.AsArray();
         var h = Assert.Single(hashes)!;
         Assert.Equal("Game exe", h["label"]!.GetValue<string>());
+        Assert.Equal(ExactExeRunningCheck.CabExe, h["file"]!.GetValue<string>());
         var found = h["found"]!.GetValue<string>();
         Assert.Equal(64, found.Length);
         Assert.Equal(found, found.ToUpperInvariant());
         Assert.DoesNotContain(found, view["cabs"]![0]!["row"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("Game exe: Found " + found + " · Approved " + string.Join(", ", h["approved"]!.AsArray().Select(a => a!.GetValue<string>())), h["text"]!.GetValue<string>());
+        Assert.Contains(found, view["items"]![0]!["text"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(ExactExeRunningCheck.CabExe, view["items"]![0]!["text"]!.GetValue<string>());
+        Assert.Equal(ExactExeRunningCheck.CabExe + ": Found " + found + " · Approved " + string.Join(", ", h["approved"]!.AsArray().Select(a => a!.GetValue<string>())), h["text"]!.GetValue<string>());
         Assert.NotEmpty(h["approved"]!.AsArray());
         Assert.All(h["approved"]!.AsArray(), a => { var s = a!.GetValue<string>(); Assert.Equal(64, s.Length); Assert.Equal(s, s.ToUpperInvariant()); });
         var cabs = await c.Get("api/op/cabs");
         Assert.Equal(h["text"]!.GetValue<string>(), cabs["integrityHashes"]![entry.Id]![0]!["text"]!.GetValue<string>());
+        var home = await c.Get("api/op/client/home");
+        var homeCab = Assert.Single(home["cabs"]!.AsArray(), x => x!["id"]!.GetValue<string>() == entry.Id)!;
+        Assert.Equal(h["text"]!.GetValue<string>(), homeCab["integrityHashes"]![0]!["text"]!.GetValue<string>());
+        Assert.Equal(ExactExeRunningCheck.CabExe, homeCab["integrityHashes"]![0]!["file"]!.GetValue<string>());
 
         string Find(string f) { var d = new DirectoryInfo(AppContext.BaseDirectory); while (d is not null) { var p = Path.Combine(d.FullName, "src", "Exvs2.CardServer", "Web", "wwwroot", f); if (File.Exists(p)) return p; d = d.Parent; } throw new FileNotFoundException(f); }
-        var js = File.ReadAllText(Find("parity.js")); var css = File.ReadAllText(Find("app.css"));
+        var js = File.ReadAllText(Find("app.js")) + File.ReadAllText(Find("parity.js")) + File.ReadAllText(Find("home.js")); var css = File.ReadAllText(Find("app.css"));
         Assert.Contains("fillIntegrityHashes", js);
         Assert.Contains("File hashes", js);
         Assert.Contains("integrityHashes", js);
         Assert.Contains("cab-hash-copy", js);
         Assert.Contains("Copy this SHA-256", js);
+        Assert.Contains("c.integrityHashes", File.ReadAllText(Find("home.js")));
+        Assert.Contains("integrityHashText", File.ReadAllText(Find("app.js")));
+        Assert.Contains("approvedLine", File.ReadAllText(Find("app.js")));
         var from = css.IndexOf(".cab-hashes{", StringComparison.Ordinal);
         var to = css.IndexOf(".top button.play.integrity-bad", StringComparison.Ordinal);
         var block = css[from..to];
         Assert.DoesNotContain("box-shadow", block); Assert.DoesNotContain("transform", block); Assert.DoesNotContain("animation", block);
         Assert.DoesNotContain("server", h["text"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task A_hook_failure_puts_several_approved_hashes_on_a_second_banner_line_and_logs_the_file_once()
+    {
+        await using var c = await TestClient.Start();
+        var dir = Good(c);
+        var entry = c.Rt.Games.Add(dir, "CAB1");
+        Break(dir, ExeFingerprints.HookDllName);
+        var view = await c.Get("api/op/integrity");
+        var item = Assert.Single(view["items"]!.AsArray())!;
+        var text = item["text"]!.GetValue<string>();
+        Assert.Contains(": hook file is modified (" + ExeFingerprints.HookDllName + ", found SHA-256 ", text);
+        Assert.DoesNotContain("; approved ", text);                                          // several approved hashes go on the next line
+        var approved = item["approvedLine"]!.GetValue<string>();
+        Assert.StartsWith("Approved SHA-256: ", approved);
+        Assert.Contains(", ", approved);
+        var feed = c.Rt.Log.Since(0, 200).Select(l => l.Text).ToList();
+        var log = Assert.Single(feed, l => l.Contains(ExeFingerprints.HookDllName) && l.Contains("found SHA-256 "));
+        Assert.Contains("approved SHA-256 ", log);
+        Assert.Contains(c.Rt.CabName(entry.Id), log);
+        Assert.DoesNotContain(dir, log, StringComparison.OrdinalIgnoreCase);
+        await c.Get("api/op/integrity");
+        var again = c.Rt.Log.Since(0, 200).Count(l => l.Text.Contains(ExeFingerprints.HookDllName) && l.Text.Contains("found SHA-256 "));
+        Assert.Equal(1, again);                                                             // a later poll does not repeat the line
     }
 
 

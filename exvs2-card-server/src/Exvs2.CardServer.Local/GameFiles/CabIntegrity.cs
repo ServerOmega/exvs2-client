@@ -37,18 +37,42 @@ public sealed record IntegrityHashCompare(IntegrityPart Part, string? FoundSha25
     /// <summary>"Game exe", "Hook file", or "bngrw.dll".</summary>
     public string PartLabel => Part switch { IntegrityPart.Exe => "Game exe", IntegrityPart.Hook => "Hook file", _ => "bngrw.dll" };
 
+    /// <summary>The file's path relative to the cab folder: vsac29_Release.exe, XINPUT9_1_0.dll, or bngrw.dll.</summary>
+    public string File => RelativePath(Part);
+
     /// <summary>The found side: a full uppercase SHA-256, or <see cref="NotFound"/> / <see cref="Unreadable"/>.</summary>
     public string FoundLabel => FoundSha256 is null ? NotFound : FoundSha256.Length == 0 ? Unreadable : FoundSha256;
 
     /// <summary>Approved hashes as full uppercase hex, in allow-list order, with duplicates removed.</summary>
     public IReadOnlyList<string> Approved => ApprovedSha256;
 
-    /// <summary>One plain line, e.g. "Game exe: Found ABC… · Approved DEF…" or "Hook file: Not found · Approved DEF…".</summary>
+    /// <summary>One plain line, e.g. "vsac29_Release.exe: Found ABC… · Approved DEF…" or "XINPUT9_1_0.dll: Not found · Approved DEF…".</summary>
     public string Text => Approved.Count == 0
-        ? $"{PartLabel}: Found {FoundLabel}"
+        ? $"{File}: Found {FoundLabel}"
         : FoundSha256 is { Length: > 0 }
-            ? $"{PartLabel}: Found {FoundLabel} · Approved {string.Join(", ", Approved)}"
-            : $"{PartLabel}: {FoundLabel} · Approved {string.Join(", ", Approved)}";
+            ? $"{File}: Found {FoundLabel} · Approved {string.Join(", ", Approved)}"
+            : $"{File}: {FoundLabel} · Approved {string.Join(", ", Approved)}";
+
+    /// <summary>One Client log line: cab name, relative file, found SHA-256 and the approved list. Never includes the folder path.</summary>
+    public string LogLine(string cabName)
+    {
+        var cab = string.IsNullOrWhiteSpace(cabName) ? "Cab" : cabName.Trim();
+        if (FoundSha256 is { Length: > 0 })
+            return Approved.Count == 0
+                ? $"{cab}: {File}: found SHA-256 {FoundLabel}"
+                : $"{cab}: {File}: found SHA-256 {FoundLabel}; approved SHA-256 {string.Join(", ", Approved)}";
+        return Approved.Count == 0
+            ? $"{cab}: {File}: {FoundLabel}"
+            : $"{cab}: {File}: {FoundLabel}; approved SHA-256 {string.Join(", ", Approved)}";
+    }
+
+    /// <summary>The path of the checked file, relative to the cab folder (never a full path).</summary>
+    public static string RelativePath(IntegrityPart part) => part switch
+    {
+        IntegrityPart.Exe => GameExeTrust.CabFileName,
+        IntegrityPart.Hook => ExeFingerprints.HookDllName,
+        _ => CardReaderCheck.ReaderFile,
+    };
 
     /// <summary>A SHA-256 as 64 uppercase hex characters, or empty when it isn't one.</summary>
     public static string Hex(string? sha)
@@ -102,9 +126,42 @@ public sealed record IntegrityVerdict(IReadOnlyList<IntegrityProblem> Problems, 
     string Suffix(IntegrityProblem p) =>
         (Later ? LaterSuffix : OffSuffix) + (p is { Part: IntegrityPart.Hook, State: IntegrityState.Missing } ? " " + HookHint : "");
 
-    /// <summary>One plain line per problem for the top banner: "Cab 2: game exe is modified. Online play is off for this cab."</summary>
-    public IReadOnlyList<string> BannerLines(string cabName) =>
-        Problems.Select(p => $"{cabName}: {p.Text}. {Suffix(p)}").ToList();
+    IntegrityHashCompare? HashOf(IntegrityProblem p) => HashLines.FirstOrDefault(h => h.Part == p.Part);
+
+    /// <summary>
+    /// Parenthetical for the banner: the relative file and its found SHA-256. One approved hash stays in the same
+    /// sentence; several approved hashes go on <see cref="ApprovedBannerLine"/>.
+    /// </summary>
+    public static string HashClause(IntegrityHashCompare? h)
+    {
+        if (h is null) return "";
+        if (h.FoundSha256 is { Length: > 0 })
+            return h.Approved.Count == 1
+                ? $" ({h.File}, found SHA-256 {h.FoundLabel}; approved {h.Approved[0]})"
+                : $" ({h.File}, found SHA-256 {h.FoundLabel})";
+        return h.Approved.Count == 1
+            ? $" ({h.File}, {h.FoundLabel}; approved {h.Approved[0]})"
+            : $" ({h.File}, {h.FoundLabel})";
+    }
+
+    /// <summary>A second banner line listing every approved SHA-256 when there is more than one; else null.</summary>
+    public string? ApprovedBannerLine(IntegrityProblem p)
+    {
+        var h = HashOf(p);
+        return h is not null && h.Approved.Count > 1 ? "Approved SHA-256: " + string.Join(", ", h.Approved) : null;
+    }
+
+    /// <summary>
+    /// One plain line per problem for the top banner: "Cab 2: game exe is modified. Online play is off for this cab."
+    /// When <paramref name="withHashes"/> is set, the relative file and found SHA-256 are in the same sentence
+    /// (and a single approved hash too): "Cab 2: game exe is modified (vsac29_Release.exe, found SHA-256 …; approved …). Online play is off for this cab."
+    /// </summary>
+    public string BannerLine(string cabName, IntegrityProblem p, bool withHashes = false) =>
+        $"{cabName}: {p.Text}{(withHashes ? HashClause(HashOf(p)) : "")}. {Suffix(p)}";
+
+    /// <summary>One plain line per problem for the top banner. See <see cref="BannerLine"/>.</summary>
+    public IReadOnlyList<string> BannerLines(string cabName, bool withHashes = false) =>
+        Problems.Select(p => BannerLine(cabName, p, withHashes)).ToList();
 
     /// <summary>One plain line for the cab's row: "Game exe is modified; hook file is missing. Online play is off for this cab. Use Local Match."
     /// (the Local Match sentence only while the cab is cut off, not for a change that waits for its restart).</summary>
@@ -125,7 +182,7 @@ public sealed record IntegrityVerdict(IReadOnlyList<IntegrityProblem> Problems, 
 /// [2026-12-06 integrity gate] Read-only check of a game folder's game exe, hook DLL and bngrw.dll against their allow lists
 /// (<see cref="GameExeTrust"/>, <see cref="HookTrust"/>, <see cref="CardReaderTrust"/>), always the way an online cab is judged:
 /// an unknown, missing or unreadable file fails. Folders without the cab exe aren't game folders and are not judged. Never writes,
-/// installs, replaces or deletes anything, and never logs a path. When a file fails, its found SHA-256 and the approved allow-list hashes are attached for the cab's details and the Client log (matching files stay quiet).
+/// installs, replaces or deletes anything, and never logs a path. When a file fails, its found SHA-256 and the approved allow-list hashes are attached for the banner, the cab row and the Client log (matching files stay quiet).
 /// </summary>
 public sealed class CabIntegrity(GameExeTrust exes, HookTrust hooks, CardReaderTrust readers)
 {

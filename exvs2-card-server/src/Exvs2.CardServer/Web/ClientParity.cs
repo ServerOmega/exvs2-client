@@ -86,12 +86,13 @@ public sealed class ClientParity : IAsyncDisposable
         {
             var p = Integrity.Problems();
             // Lines/Items = what the red banner still shows (dismissed ones left out); AllLines and Cabs = every failing file, which the cab
-            // row and the Play button keep showing whatever was dismissed.
+            // row and the Play button keep showing whatever was dismissed. Banner lines name the file and its SHA-256.
             var items = Integrity.VisibleItems(p);
+            try { Integrity.NoteChanges(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { }
             return new IntegrityView(items.Select(i => i.Text).ToList(),
-                p.Select(x => new IntegrityCab(x.Folder.Id, x.Cab, x.Verdict.BannerLines(x.Cab), x.Verdict.RowLine ?? "",
-                    x.Verdict.HashLines.Select(h => new IntegrityHashLine(h.PartLabel, h.FoundLabel, h.Approved, h.Text)).ToList())).ToList(),
-                items, p.SelectMany(x => x.Verdict.BannerLines(x.Cab)).ToList());
+                p.Select(x => new IntegrityCab(x.Folder.Id, x.Cab, x.Verdict.BannerLines(x.Cab, withHashes: true), x.Verdict.RowLine ?? "",
+                    x.Verdict.HashLines.Select(h => new IntegrityHashLine(h.PartLabel, h.FoundLabel, h.Approved, h.Text, h.File)).ToList())).ToList(),
+                items, p.SelectMany(x => x.Verdict.BannerLines(x.Cab, withHashes: true)).ToList());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return new IntegrityView(Array.Empty<string>(), Array.Empty<IntegrityCab>(), Array.Empty<IntegrityItem>(), Array.Empty<string>()); }
     }
@@ -1736,10 +1737,10 @@ public sealed class ClientParity : IAsyncDisposable
 public sealed record IntegrityView(IReadOnlyList<string> Lines, IReadOnlyList<IntegrityCab> Cabs, IReadOnlyList<IntegrityItem> Items, IReadOnlyList<string> AllLines);
 
 /// <summary>One red banner line and the key the page sends back to dismiss it.</summary>
-public sealed record IntegrityItem(string Key, string Text);
+public sealed record IntegrityItem(string Key, string Text, string? ApprovedLine = null);
 
 /// <summary>One failing cab: its id, name, its banner lines and its row line.</summary>
 public sealed record IntegrityCab(string Id, string Name, IReadOnlyList<string> Lines, string Row, IReadOnlyList<IntegrityHashLine> Hashes);
 
 /// <summary>[2026-12-07] One failing file's SHA-256 next to the approved allow-list hashes, for the cab's details and the Client log.</summary>
-public sealed record IntegrityHashLine(string Label, string Found, IReadOnlyList<string> Approved, string Text);
+public sealed record IntegrityHashLine(string Label, string Found, IReadOnlyList<string> Approved, string Text, string File);

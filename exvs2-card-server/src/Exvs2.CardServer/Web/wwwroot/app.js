@@ -1078,18 +1078,65 @@ function renderUpdateUi(st) {
 // file, bngrw.dll). It is drawn from the Client's own answer on every status and on its own 5 s poll. Dismiss hides the lines it shows
 // right now; the Client keeps that in memory only, and shows a line again at the next fresh check that still finds the file bad (the cab
 // booting, Play or any start of that cab, a Client restart) or at once for any other problem. The cab row and Play keep their warnings.
+// [2026-12-07] Wrap each SHA-256 in <code> so the player can select and copy the full hash.
+function integrityHashText(text) {
+  const frag = document.createDocumentFragment();
+  const src = String(text || "");
+  const re = /([0-9A-Fa-f]{64})/g;
+  let last = 0, m;
+  while ((m = re.exec(src))) {
+    if (m.index > last) frag.append(document.createTextNode(src.slice(last, m.index)));
+    frag.append(el("code", { class: "cab-hash", text: m[1].toUpperCase(), title: m[1].toUpperCase() }));
+    last = m.index + m[1].length;
+  }
+  if (last < src.length) frag.append(document.createTextNode(src.slice(last)));
+  return frag;
+}
+function integrityCopyHash(btn, text) {
+  const label = () => tx("common.copy", "Copy");
+  const done = () => { const prev = btn.textContent; setText(btn, tx("app.copied", "Copied.").replace(/\.$/, "")); setTimeout(() => setText(btn, prev || label()), 1200); };
+  try { navigator.clipboard.writeText(text).then(done).catch(() => { try { banner(tx("integrity.select_hash", "Select the hash and copy it."), "warn"); } catch { } }); }
+  catch { try { banner(tx("integrity.select_hash", "Select the hash and copy it."), "warn"); } catch { } }
+}
+function integrityHashBit(label, value) {
+  const isHash = /^[0-9A-F]{64}$/i.test(value);
+  const hex = isHash ? value.toUpperCase() : value;
+  const code = el("code", { class: "cab-hash", text: hex, title: isHash ? hex : "" });
+  if (!isHash) return el("span", {}, label ? label + " " : "", code);
+  const btn = el("button", { type: "button", class: "ghost cab-hash-copy", text: tx("common.copy", "Copy"), title: tx("integrity.copy_sha256", "Copy this SHA-256"), onclick: ev => { ev.preventDefault(); ev.stopPropagation(); integrityCopyHash(ev.currentTarget, hex); } });
+  return el("span", { class: "cab-hash-bit" }, label ? label + " " : "", code, " ", btn);
+}
+// [2026-12-07] Under a failing cab row (Home and Cabs): relative file, found SHA-256, approved SHA-256(s). Always visible.
+function fillIntegrityHashes(box, hashes) {
+  if (!box) return;
+  const list = Array.isArray(hashes) ? hashes.filter(h => h && (h.text || h.found || h.file || (h.approved || []).length)) : [];
+  if (!list.length) { box.hidden = true; box.replaceChildren(); return; }
+  const heading = el("div", { class: "cab-hashes-title", text: tx("integrity.file_hashes", "File hashes") });
+  const rows = list.map(h => {
+    const approved = Array.isArray(h.approved) ? h.approved : [];
+    const found = h.found || tx("integrity.not_found", "Not found");
+    const isHash = /^[0-9A-F]{64}$/i.test(found);
+    const foundBit = isHash ? integrityHashBit(tx("integrity.found", "Found"), found.toUpperCase()) : el("span", { text: found });
+    const parts = [foundBit];
+    approved.forEach((a, i) => parts.push(el("span", { text: i === 0 ? " · " + tx("integrity.approved", "Approved") + " " : ", " }), integrityHashBit("", a)));
+    return el("div", { class: "cab-hash-line" }, (h.file || h.label || "File") + ": ", ...parts);
+  });
+  box.replaceChildren(heading, ...rows);
+  box.hidden = false;
+}
 function showIntegrityBanner(view) {
   const items = (view && view.items) || ((view && view.lines) || []).map(text => ({ key: "", text }));
   let box = document.getElementById("integrity-banner");
   if (!items.length) { box?.remove(); return; }
-  const sig = items.map(i => i.key + "\t" + i.text).join("\n");
+  const sig = items.map(i => i.key + "\t" + i.text + "\t" + (i.approvedLine || "")).join("\n");
   if (!box) {
     box = el("section", { id: "integrity-banner", class: "integrity-banner", role: "alert", "data-nodirty": "" });
     document.body.insertBefore(box, document.body.firstChild);
   } else if (box.parentNode !== document.body || document.body.firstChild !== box) {
     document.body.insertBefore(box, document.body.firstChild);
   }
-  if (box.dataset.sig === sig && box.querySelectorAll("p").length === items.length) return;
+  const want = items.length + items.filter(i => i.approvedLine).length;
+  if (box.dataset.sig === sig && box.querySelectorAll("p").length === want) return;
   box.dataset.sig = sig;
   const dismiss = el("button", { type: "button", class: "integrity-dismiss", text: "Dismiss", title: "Hide this warning for now. It comes back if the file is still wrong the next time it is checked." });
   dismiss.addEventListener("click", async () => {
@@ -1098,7 +1145,18 @@ function showIntegrityBanner(view) {
     try { showIntegrityBanner(await api("/api/op/integrity/dismiss", { keys })); }
     catch { dismiss.disabled = false; }
   });
-  box.replaceChildren(el("div", { class: "integrity-lines" }, ...items.map(i => el("p", { text: i.text }))), dismiss);
+  const nodes = [];
+  for (const i of items) {
+    const main = el("p");
+    main.append(integrityHashText(i.text));
+    nodes.push(main);
+    if (i.approvedLine) {
+      const sub = el("p", { class: "integrity-approved" });
+      sub.append(integrityHashText(i.approvedLine));
+      nodes.push(sub);
+    }
+  }
+  box.replaceChildren(el("div", { class: "integrity-lines" }, ...nodes), dismiss);
 }
 let integrityTimer = 0;
 function integrityLoop() {

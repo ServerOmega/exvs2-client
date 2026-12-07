@@ -24,6 +24,8 @@ public sealed class CabIntegrityGate
     // [2026-12-06] banner problems the operator dismissed, kept in this process only (never in a file, never in an override), so a Client
     // restart shows them again. One key per cab + file + what is wrong with it.
     readonly ConcurrentDictionary<string, byte> _dismissed = new(StringComparer.OrdinalIgnoreCase);
+    // [2026-12-07] last logged failure/pass signature per folder, so a 5 s poll does not repeat the same hash lines
+    readonly ConcurrentDictionary<string, string> _logged = new(StringComparer.OrdinalIgnoreCase);
 
     public CabIntegrityGate(Func<IReadOnlyList<GameFolderEntry>> folders, CabIntegrity check, Func<GameFolderEntry, bool> running,
         Func<IPAddress?, GameFolderEntry?> byIp, Func<string, string> name, Action<string>? warn = null, Action<string>? info = null)
@@ -83,10 +85,15 @@ public sealed class CabIntegrityGate
         _held[g.Path] = v;
         Reshow(g);   // a boot is a fresh check: a dismissed banner line for this cab comes back if the file is still bad
         var name = SafeName(g);
-        if (v.Ok) { _info?.Invoke($"{name}: its game exe, hook file and bngrw.dll passed the check."); return true; }
+        if (v.Ok)
+        {
+            _info?.Invoke($"{name}: its game exe, hook file and bngrw.dll passed the check.");
+            _logged[g.Path] = Signature(v);
+            return true;
+        }
         foreach (var line in v.BannerLines(name)) _warn?.Invoke(line);
-        // [2026-12-07] the found SHA-256 and every approved hash, for each failing file only (the short banner line stays as it is)
-        foreach (var h in v.HashLines) _info?.Invoke($"{name}: {h.Text}");
+        // [2026-12-07] one log line per failing file: cab, relative path, found SHA-256, approved list (once per verdict)
+        LogHashLines(g, v, name);
         return false;
     }
 
@@ -140,14 +147,60 @@ public sealed class CabIntegrityGate
     /// forgotten here, so breaking the file again shows it again.</summary>
     public IReadOnlyList<IntegrityItem> VisibleItems(IReadOnlyList<(GameFolderEntry Folder, string Cab, IntegrityVerdict Verdict)> problems)
     {
-        var all = problems.SelectMany(x => x.Verdict.Problems.Select(pr => (Key: KeyOf(x.Folder, pr), Line: x.Verdict.BannerLines(x.Cab)[x.Verdict.Problems.ToList().IndexOf(pr)]))).ToList();
+        var all = problems.SelectMany(x => x.Verdict.Problems.Select(pr => (Key: KeyOf(x.Folder, pr), Line: x.Verdict.BannerLine(x.Cab, pr, withHashes: true), Approved: x.Verdict.ApprovedBannerLine(pr)))).ToList();
         var live = new HashSet<string>(all.Select(a => a.Key), StringComparer.OrdinalIgnoreCase);
         foreach (var k in _dismissed.Keys.Where(k => !live.Contains(k)).ToList()) _dismissed.TryRemove(k, out _);
-        return all.Where(a => !_dismissed.ContainsKey(a.Key)).Select(a => new IntegrityItem(a.Key, a.Line)).ToList();
+        return all.Where(a => !_dismissed.ContainsKey(a.Key)).Select(a => new IntegrityItem(a.Key, a.Line, a.Approved)).ToList();
     }
 
     /// <summary>The banner's lines: one per failing file per cab.</summary>
     public IReadOnlyList<string> BannerLines() => Problems().SelectMany(p => p.Verdict.BannerLines(p.Cab)).ToList();
+
+    static string Signature(IntegrityVerdict v)
+    {
+        if (v.Ok) return v.Later ? "ok|later" : "ok";
+        var parts = v.HashLines.Select(h => $"{h.Part}:{h.FoundLabel}:{string.Join(",", h.Approved)}");
+        return string.Join("|", parts) + (v.Later ? "|later" : "");
+    }
+
+    void LogHashLines(GameFolderEntry g, IntegrityVerdict v, string? name = null)
+    {
+        name ??= SafeName(g);
+        _logged[g.Path] = Signature(v);
+        foreach (var h in v.HashLines) _info?.Invoke(h.LogLine(name));
+    }
+
+    void LogIfChanged(GameFolderEntry g, IntegrityVerdict v)
+    {
+        var sig = Signature(v);
+        if (_logged.TryGetValue(g.Path, out var prev) && prev == sig) return;
+        if (v.Ok)
+        {
+            _logged[g.Path] = sig;
+            if (prev is { Length: > 0 } && prev != "ok" && prev != "ok|later")
+                _info?.Invoke($"{SafeName(g)}: its game exe, hook file and bngrw.dll passed the check.");
+            return;
+        }
+        LogHashLines(g, v);
+    }
+
+    /// <summary>
+    /// Write one Client log line per failing file when this cab's verdict has changed since it was last logged (or never
+    /// logged). A 5 s integrity poll does not repeat the same lines. A cab that was failing and is now clean is logged
+    /// once as passed. Never logs a folder path.
+    /// </summary>
+    public void NoteChanges()
+    {
+        var bad = new Dictionary<string, (GameFolderEntry Folder, IntegrityVerdict Verdict)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var x in Problems()) bad[x.Folder.Path] = (x.Folder, x.Verdict);
+        foreach (var x in bad.Values) LogIfChanged(x.Folder, x.Verdict);
+        foreach (var g in Folders())
+        {
+            if (bad.ContainsKey(g.Path)) continue;
+            if (!CabIntegrity.Judged(g.Path)) { _logged.TryRemove(g.Path, out _); continue; }
+            LogIfChanged(g, IntegrityVerdict.Clean);
+        }
+    }
 
     /// <summary>True when every game folder fails (and there is at least one): nothing on this PC could go online.</summary>
     public bool AllBlocked()
