@@ -15,7 +15,7 @@
 .home .h-options label.check{display:block;margin:4px 0}
 .home .h-cabs-wrap{overflow-x:visible}
 .home .h-cabs td{vertical-align:middle;white-space:normal}
-.home .h-cabs td.nm{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.home .h-cabs td.nm .nmt{overflow:hidden;text-overflow:ellipsis}.home .h-cabs td.nm .cabcard{font-weight:400;white-space:normal}.home .h-cabs td.nm .cab-reader-acts{font-weight:400;white-space:normal;display:flex}
+.home .h-cabs td.nm{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.home .h-cabs td.nm .nmt{overflow:hidden;text-overflow:ellipsis}.home .h-cabs td.nm .cabcard{font-weight:400;white-space:normal}.home .h-cabs td.nm .cab-hashes{font-weight:400;white-space:normal}.home .h-cabs td.nm .cab-reader-acts{font-weight:400;white-space:normal;display:flex}
 .home .h-cabs td.st.ok{color:var(--ok)}.home .h-cabs td.st.off{color:var(--muted)}
 .home .h-cabs button.cabtoggle{min-width:5.5rem}
 .home .h-cabs select{min-width:8rem}

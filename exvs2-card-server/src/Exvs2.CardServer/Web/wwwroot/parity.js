@@ -432,36 +432,8 @@ pages.cabs = async () => {
     } finally { if (!padCancel) delete r.pad.dataset.saving; }
   });
 
-  // [2026-12-07] SHA-256 of a file that failed the check, next to every approved hash, in this cab's details only.
-  const copyHash = (btn, text) => {
-    const done = () => { const prev = btn.textContent; setText(btn, "Copied"); setTimeout(() => setText(btn, prev || "Copy"), 1200); };
-    try { navigator.clipboard.writeText(text).then(done).catch(() => { try { banner("Select the hash and copy it.", "warn"); } catch { } }); }
-    catch { try { banner("Select the hash and copy it.", "warn"); } catch { } }
-  };
-  const hashBit = (label, value) => {
-    const isHash = /^[0-9A-F]{64}$/.test(value);
-    const code = el("code", { class: "cab-hash", text: value, title: isHash ? value : "" });
-    if (!isHash) return el("span", {}, label + " ", code);
-    const btn = el("button", { type: "button", class: "ghost cab-hash-copy", text: "Copy", title: "Copy this SHA-256", onclick: ev => { ev.preventDefault(); ev.stopPropagation(); copyHash(ev.currentTarget, value); } });
-    return el("span", { class: "cab-hash-bit" }, label + " ", code, " ", btn);
-  };
-  const fillIntegrityHashes = (box, hashes) => {
-    if (!box) return;
-    const list = Array.isArray(hashes) ? hashes.filter(h => h && (h.text || h.found || (h.approved || []).length)) : [];
-    if (!list.length) { box.hidden = true; box.replaceChildren(); return; }
-    const open = box.open;
-    const rows = list.map(h => {
-      const approved = Array.isArray(h.approved) ? h.approved : [];
-      const found = h.found || "Not found";
-      const foundBit = /^[0-9A-F]{64}$/.test(found) ? hashBit("Found", found) : el("span", { text: found });
-      const parts = [foundBit];
-      approved.forEach((a, i) => parts.push(el("span", { text: i === 0 ? " · Approved " : ", " }), hashBit("", a)));
-      return el("div", { class: "cab-hash-line" }, (h.label || "File") + ": ", ...parts);
-    });
-    box.replaceChildren(el("summary", { text: "File hashes" }), ...rows);
-    box.hidden = false;
-    box.open = open;
-  };
+  // [2026-12-07] SHA-256 of a file that failed the check, next to every approved hash, under this cab's row (shared with Home).
+  const fillIntegrityHashes = window.fillIntegrityHashes;
   const makeRow = c => {
     const r = { name: c.name };
     // [2026-11-19] Item 28: the row's tick is the saved "start with Play" choice (per folder id, shared with the Client
@@ -486,7 +458,7 @@ pages.cabs = async () => {
     r.portText = el("span", {});
     r.portFix = el("button", { type: "button", class: "ghost", text: "Fix", title: "Point this cab at the port the Client listens on", onclick: ev => { ev.stopPropagation(); busy(ev.target, async () => { const x = await api("/api/op/cabs/fix-port", { name: r.id }); banner(x.message || "Fixed."); await draw(); }); } });
     r.portLine = el("div", { class: "cabcard", role: "status", hidden: true }, r.portText, " ", r.portFix);
-    r.hashBox = el("details", { class: "cab-hashes", hidden: true });
+    r.hashBox = el("div", { class: "cab-hashes", hidden: true });
     r.runner = el("td", { class: "c-run" });
     r.pad = el("input", { type: "checkbox", "aria-label": "Gamepad play for " + c.name, onchange: () => previewPad(r) });
     r.padLabel = el("span");
