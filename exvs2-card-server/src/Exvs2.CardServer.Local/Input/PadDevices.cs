@@ -10,8 +10,15 @@ namespace Exvs2.CardServer.Local.Input;
 /// A pad Windows sees through both APIs (an Xbox-style pad) is ONE device: Api/Index are XInput, and DirectInputId is its
 /// WinMM/DirectInput number too, so the operator can choose either mode for it.</summary>
 public sealed record PadDevice(string Key, string Name, string Api, int Index, int Buttons, int Axes, bool HasPov,
-    string? RawName = null, int? XInputSlot = null, int? DirectInputId = null, int? Vid = null, int? Pid = null)
+    string? RawName = null, int? XInputSlot = null, int? DirectInputId = null, int? Vid = null, int? Pid = null,
+    string? RawPath = null, int TwinNo = 1, int TwinCount = 1)
 {
+    /// <summary>True when another pad of the same model is plugged in too. The game matches a controller section by its Name
+    /// first, so a Name can't tell two identical pads apart: such a pad is picked by its device path instead.</summary>
+    public bool HasTwin => TwinCount > 1;
+    /// <summary>What the pages show: the Windows name, plus "(1)", "(2)" when identical pads are plugged in. The Name written to
+    /// the INI stays <see cref="Name"/>.</summary>
+    public string Label => HasTwin ? $"{Name} ({TwinNo})" : Name;
     /// <summary>"1532-0401": how browsers put VID/PID in a Gamepad id, so the page can show this friendly name for it.</summary>
     public string? VidPid => Vid is { } v && Pid is { } p ? $"{v:x4}-{p:x4}" : null;
     public int? XSlot => XInputSlot ?? (Api == "xinput" ? Index : null);
@@ -25,6 +32,10 @@ public sealed record JoyInfo(int Id, string WinmmName, int Mid, int Pid, int But
 /// <summary>One HID game device: VID/PID, its product string, and whether its path marks it as an XInput pad (&amp;IG_).</summary>
 public sealed record HidInfo(int Vid, int Pid, string? Product, bool XInput);
 
+/// <summary>One HID game device as Windows Raw Input lists it. Path is the exact device name the game's input hook compares
+/// (<c>Path=</c> in a controller section); it is never sent to a page or written to a log.</summary>
+public sealed record RawPadInfo(string Path, int Vid, int Pid);
+
 /// <summary>Everything Windows Game Controllers (joy.cpl) uses, behind an interface so it can be mocked in tests.</summary>
 public interface IPadSystem
 {
@@ -36,6 +47,8 @@ public interface IPadSystem
     /// <summary>OEMName under ...\MediaProperties\PrivateProperties\Joystick\OEM\&lt;key&gt; (HKCU, then HKLM).</summary>
     string? OemName(string oemKey);
     IReadOnlyList<HidInfo> HidDevices();
+    /// <summary>HID joysticks and gamepads (usage page 1, usage 4 or 5) in Raw Input order, with their device paths.</summary>
+    IReadOnlyList<RawPadInfo> RawPads() => Array.Empty<RawPadInfo>();
 }
 
 /// <summary>Live readout of one pad. Buttons are the game's 1-based numbers for that API (XInput: 1 A, 2 B, 3 X, 4 Y,
@@ -74,10 +87,20 @@ public static class PadLogic
     public static (string Mode, string DeviceId, string Name) Assign(PadDevice d, string api)
     {
         var inv = System.Globalization.CultureInfo.InvariantCulture;
-        if (api == "xinput" && d.XSlot is { } x) return ("xinput-native", x.ToString(inv), d.Name);
-        if (d.DiId is { } di) return ("", di.ToString(inv), d.Name);
-        return ("xinput-native", (d.XSlot ?? d.Index).ToString(inv), d.Name);
+        string mode, id;
+        if (api == "xinput" && d.XSlot is { } x) (mode, id) = ("xinput-native", x.ToString(inv));
+        else if (d.DiId is { } di) (mode, id) = ("", di.ToString(inv));
+        else (mode, id) = ("xinput-native", (d.XSlot ?? d.Index).ToString(inv));
+        // [2026-12-07 identical pads] The game's input hook picks a pad for a controller section when its Path equals the
+        // pad's device path, OR its Name equals the pad's product name, OR the pad sits at the hook's own number DeviceId.
+        // Two identical pads share a Name, so a Name line makes both of them move the cab and no number can undo that.
+        // Such a pad is written without a Name; its device path (UsesPath) picks exactly that pad and the number is 16.
+        if (!d.HasTwin) return (mode, id, d.Name);
+        return (mode, UsesPath(d) ? AllDevices.ToString(inv) : id, "");
     }
+
+    /// <summary>True when this pad is picked by its device path (identical pads plugged in and the path is known).</summary>
+    public static bool UsesPath(PadDevice d) => d.HasTwin && !string.IsNullOrEmpty(d.RawPath) && d.RawPath.Length <= InputBindsService.MaxPathLength && !d.RawPath.Contains(';');
 
     public static string ModeLabel(string? mode) => (mode ?? "").Trim().ToLowerInvariant() switch
     {
@@ -90,18 +113,35 @@ public static class PadLogic
     private static bool IsXInput(string? mode) => string.Equals((mode ?? "").Trim(), "xinput-native", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Which of this PC's pads a section points at, or null (blank DeviceId, 16 = all, or nothing there).</summary>
-    public static PadDevice? Match(IReadOnlyList<PadDevice> pads, string? mode, string? deviceId)
+    public static PadDevice? Match(IReadOnlyList<PadDevice> pads, string? mode, string? deviceId, string? path = null)
     {
+        if (!string.IsNullOrWhiteSpace(path))
+            return pads.FirstOrDefault(p => p.RawPath is { } rp && string.Equals(rp, path.Trim(), StringComparison.OrdinalIgnoreCase));
         if (!int.TryParse((deviceId ?? "").Trim(), out var id) || id == AllDevices) return null;
         return IsXInput(mode) ? pads.FirstOrDefault(p => p.XSlot == id) : pads.FirstOrDefault(p => p.DiId == id);
     }
 
     /// <summary>Plain advice for one section against the pads on this PC.</summary>
-    public static List<string> Advice(IReadOnlyList<PadDevice> pads, string? mode, string? deviceId, string? name, bool enabled)
+    public static List<string> Advice(IReadOnlyList<PadDevice> pads, string? mode, string? deviceId, string? name, bool enabled, string? path = null)
     {
         var l = new List<string>();
         if (!enabled) return l;
         var did = (deviceId ?? "").Trim();
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            var pm = Match(pads, mode, deviceId, path);
+            if (pm is null && pads.Count > 0)
+                l.Add("The pad this controller follows isn't plugged in right now. Identical pads are told apart by USB port, so if you moved it, use \"Use this pad\" to pick it again.");
+            if (!string.IsNullOrWhiteSpace(name))
+                l.Add($"This section also has the name \"{name}\", and the game accepts every pad with that name. Clear the name so only the chosen pad moves this cab.");
+            return l;
+        }
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            var same = pads.Count(p => NameLike(p.Name, name) || (p.RawName is { } rn && NameLike(rn, name)));
+            if (same > 1)
+                l.Add($"{same} pads called \"{name}\" are plugged in, and the game accepts every pad with that name, so all of them move this cab. Use \"Use this pad\" to pick one.");
+        }
         if (did == "" || did == "16")
             l.Add("Device number is " + (did == "" ? "blank" : "16 (all devices)") + ": this section reacts to every pad. Fine for one cab; with two cabs on this PC, pick one pad per section.");
         var m = Match(pads, mode, deviceId);
@@ -187,13 +227,38 @@ public static class PadLogic
             else
                 list.Add(new PadDevice("d" + j.Id, name, "directinput", j.Id, j.Buttons, j.Axes, j.HasPov, rawName, null, j.Id, vp?.Item1, vp?.Item2));
         }
-        return list.OrderBy(p => p.DiId ?? 100 + (p.XSlot ?? 0)).ToList();
+        return WithTwins(list.OrderBy(p => p.DiId ?? 100 + (p.XSlot ?? 0)).ToList(), sys.RawPads());
+    }
+
+    private static string Ident(PadDevice p) => p.Vid is { } v && p.Pid is { } q ? $"{v & 0xFFFF:x4}-{q & 0xFFFF:x4}" : "name:" + p.Name.Trim().ToLowerInvariant();
+
+    /// <summary>
+    /// Numbers pads of the same model ("Name (1)", "Name (2)") and gives each its Raw Input device path. Raw Input lists the same
+    /// physical pads, so with as many raw entries as pads the i-th pad of a model gets the i-th raw path (Windows doesn't say which
+    /// is which; the order is the same one the pad list uses). With a different count nothing is paired and no path is used.
+    /// </summary>
+    internal static List<PadDevice> WithTwins(List<PadDevice> pads, IReadOnlyList<RawPadInfo> raws)
+    {
+        var res = new List<PadDevice>(pads);
+        foreach (var g in pads.Select((p, i) => (p, i)).GroupBy(x => Ident(x.p)))
+        {
+            var m = g.ToList();
+            List<RawPadInfo>? rl = null;
+            if (m[0].p.Vid is { } v && m[0].p.Pid is { } q)
+            {
+                var r = raws.Where(x => x.Vid == v && x.Pid == q).ToList();
+                if (r.Count == m.Count) rl = r;
+            }
+            for (var k = 0; k < m.Count; k++)
+                res[m[k].i] = m[k].p with { RawPath = rl?[k].Path, TwinNo = k + 1, TwinCount = m.Count };
+        }
+        return res;
     }
 
     private static bool NameLike(string a, string b) =>
         a.Contains(b.Trim(), StringComparison.OrdinalIgnoreCase) || b.Contains(a.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    public sealed record SectionUse(string Folder, string Section, string Label, bool Enabled, string? Mode, string? DeviceId);
+    public sealed record SectionUse(string Folder, string Section, string Label, bool Enabled, string? Mode, string? DeviceId, string? Path = null);
 
     /// <summary>Two enabled controller sections (on different cabs, or both of one cab) that would read the same pad.</summary>
     public static List<string> Conflicts(IEnumerable<SectionUse> uses)
@@ -213,12 +278,16 @@ public static class PadLogic
 
     private static bool SamePad(SectionUse a, SectionUse b)
     {
+        // Two sections that each follow one exact pad (device path) only clash when it is the same pad.
+        if (!string.IsNullOrWhiteSpace(a.Path) && !string.IsNullOrWhiteSpace(b.Path))
+            return string.Equals(a.Path.Trim(), b.Path.Trim(), StringComparison.OrdinalIgnoreCase);
         string ia = Id(a.DeviceId), ib = Id(b.DeviceId);
         if (ia == "16" || ib == "16") return true;
         return ia == ib && IsXInput(a.Mode) == IsXInput(b.Mode);
     }
 
     private static string Describe(SectionUse a, SectionUse b) =>
+        !string.IsNullOrWhiteSpace(a.Path) && !string.IsNullOrWhiteSpace(b.Path) ? "the same pad" :
         Id(a.DeviceId) == "16" || Id(b.DeviceId) == "16" ? "every pad (device blank or 16)" : $"{ModeLabel(a.Mode)} device {Id(a.DeviceId)}";
 
     // ---- raw decoding (shared by the Windows source and the tests) ----

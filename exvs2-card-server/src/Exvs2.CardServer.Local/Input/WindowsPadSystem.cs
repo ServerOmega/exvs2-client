@@ -82,6 +82,55 @@ public sealed class WindowsPadSystem : IPadSystem
         return null;
     }
 
+    /// <summary>HID joysticks and gamepads (usage page 1, usage 4 or 5: the ones the game's input hook listens to) as Raw Input
+    /// lists them, with the exact device name the hook compares. Read-only; never throws.</summary>
+    public IReadOnlyList<RawPadInfo> RawPads()
+    {
+        var l = new List<RawPadInfo>();
+        if (!Available) return l;
+        try
+        {
+            uint count = 0, size = (uint)Marshal.SizeOf<RawInputDeviceList>();
+            if (GetRawInputDeviceList(null, ref count, size) != 0 || count == 0 || count > 512) return l;
+            var devs = new RawInputDeviceList[count];
+            var got = GetRawInputDeviceList(devs, ref count, size);
+            if (got == uint.MaxValue) return l;
+            for (var i = 0; i < Math.Min(got, (uint)devs.Length); i++)
+            {
+                if (devs[i].dwType != 2) continue;   // RIM_TYPEHID
+                var info = new RidDeviceInfo { cbSize = (uint)Marshal.SizeOf<RidDeviceInfo>() };
+                var isz = info.cbSize;
+                if (GetRawInputDeviceInfoHid(devs[i].hDevice, 0x2000000b, ref info, ref isz) == uint.MaxValue) continue;   // RIDI_DEVICEINFO
+                if (info.usUsagePage != 1 || (info.usUsage != 4 && info.usUsage != 5)) continue;
+                uint nsz = 0;
+                if (GetRawInputDeviceInfoName(devs[i].hDevice, 0x20000007, null, ref nsz) != 0 || nsz == 0 || nsz > 1024) continue;   // RIDI_DEVICENAME
+                var buf = new byte[nsz];
+                var n = GetRawInputDeviceInfoName(devs[i].hDevice, 0x20000007, buf, ref nsz);
+                if (n == uint.MaxValue || n == 0) continue;
+                var name = System.Text.Encoding.ASCII.GetString(buf, 0, (int)Math.Min(n, (uint)buf.Length)).TrimEnd('\0');
+                if (name.Length > 0) l.Add(new RawPadInfo(name, (int)info.dwVendorId, (int)info.dwProductId));
+            }
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
+        return l;
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct RawInputDeviceList { public IntPtr hDevice; public uint dwType; }
+    [StructLayout(LayoutKind.Explicit, Size = 32)]
+    private struct RidDeviceInfo
+    {
+        [FieldOffset(0)] public uint cbSize;
+        [FieldOffset(4)] public uint dwType;
+        [FieldOffset(8)] public uint dwVendorId;
+        [FieldOffset(12)] public uint dwProductId;
+        [FieldOffset(16)] public uint dwVersionNumber;
+        [FieldOffset(20)] public ushort usUsagePage;
+        [FieldOffset(22)] public ushort usUsage;
+    }
+    [DllImport("user32.dll")] private static extern uint GetRawInputDeviceList([Out] RawInputDeviceList[]? list, ref uint count, uint size);
+    [DllImport("user32.dll", EntryPoint = "GetRawInputDeviceInfoA")] private static extern uint GetRawInputDeviceInfoName(IntPtr device, uint command, [Out] byte[]? data, ref uint size);
+    [DllImport("user32.dll", EntryPoint = "GetRawInputDeviceInfoA")] private static extern uint GetRawInputDeviceInfoHid(IntPtr device, uint command, ref RidDeviceInfo data, ref uint size);
+
     private sealed record HidCache(DateTime At, IReadOnlyList<HidInfo> List);
     private volatile HidCache _hid = new(DateTime.MinValue, Array.Empty<HidInfo>());
     private readonly object _hidGate = new();
