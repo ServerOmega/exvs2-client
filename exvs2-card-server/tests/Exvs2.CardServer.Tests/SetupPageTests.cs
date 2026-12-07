@@ -368,6 +368,8 @@ public class SetupPageTests
         Assert.Matches(new Regex(@"label\.inline\{display:flex;flex-direction:row;"), css);
         Assert.Contains("id=\"hublmpick\"", settings);
         Assert.Contains("Load LMs from hub", settings);
+        Assert.Contains("id=\"hublmpartnerhint\"", settings);
+        Assert.Contains("Route Battle partners need to be on the same home network.", settings);
     }
 
     // [2026-11-23] Choosing a server or "Join its hub" fills hub prefs but must not switch LM mode off Local LM.

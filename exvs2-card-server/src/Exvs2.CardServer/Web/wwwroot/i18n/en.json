@@ -4250,6 +4250,7 @@
   "settings.restoring_this_hook_will_block": "Restoring this hook will block online play, because it isn't the official EXVS2 hook. Offline and local play still work. Restore it anyway?",
   "settings.review_the_changes_then": "Review the changes, then press Save again to apply them.",
   "settings.review_the_changes_then_stop": "Review the changes, then press Save to stop the LM and apply them.",
+  "settings.route_battle_partners_need": "Route Battle partners need to be on the same home network.",
   "settings.save_passphrase": "Save passphrase",
   "settings.save_replays_from_cabs_built": "Save replays from cabs (built-in LM)",
   "settings.save_settings": "Save settings",

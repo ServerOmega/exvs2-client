@@ -4250,6 +4250,7 @@
   "settings.restoring_this_hook_will_block": "このフックは公式の EXVS2 フックではないため、戻すとオンライン対戦は始まりません。オフラインとローカル対戦はできます。それでも戻しますか？",
   "settings.review_the_changes_then": "変更内容を確認し、もう一度「保存」を押して適用してください。",
   "settings.review_the_changes_then_stop": "変更内容を確認し、「保存」を押してLMを停止し、適用してください。",
+  "settings.route_battle_partners_need": "ルートバトルのパートナーは、同じ自宅のネットワークにいる必要があります。",
   "settings.save_passphrase": "パスフレーズを保存",
   "settings.save_replays_from_cabs_built": "筐体からのリプレイを保存する（内蔵LM）",
   "settings.save_settings": "設定を保存",
