@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Exvs2.CardServer.Core.Cards;
 using Exvs2.CardServer.Core.Config;
@@ -21,10 +22,34 @@ public class EventModeTests
 
     // ---------------------------------------------------------------- event window
 
+    [Theory]
+    [InlineData(16)] [InlineData(17)] [InlineData(18)] [InlineData(19)] [InlineData(20)] [InlineData(21)] [InlineData(22)]
+    public void Default_event_is_one_on_one_all_day_every_day(int novDay)
+    {
+        var noonPt = new DateTimeOffset(2026, 11, novDay, 20, 0, 0, TimeSpan.Zero);
+        var configs = new[]
+        {
+            new EventConfig(),
+            JsonSerializer.Deserialize<ServerConfig>("{}", ServerConfig.JsonOptions)!.Event,
+            JsonSerializer.Deserialize<ServerConfig>(ConfigLoader.StarterJson(), ServerConfig.JsonOptions)!.Event,
+        };
+        var (start, end, _) = EventSchedule.LocalDay(noonPt, Pt);
+        foreach (var cfg in configs)
+        {
+            var fes = EventSchedule.Build(cfg, noonPt, Pt)!;
+            Assert.Equal(10u, fes.RuleType);
+            Assert.Equal(new uint[] { 24, 235, 199, 133, 252 }, fes.MobileSuitBlocklist);
+            Assert.Equal((ulong)start, fes.StartDate);
+            Assert.Equal((ulong)end, fes.EndDate);
+            Assert.Equal(fes.StartDate, fes.PlayableStartDate);
+            Assert.Equal(fes.EndDate, fes.PlayableEndDate);
+        }
+    }
+
     [Fact]
     public void Event_window_is_the_local_day_with_that_days_rule()
     {
-        var fes = EventSchedule.Build(new EventConfig(), WedNight, Pt)!;
+        var fes = EventSchedule.Build(new EventConfig { Mode = "weekly" }, WedNight, Pt)!;
         Assert.Equal(4u, fes.RuleType);                          // Wednesday: attack score battle
         Assert.Equal(1794988800ul, fes.StartDate);               // 2026-11-18 00:00 PT (as captured)
         Assert.Equal(1795075199ul, fes.EndDate);                 // 23:59:59 PT
@@ -40,7 +65,9 @@ public class EventModeTests
     public void Weekly_rules_match_the_numbers_seen_on_the_wire(int novDay, uint rule)
     {
         var noonPt = new DateTimeOffset(2026, 11, novDay, 20, 0, 0, TimeSpan.Zero);
-        Assert.Equal(rule, EventSchedule.Build(new EventConfig(), noonPt, Pt)!.RuleType);
+        var cfg = JsonSerializer.Deserialize<ServerConfig>(
+            """{"event":{"mode":"weekly","fixedRule":"attackScoreBattle"}}""", ServerConfig.JsonOptions)!.Event;
+        Assert.Equal(rule, EventSchedule.Build(cfg, noonPt, Pt)!.RuleType);
     }
 
     [Fact]

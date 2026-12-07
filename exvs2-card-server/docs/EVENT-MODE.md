@@ -31,12 +31,18 @@
 
 ```json
 "event": {
-  "enabled": true, "mode": "weekly", "fixedRule": "attackScoreBattle",
+  "enabled": true, "mode": "fixed", "fixedRule": "oneOnOneAllCost",
   "monday": "dualSelect", "tuesday": "scoreBattle", "wednesday": "attackScoreBattle", "thursday": "attackBoost",
   "friday": "oneOnOneAllCost", "saturday": "exMugenShooting", "sunday": "unlimitedExBurst",
   "timerSeconds": 210, "burstXross": true, "matchingBorder": 0
 }
 ```
+
+New installs and configs without an `event` section default to **1 on 1 (all costs)** all day, seven days a week.
+This lets two players test together without waiting for four players. Existing explicitly saved event settings
+are not migrated. Each Client controls its own event schedule; on an existing install, choose
+**The same rule every day** and **1 on 1 (all costs)** under **Settings > Event mode**, then reboot the cab.
+Set `mode` to `weekly` to use the weekday rotation shown above instead.
 
 | Rule name | `rule_type` | Suits blocked during the event |
 |---|---|---|
