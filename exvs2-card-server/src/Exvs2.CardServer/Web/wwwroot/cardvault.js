@@ -82,8 +82,6 @@
       return el("tr", {},
         el("td", {}, el("b", { text: c.label }), " ", el("span", { class: "mc-mask", text: c.masked || "" }),
           c.profile ? null : el("span", { class: "pill warn", text: "Not set up yet" }),
-          c.useInGame ? el("div", { class: "muted" }, "The game still shows PILOT. ",
-            el("button", { type: "button", class: "ghost", text: "Use " + c.useInGame + " in the game", onclick: e => busy(e.target, async () => draw(await api("/api/op/vault/rename", { id: c.id, name: c.useInGame }))) })) : null,
           c.clash ? el("span", { class: "pill warn", text: "Shares an id with another card" }) : null,
           c.archived ? el("span", { class: "pill", text: "Removed" }) : null),
         el("td", { text: c.created ? when(c.created) : "Unknown" }),

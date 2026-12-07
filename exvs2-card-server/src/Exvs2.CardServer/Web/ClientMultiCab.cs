@@ -277,7 +277,7 @@ public static class ClientMultiCab
         app.MapPost("/api/op/cards/swap", async (HttpContext h) =>
         {
             Op(h); Write(h); var b = await Body<CardBody>(h);
-            return Ok(G(() => { var f = Folder(b.Folder); if (running.RunningIn(f.Path) is null) CabSessions.EndForFolder(rt, f.Path); var r = cards.Swap(f.Id, b.Id ?? ""); rt.Log.Info("cards", r.Message); return new { message = r.Message, view = CardsView() }; }));
+            return Ok(G(() => { var f = Folder(b.Folder); if (running.RunningIn(f.Path) is null) CabSessions.EndForFolder(rt, f.Path); var r = cards.Swap(f.Id, b.Id ?? ""); rt.Log.Info("cards", r.Message); try { rt.SettleCardNames(force: true); } catch (Exception) { } return new { message = r.Message, view = CardsView() }; }));
         });
         app.MapPost("/api/op/cards/undo", async (HttpContext h) =>
         {

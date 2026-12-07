@@ -462,10 +462,8 @@ public static class ClientWeb
                 try
                 {
                     rt.Games.ApplySetupCardName(F("s-cardname"));
-                    // [2026-12-07] a card named here is registered here, under that name, so the game has nothing left to set up for it
-                    if (rt.Games.List().FirstOrDefault() is { } first && rt.Games.CabCards.Identity(first.Id) is { } made
-                        && rt.Games.Vault.PendingName(CardVault.UidOf(made)) is { } picked)
-                        ClientCardNames.Register(ctx, made, picked);
+                    // [2026-12-07] the new card is registered here (named, or as the default name), so the game has nothing left to set up for it
+                    rt.SettleCardNames(force: true);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { }
             }

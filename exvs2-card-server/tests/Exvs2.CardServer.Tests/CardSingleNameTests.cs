@@ -6,6 +6,7 @@ using Exvs2.CardServer.Http;
 using Exvs2.CardServer.Local.GameFiles;
 using Exvs2.CardServer.Protocol.Game;
 using Exvs2.CardServer.Web;
+using Exvs2.CardServer.Hosting;
 using Xunit;
 
 namespace Exvs2.CardServer.Tests;
@@ -23,16 +24,22 @@ public class CardSingleNameTests
     [InlineData("ジョン", true)]
     [InlineData("ｱｲｳ", true)]
     [InlineData("ＡＣＥ★", true)]
+    [InlineData("漢字の名前", true)]                     // kanji are drawn by the game's font
+    [InlineData("Ünï Ωμ", true)]
     [InlineData("あいうえおかきくけこさし", true)]       // 12 full-width characters
     [InlineData("TWELVE CHARS", true)]
+    [InlineData("a　b", true)]                           // the ideographic space is a space the game knows
     [InlineData("THIRTEENCHARS", false)]
     [InlineData("あいうえおかきくけこさしす", false)]     // 13
     [InlineData("", false)]
     [InlineData("   ", false)]
     [InlineData("A\tB", false)]
-    [InlineData("漢字", false)]
-    [InlineData("A\"B", false)]
-    [InlineData("😀", false)]
+    [InlineData("A\u200BB", false)]                      // zero-width space: no glyph
+    [InlineData("A\u2003B", false)]                      // em space: not one of the game's spaces
+    [InlineData("e\u0301", false)]                       // a combining mark would be drawn as its own letter
+    [InlineData("A\uE000", false)]                       // private use
+    [InlineData("😀", false)]                            // above U+FFFF: the game's font table can't hold it
+    [InlineData("a👍b", false)]
     public void The_player_name_rule(string typed, bool ok)
     {
         Assert.Equal(ok, PlayerNames.TryClean(typed, out var clean, out var problem));
@@ -48,7 +55,8 @@ public class CardSingleNameTests
         Assert.Equal("John", clean);
         Assert.Equal("Type a name (1 to 12 characters).", Assert.Throws<ApiException>(() => ClientCardNames.Check(" ")).Message);
         Assert.Equal("That name is too long. Use 12 characters or fewer.", Assert.Throws<ApiException>(() => ClientCardNames.Check("ABCDEFGHIJKLM")).Message);
-        Assert.StartsWith("That name has a character the game can't show.", Assert.Throws<ApiException>(() => ClientCardNames.Check("a\u0007b")).Message);
+        Assert.Equal("That name has a character the game can't show.", Assert.Throws<ApiException>(() => ClientCardNames.Check("a\u0007b")).Message);
+        Assert.Equal("The game can't show emoji. Use letters, kana, kanji or common symbols.", Assert.Throws<ApiException>(() => ClientCardNames.Check("a😀")).Message);
     }
 
     [Fact]
@@ -59,7 +67,7 @@ public class CardSingleNameTests
         Assert.Equal("ABCDEFGHIJKL", NewCardFactory.Sanitize("ABCDEFGHIJKLMNOP"));
         Assert.Equal("漢字の名前", NewCardFactory.Sanitize("漢字の名前"));
         Assert.Equal("a😀b", NewCardFactory.Sanitize("a😀b\u0007"));
-        Assert.Equal("😀😀😀😀😀😀😀😀😀😀😀😀", NewCardFactory.Sanitize(string.Concat(Enumerable.Repeat("😀", 20))));
+        Assert.Equal("😀😀😀😀😀😀", NewCardFactory.Sanitize(string.Concat(Enumerable.Repeat("😀", 20))));   // cut at 12 UTF-16 units, never mid-character
     }
 
     // ---------- the card server record ----------
@@ -140,7 +148,7 @@ public class CardSingleNameTests
     }
 
     [Theory]
-    [InlineData("漢字")]                 // not a name the game can show
+    [InlineData("😀")]                   // not a name the game can show
     [InlineData("ABCDEFGHIJKLMNOP")]     // too long
     [InlineData(null)]
     public async Task A_name_the_rule_refuses_never_reaches_the_card(string? offered)
@@ -234,7 +242,7 @@ public class CardSingleNameTests
         Assert.Equal("Johnny", (await c.Get("api/op/cards/saved"))["cards"]![0]!["label"]!.GetValue<string>());
 
         // a bad name is refused and nothing changes
-        var bad = await c.PostRaw("api/op/vault/rename", new { id, name = "漢字" });
+        var bad = await c.PostRaw("api/op/vault/rename", new { id, name = "Jo😀" });
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
         Assert.Equal("Johnny", ctx.Cards.FindByUid(before.Uid)!.Name);
     }
@@ -271,52 +279,130 @@ public class CardSingleNameTests
 
     // ---------- cards that existed before ----------
 
+    static CardRecord Rec(ServerContext ctx, CardIdentity c) => ctx.Cards.FindByUid(CardKeys.Derive(c.AccessCode, c.ChipId).Uid)!;
+
     [Fact]
-    public async Task An_older_card_shows_its_in_game_name_and_falls_back_to_the_old_label_only_without_one()
+    public async Task An_older_card_named_only_in_the_Client_gets_that_name_in_game_once_and_nothing_else_changes()
     {
         await using var c = await TestClient.Start();
         var ctx = c.Rt.Server!.Context;
         var vault = c.Rt.Games.Vault;
 
-        // 1. named in the game: the in-game name wins over an older, different label
+        // 1. already named in the game: never touched, even though the list label differs
         var named = CardIdentity.Generate();
         vault.Remember(named, CardVault.Sources.NewRandom, label: "Old label");
-        var k1 = CardKeys.Derive(named.AccessCode, named.ChipId);
-        ctx.Cards.Create(k1, ctx.Config.Config, playerName: "Amuro");
+        ctx.Cards.Create(CardKeys.Derive(named.AccessCode, named.ChipId), ctx.Config.Config, playerName: "Amuro");
 
-        // 2. the card server has it with the default name, the player had named it only in the Client: the label shows
-        //    and one tap offers to use it in the game
+        // 2. in game still PILOT, named only in the Client: set once
         var legacy = CardIdentity.Generate();
         vault.Remember(legacy, CardVault.Sources.NewRandom, label: "Nice Nature");
         ctx.Cards.Create(CardKeys.Derive(legacy.AccessCode, legacy.ChipId), ctx.Config.Config);
+        var before = Rec(ctx, legacy);
 
-        // 3. not on the card server yet: the label stands in
+        // 3. in a cab session: skipped now, done later
+        var busy = CardIdentity.Generate();
+        vault.Remember(busy, CardVault.Sources.NewRandom, label: "Kira");
+        var busyRec = ctx.Cards.Create(CardKeys.Derive(busy.AccessCode, busy.ChipId), ctx.Config.Config).Card;
+        ctx.Cards.OpenSession(busyRec.CardId, null, "pcb-1", TimeSpan.FromMinutes(30));
+
+        // 4. not on the card server yet: nothing created, the label stands in
         var pending = CardIdentity.Generate();
         vault.Remember(pending, CardVault.Sources.NewRandom, label: "Kamille");
 
+        // 5. a default label, and a label the rule refuses: nothing to set
+        var generic = CardIdentity.Generate();
+        vault.Remember(generic, CardVault.Sources.NewRandom, label: "Cab 1 card");
+        ctx.Cards.Create(CardKeys.Derive(generic.AccessCode, generic.ChipId), ctx.Config.Config);
+        var tooLong = CardIdentity.Generate();
+        vault.Remember(tooLong, CardVault.Sources.NewRandom, label: "A label that is far too long");
+        ctx.Cards.Create(CardKeys.Derive(tooLong.AccessCode, tooLong.ChipId), ctx.Config.Config);
+
+        c.Rt.SettleCardNames(force: true);
+
+        Assert.Equal("Amuro", Rec(ctx, named).Name);
+        Assert.True(vault.Find(named)!.NameChecked);
+        var after = Rec(ctx, legacy);
+        Assert.Equal("Nice Nature", after.Name);
+        Assert.Equal("Nice Nature", after.User.PlayerName);
+        Assert.True(vault.Find(legacy)!.NameChecked);
+        // identity, keys and records are exactly as they were
+        Assert.Equal(before.CardId, after.CardId); Assert.Equal(before.Uid, after.Uid); Assert.Equal(before.PilotId, after.PilotId);
+        Assert.Equal(before.Key, after.Key);
+        Assert.Equal(before.Profile.TotalWin, after.Profile.TotalWin); Assert.Equal(before.Profile.TotalLose, after.Profile.TotalLose);
+        Assert.Equal("PILOT", Rec(ctx, busy).Name);
+        Assert.False(vault.Find(busy)!.NameChecked);
+        Assert.Null(ctx.Cards.FindByUid(CardKeys.Derive(pending.AccessCode, pending.ChipId).Uid));
+        Assert.False(vault.Find(pending)!.NameChecked);
+        Assert.Equal("PILOT", Rec(ctx, generic).Name); Assert.False(vault.Find(generic)!.NameChecked);
+        Assert.Equal("PILOT", Rec(ctx, tooLong).Name); Assert.True(vault.Find(tooLong)!.NameChecked);
+
+        // the list shows one name each, and no "use it in the game" button exists any more
         var rows = (await c.Get("api/op/vault"))["cards"]!.AsArray().ToDictionary(x => x!["masked"]!.GetValue<string>(), x => x!);
         Assert.Equal("Amuro", rows[named.Masked]["label"]!.GetValue<string>());
-        Assert.Null(rows[named.Masked]["useInGame"]);
         Assert.Equal("Nice Nature", rows[legacy.Masked]["label"]!.GetValue<string>());
-        Assert.Equal("Nice Nature", rows[legacy.Masked]["useInGame"]!.GetValue<string>());
+        Assert.Equal("Nice Nature", rows[legacy.Masked]["profile"]!.GetValue<string>());
         Assert.Equal("Kamille", rows[pending.Masked]["label"]!.GetValue<string>());
-        Assert.Null(rows[pending.Masked]["useInGame"]);
         Assert.Equal("", rows[pending.Masked]["profile"]!.GetValue<string>());
+        Assert.DoesNotContain("useInGame", (await c.Http.GetStringAsync("api/op/vault")));
+        Assert.DoesNotContain("in the game\"", Asset("cardvault.js"));
 
-        // nothing was renamed or created behind the player's back
-        Assert.Equal("PILOT", ctx.Cards.FindByUid(CardKeys.Derive(legacy.AccessCode, legacy.ChipId).Uid)!.Name);
-        Assert.Null(ctx.Cards.FindByUid(CardKeys.Derive(pending.AccessCode, pending.ChipId).Uid));
+        // once and idempotent: a player who later sets the name back to PILOT is not overridden again
+        ctx.Cards.Update(after.CardId, x => { x.User.PlayerName = "PILOT"; return true; });
+        c.Rt.SettleCardNames(force: true);
+        Assert.Equal("PILOT", Rec(ctx, legacy).Name);
+        var rev = Rec(ctx, named).Revision;
+        c.Rt.SettleCardNames(force: true);
+        Assert.Equal(rev, Rec(ctx, named).Revision);
 
-        // the one tap makes the game's name match, and the offer goes away
-        var legacyId = vault.Find(legacy)!.Id;
-        var done = await c.Post("api/op/vault/rename", new { id = legacyId, name = "Nice Nature" });
-        Assert.Equal("Nice Nature", ctx.Cards.FindByUid(CardKeys.Derive(legacy.AccessCode, legacy.ChipId).Uid)!.Name);
-        Assert.All(done["cards"]!.AsArray(), x => Assert.Null(x!["useInGame"]));
+        // the session ends: the busy card is done on the next pass, once
+        ctx.Cards.EndSessions(busyRec.CardId);
+        c.Rt.SettleCardNames(force: true);
+        Assert.Equal("Kira", Rec(ctx, busy).Name);
+        Assert.True(vault.Find(busy)!.NameChecked);
 
-        // 4. a card the server doesn't have: renaming only changes the list name, and the game registers it under that name
+        // a card the server has now gets the pending name from the game's own registration as before
         await c.Post("api/op/vault/rename", new { id = vault.Find(pending)!.Id, name = "Kamille B" });
         Assert.Null(ctx.Cards.FindByUid(CardKeys.Derive(pending.AccessCode, pending.ChipId).Uid));
         Assert.Equal("Kamille B", vault.PendingName(CardVault.UidOf(pending)));
+    }
+
+    [Fact]
+    public async Task A_Client_card_on_a_cab_that_uses_this_card_server_is_registered_even_with_no_name()
+    {
+        await using var c = await TestClient.Start();
+        var ctx = c.Rt.Server!.Context;
+        var mine = ParityFixtures.GameFolder(c.Dir, "CabMine");
+        var other = ParityFixtures.GameFolder(c.Dir, "CabOther");
+        var a = c.Rt.Games.Add(mine, "CabMine");
+        var b = c.Rt.Games.Add(other, "CabOther");
+        File.WriteAllText(Path.Combine(mine, "config.ini"), $"[config]\r\nServer=127.0.0.1:{CardServerPort.Current(c.Rt)}\r\n");
+        File.WriteAllText(Path.Combine(other, "config.ini"), "[config]\r\nServer=203.0.113.9:28080\r\n");
+        var cardA = c.Rt.Games.CabCards.Identity(a.Id) ?? throw new InvalidOperationException("no card minted");
+        var cardB = c.Rt.Games.CabCards.Identity(b.Id) ?? throw new InvalidOperationException("no card minted");
+        Assert.Null(ctx.Cards.FindByUid(CardVault.UidOf(cardA)));
+
+        c.Rt.SettleCardNames(force: true);
+
+        var rec = Rec(ctx, cardA);
+        Assert.Equal("PILOT", rec.Name);   // no name typed: registered with the default name
+        Assert.Equal(CardKeys.Derive(cardA.AccessCode, cardA.ChipId).PilotIdCandidate(ctx.Config.Config.Cards.PilotIdMin, ctx.Config.Config.Cards.PilotIdMax, 0), rec.PilotId);
+        // a cab that points at another card server is left alone
+        Assert.Null(ctx.Cards.FindByUid(CardVault.UidOf(cardB)));
+        // running it again changes nothing
+        c.Rt.SettleCardNames(force: true);
+        Assert.Equal(rec.Revision, Rec(ctx, cardA).Revision);
+        Assert.Equal(1, ctx.Cards.CardCount());
+
+        // a name typed in Setup is the in-game name, not PILOT
+        var c2 = await TestClient.Start();
+        await using var _ = c2;
+        var ctx2 = c2.Rt.Server!.Context;
+        var f2 = ParityFixtures.GameFolder(c2.Dir, "CabSetup");
+        File.WriteAllText(Path.Combine(f2, "config.ini"), $"[config]\r\nServer=127.0.0.1:{CardServerPort.Current(c2.Rt)}\r\n");
+        c2.Rt.Games.ApplySetupCardName("ジョン");
+        var e2 = c2.Rt.Games.Add(f2, "CabSetup");
+        c2.Rt.SettleCardNames(force: true);
+        Assert.Equal("ジョン", Rec(ctx2, c2.Rt.Games.CabCards.Identity(e2.Id)!).Name);
     }
 
     [Fact]

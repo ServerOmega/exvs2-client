@@ -52,6 +52,8 @@ public sealed class CardVault
         public bool Clash { get; set; }
         /// <summary>Content hash of the card.ini text this entry was read from (only for game-folder entries).</summary>
         public string? FolderHash { get; set; }
+        /// <summary>[2026-12-07] The one-time check that sets an older card's in-game name from this label has been settled (done, or nothing to do).</summary>
+        public bool NameChecked { get; set; }
     }
 
     /// <summary>What a page may see: no access code, no chip id, no uid.</summary>
@@ -338,6 +340,25 @@ public sealed class CardVault
             list.RemoveAll(e => drop.Contains(e.Id));
             Save(list);
             return drop.Count;
+        }
+    }
+
+    /// <summary>Entries whose one-time in-game name check isn't settled yet, with the card (in this process only; never returned to a page).</summary>
+    public IReadOnlyList<(Entry Entry, CardIdentity Card)> UnsettledNames()
+    {
+        lock (_gate)
+            return Load().Where(e => !e.NameChecked && !e.Archived).Select(e => (e, ReadSecret(e.Id))).Where(x => x.Item2 is not null).Select(x => (x.e, x.Item2!)).ToList();
+    }
+
+    public void MarkNameChecked(string id)
+    {
+        lock (_gate)
+        {
+            var list = Load();
+            var e = list.FirstOrDefault(x => x.Id == id);
+            if (e is null || e.NameChecked) return;
+            e.NameChecked = true;
+            Save(list);
         }
     }
 

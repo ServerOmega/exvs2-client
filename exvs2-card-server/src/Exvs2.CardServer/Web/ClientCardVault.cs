@@ -64,15 +64,6 @@ public static class ClientCardVault
         catch (Exception) { return null; }
     }
 
-    /// <summary>[2026-12-07] An older card named only in the Client: the game still shows the default "PILOT". Returns the list name the
-    /// player can set as its in-game name with one tap; null when the two already agree (the normal case) or there is no usable name.</summary>
-    static string? UseInGame(string? label, string? profile)
-    {
-        if (string.IsNullOrEmpty(profile) || profile == "(no name)" || !CardVault.IsPlaceholderName(profile)) return null;
-        if (CardVault.IsDefaultLabel(label)) return null;
-        return PlayerNames.TryClean(label, out var clean, out _) ? clean : null;
-    }
-
     static DateTimeOffset? ProfileCreated(ServerContext ctx, string uid)
     {
         try { return string.IsNullOrEmpty(uid) ? null : ctx.Cards.FindByUid(uid)?.CreatedAt; }
@@ -144,6 +135,7 @@ public static class ClientCardVault
 
         object View(bool archived)
         {
+            try { rt.SettleCardNames(); } catch (Exception) { }
             try { svc.Vault.FillMissingCreated(e => CardVault.CreatedOf(e, ProfileCreated(ctx, e.Uid))); } catch (Exception) { }
             return new
             {
@@ -151,7 +143,6 @@ public static class ClientCardVault
             {
                 id = v.Id, label = CardVault.DisplayLabel(v.Label, ProfileName(ctx, v.Uid), v.Sources), storedLabel = v.Label, lastUsed = v.LastUsed, created = CardVault.CreatedOf(v.Created, v.Sources, ProfileCreated(ctx, v.Uid), v.FirstSeen), profile = ProfileName(ctx, v.Uid), firstSeen = v.FirstSeen, lastCab = v.LastCab, inCab = svc.InCab(v.Id),
                 archived = v.Archived, clash = v.Clash, masked = v.Masked, from = v.Sources,
-                useInGame = UseInGame(v.Label, ProfileName(ctx, v.Uid)),
             }).ToList(),
             cabs = rt.Games.List().Select(f => new {
                 id = f.Id, name = f.Name, running = running.RunningIn(f.Path) is not null,
@@ -171,6 +162,7 @@ public static class ClientCardVault
                 var f = rt.Games.List().FirstOrDefault(x => x.Id == b.Folder || x.Name == b.Folder) ?? throw new GameFolderException("Pick a cab.");
                 if (running.RunningIn(f.Path) is null) CabSessions.EndForFolder(rt, f.Path);   // a running cab keeps its game; the next card read ends it
                 var msg = svc.Restore(f.Id, b.Id ?? "");
+                try { rt.SettleCardNames(force: true); } catch (Exception) { }
                 try { if (svc.Vault.Identity(b.Id ?? "") is { } k && !HasProfile(ctx, k)) msg += " This card has no profile on this card server yet, so the game treats it as a new card."; } catch (Exception) { }
                 rt.Log.Info("cards", msg);
                 return new { message = msg, view = View(false) };

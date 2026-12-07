@@ -79,4 +79,34 @@ public static class ClientCardNames
         ctx.Cards.Audit("client", "card.rename", rec.CardId, "player name changed");
         return name;
     }
+
+    public enum AdoptResult { Done, AlreadyNamed, NotOnServer, InUse, Unusable }
+
+    /// <summary>
+    /// [2026-12-07] An older card named only in the Client: when the card server still has the default "PILOT" for it, sets the in-game
+    /// name to the list name. Never touches a card whose in-game name is anything but "PILOT" (checked again inside the one database
+    /// change, so a name changed meanwhile is kept), never touches stats or keys, skips a card that is in a cab session, and a second
+    /// call changes nothing. Only the Client's own card (the caller got it from the card list) is ever changed.
+    /// </summary>
+    public static AdoptResult AdoptListName(ServerContext ctx, CardIdentity card, string? listName)
+    {
+        var keys = CardKeys.Derive(CardIdentity.Norm(card.AccessCode), CardIdentity.Norm(card.ChipId));
+        var rec = ctx.Cards.FindByUid(keys.Uid);
+        if (rec is null) return AdoptResult.NotOnServer;
+        if (!PlayerNames.IsExactDefault(rec.Name) || !PlayerNames.IsExactDefault(rec.User.PlayerName)) return AdoptResult.AlreadyNamed;
+        if (!PlayerNames.TryClean(listName, out var name, out _) || PlayerNames.IsExactDefault(name)) return AdoptResult.Unusable;
+        if (rec.Key is not { Length: 32 } stored || !CryptographicOperations.FixedTimeEquals(stored, keys.Key)) return AdoptResult.Unusable;
+        if (ctx.Cards.ActiveCabinet(rec.CardId) is not null) return AdoptResult.InUse;
+        var changed = false;
+        ctx.Cards.Update(rec.CardId, c =>
+        {
+            if (!PlayerNames.IsExactDefault(c.User.PlayerName)) return false;
+            c.User.PlayerName = name;
+            c.SyncColumns();
+            changed = true;
+            return true;
+        });
+        if (changed) ctx.Cards.Audit("client", "card.rename", rec.CardId, "player name set from the Client list");
+        return changed ? AdoptResult.Done : AdoptResult.AlreadyNamed;
+    }
 }
