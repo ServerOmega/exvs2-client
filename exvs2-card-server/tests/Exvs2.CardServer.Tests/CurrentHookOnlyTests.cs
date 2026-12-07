@@ -4,7 +4,8 @@ using Xunit;
 namespace Exvs2.CardServer.Tests;
 
 /// <summary>[2026-12-04 0.1.0-pre.1] Only the hooks this release names are official for online play.
-/// [2026-12-06] The shipped hook is 1.3.5 (0.1.0-pre.5); 1.3.4 with and without spike hold, 1.3.3, 1.3.2 (pre.4) and 1.3.1 (pre.3) stay official.</summary>
+/// [2026-12-06] The shipped hook is 1.3.5 (0.1.0-pre.5); 1.3.4 with and without spike hold, 1.3.3, 1.3.2 (pre.4) and 1.3.1 (pre.3) stay official.
+/// [0.1.0-pre.6] The shipped hook is 1.3.5-nnm1; the asd2 test hook and 1.3.5 stay official.</summary>
 public class CurrentHookOnlyTests
 {
     [Fact]
@@ -36,10 +37,11 @@ public class CurrentHookOnlyTests
     }
 
     [Fact]
-    public void Shipped_version_names_the_135_release_build()
+    public void Shipped_version_names_the_135_nnm1_release_build()
     {
-        Assert.Equal("1.3.5-dly3-lmalt1-lsc1-smo1-cc4-nca1-exm1-os1-efx1-stg1-asd2-nnm1", HookDllSettings.ShippedHookVersion);   // local test build label
-        Assert.Equal("1.3.5 delay netcode (test: netcode status, exact math, frame-timing fixes, start delay retry, no night Mix Match)", HookDllSettings.ShippedHookLabel);
+        Assert.Equal("1.3.5-dly3-lmalt1-lsc1-smo1-cc4-nca1-exm1-os1-efx1-stg1-asd2-nnm1", HookDllSettings.ShippedHookVersion);   // the version the DLL reports
+        Assert.Equal("1.3.5-nnm1 delay netcode", HookDllSettings.ShippedHookLabel);
+        Assert.DoesNotContain("test", HookDllSettings.ShippedHookLabel, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

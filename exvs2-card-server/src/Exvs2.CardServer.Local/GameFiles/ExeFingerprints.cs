@@ -38,13 +38,15 @@ public static class ExeFingerprints
 
     /// <summary>[2026-11-19] Our XINPUT9_1_0.dll hook (in-memory patches; the exe on disk stays original). Hash only.</summary>
     public const string HookDllName = "XINPUT9_1_0.dll";
-    /// <summary>[2026-12-07 local test build] The hook this test build ships: private test hook 1.3.5-dly3-lmalt1-lsc1-smo1-cc4-nca1-exm1-os1-efx1-stg1-asd2-nnm1
-    /// (the previous test hook plus NoNightMixMatch: a card without VS. Mobile data never gets Mix Match at night). Not a release.</summary>
+    /// <summary>[0.1.0-pre.6] The hook this Client ships: 1.3.5-nnm1 (1.3.5-dly3-lmalt1-lsc1-smo1-cc4-nca1-exm1-os1-efx1-stg1-asd2-nnm1). It is 1.3.5
+    /// plus the netcode status line, exact delay math, the particle-safe frame-timing fixes, the start delay retry and NoNightMixMatch
+    /// (a card without VS. Mobile data never gets Mix Match at night). A newer one comes through the signed allowed-hooks list or a newer Client.</summary>
     public const string CurrentHookDllSha256 = "a9b8e7e357a4b082bc90263936d76c589e5786a2730dfb1b7124f8b8ee6479bd";
-    /// <summary>[2026-12-07 local test build] The previous test hook (asd2, without NoNightMixMatch). Still official so a cab that has it can play online.</summary>
+    /// <summary>[2026-12-07] The asd2 hook from test builds before 0.1.0-pre.6 (1.3.5-nnm1 without NoNightMixMatch). Still official so a cab that has it
+    /// can play online; Play replaces it with the bundled hook when the cab is closed.</summary>
     public const string HookAsd2TestSha256 = "3b13110e22bf9dcc535cada399c974fe860a1b585ab4d039eeeaa4e8e6546444";
     /// <summary>[0.1.0-pre.5] Hook 1.3.5 (release build, shipped in 0.1.0-pre.5). Still official so a cab that has it can play online;
-    /// Play replaces it with the bundled test hook when the cab is closed.</summary>
+    /// Play replaces it with the bundled hook when the cab is closed.</summary>
     public const string Hook135Sha256 = "d8dde2547bc41a09c7aac7e3265f04809c342c9f4bf702097bc5d8382d7c1536";
     /// <summary>[2026-12-06] Hook 1.3.4 with spike hold (test builds before 0.1.0-pre.5). Still official so a cab that has it can play
     /// online; Play replaces it with the bundled hook when the cab is closed.</summary>

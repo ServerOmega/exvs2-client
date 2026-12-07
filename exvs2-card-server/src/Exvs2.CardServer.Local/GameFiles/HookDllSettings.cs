@@ -184,11 +184,11 @@ public sealed class HookDllSettings
     };
 
     /// <summary>
-    /// The compiled hook this Client ships: the delay-netcode hook 1.3.5 (1.3.4 with spike hold, the sharper ping overlay, the
-    /// optional launch flash fix and loading-timings log). Full version string is
+    /// The compiled hook this Client ships: the delay-netcode hook 1.3.5-nnm1 (1.3.5 plus the netcode status line, exact delay math,
+    /// the particle-safe frame-timing fixes, the start delay retry and NoNightMixMatch). Full version string is
     /// <see cref="ShippedHookVersion"/>. The first line of hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
     /// </summary>
-    public const string ShippedHookLabel = "1.3.5 delay netcode (test: netcode status, exact math, frame-timing fixes, start delay retry, no night Mix Match)";
+    public const string ShippedHookLabel = "1.3.5-nnm1 delay netcode";
     public const string ShippedHookVersion = "1.3.5-dly3-lmalt1-lsc1-smo1-cc4-nca1-exm1-os1-efx1-stg1-asd2-nnm1";
 
     /// <summary>The first non-empty line of a hook VERSION.txt (a short label). Null when the file is missing or blank.</summary>
