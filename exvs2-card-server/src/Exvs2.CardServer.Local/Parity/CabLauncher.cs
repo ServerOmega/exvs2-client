@@ -260,6 +260,9 @@ public sealed class CabLauncher
     /// <summary>[2026-11-27 arrange cabs] Raised after a start pass that started at least one cab (auto-arrange listens).</summary>
     public event Action<IReadOnlyList<CabLaunchReceipt>>? Launched;
 
+    /// <summary>[2026-12-06] Called for each cab a start pass is about to launch (the red banner uses it to show a dismissed problem again).</summary>
+    public Action<GameFolderEntry>? OnCabStart { get; set; }
+
     /// <summary>True while StartAsync is launching cabs (the updater waits for it).</summary>
     public bool Starting => _gate.CurrentCount == 0;
 
@@ -389,6 +392,7 @@ public sealed class CabLauncher
             var dupes = chosen.GroupBy(g => Norm(g.Path)).FirstOrDefault(x => x.Count() > 1);
             if (dupes is not null) throw new GameFolderException("Two entries point at the same folder; each cab needs its own game folder.");
 
+            foreach (var g in chosen) { try { OnCabStart?.Invoke(g); } catch (Exception) { } }
             // Start order: card server (this process) → LM/relay → cabs.
             await ready(ct);
             receipts = new List<CabLaunchReceipt>();

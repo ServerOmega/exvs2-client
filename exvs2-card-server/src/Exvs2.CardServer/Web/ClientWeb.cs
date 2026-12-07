@@ -296,7 +296,7 @@ public static class ClientWeb
                 folderPicker = op && WebSecurity.Loopback(h) && rt.FolderPicker is not null,
                 oldServerPicker = op && WebSecurity.Loopback(h) && rt.OldServerPicker is not null,
                 pathPicker = op && WebSecurity.Loopback(h) && rt.PathPicker is not null,
-                play = op ? new { state = rt.Parity.PlayState(), folders = rt.Games.List().Count, integrity = rt.Parity.IntegrityView().Lines.FirstOrDefault() } : null,
+                play = op ? new { state = rt.Parity.PlayState(), folders = rt.Games.List().Count, integrity = rt.Parity.IntegrityView().AllLines.FirstOrDefault() } : null,
                 lanHint = op ? ClientLanHint.View(rt) : null,
                 lmHealth = op ? ClientLmQuickStart.HealthDto(ClientLmQuickStart.Health(rt)) : null,
                 hookTest = op ? rt.HookTestWarning : null,
@@ -312,6 +312,14 @@ public static class ClientWeb
 
         // [2026-12-06 integrity gate] light poll for the red banner (every page asks every few seconds)
         app.MapGet("/api/op/integrity", (HttpContext h) => { Op(h); return Ok(rt.Parity.IntegrityView()); });
+        // [2026-12-06] "Dismiss" on the red banner: hides those lines (UI state in this process only); the next fresh check brings them back
+        app.MapPost("/api/op/integrity/dismiss", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<Dictionary<string, List<string>>>(h);
+            rt.Parity.Integrity.Dismiss(b.GetValueOrDefault("keys"));
+            return Ok(rt.Parity.IntegrityView());
+        });
 
         app.MapGet("/api/op/settings", (HttpContext h) =>
         {

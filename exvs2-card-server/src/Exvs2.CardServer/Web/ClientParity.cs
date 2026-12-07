@@ -84,10 +84,14 @@ public sealed class ClientParity : IAsyncDisposable
         try
         {
             var p = Integrity.Problems();
-            return new IntegrityView(p.SelectMany(x => x.Verdict.BannerLines(x.Cab)).ToList(),
-                p.Select(x => new IntegrityCab(x.Folder.Id, x.Cab, x.Verdict.BannerLines(x.Cab), x.Verdict.RowLine ?? "")).ToList());
+            // Lines/Items = what the red banner still shows (dismissed ones left out); AllLines and Cabs = every failing file, which the cab
+            // row and the Play button keep showing whatever was dismissed.
+            var items = Integrity.VisibleItems(p);
+            return new IntegrityView(items.Select(i => i.Text).ToList(),
+                p.Select(x => new IntegrityCab(x.Folder.Id, x.Cab, x.Verdict.BannerLines(x.Cab), x.Verdict.RowLine ?? "")).ToList(),
+                items, p.SelectMany(x => x.Verdict.BannerLines(x.Cab)).ToList());
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return new IntegrityView(Array.Empty<string>(), Array.Empty<IntegrityCab>()); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return new IntegrityView(Array.Empty<string>(), Array.Empty<IntegrityCab>(), Array.Empty<IntegrityItem>(), Array.Empty<string>()); }
     }
 
     /// <summary>[2026-12-06] One plain line when this cab would go online but its bngrw.dll isn't a supported one (or is missing); else null. Read only.</summary>
@@ -248,6 +252,7 @@ public sealed class ClientParity : IAsyncDisposable
         Integrity = new CabIntegrityGate(() => rt.Games.List(), new CabIntegrity(Cabs.GameExes, Cabs.Hooks, Cabs.CardReaders),
             g => { try { return !string.IsNullOrWhiteSpace(rt.Games.State(g.Id).Running); } catch (GameFolderException) { return false; } },
             ip => Match.FolderOfIp(ip), id => rt.CabName(id), warn: m => rt.Log.Warn("cabs", m), info: m => rt.Log.Info("cabs", m));
+        Cabs.OnCabStart = g => Integrity.Reshow(g);   // Play / any launch of a cab is a fresh check for its dismissed banner lines
         Link.Changed += () =>
         {
             // adapter changed (cable pulled, Wi-Fi joined, VPN up): re-detect and tell the matchmaker now
@@ -1739,7 +1744,10 @@ public sealed class ClientParity : IAsyncDisposable
 }
 
 /// <summary>[2026-12-06 integrity gate] What the web UI draws: banner lines and the failing cabs.</summary>
-public sealed record IntegrityView(IReadOnlyList<string> Lines, IReadOnlyList<IntegrityCab> Cabs);
+public sealed record IntegrityView(IReadOnlyList<string> Lines, IReadOnlyList<IntegrityCab> Cabs, IReadOnlyList<IntegrityItem> Items, IReadOnlyList<string> AllLines);
+
+/// <summary>One red banner line and the key the page sends back to dismiss it.</summary>
+public sealed record IntegrityItem(string Key, string Text);
 
 /// <summary>One failing cab: its id, name, its banner lines and its row line.</summary>
 public sealed record IntegrityCab(string Id, string Name, IReadOnlyList<string> Lines, string Row);

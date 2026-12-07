@@ -33,6 +33,80 @@ public class IntegrityClientTests
     }
 
     [Fact]
+    public async Task Dismiss_hides_the_banner_but_not_the_cab_row_or_the_play_line_and_a_cab_start_or_boot_shows_it_again()
+    {
+        await using var c = await TestClient.Start();
+        var dir = Good(c);
+        var entry = c.Rt.Games.Add(dir, "CAB1");
+        File.Delete(Path.Combine(c.Data, GameExeTrust.OverrideFileName));
+        var view = await c.Get("api/op/integrity");
+        var key = Assert.Single(view["items"]!.AsArray())!["key"]!.GetValue<string>();
+        Assert.Contains(entry.Id, key);
+        // dismiss: the banner has nothing left, the status carries no banner line, but the row and Play still warn
+        var after = await c.Post("api/op/integrity/dismiss", new { keys = new[] { key } });
+        Assert.Empty(after["lines"]!.AsArray()); Assert.Empty(after["items"]!.AsArray());
+        var st = await c.Get("api/status?fresh=1");
+        Assert.Empty(st["integrity"]!["lines"]!.AsArray());
+        Assert.NotNull(st["play"]!["integrity"]); Assert.StartsWith(c.Rt.CabName(entry.Id), st["play"]!["integrity"]!.GetValue<string>());
+        Assert.Equal(entry.Id, st["integrity"]!["cabs"]![0]!["id"]!.GetValue<string>());
+        Assert.NotNull(c.Rt.Parity.IntegrityLine(entry));
+        Assert.Single((await c.Get("api/op/integrity"))["cabs"]!.AsArray());
+        // Play / any start of that cab is a fresh check: it comes back while the exe is still modified
+        c.Rt.Parity.Cabs.OnCabStart!(entry);
+        Assert.Single((await c.Get("api/op/integrity"))["lines"]!.AsArray());
+        // so does a boot of that cab
+        await c.Post("api/op/integrity/dismiss", new { keys = new[] { key } });
+        Assert.Empty((await c.Get("api/op/integrity"))["lines"]!.AsArray());
+        c.Rt.Parity.Integrity.Reshow(entry);
+        Assert.Single((await c.Get("api/op/integrity"))["lines"]!.AsArray());
+        // a different problem (the hook file) shows at once even while the first stays dismissed
+        await c.Post("api/op/integrity/dismiss", new { keys = new[] { key } });
+        Break(dir, ExeFingerprints.HookDllName);
+        var next = (await c.Get("api/op/integrity"))["lines"]!.AsArray();
+        Assert.EndsWith(": hook file is modified. Online play is off for this cab.", Assert.Single(next)!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task The_dismissal_is_kept_in_memory_only_so_no_file_changes_and_a_new_Client_shows_the_banner_again()
+    {
+        string dataDir;
+        string before;
+        await using (var c = await TestClient.Start())
+        {
+            var dir = Good(c);
+            c.Rt.Games.Add(dir, "CAB1");
+            File.Delete(Path.Combine(c.Data, GameExeTrust.OverrideFileName));
+            dataDir = c.Data;
+            before = string.Join("\n", Directory.GetFiles(dataDir, "*.json", SearchOption.AllDirectories).OrderBy(x => x).Select(x => x + "=" + File.ReadAllText(x)));
+            var key = (await c.Get("api/op/integrity"))["items"]![0]!["key"]!.GetValue<string>();
+            await c.Post("api/op/integrity/dismiss", new { keys = new[] { key } });
+            Assert.Empty((await c.Get("api/op/integrity"))["lines"]!.AsArray());
+            var after = string.Join("\n", Directory.GetFiles(dataDir, "*.json", SearchOption.AllDirectories).OrderBy(x => x).Select(x => x + "=" + File.ReadAllText(x)));
+            Assert.Equal(before.Replace("\r", ""), after.Replace("\r", ""));
+            // no override file anywhere was written for it
+            Assert.False(File.Exists(Path.Combine(dataDir, GameExeTrust.OverrideFileName)));
+            Assert.False(File.Exists(Path.Combine(dataDir, HookTrust.OverrideFileName)));
+        }
+        // a Client restart: a fresh gate has no dismissals
+        await using var c2 = await TestClient.Start();
+        var dir2 = Good(c2);
+        c2.Rt.Games.Add(dir2, "CAB1");
+        File.Delete(Path.Combine(c2.Data, GameExeTrust.OverrideFileName));
+        Assert.Single((await c2.Get("api/op/integrity"))["lines"]!.AsArray());
+    }
+
+    [Fact]
+    public void The_page_draws_a_Dismiss_button_that_posts_the_shown_keys_and_the_banner_css_stays_plain()
+    {
+        string Find(string f) { var d = new DirectoryInfo(AppContext.BaseDirectory); while (d is not null) { var p = Path.Combine(d.FullName, "src", "Exvs2.CardServer", "Web", "wwwroot", f); if (File.Exists(p)) return p; d = d.Parent; } throw new FileNotFoundException(f); }
+        var js = File.ReadAllText(Find("app.js")); var css = File.ReadAllText(Find("app.css"));
+        Assert.Contains("integrity-dismiss", js); Assert.Contains("/api/op/integrity/dismiss", js); Assert.Contains("text: \"Dismiss\"", js);
+        Assert.DoesNotContain("localStorage", js[js.IndexOf("function showIntegrityBanner", StringComparison.Ordinal)..js.IndexOf("let integrityTimer", StringComparison.Ordinal)]);
+        var banner = css[css.IndexOf(".integrity-banner{", StringComparison.Ordinal)..css.IndexOf("html.embed .integrity-banner", StringComparison.Ordinal)];
+        Assert.DoesNotContain("box-shadow", banner); Assert.DoesNotContain("transform", banner); Assert.DoesNotContain("animation", banner);
+    }
+
+    [Fact]
     public async Task With_no_server_picked_a_modified_game_exe_still_puts_the_red_banner_the_row_line_and_the_play_line_up()
     {
         await using var c = await TestClient.Start();

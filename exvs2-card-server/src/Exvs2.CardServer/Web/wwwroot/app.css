@@ -830,8 +830,12 @@ label.hookopt{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:flex-
 }
 .oodlg{width:min(520px,94vw)}.oodlg p{margin:0 0 12px}
 
-/* [2026-12-06 integrity gate] big red banner across the top; no close button, no motion, no shine */
-.integrity-banner{position:sticky;top:0;z-index:60;background:#b3202a;color:#fff;border-bottom:3px solid #ff8a8a;padding:12px 28px}
+/* [2026-12-06 integrity gate] big red banner across the top; a plain Dismiss button, no motion, no shine */
+.integrity-banner{position:sticky;top:0;z-index:60;background:#b3202a;color:#fff;border-bottom:3px solid #ff8a8a;padding:12px 28px;display:flex;align-items:flex-start;gap:16px}
+.integrity-banner .integrity-lines{flex:1 1 auto;min-width:0}
+.integrity-banner .integrity-dismiss{flex:0 0 auto;background:#7d141b;color:#fff;border:2px solid #ff8a8a;border-radius:6px;padding:6px 16px;font:700 15px/1.3 "M PLUS 1p",system-ui,sans-serif;cursor:pointer}
+.integrity-banner .integrity-dismiss:hover{background:#5e0f15}
+.integrity-banner .integrity-dismiss:disabled{opacity:.6;cursor:default}
 .integrity-banner p{margin:2px 0;font:700 17px/1.4 "M PLUS 1p",system-ui,sans-serif;overflow-wrap:anywhere}
 html.embed .integrity-banner{display:none}
 .cabcard.integrity-bad{color:#ff8a8a;font-weight:700}

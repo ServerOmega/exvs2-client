@@ -21,6 +21,9 @@ public sealed class CabIntegrityGate
     readonly Func<string, string> _name;
     readonly Action<string>? _warn, _info;
     readonly ConcurrentDictionary<string, IntegrityVerdict> _held = new(StringComparer.OrdinalIgnoreCase);
+    // [2026-12-06] banner problems the operator dismissed, kept in this process only (never in a file, never in an override), so a Client
+    // restart shows them again. One key per cab + file + what is wrong with it.
+    readonly ConcurrentDictionary<string, byte> _dismissed = new(StringComparer.OrdinalIgnoreCase);
 
     public CabIntegrityGate(Func<IReadOnlyList<GameFolderEntry>> folders, CabIntegrity check, Func<GameFolderEntry, bool> running,
         Func<IPAddress?, GameFolderEntry?> byIp, Func<string, string> name, Action<string>? warn = null, Action<string>? info = null)
@@ -78,6 +81,7 @@ public sealed class CabIntegrityGate
         if (g is null) return true;
         var v = Fresh(g);
         _held[g.Path] = v;
+        Reshow(g);   // a boot is a fresh check: a dismissed banner line for this cab comes back if the file is still bad
         var name = SafeName(g);
         if (v.Ok) { _info?.Invoke($"{name}: its game exe, hook file and bngrw.dll passed the check."); return true; }
         foreach (var line in v.BannerLines(name)) _warn?.Invoke(line);
@@ -106,6 +110,38 @@ public sealed class CabIntegrityGate
             if (!v.Ok) list.Add((g, SafeName(g), v));
         }
         return list;
+    }
+
+    /// <summary>The key of one problem of one cab ("cab1|Exe|Modified"). Dismissal is per problem, never global.</summary>
+    public static string KeyOf(GameFolderEntry g, IntegrityProblem p) => $"{g.Id}|{p.Part}|{p.State}";
+
+    /// <summary>Hides the banner lines for these problem keys until a fresh check (cab boot, Play/launch of that cab, a Client restart) finds
+    /// them again. Only keys that are failing right now count; anything else is ignored. Returns how many were hidden.</summary>
+    public int Dismiss(IEnumerable<string>? keys)
+    {
+        if (keys is null) return 0;
+        var live = new HashSet<string>(Problems().SelectMany(x => x.Verdict.Problems.Select(pr => KeyOf(x.Folder, pr))), StringComparer.OrdinalIgnoreCase);
+        var n = 0;
+        foreach (var k in keys.Where(k => !string.IsNullOrWhiteSpace(k)).Distinct(StringComparer.OrdinalIgnoreCase))
+            if (live.Contains(k) && _dismissed.TryAdd(k, 0)) n++;
+        return n;
+    }
+
+    /// <summary>A fresh check of this cab (it booted, or Play/launch started it): its dismissed banner lines come back if still failing.</summary>
+    public void Reshow(GameFolderEntry g)
+    {
+        var prefix = g.Id + "|";
+        foreach (var k in _dismissed.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList()) _dismissed.TryRemove(k, out _);
+    }
+
+    /// <summary>Banner entries still showing: every failing problem that wasn't dismissed. A dismissal whose problem has since been fixed is
+    /// forgotten here, so breaking the file again shows it again.</summary>
+    public IReadOnlyList<IntegrityItem> VisibleItems(IReadOnlyList<(GameFolderEntry Folder, string Cab, IntegrityVerdict Verdict)> problems)
+    {
+        var all = problems.SelectMany(x => x.Verdict.Problems.Select(pr => (Key: KeyOf(x.Folder, pr), Line: x.Verdict.BannerLines(x.Cab)[x.Verdict.Problems.ToList().IndexOf(pr)]))).ToList();
+        var live = new HashSet<string>(all.Select(a => a.Key), StringComparer.OrdinalIgnoreCase);
+        foreach (var k in _dismissed.Keys.Where(k => !live.Contains(k)).ToList()) _dismissed.TryRemove(k, out _);
+        return all.Where(a => !_dismissed.ContainsKey(a.Key)).Select(a => new IntegrityItem(a.Key, a.Line)).ToList();
     }
 
     /// <summary>The banner's lines: one per failing file per cab.</summary>

@@ -163,6 +163,90 @@ public class IntegrityGateTests : IDisposable
         Assert.Empty(g.Problems());
     }
 
+    // ------------------------------------------------------------------ dismissing the banner
+
+    static List<string> Keys(CabIntegrityGate g, Rig r) => g.VisibleItems(g.Problems()).Select(i => i.Key).ToList();
+
+    [Fact]
+    public void Dismiss_hides_the_banner_lines_it_was_given_and_leaves_the_problems_themselves_alone()
+    {
+        var d = Cab("DM", Odd, Odd, ReaderB);
+        var r = new Rig(this, d) { Running = false }; var g = r.Gate();
+        var items = g.VisibleItems(g.Problems());
+        Assert.Equal(2, items.Count);
+        Assert.Equal(2, items.Select(i => i.Key).Distinct().Count());
+        Assert.All(items, i => Assert.StartsWith(r.Folders[0].Id + "|", i.Key));
+        Assert.Equal(2, g.Dismiss(items.Select(i => i.Key)));
+        Assert.Empty(g.VisibleItems(g.Problems()));
+        // the cab is still cut off and still failing: the row, Play and the matchmaker cutoff don't depend on the banner
+        Assert.Equal(2, g.Problems().Single().Verdict.Problems.Count);
+        Assert.True(g.Check(r.Folders[0]).Blocks);
+        Assert.NotNull(g.Check(r.Folders[0]).RowLine);
+        Assert.Equal(2, g.BannerLines().Count);
+    }
+
+    [Fact]
+    public void Dismissing_one_problem_leaves_the_others_showing_and_unknown_keys_do_nothing()
+    {
+        var r = new Rig(this, Cab("D1", Odd, Odd, ReaderB), Cab("D2", Odd, HookB, ReaderB)) { Running = false }; var g = r.Gate();
+        var all = g.VisibleItems(g.Problems());
+        Assert.Equal(3, all.Count);
+        var first = all.First(i => i.Text.StartsWith("Cab 1:") && i.Text.Contains("game exe"));
+        Assert.Equal(1, g.Dismiss(new[] { first.Key, "nope|Exe|Modified", "", r.Folders[0].Id + "|Reader|Modified" }));   // the last one isn't failing
+        var left = g.VisibleItems(g.Problems());
+        Assert.Equal(2, left.Count);
+        Assert.DoesNotContain(left, i => i.Key == first.Key);
+        Assert.Contains(left, i => i.Text.StartsWith("Cab 1:") && i.Text.Contains("hook file"));
+        Assert.Contains(left, i => i.Text.StartsWith("Cab 2:") && i.Text.Contains("game exe"));
+        Assert.Equal(0, g.Dismiss(null));
+    }
+
+    [Fact]
+    public void A_cab_boot_shows_its_dismissed_lines_again_while_the_file_is_still_modified_and_only_that_cabs()
+    {
+        var r = new Rig(this, Cab("B1", Odd, HookB, ReaderB), Cab("B2", Odd, HookB, ReaderB)) { Running = false }; var g = r.Gate();
+        g.Dismiss(Keys(g, r));
+        Assert.Empty(Keys(g, r));
+        Assert.True(g.AllowBoot(Redact.Serial("PCBOTHER"), IPAddress.Parse("192.0.2.9")));   // not one of our cabs: allowed, nothing changes
+        Assert.Empty(Keys(g, r));
+        Assert.False(g.AllowBoot(Tag, null));                      // Cab 1 registers (its serial is the shared test serial)
+        var back = Keys(g, r);
+        Assert.NotEmpty(back);
+        Assert.All(back, k => Assert.StartsWith(r.Folders[0].Id + "|", k));   // Cab 2's dismissal stands
+    }
+
+    [Fact]
+    public void Play_or_any_start_of_a_cab_shows_its_dismissed_lines_again_and_a_fixed_file_stays_gone()
+    {
+        var d = Cab("P1", Odd, HookB, ReaderB);
+        var r = new Rig(this, d) { Running = false }; var g = r.Gate();
+        g.Dismiss(Keys(g, r));
+        Assert.Empty(Keys(g, r));
+        g.Reshow(r.Folders[0]);                                    // what Play / a launch of this cab calls
+        Assert.Single(Keys(g, r));
+        g.Dismiss(Keys(g, r));
+        File.WriteAllBytes(Path.Combine(d, GameExeTrust.CabFileName), ExeB);   // fixed
+        Assert.Empty(Keys(g, r));
+        File.WriteAllBytes(Path.Combine(d, GameExeTrust.CabFileName), Odd);    // broken again later: a new problem, shown at once
+        Assert.Single(Keys(g, r));
+    }
+
+    [Fact]
+    public void A_different_problem_in_the_same_or_another_cab_shows_at_once_even_after_a_dismissal()
+    {
+        var d1 = Cab("N1", Odd, HookB, ReaderB); var d2 = Cab("N2", ExeB, HookB, ReaderB);
+        var r = new Rig(this, d1, d2) { Running = false }; var g = r.Gate();
+        g.Dismiss(Keys(g, r));
+        Assert.Empty(Keys(g, r));
+        File.WriteAllBytes(Path.Combine(d1, ExeFingerprints.HookDllName), Odd);          // another file in the same cab
+        var one = Assert.Single(Keys(g, r)); Assert.EndsWith("|Hook|Modified", one);
+        g.Dismiss(new[] { one });
+        File.WriteAllBytes(Path.Combine(d2, CardReaderTrust.FileName), Odd);             // another cab
+        var two = Assert.Single(Keys(g, r)); Assert.StartsWith(r.Folders[1].Id + "|", two);
+        File.Delete(Path.Combine(d1, ExeFingerprints.HookDllName));                      // same file, different state: missing, not modified
+        Assert.Equal(2, Keys(g, r).Count);
+    }
+
     [Fact]
     public void The_files_are_read_again_at_every_boot()
     {

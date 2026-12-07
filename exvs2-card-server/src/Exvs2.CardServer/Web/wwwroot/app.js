@@ -1073,22 +1073,30 @@ function renderUpdateUi(st) {
 
 // [2026-12-03] Matchmaker refused this Client's hook (RequireApprovedHook). Show the server's message as-is.
 // [2026-12-06 integrity gate] One big red banner across the very top, one plain line per cab file that fails the check (game exe, hook
-// file, bngrw.dll). It has no close button and no remembered dismissal: it is drawn from the Client's own answer on every status and on
-// its own 5 s poll, so it stays while any added cab has a problem, with or without a server picked, and goes when the files are fixed.
+// file, bngrw.dll). It is drawn from the Client's own answer on every status and on its own 5 s poll. Dismiss hides the lines it shows
+// right now; the Client keeps that in memory only, and shows a line again at the next fresh check that still finds the file bad (the cab
+// booting, Play or any start of that cab, a Client restart) or at once for any other problem. The cab row and Play keep their warnings.
 function showIntegrityBanner(view) {
-  const lines = (view && view.lines) || [];
+  const items = (view && view.items) || ((view && view.lines) || []).map(text => ({ key: "", text }));
   let box = document.getElementById("integrity-banner");
-  if (!lines.length) { box?.remove(); return; }
-  const sig = lines.join("\n");
+  if (!items.length) { box?.remove(); return; }
+  const sig = items.map(i => i.key + "\t" + i.text).join("\n");
   if (!box) {
     box = el("section", { id: "integrity-banner", class: "integrity-banner", role: "alert", "data-nodirty": "" });
     document.body.insertBefore(box, document.body.firstChild);
   } else if (box.parentNode !== document.body || document.body.firstChild !== box) {
     document.body.insertBefore(box, document.body.firstChild);
   }
-  if (box.dataset.sig === sig && box.childElementCount === lines.length) return;
+  if (box.dataset.sig === sig && box.querySelectorAll("p").length === items.length) return;
   box.dataset.sig = sig;
-  box.replaceChildren(...lines.map(text => el("p", { text })));
+  const dismiss = el("button", { type: "button", class: "integrity-dismiss", text: "Dismiss", title: "Hide this warning for now. It comes back if the file is still wrong the next time it is checked." });
+  dismiss.addEventListener("click", async () => {
+    const keys = items.map(i => i.key).filter(Boolean);
+    dismiss.disabled = true;
+    try { showIntegrityBanner(await api("/api/op/integrity/dismiss", { keys })); }
+    catch { dismiss.disabled = false; }
+  });
+  box.replaceChildren(el("div", { class: "integrity-lines" }, ...items.map(i => el("p", { text: i.text }))), dismiss);
 }
 let integrityTimer = 0;
 function integrityLoop() {
