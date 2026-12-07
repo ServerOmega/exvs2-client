@@ -85,6 +85,8 @@ public sealed class CabIntegrityGate
         var name = SafeName(g);
         if (v.Ok) { _info?.Invoke($"{name}: its game exe, hook file and bngrw.dll passed the check."); return true; }
         foreach (var line in v.BannerLines(name)) _warn?.Invoke(line);
+        // [2026-12-07] the found SHA-256 and every approved hash, for each failing file only (the short banner line stays as it is)
+        foreach (var h in v.HashLines) _info?.Invoke($"{name}: {h.Text}");
         return false;
     }
 

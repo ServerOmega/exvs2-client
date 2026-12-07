@@ -231,7 +231,7 @@ public class CardReaderAllowlistTests : IDisposable
         Assert.Equal(CardReaderTrust.OnlineMissing, c.Rt.HookBlocksOnline());          // the hook was installed by the Client; bngrw.dll isn't there
         Assert.Equal(CardReaderTrust.OnlineMissing, c.Rt.HookOnlineWarning);           // the banner line
         Assert.Equal(CardReaderTrust.OnlineMissing, c.Rt.Parity.ReaderLine(entry));
-        Assert.Equal("Bngrw.dll is missing. Online play is off for this cab.", c.Rt.Parity.CardLine(entry, running: false));   // the red row line
+        Assert.Equal("Bngrw.dll is missing. Online play is off for this cab. Use Local Match.", c.Rt.Parity.CardLine(entry, running: false));   // the red row line
 
         File.WriteAllBytes(Path.Combine(dir, "bngrw.dll"), RandomNumberGenerator.GetBytes(33));
         Assert.Equal(CardReaderTrust.OnlineUnsupported, c.Rt.HookBlocksOnline());

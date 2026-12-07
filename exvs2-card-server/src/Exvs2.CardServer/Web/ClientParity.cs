@@ -88,7 +88,8 @@ public sealed class ClientParity : IAsyncDisposable
             // row and the Play button keep showing whatever was dismissed.
             var items = Integrity.VisibleItems(p);
             return new IntegrityView(items.Select(i => i.Text).ToList(),
-                p.Select(x => new IntegrityCab(x.Folder.Id, x.Cab, x.Verdict.BannerLines(x.Cab), x.Verdict.RowLine ?? "")).ToList(),
+                p.Select(x => new IntegrityCab(x.Folder.Id, x.Cab, x.Verdict.BannerLines(x.Cab), x.Verdict.RowLine ?? "",
+                    x.Verdict.HashLines.Select(h => new IntegrityHashLine(h.PartLabel, h.FoundLabel, h.Approved, h.Text)).ToList())).ToList(),
                 items, p.SelectMany(x => x.Verdict.BannerLines(x.Cab)).ToList());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return new IntegrityView(Array.Empty<string>(), Array.Empty<IntegrityCab>(), Array.Empty<IntegrityItem>(), Array.Empty<string>()); }
@@ -1447,6 +1448,8 @@ public sealed class ClientParity : IAsyncDisposable
                 cardLines = CardLines(),
                 // [2026-12-06 integrity gate] cab ids whose row line is the red "online play is off" one
                 cardLinesBad = p.IntegrityView().Cabs.Select(c => c.Id).ToList(),
+                // [2026-12-07] SHA-256 found vs approved, for each failing file of each cab (shown in that cab's details)
+                integrityHashes = p.IntegrityView().Cabs.ToDictionary(c => c.Id, c => c.Hashes),
                 // [2026-12-06] swap/restore a supported bngrw.dll already on this PC
                 cardReaders = ClientCardReader.Views(rt),
                 // [2026-12-05] cabs whose Server= is on this PC but on a port the Client doesn't open: the row shows a line and a Fix button
@@ -1750,4 +1753,7 @@ public sealed record IntegrityView(IReadOnlyList<string> Lines, IReadOnlyList<In
 public sealed record IntegrityItem(string Key, string Text);
 
 /// <summary>One failing cab: its id, name, its banner lines and its row line.</summary>
-public sealed record IntegrityCab(string Id, string Name, IReadOnlyList<string> Lines, string Row);
+public sealed record IntegrityCab(string Id, string Name, IReadOnlyList<string> Lines, string Row, IReadOnlyList<IntegrityHashLine> Hashes);
+
+/// <summary>[2026-12-07] One failing file's SHA-256 next to the approved allow-list hashes, for the cab's details and the Client log.</summary>
+public sealed record IntegrityHashLine(string Label, string Found, IReadOnlyList<string> Approved, string Text);

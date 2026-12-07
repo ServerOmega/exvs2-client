@@ -331,7 +331,7 @@ public class GameExeAllowlistTests : IDisposable
         Assert.Equal(GameExeTrust.OnlineModified, c.Rt.HookBlocksOnline());
         Assert.Equal(GameExeTrust.OnlineModified, c.Rt.HookOnlineWarning);             // the banner line
         Assert.Equal(GameExeTrust.OnlineModified, c.Rt.Parity.ExeLine(entry));
-        Assert.Equal("Game exe is modified. Online play is off for this cab.", c.Rt.Parity.CardLine(entry, running: false));   // the red row line
+        Assert.Equal("Game exe is modified. Online play is off for this cab. Use Local Match.", c.Rt.Parity.CardLine(entry, running: false));   // the red row line
 
         // "restoring the original": a local test override standing in for the built-in hash
         File.WriteAllText(Path.Combine(c.Data, GameExeTrust.OverrideFileName), "[\"" + Sha(File.ReadAllBytes(Path.Combine(dir, GameExeTrust.CabFileName))) + "\"]");

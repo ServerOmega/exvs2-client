@@ -576,6 +576,13 @@ public sealed class GameService
         CardDefaults.Normalize(r.LoadPlayer, r.User, null);
         if (AttachMatchingTag && await SelectedRoom(card, ct) is { } room)
             r.MatchingTag = MatchingTag(room);
+        if (Offline.Value)
+        {
+            // [2026-12-07 integrity gate] a cab cut off from online play gets a card reply without the VS. Mobile data (user, matching_tag), so
+            // the game greys out every online mode and leaves only Local Match. Only the reply changes: the saved card keeps all of it.
+            r.User = null;
+            r.MatchingTag = null;
+        }
         resp.PreLoadCard = r;
         CardNote(pcb, CardEventKind.Accepted);
         _log.LogInformation("card login {Pcb} card={Card} pilot={Pilot} room={Room}", pcb, keys.Hint, card.PilotId, r.MatchingTag?.Id ?? 0);
@@ -725,6 +732,8 @@ public sealed class GameService
             _log.LogDebug("tag teams listed for the cab: {Count}", listed);
         if (CardDefaults.Normalize(null, null, resp.LoadCard) is { Count: > 0 } filled)
             _log.LogDebug("card data gaps filled for the cab: {Filled}", string.Join(",", filled));
+        // [2026-12-07 integrity gate] same for a cut-off cab: no mobile_user_group (and with it no mobile_user_id) in the reply; the saved card keeps it
+        if (Offline.Value) resp.LoadCard.MobileUserGroup = null;
         try { CardSeen?.Invoke(card.CardId); } catch { }
         try { CardSeenRoute?.Invoke(card.CardId, Route.Value); } catch { }
         try { CardSeenAt?.Invoke(card.CardId, RemoteAddress.Value); } catch { }

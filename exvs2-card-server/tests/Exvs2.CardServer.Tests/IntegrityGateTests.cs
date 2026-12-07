@@ -111,7 +111,7 @@ public class IntegrityGateTests : IDisposable
             "Cab 2: hook file is modified. Online play is off for this cab.",
             "Cab 2: bngrw.dll isn't a supported one. Online play is off for this cab.",
         }, v.BannerLines("Cab 2"));
-        Assert.Equal("Game exe is modified; hook file is modified; bngrw.dll isn't a supported one. Online play is off for this cab.", v.RowLine);
+        Assert.Equal("Game exe is modified; hook file is modified; bngrw.dll isn't a supported one. Online play is off for this cab. Use Local Match.", v.RowLine);
         var missing = Check().Evaluate(Cab("M", ExeB, null, null));
         Assert.Equal("Cab 3: hook file is missing. Online play is off for this cab. Press Play to install it.", missing.BannerLines("Cab 3")[0]);
         Assert.Equal("Cab 3: bngrw.dll is missing. Online play is off for this cab.", missing.BannerLines("Cab 3")[1]);
@@ -429,4 +429,75 @@ public class IntegrityGateTests : IDisposable
         Assert.Null(pre.PreLoadCard.MatchingTag);
         Assert.Equal(calls, mm.Calls.Count);
     }
+
+    // ------------------------------------------------------------------ SHA-256 found vs approved
+
+    [Fact]
+    public void A_failing_file_lists_its_found_hash_and_every_approved_hash_and_a_passing_file_does_not()
+    {
+        var c = Check();
+        Assert.Empty(c.Evaluate(Good()).HashLines);
+
+        var exe = c.Evaluate(Cab("HX", Odd, HookB, ReaderB));
+        var line = Assert.Single(exe.HashLines);
+        Assert.Equal("Game exe", line.PartLabel);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(Odd)), line.FoundLabel);
+        Assert.Equal(new[] { Convert.ToHexString(SHA256.HashData(ExeB)) }, line.Approved);
+        Assert.Equal($"Game exe: Found {line.FoundLabel} · Approved {line.Approved[0]}", line.Text);
+        Assert.DoesNotContain(line.FoundLabel, exe.RowLine, StringComparison.OrdinalIgnoreCase);
+        Assert.All(exe.BannerLines("Cab 1"), l => Assert.DoesNotContain(line.FoundLabel, l, StringComparison.OrdinalIgnoreCase));
+
+        var hook = Assert.Single(c.Evaluate(Cab("HH", ExeB, Odd, ReaderB)).HashLines);
+        Assert.Equal("Hook file", hook.PartLabel);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(Odd)), hook.FoundLabel);
+        Assert.Contains(Convert.ToHexString(SHA256.HashData(HookB)), hook.Approved);           // the hook this Client ships
+        Assert.All(ExeFingerprints.KnownHookDllSha256, a => Assert.Contains(a.ToUpperInvariant(), hook.Approved));
+        Assert.StartsWith("Hook file: Found " + hook.FoundLabel + " · Approved ", hook.Text);
+        Assert.Contains(", ", hook.Text);                                                       // more than one approved hash
+
+        var reader = Assert.Single(c.Evaluate(Cab("HR", ExeB, HookB, Odd)).HashLines);
+        Assert.Equal("bngrw.dll", reader.PartLabel);
+        Assert.Equal($"bngrw.dll: Found {Convert.ToHexString(SHA256.HashData(Odd))} · Approved {Convert.ToHexString(SHA256.HashData(ReaderB))}", reader.Text);
+
+        var missing = c.Evaluate(Cab("HM", ExeB, null, null));
+        Assert.Equal(2, missing.HashLines.Count);
+        Assert.Equal("Hook file: Not found · Approved " + string.Join(", ", missing.HashLines[0].Approved), missing.HashLines[0].Text);
+        Assert.Equal("bngrw.dll: Not found · Approved " + Convert.ToHexString(SHA256.HashData(ReaderB)), missing.HashLines[1].Text);
+        Assert.Equal(IntegrityHashCompare.NotFound, missing.HashLines[0].FoundLabel);
+        Assert.Equal("Game exe is modified; hook file is modified; bngrw.dll isn't a supported one. Online play is off for this cab. Use Local Match.",
+            c.Evaluate(Cab("F", Odd, Odd, Odd)).RowLine);                                       // the short row line is unchanged
+    }
+
+    [Fact]
+    public void Hash_lines_use_uppercase_hex_list_every_approved_hash_and_say_Not_found_when_the_file_is_missing()
+    {
+        var a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        var b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        var found = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        var line = IntegrityHashCompare.Of(IntegrityPart.Exe, found, new[] { a, a.ToUpperInvariant(), b, "nope", "" });
+        Assert.Equal(found.ToUpperInvariant(), line.FoundLabel);
+        Assert.Equal(new[] { a.ToUpperInvariant(), b.ToUpperInvariant() }, line.Approved);
+        Assert.Equal($"Game exe: Found {found.ToUpperInvariant()} · Approved {a.ToUpperInvariant()}, {b.ToUpperInvariant()}", line.Text);
+        Assert.Equal("Hook file: Not found · Approved " + a.ToUpperInvariant(), IntegrityHashCompare.Of(IntegrityPart.Hook, null, new[] { a }).Text);
+        Assert.Equal("bngrw.dll: Couldn't be checked · Approved " + a.ToUpperInvariant(), IntegrityHashCompare.Of(IntegrityPart.Reader, "", new[] { a }).Text);
+        foreach (var t in new[] { line.Text, IntegrityHashCompare.Of(IntegrityPart.Hook, null, new[] { a }).Text })
+            foreach (var bad in new[] { "server", "http", "127.", "colour" }) Assert.DoesNotContain(bad, t, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void A_cut_off_boot_logs_the_hash_lines_as_well_as_the_short_warning()
+    {
+        var d = Cab("LG", Odd, HookB, ReaderB);
+        var r = new Rig(this, d); var g = r.Gate();
+        Assert.False(g.AllowBoot(Tag, null));
+        Assert.Equal("Cab 1: game exe is modified. Online play is off for this cab.", Assert.Single(r.Warnings));
+        var info = Assert.Single(r.Infos);
+        var found = Convert.ToHexString(SHA256.HashData(Odd));
+        var approved = Convert.ToHexString(SHA256.HashData(ExeB));
+        Assert.Equal($"Cab 1: Game exe: Found {found} · Approved {approved}", info);
+        Assert.DoesNotContain('\\', info); Assert.DoesNotContain('/', info);
+        Assert.DoesNotContain(_root, info, StringComparison.OrdinalIgnoreCase);
+    }
+
+
 }
