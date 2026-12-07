@@ -4836,5 +4836,17 @@
   "net.netcode_off": "此机台的在线对战已关闭：网络代码没有启用。请关闭游戏后重新启动。",
   "net.no_status": "此机台的在线对战已关闭：无法确认网络代码。请关闭游戏后重新启动。",
   "net.checking": "正在确认此机台的网络代码。几秒后即可在线对战。",
-  "room.delay_hook_off": "Hook 未启用"
+  "room.delay_hook_off": "Hook 未启用",
+  "linkcard.still_signs_in": "你平时用的访问码仍然可以登录这张卡。",
+  "linkcard.cab_now_uses_it": "装有你旧卡片文件的已关闭机台，现在使用这张卡。",
+  "linkcard.press_swap": "要在机台上使用，请在机台页面按“切换”。",
+  "linkcard.linked_x": "已关联 {0} 个旧访问码。",
+  "linkcard.none_match": "没有关联任何内容：这些旧卡与已导入的卡不匹配。",
+  "linkcard.none_imported": "这些卡都没有导入到这个 Client，所以没有可关联的内容。",
+  "linkcard.nothing_new": "没有需要新关联的内容：你的旧访问码已经可用。",
+  "linkcard.x_unmatched": "有 {0} 张卡无法确认匹配。",
+  "linkcard.cab_open": "装有你旧卡片文件的机台正在运行。请先关闭，再按一次即可把卡交给它。",
+  "linkcard.button": "关联我的旧访问码",
+  "linkcard.import_note": "你平时用的访问码仍可登录导入的卡，仍保留旧卡片文件的已关闭机台会自动换上它。",
+  "linkcard.pick_folder_first": "请先选择旧卡片服务器的文件夹。"
 }

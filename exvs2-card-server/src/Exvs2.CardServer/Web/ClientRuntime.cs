@@ -59,6 +59,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     /// <summary>[2026-12-02 item 3] Test seam only (internal; nothing in the Client sets it): older tests use an old-server
     /// import as a fixture and sign in with the fixture's codes. Real imports always put each card on a new card id.</summary>
     internal bool ImportKeepsCardIdsForTests { get; set; }
+    /// <summary>[2026-12-06] Which cabs count as running when an import hands an imported card to a cab (tests replace it).</summary>
+    internal Exvs2.CardServer.Local.GameFiles.ICabRunningCheck CabRunning { get; set; } = new Exvs2.CardServer.Local.GameFiles.CabRunningCheck();
     /// <summary>[2026-12-02 auto network] Watch for network changes (on by default). Tests turn it off so a test never reacts to this machine's real network.</summary>
     internal bool WatchNetwork { get; set; } = true;
     /// <summary>

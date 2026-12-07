@@ -4836,5 +4836,17 @@
   "net.netcode_off": "이 기기의 온라인 대전이 꺼졌습니다: 넷코드가 켜지지 않았습니다. 게임을 닫고 다시 시작하세요.",
   "net.no_status": "이 기기의 온라인 대전이 꺼졌습니다: 넷코드를 확인할 수 없었습니다. 게임을 닫고 다시 시작하세요.",
   "net.checking": "이 기기의 넷코드를 확인하고 있습니다. 몇 초 후 온라인 대전을 할 수 있습니다.",
-  "room.delay_hook_off": "훅 꺼짐"
+  "room.delay_hook_off": "훅 꺼짐",
+  "linkcard.still_signs_in": "평소 쓰던 액세스 코드로 이 카드에도 계속 로그인할 수 있습니다.",
+  "linkcard.cab_now_uses_it": "이전 카드 파일이 있는 꺼진 기기가 이제 이 카드를 사용합니다.",
+  "linkcard.press_swap": "기기에서 쓰려면 기기 페이지에서 교체를 누르세요.",
+  "linkcard.linked_x": "이전 액세스 코드 {0}개를 연결했습니다.",
+  "linkcard.none_match": "연결된 것이 없습니다. 이전 카드가 가져온 카드와 일치하지 않습니다.",
+  "linkcard.none_imported": "그 카드들은 이 Client로 가져오지 않았으므로 연결할 것이 없습니다.",
+  "linkcard.nothing_new": "새로 연결할 것이 없습니다. 이전 액세스 코드가 이미 작동합니다.",
+  "linkcard.x_unmatched": "카드 {0}장은 일치를 확인하지 못했습니다.",
+  "linkcard.cab_open": "이전 카드 파일이 있는 기기가 열려 있습니다. 닫은 뒤 다시 누르면 카드가 전달됩니다.",
+  "linkcard.button": "이전 액세스 코드 연결",
+  "linkcard.import_note": "평소 쓰던 액세스 코드로 가져온 카드에도 로그인할 수 있으며, 이전 카드 파일이 남아 있는 꺼진 기기에는 자동으로 전달됩니다.",
+  "linkcard.pick_folder_first": "먼저 이전 카드 서버의 폴더를 선택하세요."
 }

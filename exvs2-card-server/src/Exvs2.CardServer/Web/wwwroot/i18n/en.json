@@ -4836,5 +4836,17 @@
   "net.netcode_off": "Online play is off for this cab: its netcode didn't turn on. Close the game and start it again.",
   "net.no_status": "Online play is off for this cab: its netcode couldn't be checked. Close the game and start it again.",
   "net.checking": "Checking this cab's netcode. Online play opens in a few seconds.",
-  "room.delay_hook_off": "Hook off"
+  "room.delay_hook_off": "Hook off",
+  "linkcard.still_signs_in": "Your usual access code still signs you in to it.",
+  "linkcard.cab_now_uses_it": "A closed cab with your old card file now uses it.",
+  "linkcard.press_swap": "To use it in a cab, press Swap on Cabs.",
+  "linkcard.linked_x": "Linked {0} old access code(s).",
+  "linkcard.none_match": "Nothing was linked: those old cards don't match the imported ones.",
+  "linkcard.none_imported": "None of those cards were imported on this Client, so there is nothing to link.",
+  "linkcard.nothing_new": "Nothing new to link: your old access codes already work.",
+  "linkcard.x_unmatched": "{0} card(s) couldn't be matched.",
+  "linkcard.cab_open": "A cab with your old card file is open. Close it and press this again to give it the card.",
+  "linkcard.button": "Link my old access codes",
+  "linkcard.import_note": "Your usual access code still signs you in to the imported card, and a closed cab that still has your old card file gets it automatically.",
+  "linkcard.pick_folder_first": "Pick the old card server's folder first."
 }

@@ -49,7 +49,8 @@ did not change.
   (mode 0600 on Linux); every query runs on the snapshot in SQLite read-only mode, and the snapshot is deleted
   afterwards. The source's SHA-256 is checked before and after.
 - **No secrets copied.** Access code and chip id are used in memory only to derive the card key; they are never
-  stored, logged or printed. Session ids, upload tokens, team-formation tokens, the last cabinet, visit tokens/IPs and
+  stored, logged or printed. (Fresh-identity imports also keep a keyed hash of the old access code as a second sign-in
+  key, see OLD-DB-IMPORT.md.) Session ids, upload tokens, team-formation tokens, the last cabinet, visit tokens/IPs and
   save-data URLs are dropped.
 - **All or nothing.** The whole run is one transaction. After inserting, it reads each card's stats back and compares
   them with the source; on any mismatch nothing is written.

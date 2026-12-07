@@ -1642,8 +1642,18 @@ function importPanel({ setup = false, onDone = null } = {}) {
     if (ready && !ready.ok) return banner("Not now: " + (ready.reason || "see “When you can import”."), "warn");
     const r = await api("/api/op/import", { ...req(), apply: true }); draw(r); invalidate();
     banner(`Imported ${r.import} card(s)` + (r.overwrite ? `, overwrote ${r.overwrite}` : "") + "." +
-      (r.freshCards ? " Your progress was imported onto a new card on this Client, so it won't clash with anyone else online." : ""));
+      (r.freshCards ? " Your progress was imported onto a new card on this Client, so it won't clash with anyone else online. Your usual access code still signs you in to it." +
+        (r.swappedCabs?.length ? " A closed cab with your old card file now uses it." : " To use it in a cab, press Swap on Cabs.") : ""));
     await undoDraw(); if (onDone) onDone(r);
+  }));
+  // [2026-12-06] "Link my old access codes": cards imported by an earlier build learn their old access code again
+  $("#implink")?.addEventListener("click", e => busy(e.target, async () => {
+    const r = await api("/api/op/import/link", req());
+    const parts = [r.linked ? `Linked ${r.linked} old access code(s).` : r.unmatched ? "Nothing was linked: those old cards don't match the imported ones." : r.notImported ? "None of those cards were imported on this Client, so there is nothing to link." : "Nothing new to link: your old access codes already work."];
+    if (r.linked && r.unmatched) parts.push(`${r.unmatched} card(s) couldn't be matched.`);
+    if (r.swapped?.length) parts.push("A closed cab with your old card file now uses it.");
+    if (r.open) parts.push("A cab with your old card file is open. Close it and press this again to give it the card.");
+    banner(parts.join(" "), r.linked || !r.unmatched ? "" : "warn");
   }));
   $("#impundo").addEventListener("click", e => busy(e.target, async () => {
     const u = await undoDraw(); if (!u.available) return;

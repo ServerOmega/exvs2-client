@@ -39,7 +39,7 @@ public sealed partial class OldDbImport
     /// <summary>[2026-12-02 item 3] When set, every card from an old server is imported onto a NEW card identity
     /// (see <see cref="LegacyImportOptions.FreshIdentity"/>). The Client sets this with its saved-card list.</summary>
     public FreshCards? Fresh { get; init; }
-    public sealed record FreshCards(Func<string, string, bool>? Taken, Action<string, string, string> Save, uint PilotIdMin, uint PilotIdMax);
+    public sealed record FreshCards(Func<string, string, bool>? Taken, Action<string, string, string> Save, uint PilotIdMin, uint PilotIdMax, Action<string, string>? Linked = null);
 
     public OldDbImport(CardStore store, string backupDir, Action<string, string>? log = null)
     {
@@ -74,6 +74,13 @@ public sealed partial class OldDbImport
         public int AlreadyHere { get; set; }
         /// <summary>[2026-12-02] How many cards got a new card id on this Client (count only).</summary>
         public int FreshCards { get; set; }
+        /// <summary>Old access codes now linked to a card here (a count only).</summary>
+        public int LinkedOldCodes { get; set; }
+        /// <summary>Link again: old cards with no imported card here, and old cards that could not be proven to be the imported one.</summary>
+        public int LinkNotImported { get; set; }
+        public int LinkUnmatched { get; set; }
+        /// <summary>Cab names whose closed cab was given the imported card (set by the Client, names only).</summary>
+        public List<string> SwappedCabs { get; set; } = new();
         public int Overwrite { get; set; }
         public int OverwriteRefused { get; set; }
         public int Invalid { get; set; }
@@ -148,6 +155,40 @@ public sealed partial class OldDbImport
 
     public Summary Import(Request r, bool setupMode) => Run(r, setupMode, apply: true);
 
+    /// <summary>
+    /// "Link again": for cards that an earlier import already moved to a new identity. Reads the same old server data (a private
+    /// copy, read only), and links each old access code to the card it became, only when the two are verifiably the same card.
+    /// It adds sign-in codes only: no new cards, no stats, no keys, no board rows. Safe to run more than once.
+    /// </summary>
+    public Summary Link(Request r)
+    {
+        lock (_gate)
+        {
+            var loc = Locate(r.Path);
+            using var copy = PrivateCopy.Take(loc.DbPath);
+            var sum = new Summary { DryRun = false, SourceFile = System.IO.Path.GetFileName(loc.DbPath) };
+            sum.Warnings.AddRange(copy.Warnings);
+            if (DetectKind(copy.Path) != SourceKind.OldServer)
+                throw new LegacyImportException("That is not the old card server's data.");
+            sum.Kind = "old-server";
+            var cfg = r.OldConfig is { Length: > 0 } c0 ? c0.Trim().Trim('"') : loc.ConfigPath;
+            if (r.ServerId is null && cfg is null)
+                throw new LegacyImportException("The old server's Configurations\\server.json wasn't found next to the database, so its ServerId is unknown. " + LegacyImport.WebServerIdHint);
+            var rep = LegacyImport.Run(_store, new LegacyImportOptions
+            {
+                SourcePath = copy.Path, ServerId = r.ServerId, OldConfigPath = r.ServerId is null ? cfg : null, Apply = true, Label = "legacy",
+                WebUi = true, LinkOnly = true, OnLinked = Fresh?.Linked,
+            });
+            sum.ServerId = rep.SourceServerId; sum.ServerIdFrom = rep.ServerIdFrom;
+            sum.Cards = rep.CardsInSource; sum.ParityOk = rep.ParityOk;
+            sum.LinkedOldCodes = rep.LinkedOldCodes; sum.LinkNotImported = rep.LinkNotImported; sum.LinkUnmatched = rep.LinkUnmatched;
+            sum.OriginalUnchanged = copy.OriginalUnchanged();
+            if (rep.LinkedOldCodes > 0) _store.Audit("operator", "legacy-link", null, $"{rep.LinkedOldCodes} old access code(s) linked to imported card(s)");
+            _log("info", $"link again: {rep.CardsInSource} card(s) in the old database, linked {rep.LinkedOldCodes}, not imported here {rep.LinkNotImported}, not matched {rep.LinkUnmatched}");
+            return sum;
+        }
+    }
+
     private Summary Run(Request r, bool setupMode, bool apply)
     {
         lock (_gate)
@@ -184,7 +225,7 @@ public sealed partial class OldDbImport
                     SourcePath = copy.Path, ServerId = r.ServerId, OldConfigPath = r.ServerId is null ? cfg : null, Apply = apply, Label = "legacy",
                     Conflict = r.Overwrite ? ImportConflict.Overwrite : ImportConflict.Skip, OverwriteAnyCard = setupMode,
                     WebUi = true,
-                    FreshIdentity = Fresh is not null, IdentityTaken = Fresh?.Taken, SaveFreshCard = Fresh?.Save,
+                    FreshIdentity = Fresh is not null, IdentityTaken = Fresh?.Taken, SaveFreshCard = Fresh?.Save, OnLinked = Fresh?.Linked,
                     PilotIdMin = Fresh?.PilotIdMin ?? new Config.CardConfig().PilotIdMin, PilotIdMax = Fresh?.PilotIdMax ?? new Config.CardConfig().PilotIdMax,
                 });
                 FromLegacy(sum, rep);
@@ -303,6 +344,7 @@ public sealed partial class OldDbImport
         s.Conflicts = rep.Conflicts.ToList();
         s.DryRun = rep.DryRun;
         s.FreshCards = rep.FreshCards;
+        s.LinkedOldCodes = rep.LinkedOldCodes; s.LinkNotImported = rep.LinkNotImported; s.LinkUnmatched = rep.LinkUnmatched;
 
         int Rows(params string[] t) => t.Sum(x => rep.RowsPerTable.GetValueOrDefault("exvs2ob_" + x));
         bool Missing(params string[] t) => t.All(x => rep.MissingTables.Contains("exvs2ob_" + x));

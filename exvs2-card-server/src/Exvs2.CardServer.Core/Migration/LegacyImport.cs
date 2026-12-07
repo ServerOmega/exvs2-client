@@ -53,6 +53,18 @@ public sealed class LegacyImportOptions
     /// <summary>Called once per fresh card AFTER the import committed (label, access code, chip id), so the Client can keep
     /// the new card's secrets in its sealed saved-card list. Never called for a preview or a reverted import.</summary>
     public Action<string, string, string>? SaveFreshCard { get; init; }
+    /// <summary>
+    /// Called once per card AFTER the commit when an old access code was linked to a card here (old access code, the card's
+    /// uid). The old code is in memory only: the Client uses it to find a closed cab whose card file holds it. Never called
+    /// for a preview.
+    /// </summary>
+    public Action<string, string>? OnLinked { get; init; }
+    /// <summary>
+    /// Repair for cards that an earlier import already put on a new identity: re-reads the same old data (a private copy,
+    /// read only) and only links each old access code to the card it became, and only when the two are verifiably the same
+    /// card. Nothing else is written: no new cards, no stats, no keys.
+    /// </summary>
+    public bool LinkOnly { get; init; }
     /// <summary>[2026-11-25 server package] The previous server's leaderboard salt (its leaderboard_salt.txt, base64).
     /// Set: every imported card keeps the board key that server gave it (<see cref="LegacyImport.OldBoardKey"/>), so the
     /// matchmakers' boards keep one row per card. Null: imported cards get this server's own keys (a new row).</summary>
@@ -226,6 +238,12 @@ public static class LegacyImport
         public List<string> Notes { get; } = new();
         /// <summary>[2026-12-02] Cards written under a new identity (FreshIdentity). A count only, never ids.</summary>
         public int FreshCards { get; set; }
+        /// <summary>Old access codes now linked to a card here (new in this run). A count only.</summary>
+        public int LinkedOldCodes { get; set; }
+        /// <summary>Link-only: old cards that were never imported here (nothing to link to).</summary>
+        public int LinkNotImported { get; set; }
+        /// <summary>Link-only: an old card and its imported card could not be proven to be the same, so nothing was linked.</summary>
+        public int LinkUnmatched { get; set; }
     }
 
     /// <summary>[2026-12-02 item 3] A random card in the format a printed card uses: 20 digits (first 1-9) and 32
@@ -328,6 +346,7 @@ public static class LegacyImport
         using var tx = c.BeginTransaction();
         var importedIds = new List<long>();
         var fresh = new List<(string Label, string Access, string Chip)>();
+        var linked = new List<(string OldAccess, string Uid)>();
 
         foreach (var card in cards)
         {
@@ -342,6 +361,11 @@ public static class LegacyImport
             uint pilot = (uint)wire;
 
             if (S(card, "UserName").Trim().Length > 0) rep.NamedPlayers++;
+            if (o.LinkOnly)
+            {
+                LinkExisting(store, c, tx, src, card, keys, localId, rep, o, perCard, children, linked);
+                continue;
+            }
             if (o.FreshIdentity)
             {
                 // [2026-12-02 item 3] never a takeover, never a second copy: skip what an earlier import already brought
@@ -378,6 +402,13 @@ public static class LegacyImport
                 importedIds.Add(fid);
                 if (store.Access.Hash(fAccess) is { } fHash) CardStore.SetAccessHash(c, tx, fid, fHash);   // sign-in with the NEW card only
                 fresh.Add((frec.Name.Length > 0 ? frec.Name : "Imported card", fAccess, fChip));
+                // the code this player already uses keeps working for the card it became (owner proof: they hold the old code)
+                if (store.Access.Hash(S(card, "AccessCode")) is { } oldHash)
+                {
+                    CardStore.AddLinkedAccessHash(c, tx, fid, oldHash);
+                    rep.LinkedOldCodes++;
+                    linked.Add((S(card, "AccessCode"), fk.Uid));
+                }
                 WriteLegacyRow(c, tx, fid, rep.SourceServerId, localId, (long)pilot, now, fdata);
                 WriteBattles(c, tx, fid, keys, rep, o, fdata, now);
                 continue;
@@ -461,6 +492,7 @@ public static class LegacyImport
         {
             tx.Commit(); Cards.CardStore.Changed(c);
             foreach (var f in fresh) o.SaveFreshCard?.Invoke(f.Label, f.Access, f.Chip);   // after commit only
+            foreach (var l in linked) o.OnLinked?.Invoke(l.OldAccess, l.Uid);
         }
         else tx.Dispose();
 
@@ -493,6 +525,58 @@ public static class LegacyImport
             ins.ExecuteNonQuery();
         }
 
+    }
+
+    /// <summary>
+    /// [link-only] Links one old card's access code to the card an earlier import made from it. The pair must be proven the
+    /// same card: when the old card has battles that were imported with it, at least one imported battle key must match
+    /// (the key is built from the old identity); otherwise the old card's name must equal the imported card's name. A
+    /// different old server that happens to use the same ServerId and card numbers therefore never links.
+    /// </summary>
+    private static void LinkExisting(CardStore store, SqliteConnection c, SqliteTransaction tx, LegacySource src, Dictionary<string, object?> card, CardKeys keys, long localId,
+        Report rep, LegacyImportOptions o, HashSet<string> perCard, Dictionary<string, List<(string Child, string ChildCol, string Parent, string ParentCol)>> children, List<(string OldAccess, string Uid)> linked)
+    {
+        var cardId = IdOf(c, tx, "SELECT card_id FROM legacy_cards WHERE source_server_id = $v AND source_card_id = " + localId.ToString(CultureInfo.InvariantCulture), rep.SourceServerId);
+        if (cardId is null) { rep.LinkNotImported++; return; }
+        string uid, name;
+        using (var q = c.CreateCommand())
+        {
+            q.Transaction = tx;
+            q.CommandText = "SELECT card_uid, name FROM cards WHERE card_id = $v";
+            q.Parameters.AddWithValue("$v", cardId.Value);
+            using var r = q.ExecuteReader();
+            if (!r.Read()) { rep.LinkNotImported++; return; }
+            uid = r.GetString(0); name = r.GetString(1);
+        }
+        if (uid == keys.Uid) { rep.LinkNotImported++; return; }   // that card kept its old identity: nothing to link
+        var stored = new HashSet<string>(StringComparer.Ordinal);
+        using (var q = c.CreateCommand())
+        {
+            q.Transaction = tx;
+            q.CommandText = "SELECT idem_key FROM results WHERE card_id = $v AND kind = 'legacy-battle'";
+            q.Parameters.AddWithValue("$v", cardId.Value);
+            using var r = q.ExecuteReader();
+            while (r.Read()) stored.Add(r.GetString(0));
+        }
+        var data = Gather(src, card, perCard, children, rep);
+        bool same;
+        if (stored.Count > 0 && data.Battles.Count > 0)
+            same = data.Battles.Any(b => stored.Contains(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+                $"exvs2-legacy-battle-v1|{keys.Uid}|{rep.SourceServerId}|{b.OldId}|{b.PlayedAt}"))).ToLowerInvariant()));
+        else
+            same = NewCardFactory.Sanitize(S(card, "UserName")).Trim().Length > 0
+                && string.Equals(NewCardFactory.Sanitize(S(card, "UserName")).Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase);
+        if (!same) { rep.LinkUnmatched++; return; }
+        if (store.Access.Hash(S(card, "AccessCode")) is not { } hash) { rep.LinkUnmatched++; return; }
+        using (var q = c.CreateCommand())
+        {
+            q.Transaction = tx;
+            q.CommandText = "SELECT COUNT(*) FROM card_access_linked WHERE card_id = $c AND access_hash = $h";
+            q.Parameters.AddWithValue("$c", cardId.Value); q.Parameters.AddWithValue("$h", hash);
+            if (Convert.ToInt64(q.ExecuteScalar(), CultureInfo.InvariantCulture) == 0) rep.LinkedOldCodes++;
+        }
+        CardStore.AddLinkedAccessHash(c, tx, cardId.Value, hash);
+        linked.Add((S(card, "AccessCode"), uid));
     }
 
     private static void WriteBattles(SqliteConnection c, SqliteTransaction tx, long id, CardKeys keys, Report rep, LegacyImportOptions o, CardData data, DateTimeOffset now)

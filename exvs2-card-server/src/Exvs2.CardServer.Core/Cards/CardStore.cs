@@ -63,14 +63,34 @@ public sealed class CardStore
         cmd.ExecuteNonQuery();
     }
 
-    /// <summary>Cards whose access code matches (normally 0 or 1; more means two cards share a code).</summary>
+    /// <summary>Also lets a card sign in with an access code it had before an import moved it to a new identity.
+    /// Adds a row only; never changes the card, its keys or its stats. Same hash twice is a no-op.</summary>
+    internal static void AddLinkedAccessHash(SqliteConnection c, SqliteTransaction? tx, long cardId, string hash)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "INSERT OR IGNORE INTO card_access_linked(card_id, access_hash) VALUES($c, $h)";
+        cmd.Parameters.AddWithValue("$c", cardId);
+        cmd.Parameters.AddWithValue("$h", hash);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Cards whose access code matches (normally 0 or 1; more means two cards share a code). A card that an
+    /// import moved to a new identity keeps answering to its older code: when such a card has this code linked, it is the
+    /// one found (a blank card a cab made from the same old card file never hides it).</summary>
     public IReadOnlyList<long> FindByAccessCode(string? accessCode)
     {
         if (Access.Hash(accessCode) is not { } h) return Array.Empty<long>();
         using var c = _db.Open();
+        var linked = Ids(c, "SELECT card_id FROM card_access_linked WHERE access_hash = $h ORDER BY card_id LIMIT 5", h);
+        return linked.Count > 0 ? linked : Ids(c, "SELECT card_id FROM card_access WHERE access_hash = $h ORDER BY card_id LIMIT 5", h);
+    }
+
+    private static List<long> Ids(SqliteConnection c, string sql, string hash)
+    {
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT card_id FROM card_access WHERE access_hash = $h ORDER BY card_id LIMIT 5";
-        cmd.Parameters.AddWithValue("$h", h);
+        cmd.CommandText = sql;
+        cmd.Parameters.AddWithValue("$h", hash);
         var ids = new List<long>();
         using var r = cmd.ExecuteReader();
         while (r.Read()) ids.Add(r.GetInt64(0));
