@@ -634,9 +634,12 @@ public static class ClientWeb
             return Ok(new { upgradeUrl = upgrade, state = st.State.ToString().ToLowerInvariant(), message = st.Message, version = st.Version, online });
         });
         // [2026-11-27 plan §9.8] Switch a saved server (including the active one) to its usual HTTPS address.
-        app.MapPost("/api/op/servers/{id}/use-https", (HttpContext h, string id) =>
+        app.MapPost("/api/op/servers/{id}/use-https", async (HttpContext h, string id) =>
         {
             Op(h); Write(h);
+            // "Always HTTPS" never falls back, so switch only to an address that answers now (valid certificate); otherwise the server would be cut off
+            if (ClientRuntime.HttpsUpgradeUrl(rt.Servers.Get(id).MatchUrl) is { } offer && !await rt.ProbeHttpsFirstAsync(offer, false, h.RequestAborted))
+                throw new ApiException(400, "https_unreachable", HttpsFirst.HttpsDidntAnswer);
             var https = rt.SwitchServerToHttps(id);
             return Ok(new { ok = true, matchUrl = https, httpsMode = HttpsFirst.ModeHttps, pending = rt.PendingMatchSwitch is not null });
         });

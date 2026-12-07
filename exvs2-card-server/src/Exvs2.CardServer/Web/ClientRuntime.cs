@@ -1849,9 +1849,12 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
 
     /// <summary>[2026-11-27 plan §9.8] Why saving a private key for this server needs the user's OK: it's plain HTTP to an
     /// internet address, so the key would travel unencrypted. Null for https://, loopback and LAN addresses.</summary>
+    /// <summary>One plain line, no host or address in it (the page already names the server).</summary>
+    public const string PlainHttpRiskText = "This server uses plain HTTP, so your private key would cross the internet unencrypted. Use its HTTPS address if it has one.";
+
     public static string? PlainHttpRisk(string? matchUrl) =>
         Uri.TryCreate(matchUrl?.Trim(), UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttp && Core.Matchmaking.PublicAddress.IsPublicHost(u.Host)
-            ? $"{u.Host} uses plain HTTP, so the private key would cross the internet unencrypted. Use the server's https:// address if it has one."
+            ? PlainHttpRiskText
             : null;
 
     /// <summary>[2026-11-27 plan §9.8] The usual HTTPS address for a public matchmaker still on plain HTTP port

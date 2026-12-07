@@ -4020,7 +4020,7 @@
   "server.x_s_seat_put_back": "已把 {0} 的座位還原，所以沒有任何變化。",
   "server.x_up_to_x_bgm": "{0}：最多 {1} 首 BGM。",
   "server.x_use_hh_mm_24": "{0}：請使用 HH:mm（24 小時制），例如 21:30。",
-  "server.x_uses_plain_http_so": "{0} 使用未加密的 HTTP，私密金鑰會以未加密的方式經過網際網路。若伺服器有 https:// 位址，請改用該位址。",
+  "server.this_server_uses_plain_http_so": "這個伺服器使用未加密的 HTTP，私密金鑰會以未加密的方式經過網際網路。若有 HTTPS 位址，請改用該位址。",
   "server.xinput9_1_0_dll_isn": "XINPUT9_1_0.dll 不是已知的 Hook 組建。",
   "server.you_can_download_only_replays": "You can download only replays of your own matches.",
   "server.you_have_made_too_many": "你今天建立的房間太多了。",

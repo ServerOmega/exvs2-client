@@ -31,6 +31,8 @@ public static class HttpsFirst
     public const string SwitchedHttps = "This server answers on HTTPS, so the Client switched to it.";
     public const string SomeSwitchedHttps = "Some saved servers now use HTTPS.";
     public const string BadMode = "Pick Auto, Always HTTPS, or Always HTTP.";
+    /// <summary>Shown when a manual switch to HTTPS finds nothing answering there. No host, address or location.</summary>
+    public const string HttpsDidntAnswer = "The server didn't answer on HTTPS.";
 
     public static bool TryParseMode(string? raw, out string mode)
     {
@@ -210,7 +212,8 @@ public static class HttpsFirst
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(Timeout);
             var st = await probe.CheckAsync(matchUrl, cts.Token).ConfigureAwait(false);
-            return st.State == MatchState.Online;
+            // any 200 is not enough (a web server that answers every path would pass): the reply must look like a matchmaker's status
+            return st.State == MatchState.Online && (st.Version is not null || st.Online is not null);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or ObjectDisposedException)
         {

@@ -4020,7 +4020,7 @@
   "server.x_s_seat_put_back": "{0}の席を元に戻したため、何も変わっていません。",
   "server.x_up_to_x_bgm": "{0}：BGMは最大{1}曲。",
   "server.x_use_hh_mm_24": "{0}：HH:mm（24時間制）で入力してください（例：21:30）。",
-  "server.x_uses_plain_http_so": "{0} は暗号化されていないHTTPを使っているため、秘密鍵が暗号化されずにインターネットを通ります。サーバーに https:// のアドレスがあればそちらを使ってください。",
+  "server.this_server_uses_plain_http_so": "このサーバーは暗号化されていないHTTPを使っているため、秘密鍵が暗号化されずにインターネットを通ります。HTTPSのアドレスがあればそちらを使ってください。",
   "server.xinput9_1_0_dll_isn": "XINPUT9_1_0.dllが既知のフックのビルドではありません。",
   "server.you_can_download_only_replays": "You can download only replays of your own matches.",
   "server.you_have_made_too_many": "今日はルームを作りすぎました。",

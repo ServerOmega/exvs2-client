@@ -4020,7 +4020,7 @@
   "server.x_s_seat_put_back": "{0}'s seat was put back, so nothing changed.",
   "server.x_up_to_x_bgm": "{0}: up to {1} BGM.",
   "server.x_use_hh_mm_24": "{0}: use HH:mm (24-hour), for example 21:30.",
-  "server.x_uses_plain_http_so": "{0} uses plain HTTP, so the private key would cross the internet unencrypted. Use the server's https:// address if it has one.",
+  "server.this_server_uses_plain_http_so": "This server uses plain HTTP, so your private key would cross the internet unencrypted. Use its HTTPS address if it has one.",
   "server.xinput9_1_0_dll_isn": "XINPUT9_1_0.dll isn't the known hook build.",
   "server.you_can_download_only_replays": "You can download only replays of your own matches.",
   "server.you_have_made_too_many": "You have made too many rooms today.",
