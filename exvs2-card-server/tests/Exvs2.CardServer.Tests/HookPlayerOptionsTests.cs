@@ -157,7 +157,7 @@ public class HookPlayerOptionsTests
         Assert.Contains("\r\nVariableRateCatchUp=0\r\n", text);
         Assert.Contains("\r\nDipMode=0\r\n", text);
         Assert.Contains("\r\nAllowOnlineSkipM2=0\r\n", text);
-        Assert.Contains("\r\nSkipMethod=0\r\n", text);
+        Assert.Contains("\r\nSkipMethod=2\r\n", text);
         Assert.Contains("\r\nDesyncLog=1\r\n", text);
         Assert.Contains("\r\nDesyncEveryFrame=0\r\n", text);
         Assert.Contains("\r\nLogicCatchUp=1\r\n", text);
