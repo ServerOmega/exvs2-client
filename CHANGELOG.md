@@ -1,0 +1,45 @@
+# Changelog
+
+All notable changes to the EXVS2 Client are listed here.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the Client uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://github.com/ServerOmega/exvs2-client/releases).
+
+## [0.1.0-pre.6] - 2026-12-07
+
+### Added
+
+- **One name per card:** the name you give a card in the Client is now its in-game name. Renaming a card in the Client changes the name in game too, and a name changed in game shows up in the Client. Names can be 1 to 12 characters and can use any character the game can draw, kanji included (no emoji).
+- **New cards are ready to play:** a card made in the Client is registered at once, so the game goes straight to the normal login instead of the new-card screens. A blank card gets the name PILOT.
+- **Game file check for online play:** the Client now checks each cab's game exe (`vsac29_Release.exe`) as well as its hook and card reader file (`bngrw.dll`). If any of them is modified, missing or unsupported, that cab stays off online play and the game shows only Local Match. The cab's row says "Online play is off for this cab. Use Local Match." Offline and local play still work.
+- **See which file failed and why:** the banner, the cab's row on Home and Cabs, and the Client log name the failing file and show the SHA-256 the Client found next to the approved one, with a Copy button. You can dismiss the banner; it comes back while the file is still wrong.
+- **Netcode check before online play:** a cab can queue online only when its hook reports that the netcode is on. The cab's row shows one plain line while it checks, and says what to do if it's off.
+- **Players searching on Home:** Home shows how many players are searching each mode, for example "3 of 4 players searching Mix Match".
+- **Ask before connecting without encryption:** once a saved server has answered securely, the Client never quietly drops to an unencrypted connection. If the secure connection stops answering, it asks you first, and "Not now" keeps trying the secure connection.
+- **Route Battle hint:** under the hub LM picker in **Settings > LM**, a short line explains that Route Battle partners need to be on the same home network.
+- **Hook 1.3.5-nnm1** is bundled. It adds a cab netcode status report, a start delay that keeps retrying until the match starts, and the frame-timing and Mix Match fixes below.
+
+### Changed
+
+- **No Mix Match at night for unverified cards:** the game normally opens Mix Match between 00:00 and 06:59 to cards without VS. Mobile data. The new hook option NoNightMixMatch keeps Mix Match off for those cards at every hour. It's on by default, and verified cards aren't affected.
+- **Netcode profile:** both sides now agree on a start delay before the match begins. High-ping matches (over 154 ms) can go up to 10 frames of input delay, with one frame of margin.
+- **Particle-safe frame timing:** new cabs get frame-timing settings that keep particle effects visible. Existing cabs still on the old default settings are moved to them once, and the Client backs up the old file first. Values you changed yourself are kept.
+- **Event mode defaults to daily 1-on-1:** new installs, and installs that still use the old untouched weekly schedule, now run the 1 on 1 (all costs) event every day. Custom event settings are kept.
+- **Setup:** detected game folders start unticked, so you pick the ones you want. Setting up several cabs on a Windows network adapter that gets its address automatically now asks you to confirm first, because the connection may drop for a moment.
+- **Clearer update notice:** the out-of-date message now says "Your online play files are out of date".
+- **Older hooks:** hooks 1.3.5, 1.3.4, 1.3.3, 1.3.2 and 1.3.1 still work online. Play replaces them with the bundled hook when the cab is closed.
+
+### Removed
+
+- **Hide me from the player list:** the My card switch is gone, and anyone who had hidden themselves shows up again. Every online cab now appears on the player list. The operator's Players page switch only shows or hides the list on that Client.
+
+### Fixed
+
+- Two identical controllers could both move the same cab. Controls now lists them as "Name (1)" and "Name (2)", and each one can be picked for its own cab.
+- Particle effects could go missing with the old frame-timing settings.
+- A cab could freeze and be closed as "not responding" when it skipped frames in offline battles (training, tutorial or CPU).
+- A cab waiting in practice between searches could show as Idle on the player list.
+- **Forget** in the My card sign-in list didn't remove a card that was also in Your cards.
+- The My card **Show all** list closed by itself every few seconds.
+- An imported card couldn't be signed in with its old access code. **Link my old access codes** repairs cards imported by an earlier build.
+
+[0.1.0-pre.6]: https://github.com/ServerOmega/exvs2-client/compare/v0.1.0-pre.5...v0.1.0-pre.6
