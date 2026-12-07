@@ -40,7 +40,7 @@
     "ipv4Flag": true
   },
   // EVENT mode on the cab (docs/EVENT-MODE.md). Also editable on the web UI page "Event mode".
-  "event": { "enabled": true, "mode": "fixed", "fixedRule": "oneOnOneAllCost", "timerSeconds": 210 },
+  "event": { "enabled": true, "mode": "fixed", "fixedRule": "oneOnOneAllCost", "timerSeconds": 210, "eventDefaultsVersion": 1 },
   "cards": {
     "defaultPlayerName": "PILOT",
     "pilotIdMin": 2000000000,

@@ -71,8 +71,37 @@ public static class ConfigLoader
             baseDir = System.IO.Path.GetDirectoryName(file)!;
         }
         Validate(cfg);
+        MigrateEventDefaults(cfg, file);
         ResolveTimeZone(cfg.TimeZone, out var tzWarn);
         return new LoadedConfig(cfg, file, baseDir, tzWarn);
+    }
+
+    /// <summary>
+    /// One-time Event default migration (docs/EVENT-MODE.md). Untouched old weekly defaults become daily 1 on 1;
+    /// customized settings are kept. The version marker is saved into the <c>event</c> section when a config file
+    /// path is known, so this never runs again. A write failure is ignored: the in-memory config is still migrated
+    /// for this run.
+    /// </summary>
+    static void MigrateEventDefaults(ServerConfig cfg, string? path)
+    {
+        if (!EventConfig.ApplyDefaultMigration(cfg.Event) || path is null) return;
+        try { SaveEventSection(path, cfg.Event); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+    }
+
+    /// <summary>Writes only the <c>event</c> section, keeping the rest of the file's values.</summary>
+    public static void SaveEventSection(string path, EventConfig c)
+    {
+        var root = File.Exists(path)
+            ? JsonNode.Parse(File.ReadAllText(path), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })!.AsObject()
+            : new JsonObject();
+        root["event"] = JsonSerializer.SerializeToNode(c, ServerConfig.JsonOptions);
+        var text = root.ToJsonString(ServerConfig.JsonOptions);
+        var dir = System.IO.Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, text);
+        File.Move(tmp, path, overwrite: true);
     }
 
     /// <summary>
