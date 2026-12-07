@@ -149,6 +149,28 @@ public class HookFreshnessTests
     }
 
     [Fact]
+    public void Cached_hook_hash_matches_the_plain_one_and_reads_again_only_when_the_file_changes()
+    {
+        var dir = Directory.CreateTempSubdirectory("hookhash").FullName;
+        try
+        {
+            var p = Path.Combine(dir, ExeFingerprints.HookDllName);
+            Assert.Null(HookTrust.CachedHashOf(p));                                   // missing = null, like HashOf
+            var a = Encoding.ASCII.GetBytes("hook build A");
+            File.WriteAllBytes(p, a);
+            Assert.Equal(HookTrust.HashOf(p), HookTrust.CachedHashOf(p));
+            Assert.Equal(Sha(a), HookTrust.CachedHashOf(p));
+            var b = Encoding.ASCII.GetBytes("hook build B!");                        // different size: read again
+            File.WriteAllBytes(p, b);
+            Assert.Equal(Sha(b), HookTrust.CachedHashOf(p));
+            // a game that has the DLL open for reading (loaded) must not stop the hash
+            using (new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                Assert.Equal(Sha(b), HookTrust.CachedHashOf(p));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Bngrw_hash_and_the_dev_menu_probe_share_one_read_and_only_re_read_when_the_file_changes()
     {
         var dir = Directory.CreateTempSubdirectory("gamedlls").FullName;
