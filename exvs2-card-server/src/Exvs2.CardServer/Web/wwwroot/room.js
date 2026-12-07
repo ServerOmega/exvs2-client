@@ -261,7 +261,6 @@
     const msg = [];
     if (r.unsupported) msg.push(el("p", { class: "banner warn", text: "The matchmaking server is too old to share the room's players. Update it to see this page fill in." }));
     for (const label of (r.noKeyServers || [])) msg.push(el("p", { class: "banner warn", "data-room-nokey": "", text: `No key for ${label} yet, so its rooms can't show players. Open Servers to enter an invite.` }));
-    if (!r.presence) msg.push(el("p", { class: "hint", text: "The player list is off for this Client (Players page), so the server may not know your cards are in. Cards with a connection filter still report." }));
     $("#roommsg").replaceChildren(...msg);
     $("#roomlist").replaceChildren(...(rooms.length ? rooms.map(roomBlock) : [el("section", { class: "card" }, el("p", { class: "muted", text: "None of the cabs here is in a room right now. This page fills in when a match is found." }))]));
   }

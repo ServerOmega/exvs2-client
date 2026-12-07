@@ -35,18 +35,17 @@ one window button).
   `GET {base}/players` list for the active server. On by default (`playerList` in `data/client-parity.json`;
   Players page → Player list, operator only).
 - **Presence:** with a matchmaking server and its tag secret set, the Client POSTs `{base}/tag/presence` with
-  `X-Tag-Secret` on each LoadCard and every 30 s while the card is active. Body: `pilotId, name, hidden,
-  connection, quality, classId, …, connFilter, probeSession` (classId is 0 = unknown for now). No secret → nothing is sent.
-- **Hide switch:** My card → "Show me on the player list". Per card, stored in `data/playerlist-hidden.json`
-  (local card ids only), separate from the leaderboard name setting. Only the signed-in card owner can read or change
-  it; the operator has no route for it. Hidden players are left out of the local list and are reported with
-  `hidden: true` so the matchmaker leaves them out too.
+  `X-Tag-Secret` on each LoadCard and every 30 s while the card is active. Body: `pilotId, name, hidden` (always
+  `false`), `connection, quality, classId, …, connFilter, probeSession`. No secret → nothing is sent. Presence is
+  sent even when this Client's Players page is turned off, so every online cab stays visible and reports hook and
+  netcode data. A leftover `data/playerlist-hidden.json` is backed up as `playerlist-hidden.json.bak-web-…` and
+  removed, so a previously hidden player becomes visible.
 - **Badges:** Wired / Wi-Fi / Unknown is the worst adapter across the game's routes (see Connection filter below).
   Stable / Unstable comes from the relay's hub ping window (Relay mode, hub connected), and is otherwise Unknown.
 - **Connection filter (2026-11-20):** My card > Player settings > Connection offers Anyone (default), Wired or
   unknown, or Wired only. It is set per card in `data/connection-filter.json`, using local card ids only, and only the
   signed-in owner can change it (`GET/POST /api/card/connfilter`, same origin). It is sent as `connFilter` with
-  presence. If the player list is off and a card has a filter, presence is still sent, as `hidden: true`.
+  presence.
   - Detection (`Local/Net/GameLink.cs`): the Client checks the routes to the matchmaker, to the relay hub (relay mode)
     and to the default route that peer traffic uses, and the worst one wins. It re-checks every 30 s and right after
     any adapter change (then re-sends presence). Windows uses `NetworkInterfaceType` and the `wlanapi` interface list,

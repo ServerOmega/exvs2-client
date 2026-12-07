@@ -12,7 +12,8 @@ namespace Exvs2.CardServer.Web;
 /// <summary>Launcher-parity settings (data/client-parity.json), kept apart from client.json.</summary>
 public sealed class ParitySettings
 {
-    /// <summary>Show the player list and report cards to the matchmaker's list. On by default.</summary>
+    /// <summary>Show the player list on this Client's Players page. On by default. Presence is always sent
+    /// while a card is in, so this no longer hides anyone from the matchmaker's list.</summary>
     public bool PlayerList { get; set; } = true;
     public int CabDelaySeconds { get; set; } = 3;
     public bool ExternalLm { get; set; }
@@ -34,8 +35,8 @@ public sealed class ParitySettings
 }
 
 /// <summary>
-/// Launcher parity for the Client (docs/spec/PARITY.md): cab launching, the player list (+ owner-only hide switch and
-/// matchmaker presence), read-only replays. Separate from ClientRuntime/ClientWeb so other branches merge cleanly.
+/// Launcher parity for the Client (docs/spec/PARITY.md): cab launching, the player list and
+/// matchmaker presence, read-only replays. Separate from ClientRuntime/ClientWeb so other branches merge cleanly.
 /// </summary>
 public sealed class ClientParity : IAsyncDisposable
 {
@@ -281,8 +282,9 @@ public sealed class ClientParity : IAsyncDisposable
         }
     }
 
-    /// <summary>Presence goes out when the player list is on, or when a card here has a connection filter.</summary>
-    public bool Sending(IEnumerable<long> ids) => Settings.PlayerList || Filters.AnyStrict(ids);
+    /// <summary>Presence always goes out while a card is in, so every online Client is visible and reports
+    /// hook and netcode data. The operator player-list setting only controls this Client's Players page.</summary>
+    public bool Sending(IEnumerable<long> ids) => true;
 
     /// <summary>Called each time the card server (re)starts.</summary>
     public void Attach(ServerContext ctx)
@@ -618,10 +620,9 @@ public sealed class ClientParity : IAsyncDisposable
             if (c is null || c.PilotId == 0) continue;
             if (!connByUrl.TryGetValue(url, out var conn)) connByUrl[url] = conn = Connection(url);
             q ??= Quality(); game ??= GameVersion();
-            // [2026-11-20] player list off but a connection filter set: report as hidden (never listed)
-            var hidden = Hidden.IsHidden(id) || !Settings.PlayerList;
-            // [2026-11-19] flair (favorite suit, badge, class/grade); none at all for a hidden player
-            var fl = hidden ? CardFlair.None : CardFlair.From(c);
+            // Everyone shows on the player list. hidden stays in the body as false so older matchmakers still list this card.
+            const bool hidden = false;
+            var fl = CardFlair.From(c);
             var prefs = Filters.Prefs(id);
             var (ok, reply, tagRefused) = await Remote.SendWithReplyAsync(url, secret, new PresenceReport(c.PilotId, PlayerListClient.CleanName(c.Name) ?? "", hidden, conn, q, fl.ClassId,
                     ClientVersion: Core.BuildInfo.ClientVersion, GameVersion: game, Grade: fl.Grade, FavMsId: fl.FavMsId, BadgeId: fl.BadgeId,
@@ -740,7 +741,7 @@ public sealed class ClientParity : IAsyncDisposable
         catch (Exception ex) when (ex is IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { return null; }
     }
 
-    /// <summary>The public rows for cards in at this Client's cabs. Hidden players are left out entirely.
+    /// <summary>The public rows for cards in at this Client's cabs.
     /// [2026-11-21 player region] Each row carries the player's own or Auto-detected region, never the server's;
     /// Via is the server's region when it differs (e.g. "via TWN"). "" for None or when Auto has no detection yet.</summary>
     public IReadOnlyList<PlayerRow> HereRows(string? serverRegion = null)
@@ -752,7 +753,6 @@ public sealed class ClientParity : IAsyncDisposable
         string? conn = null, q = null, game = null;
         foreach (var id in Here.Active())
         {
-            if (Hidden.IsHidden(id)) continue;
             var c = ctx.Cards.FindById(id);
             if (c is null) continue;
             conn ??= Connection(); q ??= Quality(); game ??= GameVersion();
@@ -1143,7 +1143,6 @@ public sealed class ClientParity : IAsyncDisposable
     public sealed class ProfileBody { public string? Name { get; set; } public LinuxRunner? Linux { get; set; } public bool EnvEdited { get; set; } }
     public sealed class PreviewBody { public string? Name { get; set; } public LinuxRunner? Linux { get; set; } public LinuxGlobal? Global { get; set; } }
     public sealed class ParityEdit { public bool? PlayerList { get; set; } public int? CabDelaySeconds { get; set; } public string? GameVersion { get; set; } public bool? RoomAutoOpen { get; set; } }
-    public sealed class HideBody { public bool Hidden { get; set; } }
     public sealed class ConnFilterBody { public string? Filter { get; set; } public int? MinBars { get; set; } public bool? NoWiden { get; set; } public bool? SameRegion { get; set; } public bool? StrictWired { get; set; } }
     public sealed class RegionBody { public string? Region { get; set; } }
     public sealed class SeatBody { public string? Name { get; set; } public int? Seat { get; set; } public bool Save { get; set; } public string? With { get; set; } }
@@ -1199,19 +1198,6 @@ public sealed class ClientParity : IAsyncDisposable
             var e = rt.Servers.Get(id);
             var remote = await p.Remote.FetchAsync(e.MatchUrl, h.RequestAborted);
             return Ok(new { id = e.Id, label = e.Label, remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, labels = FlairLabels.Load(rt.Config.DataDir) });
-        });
-
-        // ---- the hide switch: the signed-in card owner only (the operator has no route that changes it) ----
-        app.MapGet("/api/card/playerlist", (HttpContext h) => Ok(new { hidden = p.Hidden.IsHidden(Me(h).CardId), listOn = p.Settings.PlayerList }));
-        app.MapPost("/api/card/playerlist", async (HttpContext h) =>
-        {
-            Write(h);
-            var me = Me(h);
-            var b = await Body<HideBody>(h);
-            p.Hidden.Set(me.CardId, b.Hidden);
-            rt.Log.Info("players", b.Hidden ? "A player hid themselves from the player list." : "A player shows on the player list again.");
-            if (p.Settings.PlayerList && p.Here.Active().Contains(me.CardId)) _ = Task.Run(() => p.SendAsync(new[] { me.CardId }, p._cts.Token));
-            return Ok(new { hidden = b.Hidden });
         });
 
         // ---- [2026-11-20] connection filter: the signed-in card owner only (the operator has no route that changes it) ----

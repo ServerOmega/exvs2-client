@@ -15,33 +15,41 @@ public static class Badges
 }
 
 /// <summary>
-/// The player-list hide switch, per card (data/playerlist-hidden.json, local card ids only). Separate from the
-/// leaderboard name switch. Only the signed-in card owner's session reaches <see cref="Set"/> (see ClientParity).
+/// The old per-card player-list hide file (data/playerlist-hidden.json) is retired: everyone shows on the list.
+/// A leftover file is backed up as playerlist-hidden.json.bak-web-… and removed on first load, so a previously
+/// hidden player becomes visible. <see cref="IsHidden"/> is always false; <see cref="Set"/> is ignored.
 /// </summary>
 public sealed class PlayerHideStore
 {
+    public const string FileName = "playerlist-hidden.json";
     private readonly string _file;
-    private readonly object _gate = new();
-    public PlayerHideStore(string dataDir) { _file = Path.Combine(dataDir, "playerlist-hidden.json"); }
 
-    private HashSet<long> Load()
+    /// <summary>Path of the backup written when a leftover file was retired; null if there was none.</summary>
+    public string? BackupPath { get; private set; }
+
+    public PlayerHideStore(string dataDir)
     {
-        try { return File.Exists(_file) ? JsonSerializer.Deserialize<HashSet<long>>(File.ReadAllText(_file)) ?? new() : new(); }
-        catch (JsonException) { throw new IOException("The player-list privacy file is damaged; player presence is withheld until it is repaired."); }
+        _file = Path.Combine(dataDir, FileName);
+        Retire();
     }
 
-    public bool IsHidden(long cardId) { lock (_gate) return Load().Contains(cardId); }
+    /// <summary>Always false. The hide switch is gone.</summary>
+    public bool IsHidden(long cardId) => false;
 
-    public void Set(long cardId, bool hidden)
+    /// <summary>Ignored: nobody can hide from the player list.</summary>
+    public void Set(long cardId, bool hidden) { }
+
+    void Retire()
     {
-        lock (_gate)
+        try
         {
-            var s = Load();
-            if (hidden ? !s.Add(cardId) : !s.Remove(cardId)) return;
-            var tmp = _file + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(s.Order()));
-            File.Move(tmp, _file, true);
+            if (!File.Exists(_file)) return;
+            var bak = Exvs2.CardServer.Local.GameFiles.BackupNames.Unique(_file + ".bak-web-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
+            File.Copy(_file, bak);
+            File.Delete(_file);
+            BackupPath = bak;
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }
 
