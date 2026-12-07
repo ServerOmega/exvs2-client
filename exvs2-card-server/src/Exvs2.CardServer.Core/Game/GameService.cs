@@ -544,6 +544,22 @@ public sealed class GameService
         _ => "refused",
     };
 
+    /// <summary>
+    /// [2026-12-07] The Client sets this so a card the player already named there (a card that isn't on this card server yet) is
+    /// registered under that name, not "PILOT", when the game registers it. Gets the card's uid; null = the default name.
+    /// </summary>
+    public Func<string, string?>? NewCardNameFor { get; set; }
+
+    private string? NewCardName(string uid)
+    {
+        try
+        {
+            var n = NewCardNameFor?.Invoke(uid);
+            return n is not null && PlayerNames.TryClean(n, out var clean, out _) ? clean : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException) { return null; }
+    }
+
     private void RegisterCard(Request req, Response resp, string pcb)
     {
         var p = req.RegisterCard ?? throw new GameRequestException(Error.ErrRequest, "missing body");
@@ -566,7 +582,7 @@ public sealed class GameService
         if (viaCab) _log.LogInformation("card registration on {Pcb} used the cab's pending session (the session id sent did not match, length {IdLen})", pcb, (p.SessionId ?? "").Trim().Length);
         var s = found!; var k = keys!;
         if (!Cfg.Cards.AllowRegistration) throw new GameRequestException(Error.ErrServiceSuspend, "registration closed");
-        var (card, created) = _cards.Create(k, Cfg);
+        var (card, created) = _cards.Create(k, Cfg, playerName: NewCardName(k.Uid));
         _cards.BindSession(s.SessionId, card.CardId, SessionTtl);
         try { _cards.NoteAccessCode(card.CardId, notedAccess); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException) { _log.LogWarning("access index not updated: {Why}", ex.GetType().Name); }

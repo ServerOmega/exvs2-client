@@ -11,9 +11,11 @@ namespace Exvs2.CardServer.Core.Cards;
 /// </summary>
 public static class NewCardFactory
 {
-    public static void Initialise(CardRecord card, ServerConfig cfg)
+    /// <param name="playerName">The name the player picked (already checked with <see cref="PlayerNames"/>), or null for the
+    /// server's default name.</param>
+    public static void Initialise(CardRecord card, ServerConfig cfg, string? playerName = null)
     {
-        var name = Sanitize(cfg.Cards.DefaultPlayerName);
+        var name = Sanitize(string.IsNullOrWhiteSpace(playerName) ? cfg.Cards.DefaultPlayerName : playerName);
         card.Profile = ProtoRequired.Fill(new Response.Types.PreLoadCard.Types.LoadPlayer
         {
             PilotId = card.PilotId,
@@ -45,11 +47,6 @@ public static class NewCardFactory
         card.Name = name;
     }
 
-    /// <summary>Player names: printable, no control characters, at most 12 characters (the cab's limit is to be confirmed).</summary>
-    public static string Sanitize(string? name)
-    {
-        var s = new string((name ?? "").Where(ch => !char.IsControl(ch)).ToArray()).Trim();
-        if (s.Length > 12) s = s[..12];
-        return s.Length == 0 ? "PILOT" : s;
-    }
+    /// <summary>Makes any text a valid player name without failing (see <see cref="PlayerNames.Fit"/>): 1 to 12 characters.</summary>
+    public static string Sanitize(string? name) => PlayerNames.Fit(name);
 }

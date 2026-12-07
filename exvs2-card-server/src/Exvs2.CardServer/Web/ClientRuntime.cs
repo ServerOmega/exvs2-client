@@ -1015,6 +1015,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             g.ClientCardForPcb = pcb => Games.CabCards.OverrideForPcb(pcb, Games.List());
             g.ClientCardMissingForPcb = pcb => Games.CabCards.ClientCardMissingForPcb(pcb, Games.List());
             // [2026-12-05] "Last used" in Your cards = when the card last signed in on a cab (not when it was handed over)
+            // [2026-12-07] a card the player named in the Client but that the card server doesn't have yet gets that name when the game registers it
+            g.NewCardNameFor = uid => Games.Vault.PendingName(uid);
             g.CardSignedIn = (pcb, uid) => System.Threading.Tasks.Task.Run(() =>
             {
                 try { var cab = Games.List().FirstOrDefault(f => GameFolderService.IsPcbOf(f.Path, pcb))?.Name; Games.Vault.MarkUsedUid(uid, cab); }
@@ -1025,7 +1027,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         {
             cards.NameSaved = (uid, name) =>
             {
-                try { if (Games.Vault.TryAdoptPilotName(uid, name)) Log.Info("cards", "A new card's list name was set from its first pilot name."); }
+                try { if (Games.Vault.TryAdoptPilotName(uid, name)) Log.Info("cards", "A card's list name was updated to match its in-game name."); }
                 catch (Exception) { }
             };
         }

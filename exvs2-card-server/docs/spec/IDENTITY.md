@@ -32,3 +32,24 @@ it is copy-only, skips cards already present, keeps pilot ids and ledger keys, a
 Importing from the current (upstream) card server's database: `import-legacy` (dry run unless `--apply`). Cards keep
 their identity (K from the same access code and chip id) and the wire pilot id the old server used
 (`ServerId x 1,000,000 + card number`). Mapping spec: [LEGACY-IMPORT.md](../LEGACY-IMPORT.md).
+
+## Player name
+
+A card has one name: the in-game player name (`user.player_name`; the card server's `CardRecord.Name` is a copy for lists).
+The game never sets it: no request carries a name and the game has no name-entry screen, so it shows what the card server sends.
+
+- **Rule** (`PlayerNames`): 1 to 12 characters as the player sees them, from the set the cab can render (Latin letters and digits in
+  half- or full-width, hiragana, katakana in full- or half-width, a few symbols, a space between characters), no space at the ends.
+  The same rule applies to the Client's new-card box, its rename, Setup's card name and the web card editor's rename. Names that arrive
+  from elsewhere (an import, an old database) are fitted rather than refused: hidden characters dropped, cut to 12 characters.
+- **New card in the Client**: the typed name becomes the in-game name and the card is created on the Client's own card server at
+  once, with the same record the game's registration would make (pilot id, uid and leaderboard key come from the card's values, so
+  they are identical). The game's first read then finds a known card and logs in normally. Nothing is registered on a matchmaker:
+  it learns a pilot when the card first plays online, as before. If the card server isn't taking new cards, the card is saved
+  but not registered, and the game's own registration applies.
+- **Rename in the Client** changes the in-game name (refused while the card is in a cab session) and the list names. Only a
+  holder of the card's values can do this: the key they derive must be the key stored for the card. A change made elsewhere shows
+  in the Client list. The Client's saved names (list labels) are only a stand-in for a card the card server doesn't have yet:
+  the game registers such a card under its saved name instead of `PILOT`.
+- **Older cards**: the in-game name is shown wherever the card has a real one. A card named only in the Client, whose in-game
+  name is still `PILOT`, keeps showing its saved name with a one-tap "use it in the game". Nothing is renamed automatically.

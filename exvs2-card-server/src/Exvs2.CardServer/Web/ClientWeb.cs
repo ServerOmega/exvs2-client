@@ -459,8 +459,15 @@ public static class ClientWeb
             }
             if (errors.Count == 0 && (SetupWizard.Resolve(b.Step) == "card") && (string.IsNullOrEmpty(F("cardmode")) || F("cardmode") == "new"))
             {
-                try { rt.Games.ApplySetupCardName(F("s-cardname")); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { }
+                try
+                {
+                    rt.Games.ApplySetupCardName(F("s-cardname"));
+                    // [2026-12-07] a card named here is registered here, under that name, so the game has nothing left to set up for it
+                    if (rt.Games.List().FirstOrDefault() is { } first && rt.Games.CabCards.Identity(first.Id) is { } made
+                        && rt.Games.Vault.PendingName(CardVault.UidOf(made)) is { } picked)
+                        ClientCardNames.Register(ctx, made, picked);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { }
             }
             return Ok(new
             {

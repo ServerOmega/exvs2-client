@@ -35,9 +35,7 @@ public sealed class CardOwnerService(CardStore cards, IRoomRegistry rooms, TimeP
     /// <summary>Renames the pilot. Takes effect on the next card insert. Refused while the card is in a cab session.</summary>
     public OwnerCardDto Rename(OwnerSession s, string? name, long? expectedRevision)
     {
-        var clean = NewCardFactory.Sanitize(name);
-        if (string.IsNullOrWhiteSpace(name) || clean != name.Trim())
-            throw new ApiException(400, "invalid_name", "Names are 1 to 12 printable characters.");
+        if (!PlayerNames.TryClean(name, out var clean, out var problem)) throw new ApiException(400, "invalid_name", problem!);
         if (cards.ActiveCabinet(s.CardId) is not null)
             throw new ApiException(409, "card_in_use", "The card is in a cab right now. Finish the session (or wait for it to time out) and try again.");
         var updated = cards.Update(s.CardId, c =>

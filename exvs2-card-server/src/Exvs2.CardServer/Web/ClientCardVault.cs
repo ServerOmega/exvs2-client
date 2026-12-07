@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Exvs2.CardServer.Core.Cards;
 using Exvs2.CardServer.Core.Migration;
 using Exvs2.CardServer.Hosting;
 using Exvs2.CardServer.Http;
@@ -30,7 +31,7 @@ public static class ClientCardVault
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new ApiException(409, "io", "A file step failed: " + ex.Message); }
     }
 
-    public sealed class VaultBody { public string? Id { get; set; } public string? Folder { get; set; } public string? Label { get; set; } public bool Archived { get; set; } public bool On { get; set; } }
+    public sealed class VaultBody { public string? Id { get; set; } public string? Folder { get; set; } public string? Label { get; set; } public string? Name { get; set; } public bool Archived { get; set; } public bool On { get; set; } }
     public sealed class ExportBody { public string? Password { get; set; } public bool? IncludeStats { get; set; } }
     public sealed class ImportBody { public string? Data { get; set; } public string? Password { get; set; } }
 
@@ -61,6 +62,15 @@ public static class ClientCardVault
     {
         try { return string.IsNullOrEmpty(uid) ? null : ctx.Cards.FindByUid(uid) is { } r ? (string.IsNullOrWhiteSpace(r.Name) ? "(no name)" : r.Name) : ""; }
         catch (Exception) { return null; }
+    }
+
+    /// <summary>[2026-12-07] An older card named only in the Client: the game still shows the default "PILOT". Returns the list name the
+    /// player can set as its in-game name with one tap; null when the two already agree (the normal case) or there is no usable name.</summary>
+    static string? UseInGame(string? label, string? profile)
+    {
+        if (string.IsNullOrEmpty(profile) || profile == "(no name)" || !CardVault.IsPlaceholderName(profile)) return null;
+        if (CardVault.IsDefaultLabel(label)) return null;
+        return PlayerNames.TryClean(label, out var clean, out _) ? clean : null;
     }
 
     static DateTimeOffset? ProfileCreated(ServerContext ctx, string uid)
@@ -141,6 +151,7 @@ public static class ClientCardVault
             {
                 id = v.Id, label = CardVault.DisplayLabel(v.Label, ProfileName(ctx, v.Uid), v.Sources), storedLabel = v.Label, lastUsed = v.LastUsed, created = CardVault.CreatedOf(v.Created, v.Sources, ProfileCreated(ctx, v.Uid), v.FirstSeen), profile = ProfileName(ctx, v.Uid), firstSeen = v.FirstSeen, lastCab = v.LastCab, inCab = svc.InCab(v.Id),
                 archived = v.Archived, clash = v.Clash, masked = v.Masked, from = v.Sources,
+                useInGame = UseInGame(v.Label, ProfileName(ctx, v.Uid)),
             }).ToList(),
             cabs = rt.Games.List().Select(f => new {
                 id = f.Id, name = f.Name, running = running.RunningIn(f.Path) is not null,
@@ -187,7 +198,21 @@ public static class ClientCardVault
                 return new { message = msg, view = View(false) };
             }));
         });
-        app.MapPost("/api/op/vault/rename", async (HttpContext h) => { Op(h); Write(h); var b = await Body<VaultBody>(h); return Ok(G(() => { svc.Vault.Rename(b.Id ?? "", b.Label); return View(false); })); });
+        // [2026-12-07] One name per card: this changes the card's in-game name (the card server's player name) and the list name together.
+        // A card the card server doesn't have yet only gets the list name, and is registered under it when the game first registers it.
+        app.MapPost("/api/op/vault/rename", async (HttpContext h) => { Op(h); Write(h); var b = await Body<VaultBody>(h); return Ok(G(() =>
+        {
+            var id = b.Id ?? "";
+            var name = ClientCardNames.Check(b.Name ?? b.Label);
+            if (svc.Vault.Identity(id) is { } card)
+            {
+                ClientCardNames.Rename(ctx, card, name);
+                new CardSwapper(rt.Config.DataDir, () => rt.Games.List(), running, store: rt.Games.CabCards).RenameCard(card, name);
+            }
+            svc.Vault.Rename(id, name);
+            rt.Log.Info("cards", $"A card was renamed to '{name}'.");
+            return View(false);
+        })); });
         app.MapPost("/api/op/vault/archive", async (HttpContext h) => { Op(h); Write(h); var b = await Body<VaultBody>(h); return Ok(G(() => { svc.Vault.SetArchived(b.Id ?? "", b.Archived); return View(b.Archived); })); });
 
         app.MapPost("/api/op/vault/export", async (HttpContext h) =>

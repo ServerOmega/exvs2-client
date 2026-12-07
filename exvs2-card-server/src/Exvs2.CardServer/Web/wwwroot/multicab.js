@@ -157,7 +157,14 @@
       if (keep) fc.value = keep;
     };
     $("#mc-addcur").addEventListener("click", e => busy(e.target, async () => { if (!$("#mc-fromcab").value) throw new Error("No cab with a card."); await api("/api/op/cards/add-current", { folder: $("#mc-fromcab").value }); banner("Saved."); await reload(); }));
-    $("#mc-addrand").addEventListener("click", e => busy(e.target, async () => { await api("/api/op/cards/add-random", { label: $("#mc-newlabel").value.trim() || null }); $("#mc-newlabel").value = ""; banner("New random card saved. Swap it into a cab to use it."); await reload(); }));
+    $("#mc-addrand").addEventListener("click", e => busy(e.target, async () => {
+      const name = $("#mc-newlabel").value.trim();
+      if (!name) throw new Error("Type a name (1 to 12 characters).");
+      const r = await api("/api/op/cards/add-random", { name });
+      $("#mc-newlabel").value = ""; banner(r.message); await reload();
+      if (window.exvs2RefreshVault) window.exvs2RefreshVault();
+    }));
+    $("#mc-newlabel").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#mc-addrand").click(); } });
     await opOnly(sec, reload);
   }
 

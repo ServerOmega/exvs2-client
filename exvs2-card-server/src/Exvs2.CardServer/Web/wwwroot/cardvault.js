@@ -19,7 +19,7 @@
     const box = el("div", { class: "cv-rowacts" });
     const showButtons = () => { box.replaceChildren(rename, action); };
     const rename = el("button", { type: "button", class: "ghost", text: "Rename", onclick: ev => { ev.preventDefault(); busy(ev.target, async () => {
-      const n = prompt("Name", c.storedLabel || c.label); if (n == null) return; draw(await api("/api/op/vault/rename", { id: c.id, label: n }));
+      const n = prompt("Player name (1 to 12 characters). It's the name the game shows.", c.label); if (n == null) return; draw(await api("/api/op/vault/rename", { id: c.id, name: n }));
     }); } });
     const action = c.archived
       ? el("button", { type: "button", class: "ghost", text: "Show again", onclick: ev => { ev.preventDefault(); busy(ev.target, async () => draw(await api("/api/op/vault/archive", { id: c.id, archived: false }))); } })
@@ -81,7 +81,9 @@
         ...cabs.filter(x => x.name !== c.inCab).map(x => el("option", { value: x.id, text: x.name + (x.running ? " (running)" : "") })));
       return el("tr", {},
         el("td", {}, el("b", { text: c.label }), " ", el("span", { class: "mc-mask", text: c.masked || "" }),
-          c.profile ? el("div", { class: "muted", text: c.profile }) : el("span", { class: "pill warn", text: "New card" }),
+          c.profile ? null : el("span", { class: "pill warn", text: "Not set up yet" }),
+          c.useInGame ? el("div", { class: "muted" }, "The game still shows PILOT. ",
+            el("button", { type: "button", class: "ghost", text: "Use " + c.useInGame + " in the game", onclick: e => busy(e.target, async () => draw(await api("/api/op/vault/rename", { id: c.id, name: c.useInGame }))) })) : null,
           c.clash ? el("span", { class: "pill warn", text: "Shares an id with another card" }) : null,
           c.archived ? el("span", { class: "pill", text: "Removed" }) : null),
         el("td", { text: c.created ? when(c.created) : "Unknown" }),
@@ -105,6 +107,7 @@
   }
 
   window.exvs2DrawVault = draw;
+  window.exvs2RefreshVault = () => load().catch(() => { });
 
     async function exportFile(btn) {
     const password = $("#cv-pass").value;

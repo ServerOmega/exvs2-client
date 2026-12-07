@@ -59,7 +59,9 @@ public class SimpleSetupWizardTests
         Assert.Contains("Leave this blank if you want to name it later.", step);
         Assert.True(SetupWizard.Validate("card", new Dictionary<string, string?> { ["s-cardname"] = "Nice Nature" }, true, true, 1).Count == 0);
         Assert.True(SetupWizard.Validate("card", new Dictionary<string, string?> { ["s-cardname"] = "" }, true, true, 1).Count == 0);
-        Assert.True(SetupWizard.Validate("card", new Dictionary<string, string?> { ["s-cardname"] = new string('x', 41) }, true, true, 1).ContainsKey("s-cardname"));
+        Assert.True(SetupWizard.Validate("card", new Dictionary<string, string?> { ["s-cardname"] = new string('x', 13) }, true, true, 1).ContainsKey("s-cardname"));
+        Assert.Equal("That name is too long. Use 12 characters or fewer.", SetupWizard.Validate("card", new Dictionary<string, string?> { ["s-cardname"] = new string('x', 13) }, true, true, 1)["s-cardname"]);
+        Assert.True(SetupWizard.Validate("card", new Dictionary<string, string?> { ["s-cardname"] = "漢字" }, true, true, 1).ContainsKey("s-cardname"));
         Assert.Contains("id=\"s-cardimport\" hidden", step);
         Assert.Contains("id=\"imppreview\"", step);
         // pictures stay visible on New card: the section is after the hidden import panel, not inside it

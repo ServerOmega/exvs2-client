@@ -160,7 +160,7 @@ public class NewPlayerBatch1Tests
         Assert.Null(c.Rt.Server!.Context.Cards.FindByUid(CardKeys.Derive(a.AccessCode, a.ChipId).Uid));
         var list = await c.Get("api/op/cards/saved");
         var card = Assert.Single(list["cards"]!.AsArray())!;
-        Assert.Equal("WEBFRESH (imported)", card["label"]!.GetValue<string>());
+        Assert.Equal("WEBFRESH", card["label"]!.GetValue<string>());   // one name: the in-game name the imported card carries
         Assert.DoesNotContain("accessCode", list.ToJsonString(), StringComparison.OrdinalIgnoreCase);
         // the old access code doesn't sign in to the new card
         Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostRaw("api/card/login", new { accessCode = a.AccessCode })).StatusCode);

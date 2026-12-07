@@ -57,11 +57,11 @@
 <li class="step" data-step="card"><h2>3. Your card</h2>
 <p class="muted">Start with a new card, or bring your cards over from the card server you used before.</p>
 <div class="cardpick" role="radiogroup" aria-label="Card">
-<label class="choice"><input type="radio" name="cardmode" value="new" checked> <span><b>New card</b><span class="muted">Each cab gets its own new card on this Client. You can name it now, or leave this blank.</span></span></label>
+<label class="choice"><input type="radio" name="cardmode" value="new" checked> <span><b>New card</b><span class="muted">Each cab gets its own new card on this Client. You can give it a player name now, or leave this blank.</span></span></label>
 <label class="choice"><input type="radio" name="cardmode" value="import"> <span><b>Import from my old card server</b><span class="muted">Bring cards, stats and settings over. The old server is never changed.</span></span></label>
 </div>
 <div class="cardnew" id="s-cardnew"><ul class="plain" id="s-cardlist"><li class="muted">Add your game folder in step 1 first.</li></ul>
-<label>Card name <input id="s-cardname" maxlength="40" placeholder="Optional" autocomplete="off" spellcheck="false" aria-label="Card name (optional)"><span class="muted">Leave this blank if you want to name it later.</span></label></div>
+<label>Player name <input id="s-cardname" maxlength="12" placeholder="Optional" autocomplete="off" spellcheck="false" aria-label="Player name (optional)"><span class="muted">This is the name the game shows. Leave this blank if you want to name it later.</span></label></div>
 <div class="cardimport" id="s-cardimport" hidden>
 <p class="muted">Point at the old card server's folder or its database file. Only a copy is read, and this Client's database is backed up first, so you can undo.</p>
 <div class="impreq" id="impreq"><div class="impreq-col"><h3>When you can import</h3><div class="impchecks" id="impchecks" role="list" aria-live="polite"><div class="chk wait" role="listitem"><span class="mark" aria-hidden="true"></span><span><b>Checking…</b></span></div></div><p class="hint" id="impreqnote">The LM keeps counting a cab for a while after it closes; Import turns on by itself when every row is green.</p></div>
