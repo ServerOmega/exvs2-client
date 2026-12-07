@@ -110,7 +110,7 @@ public static class HookPolicy
         {
             var sha = HookTrust.CachedHashOf(Path.Combine(path, ExeFingerprints.HookDllName));
             if (sha is null || !(trust.Official(sha) || trust.DevOverride(sha))) return null;
-            return NetcodeFingerprint.OfFolder(path);
+            return NetcodeFingerprint.OfFolder(path, sha);   // [0.1.0-pre.7] an older hook counts as ExactMath off
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }

@@ -26,13 +26,32 @@ public static class NetcodeFingerprint
     /// <summary>The fingerprint of an ini document (null = no ini: every key at the DLL's built-in default).</summary>
     public static string Of(IniText? doc) => Compute(k => doc?.Get(HookDllSettings.Section, k));
 
+    /// <summary>[0.1.0-pre.7] The fingerprint of an ini document as the hook with SHA-256 <paramref name="hookSha"/> runs it. A hook built before
+    /// ExactMath (<see cref="ExeFingerprints.HooksWithoutExactMath"/>) always counts as ExactMath off, whatever the ini says; a hook that has it
+    /// but keeps it off by default (<see cref="ExeFingerprints.HooksWithExactMathOffByDefault"/>) counts as off when the ini has no ExactMath line.
+    /// Any other hook (the shipped one, a test build) reads the ini or the Client's default. So a cab never claims exact math it doesn't run.</summary>
+    public static string Of(IniText? doc, string? hookSha) => Compute(k =>
+    {
+        var v = doc?.Get(HookDllSettings.Section, k);
+        if (k != ExactMathKey || string.IsNullOrEmpty(hookSha)) return v;
+        if (ExeFingerprints.HooksWithoutExactMath.Contains(hookSha, StringComparer.OrdinalIgnoreCase)) return "0";
+        if (v is null && ExeFingerprints.HooksWithExactMathOffByDefault.Contains(hookSha, StringComparer.OrdinalIgnoreCase)) return "0";
+        return v;
+    });
+
+    /// <summary>The ini key of the exact-math switch (part of the locked netcode profile).</summary>
+    public const string ExactMathKey = "ExactMath";
+
     /// <summary>The fingerprint of one game folder's xinput-hook.ini. Never throws for a missing or unreadable file (built-in defaults).</summary>
-    public static string OfFolder(string folder)
+    public static string OfFolder(string folder) => OfFolder(folder, null);
+
+    /// <summary>[0.1.0-pre.7] Like <see cref="OfFolder(string)"/>, for the hook with SHA-256 <paramref name="hookSha"/> (see <see cref="Of(IniText?, string?)"/>).</summary>
+    public static string OfFolder(string folder, string? hookSha)
     {
         IniText? doc = null;
         try { if (CabFileIo.ReadShared(Path.Combine(folder, HookDllSettings.IniName)) is { } b) doc = IniText.Parse(b); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        return Of(doc);
+        return Of(doc, hookSha);
     }
 
     /// <summary>True for a value this Client would send (prefix plus 16 lowercase hex digits).</summary>

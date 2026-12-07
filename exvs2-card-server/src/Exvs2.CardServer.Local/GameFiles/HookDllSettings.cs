@@ -105,8 +105,8 @@ public sealed class HookDllSettings
         ("JitterLowerStepMs", "Gap between delay lowers (ms)", "Gap in ms between JitterAwareDelay lowers after the first one. 0 = off (the gap is SmartDelaySpacingMs). 1000-60000. The Client default is 5000. Needs JitterAwareDelay on; every cab in a match should use the same setting.", "5000", "int"),
         ("JitterRaiseBurst", "Raise delay by 2 frames when far behind", "When an input arrives late and the wanted delay is 3 or more frames above the current one, raise by 2 frames instead of 1 (never above MaxInputDelay). Off by default. Needs JitterAwareDelay on; every cab in a match should use the same setting.", "0", "onoff"),
         ("EarlyInputSend", "Send inputs a little earlier", "Sends each input a little sooner so a short hitch is less likely to stall the other cab. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
-        // ExactMath (needs a hook build with it, 13.30 exe). Off by default; part of the locked netcode profile so mixed cabs never match.
-        ("ExactMath", "Exact math (Intel/AMD parity)", "Replaces the game's CPU-approximate reciprocal math so Intel and AMD cabs compute identical physics. Off by default; every cab in a match should use the same setting, and it needs a hook build that supports it.", "0", "onoff"),
+        // ExactMath (hook 1.3.6 turns it on by default; 13.30 exe). Part of the locked netcode profile so mixed cabs never match.
+        ("ExactMath", "Exact math (Intel/AMD parity)", "Replaces the game's CPU-approximate reciprocal math so Intel and AMD cabs compute identical physics. On by default; every cab in a match should use the same setting, and it needs hook 1.3.5-nnm1 or newer.", "1", "onoff"),
         // Hook 1.3.0-dev13 mods (older hooks ignore these keys). Off by default; the cab inis can turn them on.
         ("TimeRentalInfinite", "Infinite time rental", "Time Rental never runs out (the timer stays at 30:00). Off by default.", "0", "onoff"),
         ("NoMenuTimers", "No menu timers", "Menu and select countdowns stop at 0 and wait for a button. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
@@ -186,12 +186,12 @@ public sealed class HookDllSettings
     };
 
     /// <summary>
-    /// The compiled hook this Client ships: the delay-netcode hook 1.3.5-nnm1 (1.3.5 plus the netcode status line, exact delay math,
-    /// the particle-safe frame-timing fixes, the start delay retry and NoNightMixMatch). Full version string is
+    /// The compiled hook this Client ships: the delay-netcode hook 1.3.6 (1.3.5-nnm1 with ExactMath on by default, so Intel and AMD
+    /// cabs compute the same physics). Full version string is
     /// <see cref="ShippedHookVersion"/>. The first line of hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
     /// </summary>
-    public const string ShippedHookLabel = "1.3.5-nnm1 delay netcode";
-    public const string ShippedHookVersion = "1.3.5-dly3-lmalt1-lsc1-smo1-cc4-nca1-exm1-os1-efx1-stg1-asd2-nnm1";
+    public const string ShippedHookLabel = "1.3.6 delay netcode";
+    public const string ShippedHookVersion = "1.3.6-dly3-lmalt1-lsc1-smo1-cc4";
 
     /// <summary>The first non-empty line of a hook VERSION.txt (a short label). Null when the file is missing or blank.</summary>
     public static string? ReadShippedVersion(string? text)
@@ -235,7 +235,7 @@ public sealed class HookDllSettings
         ["JitterAwareDelay"] = "1",
         ["JitterDelayPct"] = "95",
         ["EarlyInputSend"] = "1",
-        ["ExactMath"] = "0",
+        ["ExactMath"] = "1",
         ["FramePacer"] = "1",
         ["TimeSync"] = "1",
         ["TimeSyncTarget"] = "1.0",
