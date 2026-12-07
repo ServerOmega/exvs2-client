@@ -37,16 +37,17 @@ public class CurrentHookOnlyTests
     [Fact]
     public void Shipped_version_names_the_135_release_build()
     {
-        Assert.Equal("1.3.5-dly3-lmalt1-lsc1-smo1-cc4", HookDllSettings.ShippedHookVersion);   // a clean release label, like 1.3.2-1.3.4
-        Assert.Equal("1.3.5 delay netcode", HookDllSettings.ShippedHookLabel);
-        Assert.DoesNotContain("test", HookDllSettings.ShippedHookLabel, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("1.3.5-dly3-lmalt1-lsc1-smo1-cc4-nca1-exm1-os1-efx1-stg1-asd2", HookDllSettings.ShippedHookVersion);   // local test build label
+        Assert.Equal("1.3.5 delay netcode (test: netcode status, exact math, frame-timing fixes, start delay retry)", HookDllSettings.ShippedHookLabel);
     }
 
     [Fact]
     public void The_130_hook_is_retired_and_135_is_the_shipped_hook()
     {
         const string v130 = "8da80c2b7f6f1ea63280ef354c80e93cb4aa340f9db76efc81d54fed5469b650";
-        Assert.Equal("d8dde2547bc41a09c7aac7e3265f04809c342c9f4bf702097bc5d8382d7c1536", ExeFingerprints.CurrentHookDllSha256);
+        Assert.Equal("3b13110e22bf9dcc535cada399c974fe860a1b585ab4d039eeeaa4e8e6546444", ExeFingerprints.CurrentHookDllSha256);
+        Assert.Equal("d8dde2547bc41a09c7aac7e3265f04809c342c9f4bf702097bc5d8382d7c1536", ExeFingerprints.Hook135Sha256);
+        Assert.Contains(ExeFingerprints.Hook135Sha256, ExeFingerprints.KnownHookDllSha256);
         Assert.Equal("630cac06b2ca68316e5d98987b0a51a46dc5d0aec330fdc6be0e603ba02871ac", ExeFingerprints.Hook134Hold1Sha256);
         Assert.Equal("01feffe80a49ae477bf58ffb454cbf6ee5e34a5c1ee1c4748d8dbecb3176407f", ExeFingerprints.Hook134Sha256);
         Assert.Equal("9184312bf8d3bb4f3fb07742219724ec01aea9e81b770f2ca1c090c4f7f0cff2", ExeFingerprints.Hook133Sha256);

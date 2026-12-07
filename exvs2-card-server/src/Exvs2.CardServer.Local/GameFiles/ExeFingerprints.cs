@@ -38,10 +38,12 @@ public static class ExeFingerprints
 
     /// <summary>[2026-11-19] Our XINPUT9_1_0.dll hook (in-memory patches; the exe on disk stays original). Hash only.</summary>
     public const string HookDllName = "XINPUT9_1_0.dll";
-    /// <summary>[0.1.0-pre.5] The hook this Client ships: 1.3.5 (release build). It is 1.3.4 with spike hold (a raised input delay is
-    /// held after a late input) plus the sharper in-game ping overlay with its new defaults, the optional "No fullscreen flash at
-    /// launch" fix and an optional loading-timings log. A newer one comes through the signed allowed-hooks list or a newer Client.</summary>
-    public const string CurrentHookDllSha256 = "d8dde2547bc41a09c7aac7e3265f04809c342c9f4bf702097bc5d8382d7c1536";
+    /// <summary>[2026-12-07 local test build] The hook this test build ships: private test hook 1.3.5-dly3-lmalt1-lsc1-smo1-cc4-nca1-exm1-os1-efx1-stg1-asd2
+    /// (1.3.5 plus the per-cab netcode status, ExactMath (off by default), the frame-timing fixes and the start delay retry). Not a release.</summary>
+    public const string CurrentHookDllSha256 = "3b13110e22bf9dcc535cada399c974fe860a1b585ab4d039eeeaa4e8e6546444";
+    /// <summary>[0.1.0-pre.5] Hook 1.3.5 (release build, shipped in 0.1.0-pre.5). Still official so a cab that has it can play online;
+    /// Play replaces it with the bundled test hook when the cab is closed.</summary>
+    public const string Hook135Sha256 = "d8dde2547bc41a09c7aac7e3265f04809c342c9f4bf702097bc5d8382d7c1536";
     /// <summary>[2026-12-06] Hook 1.3.4 with spike hold (test builds before 0.1.0-pre.5). Still official so a cab that has it can play
     /// online; Play replaces it with the bundled hook when the cab is closed.</summary>
     public const string Hook134Hold1Sha256 = "630cac06b2ca68316e5d98987b0a51a46dc5d0aec330fdc6be0e603ba02871ac";
@@ -57,7 +59,7 @@ public static class ExeFingerprints
     /// <summary>[0.1.0-pre.4] Hook 1.3.1, shipped in 0.1.0-pre.3. Still official so a cab that still has it (for example one that was
     /// running when the Client updated) can play online. Play still replaces it with the bundled hook when the cab is closed.</summary>
     public const string Hook131Sha256 = "c4a4e0a47937a9251cce35cf0d0f852f4890711b3adf755c6392605317c1a641";
-    public static readonly IReadOnlyList<string> KnownHookDllSha256 = new[] { CurrentHookDllSha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
+    public static readonly IReadOnlyList<string> KnownHookDllSha256 = new[] { CurrentHookDllSha256, Hook135Sha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
     /// <summary>[2026-12-04] Older official hook builds. No longer trusted online; Play still replaces them with the
     /// bundled hook and calls that an update (not a foreign DLL).</summary>
     public static readonly IReadOnlyList<string> RetiredHookDllSha256 = new[] { "8ddf93a2ba154aa036f1f21400c312bc77962f8498a666d0586258434abe2700", "8da80c2b7f6f1ea63280ef354c80e93cb4aa340f9db76efc81d54fed5469b650", "9adad7d07644a65453a01d6ffed4c3a0f8e6b1217873e27d222d7d2b331e9e7c", HookDll110Sha256 };

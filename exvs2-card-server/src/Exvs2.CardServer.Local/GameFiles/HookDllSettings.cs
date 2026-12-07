@@ -186,8 +186,8 @@ public sealed class HookDllSettings
     /// optional launch flash fix and loading-timings log). Full version string is
     /// <see cref="ShippedHookVersion"/>. The first line of hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
     /// </summary>
-    public const string ShippedHookLabel = "1.3.5 delay netcode";
-    public const string ShippedHookVersion = "1.3.5-dly3-lmalt1-lsc1-smo1-cc4";
+    public const string ShippedHookLabel = "1.3.5 delay netcode (test: netcode status, exact math, frame-timing fixes, start delay retry)";
+    public const string ShippedHookVersion = "1.3.5-dly3-lmalt1-lsc1-smo1-cc4-nca1-exm1-os1-efx1-stg1-asd2";
 
     /// <summary>The first non-empty line of a hook VERSION.txt (a short label). Null when the file is missing or blank.</summary>
     public static string? ReadShippedVersion(string? text)

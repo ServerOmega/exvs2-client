@@ -209,6 +209,12 @@ public static class ClientLogExport
             kind = "official";
             return;
         }
+        if (sha.Equals(ExeFingerprints.Hook135Sha256, StringComparison.OrdinalIgnoreCase) && trust?.Official(sha) != false)
+        {
+            label = "1.3.5";
+            kind = "official";
+            return;
+        }
         if ((sha.Equals(ExeFingerprints.Hook134Sha256, StringComparison.OrdinalIgnoreCase) || sha.Equals(ExeFingerprints.Hook134Hold1Sha256, StringComparison.OrdinalIgnoreCase)) && trust?.Official(sha) != false)
         {
             label = "1.3.4";

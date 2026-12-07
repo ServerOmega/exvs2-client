@@ -354,6 +354,11 @@ public class LogExportTests : IDisposable
         Assert.Equal("official", kind);
         Assert.Equal("1.3.5", ClientLogExport.OfficialHookVersion);
 
+        // [2026-12-07 local test build] the 1.3.5 release hook is still official and keeps its public version
+        ClientLogExport.HookIdentity(ExeFingerprints.Hook135Sha256, null, null, out label, out kind);
+        Assert.Equal("1.3.5", label);
+        Assert.Equal("official", kind);
+
         // 1.3.4 with and without spike hold are still official and keep their own public version
         ClientLogExport.HookIdentity(ExeFingerprints.Hook134Sha256, null, null, out label, out kind);
         Assert.Equal("1.3.4", label);
