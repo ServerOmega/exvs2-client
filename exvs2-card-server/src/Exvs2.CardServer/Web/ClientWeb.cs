@@ -301,6 +301,8 @@ public static class ClientWeb
                 lmHealth = op ? ClientLmQuickStart.HealthDto(ClientLmQuickStart.Health(rt)) : null,
                 hookTest = op ? rt.HookTestWarning : null,
                 pilotClaim = op && rt.LastPilotClaim is { } pc ? new { at = pc.At, holder = pc.Holder, message = pc.Message } : null,
+                // Auto HTTPS stayed down: ask before using plain HTTP. No address, IP or location; a saved name is ok.
+                httpsFallbackAsk = op && rt.HttpsFallbackAsk is { } ask ? new { id = ask.Id, label = ask.Label, message = ask.Message, connectAnyway = HttpsFirst.ConnectAnyway, notNow = HttpsFirst.NotNow } : null,
             };
         }
 
@@ -650,6 +652,17 @@ public static class ClientWeb
             await rt.SetHttpsModeAsync(id, b.GetValueOrDefault("mode") ?? b.GetValueOrDefault("httpsMode"), h.RequestAborted);
             var e = rt.Servers.Get(id);
             return Ok(new { ok = true, matchUrl = e.MatchUrl, httpsMode = HttpsFirst.NormalizeMode(e.HttpsMode), httpsNote = rt.HttpsNote, pending = rt.PendingMatchSwitch is not null });
+        });
+        // Auto mode: the player's answer to "Connect without encryption?" after HTTPS stayed down.
+        app.MapPost("/api/op/servers/{id}/https-fallback", async (HttpContext h, string id) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<Dictionary<string, string>>(h);
+            var raw = b.GetValueOrDefault("anyway") ?? b.GetValueOrDefault("accept") ?? "";
+            var anyway = raw.Equals("true", StringComparison.OrdinalIgnoreCase) || raw.Equals("anyway", StringComparison.OrdinalIgnoreCase);
+            rt.AnswerHttpsFallback(id, anyway);
+            var e = rt.Servers.Get(id);
+            return Ok(new { ok = true, matchUrl = e.MatchUrl, httpsMode = HttpsFirst.NormalizeMode(e.HttpsMode), httpsNote = rt.HttpsNote, pending = rt.PendingMatchSwitch is not null, httpsFallbackAsk = rt.HttpsFallbackAsk is { } ask ? new { id = ask.Id, label = ask.Label, message = ask.Message } : null });
         });
         app.MapPost("/api/op/servers/add", async (HttpContext h) =>
         {

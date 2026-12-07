@@ -856,6 +856,8 @@ async function loadStatus(fresh) {
   else document.getElementById("hook-test-warn")?.remove();
   if (status.hookRequired && status.hookRequired.message) showHookRequiredWarning(status.hookRequired.message);
   else document.getElementById("hook-required-warn")?.remove();
+  if (status.operatorAccess) showHttpsFallbackAsk(status.httpsFallbackAsk);
+  else document.getElementById("https-fallback-ask")?.remove();
   if (status.operatorAccess) { showLanHint(status.lanHint); showLmHealth(status.lmHealth); }
   else document.getElementById("lan-hint")?.remove();
   ensurePlayButton();
@@ -1081,6 +1083,43 @@ function showHookRequiredWarning(message) {
     (bannerEl?.parentElement || document.querySelector("main") || document.body).insertBefore(box, bannerEl ? bannerEl.nextSibling : null);
   }
   box.replaceChildren(el("p", { text }));
+}
+// Auto HTTPS stayed down: ask before using plain HTTP. Stays until the player chooses; a poll keeps it in view on every page.
+function showHttpsFallbackAsk(ask) {
+  const id = "https-fallback-ask";
+  if (!ask || !ask.id || !ask.message) { document.getElementById(id)?.remove(); return; }
+  let box = document.getElementById(id);
+  if (!box) {
+    box = el("section", { id, class: "banner warn", role: "alertdialog", "aria-live": "polite" });
+    const bannerEl = document.getElementById("banner");
+    (bannerEl?.parentElement || document.querySelector("main") || document.body).insertBefore(box, bannerEl ? bannerEl.nextSibling : null);
+  }
+  const msg = String(ask.message);
+  const sig = ask.id + "\n" + msg;
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const go = el("button", { type: "button", text: tx("extra.connect_anyway", "Connect anyway") });
+  const later = el("button", { type: "button", class: "ghost", text: tx("extra.not_now", "Not now") });
+  const answer = anyway => busy(anyway ? go : later, async () => {
+    const r = await api("/api/op/servers/" + encodeURIComponent(ask.id) + "/https-fallback", { anyway: anyway ? "true" : "false" });
+    if (status) status.httpsFallbackAsk = r.httpsFallbackAsk || null;
+    showHttpsFallbackAsk(r.httpsFallbackAsk);
+    if (r.httpsNote) banner(r.httpsNote, anyway ? "warn" : "");
+  });
+  go.addEventListener("click", () => answer(true));
+  later.addEventListener("click", () => answer(false));
+  box.replaceChildren(el("p", { text: msg }), el("div", { class: "row" }, go, later));
+}
+function watchHttpsFallbackAsk() {
+  if (watchHttpsFallbackAsk.on) return;
+  watchHttpsFallbackAsk.on = true;
+  pollVisible(async () => {
+    try {
+      const s = await api("/api/status");
+      if (status) status.httpsFallbackAsk = s.httpsFallbackAsk || null;
+      if (s.operatorAccess) showHttpsFallbackAsk(s.httpsFallbackAsk);
+    } catch { }
+  }, 5000);
 }
 
 function showHookTestWarning(msg) {
@@ -4650,6 +4689,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   notifyLoop();
   roomAutoOpenLoop();
+  if (status?.operatorAccess) watchHttpsFallbackAsk();
   try { await (pages[document.body.dataset.page] || (() => { }))(); } catch (e) { banner(e.message, "bad"); }
   if (["index", "home", "cabs"].includes(document.body.dataset.page) && status?.operatorAccess) lmIpBanner().catch(() => { });
   if (["index", "cabs", "games"].includes(document.body.dataset.page) && status?.operatorAccess) noCardWatch();

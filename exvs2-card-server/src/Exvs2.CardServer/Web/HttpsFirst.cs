@@ -7,12 +7,15 @@ namespace Exvs2.CardServer.Web;
 /// <summary>
 /// When the user adds a master list or matchmaker URL, prefer HTTPS if it answers: short timeout, a valid
 /// certificate, and the same list or status endpoint the Client already uses to check a server. A URL the
-/// user typed as https:// is never rewritten to http. Bare hosts and http:// URLs fall back to HTTP silently
-/// when HTTPS does not answer. A one-line error is returned only when neither answers.
+/// user typed as https:// is never rewritten to http. Bare hosts and http:// URLs stay on HTTP when HTTPS
+/// does not answer at add time. Once a saved Auto server has answered on HTTPS, Auto never drops to HTTP
+/// by itself: the Client keeps HTTPS, retries the probe, and asks before using HTTP.
 /// </summary>
 public static class HttpsFirst
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(3);
+    /// <summary>Second try when a saved HTTPS server stops answering, so a single slow probe is not enough to ask.</summary>
+    public static readonly TimeSpan RetryTimeout = TimeSpan.FromSeconds(5);
 
     /// <summary>Shown only when a bare host answers on neither HTTPS nor HTTP. No host, address or location.</summary>
     public const string BothFailed = "The server didn't answer on HTTPS or HTTP.";
@@ -33,6 +36,16 @@ public static class HttpsFirst
     public const string BadMode = "Pick Auto, Always HTTPS, or Always HTTP.";
     /// <summary>Shown when a manual switch to HTTPS finds nothing answering there. No host, address or location.</summary>
     public const string HttpsDidntAnswer = "The server didn't answer on HTTPS.";
+    /// <summary>Internal note from <see cref="ReconcileMatchAsync"/>: Auto kept HTTPS and the Client should ask before using HTTP.</summary>
+    public const string NeedsFallbackAsk = "needs-fallback-ask";
+    /// <summary>One plain prompt, no server address, IP or location. A saved name is added by <see cref="FallbackAskText"/>.</summary>
+    public const string FallbackAsk = "This server stopped answering securely. Connect without encryption? Your private key would cross the internet unencrypted.";
+    /// <summary>Same prompt with the saved server name in {0}.</summary>
+    public const string FallbackAskNamed = "{0} stopped answering securely. Connect without encryption? Your private key would cross the internet unencrypted.";
+    public const string ConnectAnyway = "Connect anyway";
+    public const string NotNow = "Not now";
+    /// <summary>Shown after the player chooses Connect anyway, until HTTPS answers again.</summary>
+    public const string UsingHttpUntilHttps = "The Client is using HTTP until this server answers on HTTPS again.";
 
     public static bool TryParseMode(string? raw, out string mode)
     {
@@ -73,12 +86,12 @@ public static class HttpsFirst
 
 
     /// <summary>A default handler that validates certificates, follows no redirects and keeps no cookies.</summary>
-    public static SocketsHttpHandler Handler() => new()
+    public static SocketsHttpHandler Handler(TimeSpan? timeout = null) => new()
     {
         AllowAutoRedirect = false,
         UseCookies = false,
         UseProxy = false,
-        ConnectTimeout = Timeout,
+        ConnectTimeout = timeout ?? Timeout,
     };
 
     /// <summary>
@@ -124,27 +137,56 @@ public static class HttpsFirst
     }
 
     /// <summary>
-    /// Re-check a saved match URL. Auto prefers HTTPS when it answers with a valid certificate, and falls back
-    /// to HTTP with a one-line note. Manual HTTPS never falls back; manual HTTP never upgrades.
+    /// Re-check a saved match URL. Auto prefers HTTPS when it answers with a valid certificate. Once the
+    /// saved URL is already HTTPS, Auto never switches to HTTP by itself (the note is <see cref="NeedsFallbackAsk"/>
+    /// so the Client can ask first). Manual HTTPS never falls back; manual HTTP never upgrades.
     /// </summary>
     public static async Task<(string Url, string? Note)> ReconcileMatchAsync(string? saved, string? mode, Func<string, CancellationToken, Task<bool>> probe, CancellationToken ct = default)
     {
         var url = ClientRuntime.NormalizeMatchUrl(saved ?? "") ?? (saved ?? "").Trim();
         if (url.Length == 0) return ("", null);
         mode = NormalizeMode(mode);
-        var https = url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? url : MatchCandidate(url);
-        var http = url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? HttpCandidate(url) : url;
+        var onHttps = url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        var https = onHttps ? url : MatchCandidate(url);
+        var http = onHttps ? HttpCandidate(url) : url;
         if (mode == ModeHttps)
             return (https ?? url, null);
         if (mode == ModeHttp)
             return (http ?? url, null);
         if (https is not null && await probe(https, ct).ConfigureAwait(false))
             return (https, SameUrl(https, url) ? null : SwitchedHttps);
+        if (onHttps)
+            return (url, NeedsFallbackAsk);
         if (http is not null && SameUrl(http, url))
             return (url, null);
         if (http is not null && await probe(http, ct).ConfigureAwait(false))
             return (http, FellBackHttp);
         return (url, null);
+    }
+
+    /// <summary>A saved HTTPS server is probed a second time after a miss, so one slow answer does not trigger the prompt.</summary>
+    public static async Task<bool> ProbeHttpsMaybeRetry(string https, bool alreadyOnHttps, Func<string, CancellationToken, Task<bool>> probe, CancellationToken ct)
+    {
+        if (await probe(https, ct).ConfigureAwait(false)) return true;
+        if (!alreadyOnHttps) return false;
+        return await probe(https, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The prompt text: the saved name when the operator typed one that is not an address, otherwise "This server".</summary>
+    public static string FallbackAskText(string? label)
+    {
+        var name = ClientRuntime.GivenLabel(label);
+        if (name is null || LooksLikeAddress(name)) return FallbackAsk;
+        return string.Format(FallbackAskNamed, name);
+    }
+
+    /// <summary>True when a saved name looks like a host, IP or URL and must not be shown in the prompt.</summary>
+    public static bool LooksLikeAddress(string? raw)
+    {
+        var s = (raw ?? "").Trim();
+        if (s.Length == 0) return false;
+        if (s.Contains('/') || s.Contains('\\') || s.Contains('@') || s.Contains(':') || s.Contains('.')) return true;
+        return System.Net.IPAddress.TryParse(s, out _);
     }
 
     internal static bool SameUrl(string a, string b) =>
@@ -203,14 +245,15 @@ public static class HttpsFirst
     }
 
     /// <summary>GET {base}/status, the same public health endpoint <see cref="MatchmakerProbe"/> uses. Certificates are validated.</summary>
-    public static async Task<bool> ProbeMatchAsync(string matchUrl, HttpMessageHandler? handler = null, CancellationToken ct = default)
+    public static async Task<bool> ProbeMatchAsync(string matchUrl, HttpMessageHandler? handler = null, CancellationToken ct = default, TimeSpan? timeout = null)
     {
         // MatchmakerProbe disposes the handler it is given; wrap a caller's handler so it stays open.
-        var probe = new MatchmakerProbe(handler is null ? Handler() : new LeaveOpenHandler(handler));
+        var limit = timeout ?? Timeout;
+        var probe = new MatchmakerProbe(handler is null ? Handler(limit) : new LeaveOpenHandler(handler), limit);
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(Timeout);
+            cts.CancelAfter(limit);
             var st = await probe.CheckAsync(matchUrl, cts.Token).ConfigureAwait(false);
             // any 200 is not enough (a web server that answers every path would pass): the reply must look like a matchmaker's status
             return st.State == MatchState.Online && (st.Version is not null || st.Online is not null);
@@ -265,3 +308,6 @@ public static class HttpsFirst
         [System.Text.Json.Serialization.JsonPropertyName("service")] public string? Service { get; set; }
     }
 }
+
+/// <summary>The pending Auto HTTPS fallback prompt shown in the Client. No address, IP or location.</summary>
+public sealed record HttpsFallbackPrompt(string Id, string? Label, string Message);
