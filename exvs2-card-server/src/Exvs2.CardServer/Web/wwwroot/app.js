@@ -4501,7 +4501,7 @@ pages.card = async () => {
       if (!confirm("Forget " + title + " from this sign-in list? The card itself stays on this Client; only this remembered sign-in is removed. Cab files are not changed.")) return;
       busy(null, async () => {
         dropRecent(c);
-        if (c.saved && haveChoices) await api("/api/card/forget", { masked: c.saved.masked, label: c.saved.label });
+        if (haveChoices && (c.saved || c.masked)) await api("/api/card/forget", { masked: (c.saved && c.saved.masked) || c.masked, label: (c.saved && c.saved.label) || c.name || "" });
         await drawPicks();
       });
     };
