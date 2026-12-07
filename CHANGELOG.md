@@ -4,6 +4,19 @@ All notable changes to the EXVS2 Client are listed here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the Client uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://github.com/ServerOmega/exvs2-client/releases).
 
+## [0.1.0-pre.7] - 2026-12-07
+
+### Added
+
+- **Hook 1.3.6** is bundled. It's the 0.1.0-pre.6 hook (1.3.5-nnm1) with exact math turned on.
+
+### Changed
+
+- **Exact math is on for everyone:** the game's physics uses a few fast math instructions whose results differ slightly between Intel and AMD processors, so two cabs on different processors can drift apart during a match. Hook 1.3.6 replaces them with exact math, so every processor gets the same results. It's on by default and part of the shared netcode settings, so you no longer need a custom game exe for this (online play already needs the original exe). It hasn't been through a real Intel vs AMD match yet. If you play on an Intel PC against AMD players, or the other way around, please report any desyncs.
+- **Exact math is part of matchmaking:** a cab with exact math on is never matched with a cab that has it off. Players still on 0.1.0-pre.6 or pre.5 count as off, so they aren't matched with 0.1.0-pre.7 players until they update.
+- **Older hooks:** hooks 1.3.5-nnm1, 1.3.5, 1.3.4, 1.3.3, 1.3.2 and 1.3.1 still work online. Play replaces them with 1.3.6 when the cab is closed. Hooks 1.3.5 and older can't run exact math, so a cab that still has one counts as off until its hook is replaced.
+- **Netcode settings notice:** the notice for cabs that use different settings now says "netcode settings" instead of "delay settings", because it covers more than delay.
+
 ## [0.1.0-pre.6] - 2026-12-07
 
 ### Added
@@ -42,4 +55,5 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 - The My card **Show all** list closed by itself every few seconds.
 - An imported card couldn't be signed in with its old access code. **Link my old access codes** repairs cards imported by an earlier build.
 
+[0.1.0-pre.7]: https://github.com/ServerOmega/exvs2-client/compare/v0.1.0-pre.6...v0.1.0-pre.7
 [0.1.0-pre.6]: https://github.com/ServerOmega/exvs2-client/compare/v0.1.0-pre.5...v0.1.0-pre.6
