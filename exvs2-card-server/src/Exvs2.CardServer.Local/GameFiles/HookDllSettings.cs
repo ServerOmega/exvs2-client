@@ -391,6 +391,7 @@ public sealed class HookDllSettings
             if (have is null) changed |= doc.AddMissing(FrametimingSection, key, "1", TesterFrametimingNote(key));
             else if (!Truthy(have)) changed |= doc.Set(FrametimingSection, key, "1");
         }
+        changed |= ApplyParticleSafeFrametimingDefaults(doc);
         if (!changed) return false;
         var bytes = doc.ToBytes();
         var start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
@@ -411,6 +412,67 @@ public sealed class HookDllSettings
         "LogicCatchUpOnline" => "1 = also catch up in an online match, only when every peer already has the next frame of input (never predicts). 0 = offline only. On by default.",
         _ => "1 = write a once-a-second game-state check CSV (h_core and h_full) so cabs can be compared; 0 = off. On by default.",
     };
+
+    /// <summary>Marker the Client writes into exvs2-frametiming.ini once it has applied the particle-safe defaults. The hook ignores it.
+    /// With the marker present, a player who turns these off keeps them off.</summary>
+    public const string ParticleSafeDefaultsMarker = "ClientParticleSafeDefaultsOn";
+    const string ParticleSafeDefaultsMarkerNote = "Set by the EXVS2 Client after it moved this folder to the particle-safe defaults once (SkipStages=none, SkipMethod=2, LogicCatchUpEffectBegin=3). Turning them off again stays off.";
+    const string SkipStagesSafeDefault = "none", SkipMethodSafeDefault = "2", EffectBeginSafeDefault = "3";
+    const string SkipStagesOldDefault = "23", SkipMethodOldDefault = "0";
+    const string SkipStagesNote = "none = skip only the screen update (default). 23 dropped the render submit and hid particles with SkipMethod=2. Leave at none.";
+    const string SkipMethodNote = "How a skipped picture is done. 2 = no-vsync present (default; the picture is still presented, only the vsync wait is dropped). 0 and 1 hang the game after a skip, so they now turn present-skip off completely (the cab just draws every frame). Leave at 2.";
+    const string EffectBeginNote = "How effects (particles) are handled on a catch-up step. 3 = run the full effect begin after each catch-up step (default; particles stay correct). 0 = off (particles can go missing during catch-up). Leave at 3.";
+
+    /// <summary>
+    /// One-time move of an existing exvs2-frametiming.ini to the particle-safe defaults: SkipStages=23 becomes none,
+    /// SkipMethod=0 becomes 2, and a missing LogicCatchUpEffectBegin (or SkipStages / SkipMethod) is added at the safe
+    /// value. Any other value is the player's own and is kept. A marker is written so this never runs again for that
+    /// file. True when the document changed.
+    /// </summary>
+    public static bool ApplyParticleSafeFrametimingDefaults(IniText doc)
+    {
+        if (doc.Get(FrametimingSection, ParticleSafeDefaultsMarker) is not null) return false;
+        var changed = false;
+        var stages = doc.Get(FrametimingSection, "SkipStages");
+        if (stages is null) changed |= doc.AddMissing(FrametimingSection, "SkipStages", SkipStagesSafeDefault, SkipStagesNote);
+        else if (string.Equals(stages.Trim(), SkipStagesOldDefault, StringComparison.OrdinalIgnoreCase))
+            changed |= doc.Set(FrametimingSection, "SkipStages", SkipStagesSafeDefault);
+        var method = doc.Get(FrametimingSection, "SkipMethod");
+        if (method is null) changed |= doc.AddMissing(FrametimingSection, "SkipMethod", SkipMethodSafeDefault, SkipMethodNote);
+        else if (method.Trim() == SkipMethodOldDefault)
+            changed |= doc.Set(FrametimingSection, "SkipMethod", SkipMethodSafeDefault);
+        changed |= doc.AddMissing(FrametimingSection, "LogicCatchUpEffectBegin", EffectBeginSafeDefault, EffectBeginNote);
+        changed |= doc.AddMissing(FrametimingSection, ParticleSafeDefaultsMarker, "1", ParticleSafeDefaultsMarkerNote);
+        return changed;
+    }
+
+    /// <summary>
+    /// The file half of the one-time particle-safe move: applies <see cref="ApplyParticleSafeFrametimingDefaults"/> to an
+    /// existing exvs2-frametiming.ini after a backup. A missing file is left alone (<see cref="EnsureFrametimingIni"/>
+    /// writes it with these values). Written as CRLF without a BOM. True when the file changed.
+    /// </summary>
+    bool MoveFrametimingToParticleSafeDefaults(string folder)
+    {
+        var path = Path.Combine(folder, FrametimingIniName);
+        var before = CabFileIo.ReadShared(path);
+        if (before is null) return false;
+        var doc = IniText.Parse(before);
+        if (!ApplyParticleSafeFrametimingDefaults(doc)) return false;
+        WriteFrametimingDoc(folder, path, doc, "Before particle-safe defaults");
+        return true;
+    }
+
+    void WriteFrametimingDoc(string folder, string path, IniText doc, string snapshotNote)
+    {
+        var bytes = doc.ToBytes();
+        var start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+        var text = Encoding.UTF8.GetString(bytes, start, bytes.Length - start).Replace("\r\n", "\n").Replace("\n", "\r\n");
+        Catalog?.Snapshot(folder, path, force: false, move: false, note: snapshotNote);
+        File.Copy(path, BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
+        var tmp = path + ".tmp-web";
+        File.WriteAllBytes(tmp, new UTF8Encoding(false).GetBytes(text));
+        File.Move(tmp, path, true);
+    }
 
     /// <summary>The ping overlay keys that the Patches page can set on every cab at once.</summary>
     public static readonly string[] PingOverlayKeys = Extra.Select(k => k.Key).Where(k => k.StartsWith("PingOverlay", StringComparison.Ordinal)).ToArray();
@@ -542,6 +604,7 @@ public sealed class HookDllSettings
             File.WriteAllBytes(tmp, after);
             File.Move(tmp, ini, true);
             if (firstTesterMove) MoveFrametimingToTesterDefaults(folder);
+            MoveFrametimingToParticleSafeDefaults(folder);
         }
         catch (Exception ex) when (CabFileIo.IsLock(ex))
         {
@@ -624,7 +687,9 @@ public sealed class HookDllSettings
         else if (EnsureIniKeys(folder))
             notes.Add($"Missing {IniName} keys were added at their built-in defaults (existing values were kept).");
         if (EnsureFrametimingIni(folder))
-            notes.Add($"Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate and AllowOnlineSkip).");
+            notes.Add($"Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate, SkipMethod=2, SkipStages=none and LogicCatchUpEffectBegin=3).");
+        else if (MoveFrametimingToParticleSafeDefaults(folder))
+            notes.Add($"Updated {FrametimingIniName} to the particle-safe defaults (SkipStages=none, SkipMethod=2, LogicCatchUpEffectBegin=3). Your other values were kept.");
         notes.Add("The cab reads it when it starts; xinput-hook.log in this folder shows what was patched.");
         return string.Join(" ", notes);
     }
@@ -647,6 +712,7 @@ public sealed class HookDllSettings
         if (!File.Exists(path))
         {
             File.WriteAllText(path, DefaultIni(lockNetcode: LockNetcode), Encoding.ASCII);
+            MoveFrametimingToParticleSafeDefaults(folder);
             return true;
         }
         var doc = IniText.Parse(File.ReadAllBytes(path));
@@ -663,12 +729,17 @@ public sealed class HookDllSettings
             foreach (var (k, v) in NetcodeProfile)
                 if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) changed |= doc.Set(Section, k, v);
         if (dropRetired) changed |= DropRetiredKeys(doc);
-        if (!changed) return false;
+        if (!changed)
+        {
+            MoveFrametimingToParticleSafeDefaults(folder);
+            return false;
+        }
         Catalog?.Snapshot(folder, path, force: false, move: false, note: "Before hook ini keys added");
         var bak = BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture));
         File.Move(path, bak);
         File.WriteAllBytes(path, doc.ToBytes());
         if (firstTesterMove) MoveFrametimingToTesterDefaults(folder);
+        MoveFrametimingToParticleSafeDefaults(folder);
         return true;
     }
 
@@ -733,7 +804,9 @@ public sealed class HookDllSettings
                             ? $" Missing {IniName} keys were added at their built-in defaults (existing values were kept)."
                             : $" Your {IniName} switches were kept.";
                     if (EnsureFrametimingIni(folder))
-                        tail += $" Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate and AllowOnlineSkip).";
+                        tail += $" Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate, SkipMethod=2, SkipStages=none and LogicCatchUpEffectBegin=3).";
+                    else if (MoveFrametimingToParticleSafeDefaults(folder))
+                        tail += $" Updated {FrametimingIniName} to the particle-safe defaults (SkipStages=none, SkipMethod=2, LogicCatchUpEffectBegin=3). Your other values were kept.";
                     return new("kept-test", HookTrust.KeptTestHook(hash) + tail, hadIni);
                 }
                 state = cur.AsSpan().SequenceEqual(File.ReadAllBytes(ShippedDll)) ? "already"
@@ -802,8 +875,8 @@ public sealed class HookDllSettings
         L("HalfRateDraw=1");
         L("; Test only: 1 = always draw every other frame (30 fps picture, full-speed game). 0 = off (default).");
         L("DrawCap30=0");
-        L("; Which draw stages are skipped on a skipped frame: 23, a list such as 22,23, or none = skip only the screen update. Default 23.");
-        L("SkipStages=23");
+        L("; none = skip only the screen update (default). 23 dropped the render submit and hid particles with SkipMethod=2. Leave at none.");
+        L("SkipStages=none");
         L("; Frames after start-up before any skipping (600 = about 10 s).");
         L("WarmupFrames=600");
         L("; 1 = skip presents only after a few seconds of steady battle (never in menus, loading or cut-ins). 0 = whenever HalfRateDraw would skip.");
@@ -823,17 +896,17 @@ public sealed class HookDllSettings
         L("DipDelayUnskippable=0");
         L("DipEverySec=10");
         L("DipLengthSec=3");
-        L("; 1 = in an online match, keep plain present-skip configured (dips, the 30 fps cap, stage skip and catch-up stay off). A SkipMethod=0 skip is still blocked while peers are connected (hang guard). 0 = online is logging only. On by default since hook 1.3.1.");
+        L("; 1 = in an online match, keep plain present-skip configured (dips, the 30 fps cap, stage skip and catch-up stay off). A present-skip is still blocked while peers are connected (hang guard) unless AllowOnlineSkipM2=1. 0 = online is logging only. On by default since hook 1.3.1.");
         L("AllowOnlineSkip=1");
         L("; TEST ONLY: 1 = with AllowOnlineSkip=1, DipMode dips also run in online matches. 0 = off (default).");
         L("AllowOnlineDipTest=0");
-        L("; How a skipped picture is done. 0 = return without calling the game present (default). 1 = call-through test present. 2 = no-vsync present. Leave at 0; 2 needs AllowOnlineSkipM2 to skip in an online match.");
-        L("SkipMethod=0");
+        L("; How a skipped picture is done. 2 = no-vsync present (default; the picture is still presented, only the vsync wait is dropped). 0 and 1 hang the game after a skip, so they now turn present-skip off completely (the cab just draws every frame). Leave at 2.");
+        L("SkipMethod=2");
         L("HangDump=0");
         L("HangDumpFull=0");
         L("MaxConsecutiveSkips=1");
         L("MaxBehindFrames=3");
-        L("; 1 = SkipMethod=2 may skip (no-vsync) while peers are connected. 0 = off (default). Leave off: a SkipMethod=0 skip hung the game in online matches.");
+        L("; 1 = SkipMethod=2 may skip (no-vsync) while peers are connected. 0 = off (default). Leave off unless testing.");
         L("AllowOnlineSkipM2=0");
         L("; 1 = write a once-a-second game-state check CSV (h_core and h_full) so cabs can be compared; 0 = off. On by default.");
         L("DesyncLog=1");
@@ -847,6 +920,10 @@ public sealed class HookDllSettings
         L("; 1 = also catch up in an online match, only when every peer already has the next frame of input (never predicts). 0 = offline only. On by default.");
         L("LogicCatchUpOnline=1");
         L("LogicCatchUpProbe=0");
+        L("; How effects (particles) are handled on a catch-up step. 3 = run the full effect begin after each catch-up step (default; particles stay correct). 0 = off (particles can go missing during catch-up). Leave at 3.");
+        L("LogicCatchUpEffectBegin=3");
+        L(string.Concat("; ", ParticleSafeDefaultsMarker, ": ", ParticleSafeDefaultsMarkerNote));
+        L(string.Concat(ParticleSafeDefaultsMarker, "=1"));
         L("LoadLight=0");
         L("LoadLightHoldMs=2000");
         var text = sb.ToString();
