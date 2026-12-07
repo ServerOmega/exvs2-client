@@ -125,8 +125,8 @@ public class IntegrityClientTests
         Assert.StartsWith(c.Rt.CabName(entry.Id), line);
         Assert.Equal(line, st["play"]!["integrity"]!.GetValue<string>());
         Assert.Equal(entry.Id, st["integrity"]!["cabs"]![0]!["id"]!.GetValue<string>());
-        Assert.Equal("Game exe is modified. Online play is off for this cab.", c.Rt.Parity.IntegrityLine(entry));
-        Assert.Equal("Game exe is modified. Online play is off for this cab.", c.Rt.Parity.CardLine(entry, running: false));
+        Assert.Equal("Game exe is modified. Online play is off for this cab. Use Local Match.", c.Rt.Parity.IntegrityLine(entry));
+        Assert.Equal("Game exe is modified. Online play is off for this cab. Use Local Match.", c.Rt.Parity.CardLine(entry, running: false));
         // the banner's own poll says the same
         Assert.Equal(line, (await c.Get("api/op/integrity"))["lines"]![0]!.GetValue<string>());
         // and it goes away when the file is back

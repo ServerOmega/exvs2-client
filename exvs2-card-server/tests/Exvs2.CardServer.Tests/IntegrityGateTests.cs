@@ -111,7 +111,7 @@ public class IntegrityGateTests : IDisposable
             "Cab 2: hook file is modified. Online play is off for this cab.",
             "Cab 2: bngrw.dll isn't a supported one. Online play is off for this cab.",
         }, v.BannerLines("Cab 2"));
-        Assert.Equal("Game exe is modified; hook file is modified; bngrw.dll isn't a supported one. Online play is off for this cab.", v.RowLine);
+        Assert.Equal("Game exe is modified; hook file is modified; bngrw.dll isn't a supported one. Online play is off for this cab. Use Local Match.", v.RowLine);
         var missing = Check().Evaluate(Cab("M", ExeB, null, null));
         Assert.Equal("Cab 3: hook file is missing. Online play is off for this cab. Press Play to install it.", missing.BannerLines("Cab 3")[0]);
         Assert.Equal("Cab 3: bngrw.dll is missing. Online play is off for this cab.", missing.BannerLines("Cab 3")[1]);

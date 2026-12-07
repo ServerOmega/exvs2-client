@@ -42,6 +42,8 @@ public sealed record IntegrityVerdict(IReadOnlyList<IntegrityProblem> Problems, 
     public const string OffSuffix = "Online play is off for this cab.";
     public const string LaterSuffix = "Online play will be off for this cab when it restarts.";
     public const string HookHint = "Press Play to install it.";
+    /// <summary>[2026-12-07] Said beside a cab that is cut off right now: its game greys out every online mode and leaves only Local Match.</summary>
+    public const string LocalMatchHint = "Use Local Match.";
 
     string Suffix(IntegrityProblem p) =>
         (Later ? LaterSuffix : OffSuffix) + (p is { Part: IntegrityPart.Hook, State: IntegrityState.Missing } ? " " + HookHint : "");
@@ -50,14 +52,15 @@ public sealed record IntegrityVerdict(IReadOnlyList<IntegrityProblem> Problems, 
     public IReadOnlyList<string> BannerLines(string cabName) =>
         Problems.Select(p => $"{cabName}: {p.Text}. {Suffix(p)}").ToList();
 
-    /// <summary>One plain line for the cab's row: "Game exe is modified; hook file is missing. Online play is off for this cab."</summary>
+    /// <summary>One plain line for the cab's row: "Game exe is modified; hook file is missing. Online play is off for this cab. Use Local Match."
+    /// (the Local Match sentence only while the cab is cut off, not for a change that waits for its restart).</summary>
     public string? RowLine
     {
         get
         {
             if (Ok) return null;
             var parts = string.Join("; ", Problems.Select(p => p.Text));
-            var tail = Later ? LaterSuffix : OffSuffix;
+            var tail = Later ? LaterSuffix : OffSuffix + " " + LocalMatchHint;
             if (Problems.Any(p => p is { Part: IntegrityPart.Hook, State: IntegrityState.Missing })) tail += " " + HookHint;
             return char.ToUpperInvariant(parts[0]) + parts[1..] + ". " + tail;
         }
