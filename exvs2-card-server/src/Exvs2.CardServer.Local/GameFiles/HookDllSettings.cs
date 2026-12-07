@@ -179,6 +179,8 @@ public sealed class HookDllSettings
         ("PingProfileHigh.SmartDelayJitter", "High profile: smart delay jitter", "SmartDelayJitter (%) while a match uses the High profile. Blank (the built-in default) uses the main setting.", "", "int"),
         ("PingProfileHigh.SmartDelayLower", "High profile: smart delay may lower", "SmartDelayLower while a match uses the High profile. Built-in default is off.", "0", "onoff"),
         ("PingProfileHigh.AgreedStartDelayMargin", "High profile: agreed start delay margin", "AgreedStartDelayMargin (0-3) while a match uses the High profile. Blank uses the main setting. Built-in default is 2.", "2", "int"),
+        // Hook 1.3.5-nnm1 (older hooks ignore this key). On by default.
+        ("NoNightMixMatch", "No night-time Mix Match for an unverified card", "A card without VS. Mobile data never gets Mix Match, at night too (the game opens it 00:00-06:59 for such cards); a verified card is unaffected. On by default; needs hook 1.3.5-nnm1.", "1", "onoff"),
     };
 
     /// <summary>
@@ -186,8 +188,8 @@ public sealed class HookDllSettings
     /// optional launch flash fix and loading-timings log). Full version string is
     /// <see cref="ShippedHookVersion"/>. The first line of hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
     /// </summary>
-    public const string ShippedHookLabel = "1.3.5 delay netcode (test: netcode status, exact math, frame-timing fixes, start delay retry)";
-    public const string ShippedHookVersion = "1.3.5-dly3-lmalt1-lsc1-smo1-cc4-nca1-exm1-os1-efx1-stg1-asd2";
+    public const string ShippedHookLabel = "1.3.5 delay netcode (test: netcode status, exact math, frame-timing fixes, start delay retry, no night Mix Match)";
+    public const string ShippedHookVersion = "1.3.5-dly3-lmalt1-lsc1-smo1-cc4-nca1-exm1-os1-efx1-stg1-asd2-nnm1";
 
     /// <summary>The first non-empty line of a hook VERSION.txt (a short label). Null when the file is missing or blank.</summary>
     public static string? ReadShippedVersion(string? text)
