@@ -55,7 +55,7 @@ public static class HookPolicy
             if (string.IsNullOrWhiteSpace(path)) continue;
             try
             {
-                var sha = HookTrust.HashOf(Path.Combine(path, ExeFingerprints.HookDllName));
+                var sha = HookTrust.CachedHashOf(Path.Combine(path, ExeFingerprints.HookDllName));
                 if (sha is null || !(trust.Official(sha) || trust.DevOverride(sha)) || !seen.Add(sha)) continue;
                 if (trust.Allowed?.Find(sha) is { Revoked: false } e) builds.Add((e.Version, e.Net));
                 else if (shipped.Sha256 is not null && shipped.Sha256.Equals(sha, StringComparison.OrdinalIgnoreCase)) builds.Add((shipped.Version ?? "", shipped.Net));
@@ -80,7 +80,7 @@ public static class HookPolicy
             if (string.IsNullOrWhiteSpace(path)) continue;
             try
             {
-                var sha = HookTrust.HashOf(Path.Combine(path, ExeFingerprints.HookDllName));
+                var sha = HookTrust.CachedHashOf(Path.Combine(path, ExeFingerprints.HookDllName));
                 if (sha is not null && (trust.Official(sha) || trust.DevOverride(sha)) && !hashes.Contains(sha, StringComparer.OrdinalIgnoreCase))
                     hashes.Add(sha);
             }
@@ -108,7 +108,7 @@ public static class HookPolicy
         if (string.IsNullOrWhiteSpace(path)) return null;
         try
         {
-            var sha = HookTrust.HashOf(Path.Combine(path, ExeFingerprints.HookDllName));
+            var sha = HookTrust.CachedHashOf(Path.Combine(path, ExeFingerprints.HookDllName));
             if (sha is null || !(trust.Official(sha) || trust.DevOverride(sha))) return null;
             return NetcodeFingerprint.OfFolder(path);
         }

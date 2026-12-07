@@ -806,7 +806,7 @@ public sealed class ClientParity : IAsyncDisposable
                 string? hook = null, card = null, lm = null;
                 try
                 {
-                    hook = Local.GameFiles.HookTrust.HashOf(Path.Combine(g.Path, Local.GameFiles.ExeFingerprints.HookDllName));
+                    hook = Local.GameFiles.HookTrust.CachedHashOf(Path.Combine(g.Path, Local.GameFiles.ExeFingerprints.HookDllName));
                     if (hook is not null && !(Cabs.Hooks.Official(hook) || Cabs.Hooks.DevOverride(hook))) hook = null;
                     else if (hook is not null) hook = hook.ToLowerInvariant();
                 }

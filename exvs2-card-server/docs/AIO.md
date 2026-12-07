@@ -73,6 +73,9 @@ window, and the operator commands (`import-legacy`, `admin`, ...).
   lists the same hashes per cab, so two players' exports can be compared after a disputed match. Custom `bngrw.dll`
   builds (some add a dev menu) show up as a different hash. The bngrw hash shares the Client's existing file memo, so a
   status poll does not re-read the DLL until it changes.
+  (2026-12-07) The hook DLL's hash in presence and the hook/netcode reports now uses the same size-and-write-time memo
+  (`HookTrust.CachedHashOf`), so the 30-second heartbeat no longer reads it from disk each time; launch and integrity checks
+  still read the file. The out-of-date notice reads "Your online play files are out of date…" (no "hook" for new players).
 - Supported `bngrw.dll` (2026-12-06, Phase 1): like the hook, online play needs a `bngrw.dll` whose SHA-256 is on the Client's list
   (`ExeFingerprints.KnownCardDllSha256`, hashes only). An unknown or missing file blocks online play only: the top banner, "Use this
   server", a cab that would go online, and the cab's row each say so in one line, and offline play starts as before (an unknown file

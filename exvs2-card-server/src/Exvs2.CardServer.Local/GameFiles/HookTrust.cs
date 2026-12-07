@@ -62,6 +62,19 @@ public sealed class HookTrust(string dataDir, Func<string?>? shippedDll = null)
         return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
     }
 
+    /// <summary>
+    /// [2026-12-07] <see cref="HashOf"/> for reports that repeat every few seconds (presence, the hook fingerprints and netcode keys sent to
+    /// matchmakers): the same lowercase SHA-256, but read again only when the file's size or write time changes (the shared
+    /// <see cref="CachedFileHash"/> memo that the exe, bngrw.dll and lmgrw.dll already use). Never for a launch or integrity decision,
+    /// which keep reading the file.
+    /// </summary>
+    public static string? CachedHashOf(string path)
+    {
+        var p = CachedFileHash.Probe(path);
+        if (p is null) return null;
+        return p.Value.TooBig ? HashOf(path) : p.Value.Sha;
+    }
+
     public IReadOnlyList<string> Approved()
     {
         lock (_gate)

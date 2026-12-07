@@ -12,9 +12,9 @@ public sealed record OutOfDateNotice(string Message, string Fix);
 public static class HookFreshness
 {
     public const string ClientMessage = "Your EXVS2 Client is out of date, so you may not get matched with other players.";
-    public const string HookMessage = "Your hook is out of date, so you may not get matched with other players.";
-    public const string BothMessage = "Your Client and hook are out of date, so you may not get matched with other players.";
-    public const string FixedMessage = "Hook updated. Cabs use it the next time they start.";
+    public const string HookMessage = "Your online play files are out of date, so you may not get matched with other players.";
+    public const string BothMessage = "Your Client and online play files are out of date, so you may not get matched with other players.";
+    public const string FixedMessage = "Online play files updated. Cabs use them the next time they start.";
     public const string FixHook = "hook";
     public const string FixUpdates = "updates";
 

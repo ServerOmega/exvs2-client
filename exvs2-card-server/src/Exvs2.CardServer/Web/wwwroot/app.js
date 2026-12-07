@@ -1000,7 +1000,7 @@ function renderHookStale(st) {
   go.addEventListener("click", () => busy(go, async () => {
     if (n.fix === "updates") { location.href = "/updates.html"; return; }
     const r = await api("/api/op/hook/update-now", {});
-    banner(r.message || "Hook updated.");
+    banner(r.message || "Online play files updated.");
     await loadStatus();
   }));
   b.replaceChildren(el("div", { class: "uprow" }, el("span", { text: n.message }), el("div", { class: "upacts" }, go)));
@@ -1025,7 +1025,7 @@ function outOfDateDialog(c) {
       up.addEventListener("click", async () => {
         if (c.fix === "updates") { done(false); location.href = "/updates.html"; return; }
         up.disabled = true; setText(up, "Updating…");
-        try { const r = await api("/api/op/hook/update-now", {}); banner(r.message || "Hook updated."); done(true); }
+        try { const r = await api("/api/op/hook/update-now", {}); banner(r.message || "Online play files updated."); done(true); }
         catch (e) { setText(msg, e.message); up.remove(); }
       });
       acts.append(up);
