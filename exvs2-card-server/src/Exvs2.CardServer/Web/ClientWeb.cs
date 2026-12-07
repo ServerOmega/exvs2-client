@@ -634,7 +634,11 @@ public static class ClientWeb
                 catch { lists[i] = null; }
             }));
             var tot = ServerBrowserSummary.From(rows.Select((e, i) => (checks[i], (IReadOnlyList<Exvs2.CardServer.Local.Parity.PlayerRow>?)lists[i])));
-            var body = new { online = tot.Online, inMix = tot.InMix, inClass = tot.InClass, classPartner = tot.ClassPartner, searching = tot.Searching, inMatch = tot.InMatch, answered = tot.Answered, updatedAt = DateTimeOffset.UtcNow };
+            // [2026-12-07] today's event is the 1-on-1 rule: its line is listed even when nobody is in it yet
+            var ev = rt.Config.Config.Event;
+            var oneOnOneToday = ev.Enabled && Exvs2.CardServer.Core.Game.EventSchedule.Today(ev, DateTimeOffset.UtcNow, Exvs2.CardServer.Core.Game.EventSchedule.Zone(rt.Config.Config.TimeZone)).Name == "oneOnOneAllCost";
+            var body = new { online = tot.Online, inMix = tot.InMix, inClass = tot.InClass, classPartner = tot.ClassPartner, searching = tot.Searching, inMatch = tot.InMatch, answered = tot.Answered,
+                inOneOnOne = tot.InOneOnOne, searchLines = ServerBrowserSummary.SearchingLines(tot, oneOnOneToday), updatedAt = DateTimeOffset.UtcNow };
             lock (summaryGate) summaryCache = (DateTimeOffset.UtcNow, body);
             return Ok(body);
         });

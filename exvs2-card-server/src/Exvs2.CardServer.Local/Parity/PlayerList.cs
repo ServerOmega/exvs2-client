@@ -445,6 +445,8 @@ public sealed class PlayerListClient
     public const int MaxRows = 200;
     public const string Unknown = "unknown";
     private readonly HttpClient _http;
+    /// <summary>[2026-12-07] Keeps a cab that is waiting in practice between two searches showing as searching, not idle.</summary>
+    private readonly SearchHold _hold = new();
 
     public PlayerListClient(HttpMessageHandler? handler = null)
     {
@@ -678,6 +680,7 @@ public sealed class PlayerListClient
             if (j?["players"] is JsonArray arr)
                 foreach (var n in arr.Take(MaxRows))
                     if (n is JsonObject o) rows.Add(Clean(o, region));
+            rows = _hold.Apply(b, rows, DateTimeOffset.UtcNow);
             return new("online", "", rows, (j?["truncated"] as JsonValue)?.TryGetValue<bool>(out var t) == true && t || (j?["players"] as JsonArray)?.Count > MaxRows, region);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
@@ -763,4 +766,52 @@ public sealed partial record PlayerRow
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? RttMs { get; init; }
+}
+
+/// <summary>
+/// [2026-12-07] A cab that is waiting in practice for a match is not talking to the matchmaker for a short stretch between
+/// two searches: the game cancels a search and starts the next one about 20 to 45 s later (the matchmaker's log shows the
+/// same gap over and over), and the public player list calls that cab "idle" for that stretch. This remembers, per
+/// server and player, the last time a row was seen searching (and in which mode) and keeps showing that row as searching
+/// for <see cref="GraceSeconds"/>. A row that never searched stays idle; a row seen in a match or searching again resets it.
+/// Rows are matched by profile key, else by name; a name or key that appears twice in one list is never held (can't tell
+/// the two players apart). Lives in memory only and never leaves this Client.
+/// </summary>
+public sealed class SearchHold
+{
+    /// <summary>Longer than the gap between two searches (up to about 45 s) plus the time between two list refreshes (15 s).</summary>
+    public const double GraceSeconds = 90;
+    private const int MaxRemembered = 512;
+
+    private readonly object _gate = new();
+    private readonly Dictionary<string, Dictionary<string, (DateTimeOffset At, string? Mode, uint ClassId)>> _seen = new(StringComparer.Ordinal);
+
+    static string? KeyOf(PlayerRow r) => !string.IsNullOrEmpty(r.ProfileKey) ? "k:" + r.ProfileKey : !string.IsNullOrEmpty(r.Name) ? "n:" + r.Name : null;
+
+    public List<PlayerRow> Apply(string server, IReadOnlyList<PlayerRow> rows, DateTimeOffset now)
+    {
+        var dup = rows.Select(KeyOf).Where(k => k is not null).GroupBy(k => k!).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        var result = new List<PlayerRow>(rows.Count);
+        lock (_gate)
+        {
+            if (!_seen.TryGetValue(server, out var mine)) _seen[server] = mine = new();
+            foreach (var old in mine.Where(kv => (now - kv.Value.At).TotalSeconds > GraceSeconds).Select(kv => kv.Key).ToList()) mine.Remove(old);
+            foreach (var r in rows)
+            {
+                var key = KeyOf(r);
+                if (key is null || dup.Contains(key)) { result.Add(r); continue; }
+                if (string.Equals(r.State, "searching", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (mine.Count >= MaxRemembered && !mine.ContainsKey(key)) { result.Add(r); continue; }
+                    mine[key] = (now, r.Mode, r.ClassId);
+                    result.Add(r);
+                }
+                else if (string.Equals(r.State, "in_match", StringComparison.OrdinalIgnoreCase)) { mine.Remove(key); result.Add(r); }
+                else if (r.State is "idle" or "online" or "card_in" && mine.TryGetValue(key, out var last) && (now - last.At).TotalSeconds <= GraceSeconds)
+                    result.Add(r with { State = "searching", Mode = r.Mode ?? last.Mode, ClassId = r.ClassId > 0 ? r.ClassId : last.ClassId });
+                else result.Add(r);
+            }
+        }
+        return result;
+    }
 }
