@@ -4250,6 +4250,7 @@
   "settings.restoring_this_hook_will_block": "此 Hook 不是官方 EXVS2 Hook，還原後線上對戰無法開始。離線和本機對戰仍可使用。仍要還原嗎？",
   "settings.review_the_changes_then": "請先查看變更，再按一次「儲存」套用。",
   "settings.review_the_changes_then_stop": "請先查看變更，再按「儲存」停止 LM 並套用。",
+  "settings.route_battle_partners_need": "Route Battle 的搭檔必須在同一個家用網路上。",
   "settings.save_passphrase": "儲存通關密語",
   "settings.save_replays_from_cabs_built": "儲存機台傳來的重播（內建 LM）",
   "settings.save_settings": "儲存設定",
