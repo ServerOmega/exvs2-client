@@ -158,6 +158,10 @@ public class HookPlayerOptionsTests
         Assert.Contains("\r\nDipMode=0\r\n", text);
         Assert.Contains("\r\nAllowOnlineSkipM2=0\r\n", text);
         Assert.Contains("\r\nSkipMethod=2\r\n", text);
+        Assert.Contains("\r\nSkipStages=none\r\n", text);
+        Assert.Contains("\r\nLogicCatchUpEffectBegin=3\r\n", text);
+        Assert.Contains($"\r\n{HookDllSettings.ParticleSafeDefaultsMarker}=1\r\n", text);
+        Assert.DoesNotContain("SkipStages=23", text);
         Assert.Contains("\r\nDesyncLog=1\r\n", text);
         Assert.Contains("\r\nDesyncEveryFrame=0\r\n", text);
         Assert.Contains("\r\nLogicCatchUp=1\r\n", text);
