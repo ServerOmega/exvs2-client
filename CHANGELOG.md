@@ -4,6 +4,17 @@ All notable changes to the EXVS2 Client are listed here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the Client uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://github.com/ServerOmega/exvs2-client/releases).
 
+## [0.1.0-pre.8] - 2026-12-07
+
+### Fixed
+
+- **Game failing to start with error 0xc0000142:** hook 1.3.7 is bundled in place of 1.3.6. In 1.3.6, turning on exact math could crash the game while it started, and Windows showed "unable to start correctly (0xc0000142)". Hook 1.3.7 fixes that, and exact math stays on. Play replaces 1.3.6 with 1.3.7 when the cab is closed.
+
+### Changed
+
+- **White flash mitigation:** logic catch-up (LogicCatchUp and LogicCatchUpOnline in exvs2-frametiming.ini) is now off by default until a hook fix for the white flashes is ready. New cabs get it off. Existing cabs are moved to off once, and the Client backs up the old file first. If you turn catch-up on again afterwards, it stays on. LogicCatchUpEffectBegin stays at 3.
+- **Frame-timing defaults:** the Client no longer changes an existing SkipMethod in exvs2-frametiming.ini. 0.1.0-pre.6 and pre.7 changed SkipMethod=0 to 2 once. With the current hooks, 0 means no present-skip, which is safe, so a value you have now is kept. The comment in the frame-timing file no longer says to leave SkipMethod at 2.
+
 ## [0.1.0-pre.7] - 2026-12-07
 
 ### Added
