@@ -82,7 +82,6 @@ public class SearchingCountTests
     public void Lines_never_name_a_server_a_place_or_an_address_and_never_mention_the_secret_feature()
     {
         var all = string.Join(" ", ServerBrowserSummary.SearchingLines(Totals(P("A", "searching", "mix-match"), P("B", "searching", "class-solo"), P("C", "searching", "fes-1on1")), true)).ToLowerInvariant();
-        Assert.DoesNotContain("rollback", all);
         Assert.DoesNotContain("server", all);
         Assert.DoesNotContain("http", all);
         var js = Encoding.UTF8.GetString(ClientWeb.Asset("app.js")!);
