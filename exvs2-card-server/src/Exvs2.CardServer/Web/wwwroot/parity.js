@@ -477,6 +477,7 @@ pages.cabs = async () => {
       if (r.path.textContent !== c.path) { r.path.textContent = c.path; r.path.title = c.path; }   // [2026-11-22] one line, full path on hover
       const cardLine = (data.cardLines && data.cardLines[key(c)]) || "";   // [2026-12-05] plain card line from the Client
       setText(r.cardLine, cardLine); r.cardLine.hidden = !cardLine;
+      r.cardLine.classList.toggle("integrity-bad", !!(cardLine && (data.cardLinesBad || []).includes(key(c))));   // [2026-12-06] red: online play is off for this cab
       fillCardReaderActions(r.readerActs, key(c), (data.cardReaders && data.cardReaders[key(c)]) || null, draw);
       const stalePort = (data.stalePorts || []).includes(key(c)) ? (data.portLine || "") : "";   // [2026-12-05] stale Server= port, with Fix
       setText(r.portText, stalePort); r.portLine.hidden = !stalePort;

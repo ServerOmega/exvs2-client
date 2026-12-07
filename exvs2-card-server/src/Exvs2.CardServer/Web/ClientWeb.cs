@@ -296,10 +296,12 @@ public static class ClientWeb
                 folderPicker = op && WebSecurity.Loopback(h) && rt.FolderPicker is not null,
                 oldServerPicker = op && WebSecurity.Loopback(h) && rt.OldServerPicker is not null,
                 pathPicker = op && WebSecurity.Loopback(h) && rt.PathPicker is not null,
-                play = op ? new { state = rt.Parity.PlayState(), folders = rt.Games.List().Count } : null,
+                play = op ? new { state = rt.Parity.PlayState(), folders = rt.Games.List().Count, integrity = rt.Parity.IntegrityView().Lines.FirstOrDefault() } : null,
                 lanHint = op ? ClientLanHint.View(rt) : null,
                 lmHealth = op ? ClientLmQuickStart.HealthDto(ClientLmQuickStart.Health(rt)) : null,
                 hookTest = op ? rt.HookTestWarning : null,
+                // [2026-12-06 integrity gate] one red banner line per cab file that fails the check (empty = none)
+                integrity = op ? rt.Parity.IntegrityView() : null,
                 pilotClaim = op && rt.LastPilotClaim is { } pc ? new { at = pc.At, holder = pc.Holder, message = pc.Message } : null,
             };
         }
@@ -307,6 +309,9 @@ public static class ClientWeb
         // ---- operator ----
         app.MapPost("/api/op/login", async (HttpContext h) => { Write(h); var b = await Body<Dictionary<string, string>>(h); sec.LoginOperator(h, b.GetValueOrDefault("password")); return Ok(new { ok = true }); });
         app.MapPost("/api/logout", (HttpContext h) => { Write(h); sec.Logout(h); return Ok(new { ok = true }); });
+
+        // [2026-12-06 integrity gate] light poll for the red banner (every page asks every few seconds)
+        app.MapGet("/api/op/integrity", (HttpContext h) => { Op(h); return Ok(rt.Parity.IntegrityView()); });
 
         app.MapGet("/api/op/settings", (HttpContext h) =>
         {

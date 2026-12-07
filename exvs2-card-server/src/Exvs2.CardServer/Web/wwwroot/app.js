@@ -854,6 +854,7 @@ async function loadStatus(fresh) {
   else document.getElementById("tables-import")?.remove();
   if (status.operatorAccess && status.hookTest) showHookTestWarning(status.hookTest);
   else document.getElementById("hook-test-warn")?.remove();
+  showIntegrityBanner(status.operatorAccess ? status.integrity : null);
   if (status.hookRequired && status.hookRequired.message) showHookRequiredWarning(status.hookRequired.message);
   else document.getElementById("hook-required-warn")?.remove();
   if (status.operatorAccess) { showLanHint(status.lanHint); showLmHealth(status.lmHealth); }
@@ -1071,6 +1072,34 @@ function renderUpdateUi(st) {
 
 
 // [2026-12-03] Matchmaker refused this Client's hook (RequireApprovedHook). Show the server's message as-is.
+// [2026-12-06 integrity gate] One big red banner across the very top, one plain line per cab file that fails the check (game exe, hook
+// file, bngrw.dll). It has no close button and no remembered dismissal: it is drawn from the Client's own answer on every status and on
+// its own 5 s poll, so it stays while any added cab has a problem, with or without a server picked, and goes when the files are fixed.
+function showIntegrityBanner(view) {
+  const lines = (view && view.lines) || [];
+  let box = document.getElementById("integrity-banner");
+  if (!lines.length) { box?.remove(); return; }
+  const sig = lines.join("\n");
+  if (!box) {
+    box = el("section", { id: "integrity-banner", class: "integrity-banner", role: "alert", "data-nodirty": "" });
+    document.body.insertBefore(box, document.body.firstChild);
+  } else if (box.parentNode !== document.body || document.body.firstChild !== box) {
+    document.body.insertBefore(box, document.body.firstChild);
+  }
+  if (box.dataset.sig === sig && box.childElementCount === lines.length) return;
+  box.dataset.sig = sig;
+  box.replaceChildren(...lines.map(text => el("p", { text })));
+}
+let integrityTimer = 0;
+function integrityLoop() {
+  if (integrityTimer || !status?.operatorAccess) return;
+  integrityTimer = 1;
+  window.pollVisible(async () => {
+    if (!status?.operatorAccess) return;
+    try { showIntegrityBanner(await api("/api/op/integrity")); } catch { }
+  }, 5000);
+}
+
 function showHookRequiredWarning(message) {
   const text = (message || "").trim();
   if (!text) { document.getElementById("hook-required-warn")?.remove(); return; }
@@ -1288,6 +1317,10 @@ function updatePlayButton(s) {
   b.dataset.mode = stop ? "stop" : "play";
   b.classList.toggle("danger", stop);
   b.title = stop ? "Stop the running cabs (the card server and LM keep running)" : "Start the cabs ticked \"with Play\" (card server and LM first)";
+  // [2026-12-06 integrity gate] a cab with a modified file: Play still starts it for local play, and says online play is off for it
+  const bad = s.play && s.play.integrity;
+  b.classList.toggle("integrity-bad", !!bad);
+  if (bad) b.title += " — " + bad;
 }
 
 // [2026-11-19] The picker is a window of the Client program, so it can open behind the browser. After a few seconds with no
@@ -4665,6 +4698,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     })();
   }
   notifyLoop();
+  integrityLoop();
   roomAutoOpenLoop();
   try { await (pages[document.body.dataset.page] || (() => { }))(); } catch (e) { banner(e.message, "bad"); }
   if (["index", "home", "cabs"].includes(document.body.dataset.page) && status?.operatorAccess) lmIpBanner().catch(() => { });

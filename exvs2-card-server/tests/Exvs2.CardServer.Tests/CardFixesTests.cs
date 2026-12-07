@@ -369,8 +369,10 @@ public class CardFixesTests : IDisposable
     public async Task Cabs_api_and_home_show_the_plain_card_line_for_a_cab_the_game_cannot_read_a_card_in()
     {
         await using var c = await TestClient.Start();
-        var dir = ParityFixtures.GameFolder(c.Dir, "CabLine");
+        var dir = ParityFixtures.GameFolderOnline(c.Dir, "CabLine");
         File.WriteAllBytes(Path.Combine(dir, "bngrw.dll"), Array.Empty<byte>());
+        // [2026-12-06 integrity gate] this empty reader is a local test reader here, so the cab passes the check and the card line shows
+        File.WriteAllText(Path.Combine(c.Data, CardReaderTrust.OverrideFileName), "[\"" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Array.Empty<byte>())).ToLowerInvariant() + "\"]");
         File.WriteAllText(Path.Combine(dir, "card.ini"), "[card]\r\naccessCode=123\r\nchipId=314159\r\n");
         var bytes = File.ReadAllBytes(Path.Combine(dir, "card.ini"));
         var entry = c.Rt.Games.Add(dir, "CabLine");

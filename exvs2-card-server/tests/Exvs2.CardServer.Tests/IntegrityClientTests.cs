@@ -1,0 +1,174 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+using Exvs2.CardServer.Local.GameFiles;
+using Exvs2.CardServer.Local.Parity;
+using Xunit;
+
+namespace Exvs2.CardServer.Tests;
+
+/// <summary>
+/// [2026-12-06 integrity gate] The same verdict in the running Client: the red banner (status and its own poll), the cab row, Play, presence,
+/// "Use this server" and the launcher, with and without a server picked.
+/// </summary>
+public class IntegrityClientTests
+{
+    /// <summary>A game folder every check passes in a <see cref="TestClient"/>: fixture exe, the fixture bngrw.dll, and the shipped hook.</summary>
+    static string Good(TestClient c, string name = "CAB1")
+    {
+        var d = ParityFixtures.GameFolderOnline(c.Dir, name);
+        File.Copy(c.Rt.Hooks.ShippedDll, Path.Combine(d, ExeFingerprints.HookDllName), true);
+        return d;
+    }
+
+    static void Break(string dir, string file) => File.WriteAllBytes(Path.Combine(dir, file), RandomNumberGenerator.GetBytes(24));
+
+    static void SetServer(string dir)
+    {
+        var path = Path.Combine(dir, "cardserver.json");
+        var cfg = JsonNode.Parse(File.ReadAllText(path))!;
+        cfg["matchmaking"]!["matchUrl"] = "http://server-a.example.invalid:28090/match";
+        cfg["matchmaking"]!["label"] = "Server A";
+        File.WriteAllText(path, cfg.ToJsonString());
+    }
+
+    [Fact]
+    public async Task With_no_server_picked_a_modified_game_exe_still_puts_the_red_banner_the_row_line_and_the_play_line_up()
+    {
+        await using var c = await TestClient.Start();
+        Assert.Equal("", c.Rt.Config.Config.Matchmaking.MatchUrl);
+        var dir = Good(c);
+        var entry = c.Rt.Games.Add(dir, "CAB1");
+        var clean = await c.Get("api/status?fresh=1");
+        Assert.Empty(clean["integrity"]!["lines"]!.AsArray());
+        Assert.Null(clean["play"]!["integrity"]);
+        Assert.Null(c.Rt.Parity.IntegrityLine(entry));
+
+        File.Delete(Path.Combine(c.Data, GameExeTrust.OverrideFileName));       // the real rule: the fixture exe is not an original
+        var st = await c.Get("api/status?fresh=1");
+        var line = Assert.Single(st["integrity"]!["lines"]!.AsArray())!.GetValue<string>();
+        Assert.EndsWith(": game exe is modified. Online play is off for this cab.", line);
+        Assert.StartsWith(c.Rt.CabName(entry.Id), line);
+        Assert.Equal(line, st["play"]!["integrity"]!.GetValue<string>());
+        Assert.Equal(entry.Id, st["integrity"]!["cabs"]![0]!["id"]!.GetValue<string>());
+        Assert.Equal("Game exe is modified. Online play is off for this cab.", c.Rt.Parity.IntegrityLine(entry));
+        Assert.Equal("Game exe is modified. Online play is off for this cab.", c.Rt.Parity.CardLine(entry, running: false));
+        // the banner's own poll says the same
+        Assert.Equal(line, (await c.Get("api/op/integrity"))["lines"]![0]!.GetValue<string>());
+        // and it goes away when the file is back
+        File.WriteAllText(Path.Combine(c.Data, GameExeTrust.OverrideFileName), "[\"" + ParityFixtures.ExeFixtureShas[0] + "\"]");
+        Assert.Empty((await c.Get("api/op/integrity"))["lines"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task A_modified_hook_file_and_a_modified_bngrw_dll_do_the_same_with_one_line_each_and_none_when_all_is_well()
+    {
+        await using var c = await TestClient.Start();
+        var dir = Good(c);
+        c.Rt.Games.Add(dir, "CAB1");
+        Assert.Empty((await c.Get("api/op/integrity"))["lines"]!.AsArray());
+        Break(dir, ExeFingerprints.HookDllName);
+        var one = (await c.Get("api/op/integrity"))["lines"]!.AsArray();
+        Assert.EndsWith(": hook file is modified. Online play is off for this cab.", Assert.Single(one)!.GetValue<string>());
+        Break(dir, CardReaderTrust.FileName);
+        var two = (await c.Get("api/op/integrity"))["lines"]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
+        Assert.Equal(2, two.Count);
+        Assert.Contains(two, l => l.EndsWith(": hook file is modified. Online play is off for this cab."));
+        Assert.Contains(two, l => l.EndsWith(": bngrw.dll isn't a supported one. Online play is off for this cab."));
+    }
+
+    [Fact]
+    public async Task Every_added_game_folder_is_judged_and_named_in_its_own_line()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Games.Add(Good(c, "CAB1"), "CAB1");
+        var d2 = Good(c, "CAB2");
+        c.Rt.Games.Add(d2, "CAB2");
+        Break(d2, CardReaderTrust.FileName);
+        var lines = (await c.Get("api/op/integrity"))["lines"]!.AsArray();
+        var l = Assert.Single(lines)!.GetValue<string>();
+        Assert.Contains("CAB2", l, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Use_this_server_is_refused_only_when_every_game_folder_fails_and_one_good_cab_keeps_it_open()
+    {
+        await using var c = await TestClient.Start();
+        var good = Good(c, "CAB1"); var bad = Good(c, "CAB2");
+        c.Rt.Games.Add(good, "CAB1"); c.Rt.Games.Add(bad, "CAB2");
+        Break(bad, ExeFingerprints.HookDllName);
+        Break(bad, CardReaderTrust.FileName);
+        Assert.Null(c.Rt.HookBlocksOnline());                                     // CAB1 passes: the card server cuts CAB2 off by itself
+        var sid = (await c.Post("api/op/servers/add", new { matchUrl = "server-c.example.invalid:28090", label = "Server C", tagSecret = "fake-secret-c", confirmPlainHttp = "true" }))["id"]!.GetValue<string>();
+        var ok = await c.PostRaw($"api/op/servers/{sid}/use", new { });
+        Assert.True(ok.IsSuccessStatusCode, await ok.Content.ReadAsStringAsync());
+        Break(good, CardReaderTrust.FileName);                                    // now none can go online
+        var why = c.Rt.HookBlocksOnline();
+        Assert.NotNull(why);
+        Assert.NotNull(c.Rt.HookOnlineWarning);
+    }
+
+    [Fact]
+    public async Task Pointing_one_cab_at_a_server_is_still_refused_for_that_cab_while_its_files_fail()
+    {
+        await using var c = await TestClient.Start();
+        var dir = Good(c); var entry = c.Rt.Games.Add(dir, "CAB1");
+        Break(dir, CardReaderTrust.FileName);
+        var sid = (await c.Post("api/op/servers/add", new { matchUrl = "server-d.example.invalid:28090", label = "Server D", tagSecret = "fake-secret-d", confirmPlainHttp = "true" }))["id"]!.GetValue<string>();
+        var resp = await c.PostRaw("api/op/games/match-server", new { id = entry.Id, serverId = sid });
+        Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_card_in_a_cut_off_cab_has_no_presence_target_and_a_card_in_a_good_cab_still_does()
+    {
+        var (c, _) = await ParityWebTests.Start();
+        await using var _ = c;
+        var dir = Good(c);
+        File.AppendAllText(Path.Combine(dir, "config.ini"), "IpAddress=127.0.0.1\r\n");
+        c.Rt.Games.Add(dir, "CAB1");
+        await ParityWebTests.CardIn(c, FakeCard.Make(61));
+        var id = Assert.Single(c.Rt.Parity.Here.Active());
+        Assert.NotNull(c.Rt.Parity.PresenceTarget(id));
+        Break(dir, CardReaderTrust.FileName);
+        Assert.Null(c.Rt.Parity.PresenceTarget(id));
+        Assert.True(c.Rt.Parity.CardInBlockedCab(id));
+        File.WriteAllBytes(Path.Combine(dir, CardReaderTrust.FileName), ParityFixtures.ReaderFixtureBytes);
+        Assert.NotNull(c.Rt.Parity.PresenceTarget(id));
+    }
+
+    [Fact]
+    public async Task Play_starts_a_cab_with_a_failing_file_for_local_play_only_even_when_it_would_go_online()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "integrity-launch-" + Guid.NewGuid().ToString("n")[..10]);
+        try
+        {
+            async Task<CabLaunchReceipt> Play(string name, bool exeOk, List<string> started)
+            {
+                var data = Path.Combine(root, "data-" + name); Directory.CreateDirectory(data);
+                var cab = Path.Combine(root, name); Directory.CreateDirectory(cab);
+                var exe = new byte[] { 7, 7, (byte)name.Length };
+                File.WriteAllBytes(Path.Combine(cab, "vsac29_Release.exe"), exe);
+                File.WriteAllText(Path.Combine(cab, "config.ini"), "[config]\r\nServer=127.0.0.1:28080\r\n");   // no bngrw.dll in this folder
+                var g = new GameFolderService(data, running: new NoCab());
+                g.Add(cab, "V29");
+                var l = new CabLauncher(data, g, new ExactExeRunningCheck(() => Array.Empty<string?>()), start: psi => { started.Add(psi.FileName); return 1; },
+                    delay: (_, _) => Task.CompletedTask, hooks: ParityFixtures.BundledHook(data, root, cab), reuseShim: () => "/pack/native/libexvs2reuse.so");
+                File.WriteAllText(Path.Combine(data, GameExeTrust.OverrideFileName), exeOk ? "[\"" + Convert.ToHexString(SHA256.HashData(exe)).ToLowerInvariant() + "\"]" : "[]");
+                l.OfficialHookRequiredFor = _ => true;                                // a server is picked
+                return (await l.StartAsync(new[] { "V29" }, _ => Task.CompletedTask, TimeSpan.Zero)).Single();
+            }
+            var started = new List<string>();
+            var noReader = await Play("CAB1", exeOk: true, started);
+            Assert.True(noReader.Started, noReader.Message);
+            Assert.StartsWith("Started for local play only. Bngrw.dll is missing. Online play is off for this cab.", noReader.Message);
+            var modified = await Play("CAB2", exeOk: false, started);
+            Assert.True(modified.Started, modified.Message);
+            Assert.StartsWith(GameExeTrust.WarnOfflineModified, modified.Message);   // the existing modified-exe warning names it first
+            Assert.Equal(2, started.Count);
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
+
+    sealed class NoCab : ICabRunningCheck { public string? RunningIn(string folder) => null; }
+}

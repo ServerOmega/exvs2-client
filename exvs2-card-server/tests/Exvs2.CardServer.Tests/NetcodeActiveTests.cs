@@ -356,7 +356,7 @@ public class NetcodeActiveTests
     {
         var (c, mm) = await ParityWebTests.Start();
         await using var _ = c;
-        var dir = ParityFixtures.GameFolder(c.Dir, "CAB1");
+        var dir = ParityFixtures.GameFolderOnline(c.Dir, "CAB1");
         File.AppendAllText(Path.Combine(dir, "config.ini"), "IpAddress=127.0.0.1\r\n");
         c.Rt.Games.Add(dir, "CAB1");
         var card = FakeCard.Make(61);

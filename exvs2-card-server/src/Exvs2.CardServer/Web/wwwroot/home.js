@@ -138,6 +138,7 @@ pages.home = async () => {
     if (document.activeElement !== r.launch && r.launch.checked !== !!c.launchWithPlay) r.launch.checked = !!c.launchWithPlay;
     setText(r.name, c.title); r.name.title = c.title;
     setText(r.cardLine, c.cardLine || ""); r.cardLine.hidden = !c.cardLine;   // [2026-12-05] plain card line from the Client
+    r.cardLine.classList.toggle("integrity-bad", !!(c.cardLine && c.cardLineBad));   // [2026-12-06] red: online play is off for this cab
     fillCardReaderActions(r.readerActs, c.id, c.cardReader, refresh);
     r.autoLab.hidden = !c.hookCard;
     r.autoInp.setAttribute("aria-label", "Tap my card automatically on " + c.name);

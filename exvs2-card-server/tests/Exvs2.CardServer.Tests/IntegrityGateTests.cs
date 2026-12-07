@@ -1,0 +1,348 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using Exvs2.CardServer.Core.Config;
+using Exvs2.CardServer.Core.Security;
+using Exvs2.CardServer.Local.GameFiles;
+using Exvs2.CardServer.Protocol.Game;
+using Exvs2.CardServer.Web;
+using Xunit;
+
+namespace Exvs2.CardServer.Tests;
+
+/// <summary>
+/// [2026-12-06 integrity gate] One verdict per game folder (game exe, hook DLL, bngrw.dll). A cab that fails gets no online matchmaker from the
+/// card server at all, with or without a server picked, re-checked at every boot; the banner, the cab row, Play and presence follow the same verdict.
+/// </summary>
+public class IntegrityGateTests : IDisposable
+{
+    readonly string _root = Path.Combine(Path.GetTempPath(), "integrity-" + Guid.NewGuid().ToString("n")[..12]);
+    string Data => Path.Combine(_root, "data");
+    public IntegrityGateTests() { Directory.CreateDirectory(Data); Directory.CreateDirectory(Path.Combine(_root, "ship")); File.WriteAllBytes(Shipped, HookB); }
+    public void Dispose() { try { Directory.Delete(_root, true); } catch (IOException) { } }
+
+    static string Sha(byte[] b) => Convert.ToHexString(SHA256.HashData(b)).ToLowerInvariant();
+    static readonly byte[] ExeB = Encoding.ASCII.GetBytes("original game exe fixture"), HookB = Encoding.ASCII.GetBytes("official hook fixture"),
+        ReaderB = Encoding.ASCII.GetBytes("supported card reader fixture"), Odd = Encoding.ASCII.GetBytes("something else entirely");
+    string Shipped => Path.Combine(_root, "ship", ExeFingerprints.HookDllName);
+    const string Serial = "PCBINTGATE01";
+    static readonly string Tag = Redact.Serial(Serial);
+
+    string Cab(string name, byte[]? exe, byte[]? hook, byte[]? reader, string serial = Serial)
+    {
+        var d = Path.Combine(_root, name); Directory.CreateDirectory(d);
+        if (exe is not null) File.WriteAllBytes(Path.Combine(d, GameExeTrust.CabFileName), exe);
+        if (hook is not null) File.WriteAllBytes(Path.Combine(d, ExeFingerprints.HookDllName), hook);
+        if (reader is not null) File.WriteAllBytes(Path.Combine(d, CardReaderTrust.FileName), reader);
+        File.WriteAllText(Path.Combine(d, "config.ini"), "[config]\r\nserial=" + serial + "\r\n");
+        return d;
+    }
+
+    string Good(string name = "CAB1") => Cab(name, ExeB, HookB, ReaderB);
+
+    CabIntegrity Check() => new(new GameExeTrust(Data, new[] { Sha(ExeB) }), new HookTrust(Data, () => Shipped), new CardReaderTrust(Data, new[] { Sha(ReaderB) }));
+
+    // ------------------------------------------------------------------ the verdict
+
+    [Fact]
+    public void A_folder_whose_three_files_pass_is_clean()
+    {
+        var v = Check().Evaluate(Good());
+        Assert.True(v.Ok); Assert.False(v.Blocks); Assert.Null(v.RowLine); Assert.Empty(v.BannerLines("Cab 1"));
+    }
+
+    [Fact]
+    public void Each_file_fails_on_its_own_and_all_three_can_fail_together()
+    {
+        var c = Check();
+        Assert.Equal(new[] { new IntegrityProblem(IntegrityPart.Exe, IntegrityState.Modified) }, c.Evaluate(Cab("A", Odd, HookB, ReaderB)).Problems);
+        Assert.Equal(new[] { new IntegrityProblem(IntegrityPart.Hook, IntegrityState.Modified) }, c.Evaluate(Cab("B", ExeB, Odd, ReaderB)).Problems);
+        Assert.Equal(new[] { new IntegrityProblem(IntegrityPart.Hook, IntegrityState.Missing) }, c.Evaluate(Cab("C", ExeB, null, ReaderB)).Problems);
+        Assert.Equal(new[] { new IntegrityProblem(IntegrityPart.Reader, IntegrityState.Modified) }, c.Evaluate(Cab("D", ExeB, HookB, Odd)).Problems);
+        Assert.Equal(new[] { new IntegrityProblem(IntegrityPart.Reader, IntegrityState.Missing) }, c.Evaluate(Cab("E", ExeB, HookB, null)).Problems);
+        var all = c.Evaluate(Cab("F", Odd, Odd, Odd));
+        Assert.Equal(new[] { IntegrityPart.Exe, IntegrityPart.Hook, IntegrityPart.Reader }, all.Problems.Select(p => p.Part));
+        Assert.All(all.Problems, p => Assert.Equal(IntegrityState.Modified, p.State));
+    }
+
+    [Fact]
+    public void A_test_override_for_each_file_still_counts_as_ok()
+    {
+        var c = Check();
+        var d = Cab("OV", Odd, Odd, Odd);
+        Assert.Equal(3, c.Evaluate(d).Problems.Count);
+        File.WriteAllText(Path.Combine(Data, GameExeTrust.OverrideFileName), "[\"" + Sha(Odd) + "\"]");
+        Assert.DoesNotContain(c.Evaluate(d).Problems, p => p.Part == IntegrityPart.Exe);
+        File.WriteAllText(Path.Combine(Data, HookTrust.OverrideFileName), "[\"" + Sha(Odd) + "\"]");
+        Assert.DoesNotContain(c.Evaluate(d).Problems, p => p.Part == IntegrityPart.Hook);
+        File.WriteAllText(Path.Combine(Data, CardReaderTrust.OverrideFileName), "[\"" + Sha(Odd) + "\"]");
+        Assert.True(c.Evaluate(d).Ok);
+    }
+
+    [Fact]
+    public void A_folder_without_the_game_exe_and_a_missing_folder_are_not_judged()
+    {
+        var c = Check();
+        Assert.True(c.Evaluate(Cab("NOEXE", null, Odd, Odd)).Ok);
+        Assert.True(c.Evaluate(Path.Combine(_root, "nope")).Ok);
+        Assert.True(c.Evaluate(null).Ok);
+        Assert.False(CabIntegrity.Judged(Path.Combine(_root, "NOEXE")));
+    }
+
+    [Fact]
+    public void Checking_never_writes_anything_in_the_folder()
+    {
+        var d = Cab("RO", Odd, null, Odd);
+        var before = Directory.GetFiles(d).OrderBy(x => x).Select(x => (x, File.ReadAllBytes(x))).ToList();
+        Check().Evaluate(d); Check().Evaluate(d);
+        var after = Directory.GetFiles(d).OrderBy(x => x).Select(x => (x, File.ReadAllBytes(x))).ToList();
+        Assert.Equal(before.Select(x => x.x), after.Select(x => x.x));
+        for (var i = 0; i < before.Count; i++) Assert.Equal(before[i].Item2, after[i].Item2);
+    }
+
+    [Fact]
+    public void The_lines_are_one_plain_sentence_each_and_name_the_cab_and_the_file()
+    {
+        var v = Check().Evaluate(Cab("L", Odd, Odd, Odd));
+        Assert.Equal(new[]
+        {
+            "Cab 2: game exe is modified. Online play is off for this cab.",
+            "Cab 2: hook file is modified. Online play is off for this cab.",
+            "Cab 2: bngrw.dll isn't a supported one. Online play is off for this cab.",
+        }, v.BannerLines("Cab 2"));
+        Assert.Equal("Game exe is modified; hook file is modified; bngrw.dll isn't a supported one. Online play is off for this cab.", v.RowLine);
+        var missing = Check().Evaluate(Cab("M", ExeB, null, null));
+        Assert.Equal("Cab 3: hook file is missing. Online play is off for this cab. Press Play to install it.", missing.BannerLines("Cab 3")[0]);
+        Assert.Equal("Cab 3: bngrw.dll is missing. Online play is off for this cab.", missing.BannerLines("Cab 3")[1]);
+        foreach (var line in v.BannerLines("Cab 2").Concat(missing.BannerLines("Cab 3")).Append(v.RowLine!).Append(missing.RowLine!))
+        {
+            Assert.DoesNotContain('\n', line);
+            foreach (var bad in new[] { "server", "http", "127.", "SHA", "color", "colour" }) Assert.DoesNotContain(bad, line, StringComparison.Ordinal);
+        }
+    }
+
+    // ------------------------------------------------------------------ the gate
+
+    sealed class Rig(IntegrityGateTests t, params string[] dirs)
+    {
+        public bool Running = true;
+        public readonly List<string> Warnings = new(), Infos = new();
+        public readonly GameFolderEntry[] Folders = dirs.Select((d, i) => new GameFolderEntry { Id = ("a" + i).PadRight(12, '0'), Name = "Cab " + (i + 1), Path = d }).ToArray();
+        public CabIntegrityGate Gate() => new(() => Folders, t.Check(), _ => Running, _ => null, id => "Cab " + (Array.FindIndex(Folders, f => f.Id == id) + 1), Warnings.Add, Infos.Add);
+    }
+
+    [Fact]
+    public void A_booting_cab_with_a_modified_file_is_cut_off_whether_or_not_a_server_is_picked()
+    {
+        var d = Cab("G1", Odd, HookB, ReaderB);
+        var r = new Rig(this, d); var g = r.Gate();
+        Assert.False(g.AllowBoot(Tag, null));   // the gate asks nothing about a server
+        Assert.Equal("Cab 1: game exe is modified. Online play is off for this cab.", Assert.Single(r.Warnings));
+        Assert.True(g.BlockedForPcb(Tag));
+        Assert.Equal(new[] { "Cab 1: game exe is modified. Online play is off for this cab." }, g.BannerLines());
+        Assert.True(g.Check(r.Folders[0]).Blocks);
+    }
+
+    [Fact]
+    public void Hook_and_bngrw_failures_cut_a_cab_off_the_same_way()
+    {
+        var h = new Rig(this, Cab("H1", ExeB, Odd, ReaderB)); Assert.False(h.Gate().AllowBoot(Tag, null));
+        var b = new Rig(this, Cab("B1", ExeB, HookB, null)); Assert.False(b.Gate().AllowBoot(Tag, null));
+        Assert.Contains("Cab 1: bngrw.dll is missing.", b.Warnings.Single());
+    }
+
+    [Fact]
+    public void A_cab_that_passes_boots_as_before_and_the_banner_stays_empty()
+    {
+        var r = new Rig(this, Good()); var g = r.Gate();
+        Assert.True(g.AllowBoot(Tag, null));
+        Assert.Empty(r.Warnings);
+        Assert.False(g.BlockedForPcb(Tag));
+        Assert.Empty(g.BannerLines());
+        Assert.Empty(g.Problems());
+    }
+
+    [Fact]
+    public void The_files_are_read_again_at_every_boot()
+    {
+        var d = Good();
+        var r = new Rig(this, d); var g = r.Gate();
+        Assert.True(g.AllowBoot(Tag, null));
+        File.WriteAllBytes(Path.Combine(d, GameExeTrust.CabFileName), Odd);          // changed while the Client runs
+        Assert.False(g.AllowBoot(Tag, null));                                         // next boot: cut off
+        File.WriteAllBytes(Path.Combine(d, GameExeTrust.CabFileName), ExeB);
+        Assert.True(g.AllowBoot(Tag, null));                                          // fixed: next boot is clean
+        File.Delete(Path.Combine(d, ExeFingerprints.HookDllName));
+        Assert.False(g.AllowBoot(Tag, null));
+        File.WriteAllBytes(Path.Combine(d, ExeFingerprints.HookDllName), HookB);
+        File.WriteAllBytes(Path.Combine(d, CardReaderTrust.FileName), Odd);
+        Assert.False(g.AllowBoot(Tag, null));
+        File.WriteAllBytes(Path.Combine(d, CardReaderTrust.FileName), ReaderB);
+        Assert.True(g.AllowBoot(Tag, null));
+        Assert.False(g.BlockedForPcb(Tag));
+    }
+
+    [Fact]
+    public void A_cab_cut_off_at_boot_stays_cut_off_until_it_closes_even_if_the_file_is_fixed_meanwhile()
+    {
+        var d = Cab("HELD", Odd, HookB, ReaderB);
+        var r = new Rig(this, d); var g = r.Gate();
+        Assert.False(g.AllowBoot(Tag, null));
+        File.WriteAllBytes(Path.Combine(d, GameExeTrust.CabFileName), ExeB);
+        Assert.True(g.BlockedForPcb(Tag));                                            // the running game loaded the modified exe
+        Assert.True(g.Check(r.Folders[0]).Blocks);
+        r.Running = false;                                                            // closed: its files now decide
+        Assert.True(g.Check(r.Folders[0]).Ok);
+        Assert.False(g.BlockedForPcb(Tag));
+    }
+
+    [Fact]
+    public void A_file_that_starts_failing_under_a_running_cab_is_shown_and_takes_effect_at_its_next_start()
+    {
+        var d = Good();
+        var r = new Rig(this, d); var g = r.Gate();
+        Assert.True(g.AllowBoot(Tag, null));
+        File.WriteAllBytes(Path.Combine(d, GameExeTrust.CabFileName), Odd);
+        var v = g.Check(r.Folders[0]);
+        Assert.False(v.Ok); Assert.True(v.Later); Assert.False(v.Blocks);
+        Assert.Equal("Cab 1: game exe is modified. Online play will be off for this cab when it restarts.", g.BannerLines().Single());
+        Assert.False(g.BlockedForPcb(Tag));                                           // its boot saw good files
+        Assert.False(g.AllBlocked());
+    }
+
+    [Fact]
+    public void A_cab_that_booted_before_the_Client_started_is_judged_by_its_files_by_tag_only()
+    {
+        var r = new Rig(this, Cab("EARLY", Odd, HookB, ReaderB)); var g = r.Gate();
+        Assert.True(g.BlockedForPcb(Tag));                                            // no boot verdict held: files now
+        Assert.False(g.BlockedForPcb(Redact.Serial("SOMEONEELSE")));
+        Assert.False(g.BlockedForPcb(null));
+    }
+
+    [Fact]
+    public void A_cab_that_isnt_one_of_this_Clients_folders_is_left_alone()
+    {
+        var r = new Rig(this, Cab("OURS", Odd, Odd, Odd)); var g = r.Gate();
+        Assert.True(g.AllowBoot(Redact.Serial("NOTOURS"), IPAddress.Parse("192.0.2.9")));
+        Assert.Empty(r.Warnings);
+    }
+
+    [Fact]
+    public void Only_when_every_game_folder_fails_does_the_client_wide_check_block()
+    {
+        var bad = Cab("X1", Odd, HookB, ReaderB); var good = Good("X2"); var none = Cab("X3", null, null, null);
+        Assert.False(new Rig(this, bad, good).Gate().AllBlocked());
+        Assert.True(new Rig(this, bad, Cab("X4", ExeB, null, ReaderB)).Gate().AllBlocked());
+        Assert.False(new Rig(this, none).Gate().AllBlocked());                        // no game folder at all
+        var two = new Rig(this, bad, good);
+        Assert.Single(two.Gate().Problems());
+    }
+
+    // ------------------------------------------------------------------ RegisterPcb and later requests
+
+    static ServerConfig WithMatchmaker()
+    {
+        var cfg = TestServer.BaseConfig();
+        cfg.Matchmaking.MatchUrl = "http://127.0.0.1:28999/match";
+        cfg.Matchmaking.StunHost = "127.0.0.1";
+        return cfg;
+    }
+
+    static Request Ping(FakeCab cab) { var r = cab.R(MethodType.MthdPing); r.Ping = new Request.Types.Ping(); return r; }
+
+    [Fact]
+    public async Task RegisterPcb_gives_a_cut_off_cab_no_matchmaker_and_no_stun_and_asks_the_gate_even_with_no_server_picked()
+    {
+        await using var s = await TestServer.Start(WithMatchmaker());
+        string? seen = null;
+        s.Ctx.Game.CabIntegrityBoot = (pcb, _) => { seen = pcb; return false; };
+        var cab = new FakeCab();
+        var reg = await s.Send(cab.RegisterPcb());
+        Assert.Equal(Error.Success, reg.Error);
+        Assert.Empty(reg.RegisterPcb.ServerInfo);
+        Assert.Equal(Redact.Serial(cab.Serial), seen);
+        // the same cab with the files fixed gets both again at its next boot
+        s.Ctx.Game.CabIntegrityBoot = (_, _) => true;
+        var again = await s.Send(cab.RegisterPcb());
+        Assert.Contains(again.RegisterPcb.ServerInfo, i => i.ServerType == ServerType.SrvMatch);
+        Assert.Contains(again.RegisterPcb.ServerInfo, i => i.ServerType == ServerType.SrvStun);
+
+        // no matchmaker set at all: the gate is still asked (the banner and rows don't depend on a server)
+        await using var none = await TestServer.Start();
+        var asked = 0;
+        none.Ctx.Game.CabIntegrityBoot = (_, _) => { asked++; return false; };
+        var reg2 = await none.Send(new FakeCab().RegisterPcb());
+        Assert.Equal(1, asked);
+        Assert.Empty(reg2.RegisterPcb.ServerInfo);
+    }
+
+    [Fact]
+    public async Task A_gate_that_throws_cuts_the_cab_off_and_only_cabinets_are_asked()
+    {
+        await using var s = await TestServer.Start(WithMatchmaker());
+        s.Ctx.Game.CabIntegrityBoot = (_, _) => throw new InvalidOperationException("broken");
+        var reg = await s.Send(new FakeCab().RegisterPcb());
+        Assert.DoesNotContain(reg.RegisterPcb.ServerInfo, i => i.ServerType == ServerType.SrvMatch);
+        var asked = false;
+        s.Ctx.Game.CabIntegrityBoot = (_, _) => { asked = true; return false; };
+        var monitor = new FakeCab("FAKELM000009").RegisterPcb(); monitor.RegisterPcb.PcbType = PcbType.PcbLiveMonitor;
+        Assert.Contains((await s.Send(monitor)).RegisterPcb.ServerInfo, i => i.ServerType == ServerType.SrvMatch);
+        Assert.False(asked);
+    }
+
+    [Fact]
+    public async Task A_cut_off_cab_also_hears_that_there_is_no_matchmaking_server_in_every_later_reply()
+    {
+        await using var s = await TestServer.Start(WithMatchmaker());
+        var cab = new FakeCab();
+        s.Ctx.Game.CabIntegrityBoot = (_, _) => false;
+        await s.Send(cab.RegisterPcb());
+        Assert.False((await s.Send(Ping(cab))).Ping.MatchmakingServer);
+        // another cab on the same card server is not affected
+        var other = new FakeCab("FAKEPCB00002");
+        s.Ctx.Game.CabIntegrityBoot = (_, _) => true;
+        await s.Send(other.RegisterPcb());
+        Assert.True((await s.Send(Ping(other))).Ping.MatchmakingServer);
+        Assert.False((await s.Send(Ping(cab))).Ping.MatchmakingServer);              // still the verdict of its own boot
+        await s.Send(cab.RegisterPcb());                                              // it boots again with good files
+        Assert.True((await s.Send(Ping(cab))).Ping.MatchmakingServer);
+    }
+
+    [Fact]
+    public async Task A_cab_with_no_boot_verdict_follows_the_blocked_lookup()
+    {
+        await using var s = await TestServer.Start(WithMatchmaker());
+        var cab = new FakeCab();
+        Assert.True((await s.Send(Ping(cab))).Ping.MatchmakingServer);
+        string? seen = null;
+        s.Ctx.Game.CabIntegrityBlocked = pcb => { seen = pcb; return true; };
+        Assert.False((await s.Send(Ping(cab))).Ping.MatchmakingServer);
+        Assert.Equal(Redact.Serial(cab.Serial), seen);
+        s.Ctx.Game.CabIntegrityBlocked = _ => throw new InvalidOperationException("broken");
+        Assert.True((await s.Send(Ping(cab))).Ping.MatchmakingServer);                // a broken lookup never takes the LM or a good cab offline
+    }
+
+    [Fact]
+    public async Task A_cut_off_cab_gets_no_custom_room_and_nothing_is_asked_of_the_room_registry()
+    {
+        var mm = new FakeMatchmaker();
+        var cfg = TestServer.BaseConfig();
+        cfg.Matchmaking.Label = "test-mm";
+        cfg.Matchmaking.TagUrl = "http://matchmaker.invalid/tag";
+        await using var s = await TestServer.Start(cfg, tagSecret: FakeMatchmaker.Secret, matchmaker: mm);
+        var cab = new FakeCab();
+        var card = FakeCard.Make(21);
+        var (_, pilot) = await cab.Login(s, card);
+        var now = DateTimeOffset.UtcNow;
+        mm.Rooms[pilot] = new() { FakeMatchmaker.Room(701, "ROOMCODE7", "League", now.AddHours(-1), now.AddHours(2)) };
+        mm.Selected[pilot] = 701;
+        Assert.Equal(701u, (await s.Send(cab.PreLoad(card))).PreLoadCard.MatchingTag.Id);   // a good cab still gets it
+        s.Ctx.Game.CabIntegrityBlocked = _ => true;
+        var calls = mm.Calls.Count;
+        var pre = await s.Send(cab.PreLoad(card));
+        Assert.Equal(Error.Success, pre.Error);
+        Assert.Null(pre.PreLoadCard.MatchingTag);
+        Assert.Equal(calls, mm.Calls.Count);
+    }
+}

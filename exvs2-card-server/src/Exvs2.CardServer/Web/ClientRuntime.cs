@@ -1180,8 +1180,17 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         var folderList = folders.ToList();
         // the hook comes first (the Client can install it); then the card reader (the Client never ships one; a swap is only when the player asks)
         // the game exe is last: the Client never ships or replaces one, so it only says what to restore
-        var why = HookPolicy.BlocksOnline(Hooks, trust, folderList) ?? CardReaderPolicy.BlocksOnline(Parity.Cabs.CardReaders, folderList)
-            ?? GameExePolicy.BlocksOnline(Parity.Cabs.GameExes, folderList, OfficialLmExeToCheck());
+        // [2026-12-06 integrity gate] the card server cuts each failing cab off by itself (CabIntegrityGate), so one bad cab no longer stops
+        // the good ones from going online: this blocks only when every game folder fails (or the official LM exe is modified). The hook install
+        // attempt inside HookPolicy.BlocksOnline still runs, so a missing hook is repaired first.
+        var hookWhy = HookPolicy.BlocksOnline(Hooks, trust, folderList);
+        string? why;
+        if (!folderList.Any(f => CabIntegrity.Judged(f.Path))) why = hookWhy ?? GameExePolicy.LmBlocksOnline(Parity.Cabs.GameExes, OfficialLmExeToCheck());
+        else if (Parity.Integrity.AllBlocked())
+            why = hookWhy ?? CardReaderPolicy.BlocksOnline(Parity.Cabs.CardReaders, folderList)
+                ?? GameExePolicy.BlocksOnline(Parity.Cabs.GameExes, folderList, OfficialLmExeToCheck())
+                ?? Parity.Integrity.BannerLines().FirstOrDefault();
+        else why = GameExePolicy.LmBlocksOnline(Parity.Cabs.GameExes, OfficialLmExeToCheck());
         HookOnlineWarning = string.IsNullOrWhiteSpace(Config.Config.Matchmaking.MatchUrl) ? why : why;
         // Keep the banner when already online and still blocked; clear it when not going online and nothing is blocked.
         if (string.IsNullOrWhiteSpace(Config.Config.Matchmaking.MatchUrl) && why is null) HookOnlineWarning = null;
@@ -1229,11 +1238,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         LogCardReaders();
         LogGameExes();
         if (!string.IsNullOrWhiteSpace(Config.Config.Matchmaking.MatchUrl) && HookBlocksOnline() is { } why)
-            Log.Warn("hook", why + (why.Contains("game exe", StringComparison.Ordinal) || why.Contains("LM exe", StringComparison.Ordinal)
-                ? " The Client stays on this server; cabs will not start for online play until the original game exe is restored."
-                : why.StartsWith("Online play is off:", StringComparison.Ordinal)
-                ? " The Client stays on this server; cabs will not start for online play until a supported bngrw.dll is in place."
-                : " The Client stays on this server; cabs will not start for online play until the official hook is installed."));
+            Log.Warn("hook", why + " The Client stays on this server; a cab with a file that fails the check gets no online matchmaker until it is fixed. Local play still works.");
         else
             HookOnlineWarning = null;
     }

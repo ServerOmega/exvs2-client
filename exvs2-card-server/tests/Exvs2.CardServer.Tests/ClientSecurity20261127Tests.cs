@@ -629,9 +629,10 @@ public sealed class ClientHardening20261127Tests
         clock = clock.AddSeconds(30);
         cabs.OfficialHookRequiredFor = _ => true;
         r = await cabs.StartAsync(new[] { "HookCab" }, _ => Task.CompletedTask, TimeSpan.Zero);
-        Assert.False(r.Single().Started);
-        Assert.StartsWith(HookTrust.OnlineLaunchUnofficialPrefix, r.Single().Message);
-        Assert.Equal(0, started);
+        // [2026-12-06 integrity gate] an unapproved hook no longer stops the start: the cab plays locally and the card server gives it no online matchmaker
+        Assert.True(r.Single().Started, r.Single().Message);
+        Assert.StartsWith(HookTrust.WarnOfflineUnofficialPrefix, r.Single().Message);
+        Assert.Equal(1, started);
 
         // no DLL at all: Check() is still fine (nothing to approve); Evaluate warns offline and blocks online
         File.Delete(Path.Combine(folder, ExeFingerprints.HookDllName));
@@ -648,9 +649,9 @@ public sealed class ClientHardening20261127Tests
         started = 0;
         clock = clock.AddSeconds(30);
         r = await cabs.StartAsync(new[] { "HookCab" }, _ => Task.CompletedTask, TimeSpan.Zero);
-        Assert.False(r.Single().Started);
-        Assert.Equal(HookTrust.OnlineLaunchMissing, r.Single().Message);
-        Assert.Equal(0, started);
+        Assert.True(r.Single().Started, r.Single().Message);
+        Assert.StartsWith(HookTrust.WarnOfflineMissing, r.Single().Message);
+        Assert.Equal(1, started);
     }
 
     [Fact]

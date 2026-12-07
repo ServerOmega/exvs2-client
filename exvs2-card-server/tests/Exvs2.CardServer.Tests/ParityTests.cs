@@ -53,6 +53,8 @@ public static class ParityFixtures
     {
         var d = GameFolder(root, name);
         File.WriteAllBytes(Path.Combine(d, "bngrw.dll"), ReaderFixtureBytes);
+        // [2026-12-06 integrity gate] and the fixture hook a TestClient ships (same marker bytes), so every check passes for it
+        File.WriteAllBytes(Path.Combine(d, ExeFingerprints.HookDllName), System.Text.Encoding.ASCII.GetBytes("exvs2 test hook fixture, not a DLL"));
         return d;
     }
 

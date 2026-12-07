@@ -115,13 +115,15 @@ public class HookFreshnessTests
     {
         var (c, mm) = await ParityWebTests.Start();
         await using var _ = c;
-        var dir = ParityFixtures.GameFolder(c.Dir, "CAB1");
+        var dir = ParityFixtures.GameFolderOnline(c.Dir, "CAB1");
         File.AppendAllText(Path.Combine(dir, "config.ini"), "IpAddress=127.0.0.1\r\n");
         File.Copy(c.Rt.Hooks.ShippedDll, Path.Combine(dir, ExeFingerprints.HookDllName), true);
         var bngrw = Encoding.ASCII.GetBytes("MZ custom bngrw fixture");
         var lmgrw = Encoding.ASCII.GetBytes("MZ lmgrw fixture");
         File.WriteAllBytes(Path.Combine(dir, GameDlls.CardDllName), bngrw);
         File.WriteAllBytes(Path.Combine(dir, GameDlls.LmDllName), lmgrw);
+        // [2026-12-06 integrity gate] this custom bngrw.dll is a local test reader here, so the cab passes the check and presence is sent
+        File.WriteAllText(Path.Combine(c.Data, CardReaderTrust.OverrideFileName), "[\"" + ParityFixtures.ReaderFixtureSha + "\", \"" + Sha(bngrw) + "\"]");
         c.Rt.Games.Add(dir, "CAB1");
         var other = ParityFixtures.GameFolder(c.Dir, "CAB2");
         File.AppendAllText(Path.Combine(other, "config.ini"), "IpAddress=127.0.0.2\r\n");

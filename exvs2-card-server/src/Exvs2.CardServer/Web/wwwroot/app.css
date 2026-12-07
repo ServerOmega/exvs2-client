@@ -829,3 +829,10 @@ label.hookopt{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:flex-
   #cv-addpanel{max-width:none}
 }
 .oodlg{width:min(520px,94vw)}.oodlg p{margin:0 0 12px}
+
+/* [2026-12-06 integrity gate] big red banner across the top; no close button, no motion, no shine */
+.integrity-banner{position:sticky;top:0;z-index:60;background:#b3202a;color:#fff;border-bottom:3px solid #ff8a8a;padding:12px 28px}
+.integrity-banner p{margin:2px 0;font:700 17px/1.4 "M PLUS 1p",system-ui,sans-serif;overflow-wrap:anywhere}
+html.embed .integrity-banner{display:none}
+.cabcard.integrity-bad{color:#ff8a8a;font-weight:700}
+.top button.play.integrity-bad{outline:2px solid #ff8a8a;outline-offset:-2px}

@@ -272,15 +272,16 @@ public class GameExeAllowlistTests : IDisposable
     public async Task A_cab_going_online_is_not_started_with_a_modified_exe_but_an_offline_cab_starts_with_a_warning()
     {
         var started = new List<string>();
+        // [2026-12-06 integrity gate] a modified exe never stops the start any more: the cab plays locally and the card server gives it no online matchmaker
         var online = await Start(Cab("L1", RandomNumberGenerator.GetBytes(20)), true, started);
-        Assert.False(online.Single().Started);
-        Assert.Equal(GameExeTrust.LaunchModified, online.Single().Message);
-        Assert.Empty(started);
+        Assert.True(online.Single().Started);
+        Assert.StartsWith("Started for local play only. Game exe is modified.", online.Single().Message);
+        Assert.Single(started);
 
         var offline = await Start(Cab("L2", RandomNumberGenerator.GetBytes(20)), false, started);
         Assert.True(offline.Single().Started);
         Assert.Contains(GameExeTrust.WarnOfflineModified, offline.Single().Message);
-        Assert.Single(started);
+        Assert.Equal(2, started.Count);
     }
 
     [Fact]
@@ -330,7 +331,7 @@ public class GameExeAllowlistTests : IDisposable
         Assert.Equal(GameExeTrust.OnlineModified, c.Rt.HookBlocksOnline());
         Assert.Equal(GameExeTrust.OnlineModified, c.Rt.HookOnlineWarning);             // the banner line
         Assert.Equal(GameExeTrust.OnlineModified, c.Rt.Parity.ExeLine(entry));
-        Assert.Equal(GameExeTrust.OnlineModified, c.Rt.Parity.CardLine(entry, running: false));
+        Assert.Equal("Game exe is modified. Online play is off for this cab.", c.Rt.Parity.CardLine(entry, running: false));   // the red row line
 
         // "restoring the original": a local test override standing in for the built-in hash
         File.WriteAllText(Path.Combine(c.Data, GameExeTrust.OverrideFileName), "[\"" + Sha(File.ReadAllBytes(Path.Combine(dir, GameExeTrust.CabFileName))) + "\"]");

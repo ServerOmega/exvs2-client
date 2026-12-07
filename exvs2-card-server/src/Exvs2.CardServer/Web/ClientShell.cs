@@ -18,6 +18,11 @@ namespace Exvs2.CardServer.Web;
 /// </summary>
 public static class ClientShell
 {
+    private static bool SafeIntegrityBad(ClientRuntime rt, GameFolderEntry g)
+    {
+        try { return rt.Parity.IntegrityLine(g) is not null; } catch (Exception) { return false; }
+    }
+
     private static string? SafeCardLine(ClientRuntime rt, GameFolderEntry g, bool running)
     {
         try { return rt.Parity.CardLine(g, running); } catch (Exception) { return null; }
@@ -192,6 +197,8 @@ public static class ClientShell
                 settings = "/cabs?cab=" + Uri.EscapeDataString(g.Id),
                 // [2026-12-05] one plain line about this cab's card (refusal, a card the game can't read, or none read yet)
                 cardLine = SafeCardLine(rt, g, on),
+                // [2026-12-06 integrity gate] true when that line is the red "online play is off" one
+                cardLineBad = SafeIntegrityBad(rt, g),
                 // [2026-12-06] swap/restore a supported bngrw.dll already on this PC (null when neither applies)
                 cardReader = ClientCardReader.ViewOf(rt, g, on),
                 hookCard = rt.Games.HookCard.On(g.Id),

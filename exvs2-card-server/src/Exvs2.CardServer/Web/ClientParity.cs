@@ -64,13 +64,30 @@ public sealed class ClientParity : IAsyncDisposable
         try { tags = GameFolderService.PcbTags(g.Path); } catch (Exception) { }
         var refusal = tags.Select(t => CardWatch.Refusal(t, running)).FirstOrDefault(x => x is not null);
         var line = CardReaderCheck.RowLine(refusal, CardReaderCheck.Inspect(g.Path), tags.Any(t => CardWatch.NoCardSeen(t, running)));
-        // [2026-12-06] a bngrw.dll that isn't supported: say so on the row while this cab would go online (a refusal still comes first)
-        if (refusal is null && ReaderLine(g) is { } unsupported) return unsupported;
-        // [2026-12-06 game exe allowlist] a game exe that isn't the original: same place, same kind of line
-        if (refusal is null && ExeLine(g) is { } modified) return modified;
+        // [2026-12-06 integrity gate] a game exe, hook DLL or bngrw.dll that fails the check: online play is off for this cab, whether or not a server is picked
+        if (IntegrityLine(g) is { } off) return off;
         // [2026-12-06 netcode active] a running cab whose netcode didn't turn on (or is still being checked) can't queue online
         if (refusal is null && running && NetLine(g) is { } net) return net;
         return line;
+    }
+
+    /// <summary>[2026-12-06 integrity gate] The cab row's red line (and Play's) when its game exe, hook DLL or bngrw.dll fails; else null. Read only.</summary>
+    public string? IntegrityLine(GameFolderEntry g)
+    {
+        try { return Integrity.Check(g).RowLine; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return null; }
+    }
+
+    /// <summary>[2026-12-06 integrity gate] The red banner: one plain line per failing file per cab, and the same per cab for its row. Read only.</summary>
+    public IntegrityView IntegrityView()
+    {
+        try
+        {
+            var p = Integrity.Problems();
+            return new IntegrityView(p.SelectMany(x => x.Verdict.BannerLines(x.Cab)).ToList(),
+                p.Select(x => new IntegrityCab(x.Folder.Id, x.Cab, x.Verdict.BannerLines(x.Cab), x.Verdict.RowLine ?? "")).ToList());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return new IntegrityView(Array.Empty<string>(), Array.Empty<IntegrityCab>()); }
     }
 
     /// <summary>[2026-12-06] One plain line when this cab would go online but its bngrw.dll isn't a supported one (or is missing); else null. Read only.</summary>
@@ -141,6 +158,9 @@ public sealed class ClientParity : IAsyncDisposable
     public CabMatchBook Match { get; }
     /// <summary>[2026-12-06 netcode active] Per-cab online check (game exe + netcode on), used at RegisterPcb, on the cab row and in presence.</summary>
     public CabNetGate NetGate { get; }
+    /// <summary>[2026-12-06 integrity gate] Per cab: game exe + hook DLL + bngrw.dll. A cab that fails gets no online matchmaker from this
+    /// card server, whether or not a server is picked; the red banner, the cab row, Play and presence all read it.</summary>
+    public CabIntegrityGate Integrity { get; }
     /// <summary>Logs a cab or game LM crash / unexpected exit as an error (Local/Parity/CabWatch.cs).</summary>
     public CabWatch Watch { get; }
     /// <summary>[2026-12-04] Ends a cab or official LM process whose window has closed but the process is still running.</summary>
@@ -223,6 +243,9 @@ public sealed class ClientParity : IAsyncDisposable
         Cabs.OfficialLmExePath ??= () => rt.OfficialLmExeToCheck();
         // [2026-12-06 netcode active] per cab: game exe + the hook's own netcode report decide whether it may queue online
         NetGate = new CabNetGate(() => rt.Games.List(), () => Cabs.GameExes,
+            g => { try { return !string.IsNullOrWhiteSpace(rt.Games.State(g.Id).Running); } catch (GameFolderException) { return false; } },
+            ip => Match.FolderOfIp(ip), id => rt.CabName(id), warn: m => rt.Log.Warn("cabs", m), info: m => rt.Log.Info("cabs", m));
+        Integrity = new CabIntegrityGate(() => rt.Games.List(), new CabIntegrity(Cabs.GameExes, Cabs.Hooks, Cabs.CardReaders),
             g => { try { return !string.IsNullOrWhiteSpace(rt.Games.State(g.Id).Running); } catch (GameFolderException) { return false; } },
             ip => Match.FolderOfIp(ip), id => rt.CabName(id), warn: m => rt.Log.Warn("cabs", m), info: m => rt.Log.Info("cabs", m));
         Link.Changed += () =>
@@ -352,6 +375,9 @@ public sealed class ClientParity : IAsyncDisposable
         };
         // [2026-12-06 netcode active] a cab whose game exe isn't the original or whose netcode didn't turn on gets no matchmaker this boot
         ctx.Game.CabOnlineGate = (pcb, ip) => NetGate.AllowQueue(pcb, ip);
+        // [2026-12-06 integrity gate] every cab boot, with or without a server picked: a cab whose game exe, hook DLL or bngrw.dll fails gets no matchmaker
+        ctx.Game.CabIntegrityBoot = (pcb, ip) => Integrity.AllowBoot(pcb, ip);
+        ctx.Game.CabIntegrityBlocked = pcb => Integrity.BlockedForPcb(pcb);
         ctx.Game.CardEvent += (pcb, kind) => CardWatch.Note(pcb, kind);
         ctx.Game.CabinetRegistered += ip =>
         {
@@ -614,8 +640,21 @@ public sealed class ClientParity : IAsyncDisposable
         return string.IsNullOrWhiteSpace(row.Label) ? "this server" : row.Label;
     }
 
+    /// <summary>[2026-12-06 integrity gate] True when this card is in a cab whose game exe, hook DLL or bngrw.dll fails: nothing about it goes to a matchmaker.</summary>
+    internal bool CardInBlockedCab(long cardId)
+    {
+        try
+        {
+            foreach (var g in _rt.Games.List())
+                if (Integrity.Check(g).Blocks && CardsInFolder(g.Path).Contains(cardId)) return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { }
+        return false;
+    }
+
     internal (string Url, string Secret)? PresenceTarget(long cardId)
     {
+        if (CardInBlockedCab(cardId)) return null;
         var url = _rt.Config.Config.Matchmaking.MatchUrl;
         var secret = ConfigLoader.TagSecret(_rt.Config);
         if (_routeByCard.TryGetValue(cardId, out var route))
@@ -1401,6 +1440,8 @@ public sealed class ClientParity : IAsyncDisposable
                 matchSplitWarning = p.Match.SplitWarning(),
                 // [2026-12-05] one plain line per cab about its card (refusal, a card the game can't read, or none read yet)
                 cardLines = CardLines(),
+                // [2026-12-06 integrity gate] cab ids whose row line is the red "online play is off" one
+                cardLinesBad = p.IntegrityView().Cabs.Select(c => c.Id).ToList(),
                 // [2026-12-06] swap/restore a supported bngrw.dll already on this PC
                 cardReaders = ClientCardReader.Views(rt),
                 // [2026-12-05] cabs whose Server= is on this PC but on a port the Client doesn't open: the row shows a line and a Fix button
@@ -1696,3 +1737,9 @@ public sealed class ClientParity : IAsyncDisposable
         });
     }
 }
+
+/// <summary>[2026-12-06 integrity gate] What the web UI draws: banner lines and the failing cabs.</summary>
+public sealed record IntegrityView(IReadOnlyList<string> Lines, IReadOnlyList<IntegrityCab> Cabs);
+
+/// <summary>One failing cab: its id, name, its banner lines and its row line.</summary>
+public sealed record IntegrityCab(string Id, string Name, IReadOnlyList<string> Lines, string Row);

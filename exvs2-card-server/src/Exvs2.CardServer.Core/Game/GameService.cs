@@ -145,6 +145,7 @@ public sealed class GameService
     {
         get
         {
+            if (Offline.Value) return OfflineMm;   // [2026-12-06 integrity gate] this cab's files failed the check: it sees no online network at all
             var raw = RoutedMm() ?? (_rooms as LiveMatchmaking)?.Settings ?? Cfg.Matchmaking;
             if (GateMatchmaking is null) return raw;
             try { return GateMatchmaking(raw) ?? raw; } catch { return raw; }
@@ -167,13 +168,42 @@ public sealed class GameService
     public Func<string, System.Net.IPAddress?, bool>? CabOnlineGate { get; set; }
 
     /// <summary>
+    /// [2026-12-06 integrity gate] Every RegisterPcb of a cabinet (never the LM), whether or not a matchmaker is set: true = this cab's game
+    /// exe, hook DLL and bngrw.dll passed, false = it gets no matchmaker, no STUN and no room, friend or claim traffic from this process,
+    /// so it looks like a cab with no online network (local play through the stand-in LM still works). The verdict is kept per PCB tag until
+    /// the cab registers again. Arguments are the request's PCB tag and the cab's address (never logged). A throw counts as false.
+    /// </summary>
+    public Func<string, System.Net.IPAddress?, bool>? CabIntegrityBoot { get; set; }
+
+    /// <summary>[2026-12-06 integrity gate] Any later request from a PCB tag with no boot verdict kept (the Client started after the cab
+    /// did): true = treat this cab as offline. Must not throw.</summary>
+    public Func<string, bool>? CabIntegrityBlocked { get; set; }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _offlineCabs = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly AsyncLocal<bool> Offline = new();
+    /// <summary>What an integrity-blocked cab sees: no matchmaker, no STUN, no custom rooms.</summary>
+    private static readonly MatchmakingConfig OfflineMm = new()
+    {
+        Label = "local", MatchUrl = "", TagUrl = "", StunHost = "off", SendMatchingTag = false,
+    };
+
+    private bool IsOfflineCab(string pcb)
+    {
+        if (_offlineCabs.TryGetValue(pcb, out var b)) return b;
+        if (CabIntegrityBlocked is not { } f) return false;
+        try { return f(pcb); } catch { return false; }
+    }
+
+    private bool RoomsConfigured => !Offline.Value && _rooms.Configured;
+
+    /// <summary>
     /// Whether PreLoadCard attaches the card's selected custom room. This follows the Client's
     /// active matchmaking setting, not a cab's routed server. Extra game ports keep results and
     /// presence on their saved server, but custom rooms are looked up on the Client's active
     /// registry (<see cref="_rooms"/>).
     /// </summary>
     private bool AttachMatchingTag =>
-        (_rooms as LiveMatchmaking)?.Settings.SendMatchingTag ?? Cfg.Matchmaking.SendMatchingTag;
+        !Offline.Value && ((_rooms as LiveMatchmaking)?.Settings.SendMatchingTag ?? Cfg.Matchmaking.SendMatchingTag);
 
     /// <summary>[2026-11-20 split cabs] The matchmaking server of this request's game port (null = the Client's active one).
     /// Set by the Client: route = an extra game port's saved server (label or id).</summary>
@@ -251,6 +281,7 @@ public sealed class GameService
     {
         var resp = new Response { Type = req.Type, RequestId = req.HasRequestId ? req.RequestId : "", Error = Error.Success };
         var pcb = Redact.Serial(req.PcbSerial);
+        Offline.Value = req.Type != MethodType.MthdRegisterPcb && IsOfflineCab(pcb);   // RegisterPcb decides afresh below
         try
         {
             switch (req.Type)
@@ -328,6 +359,14 @@ public sealed class GameService
             SramClear = boot.SramClear, NextMaintenanceStartAt = boot.NextMaintenanceStartAt, NextMaintenanceEndAt = boot.NextMaintenanceEndAt,
             Ipv4Flag = boot.Ipv4Flag,
         };
+        // [2026-12-06 integrity gate] checked at every cab boot, with or without a matchmaker set
+        var cutOff = false;
+        if (type == PcbType.PcbCabinet && CabIntegrityBoot is { } integrity)
+        {
+            try { cutOff = !integrity(pcb, RemoteAddress.Value); } catch { cutOff = true; }
+        }
+        if (type == PcbType.PcbCabinet) _offlineCabs[pcb] = cutOff;
+        Offline.Value = cutOff;
         var mm = Mm;
         if (!string.IsNullOrWhiteSpace(mm.MatchUrl) && type == PcbType.PcbCabinet && CabOnlineGate is { } gate)   // cabs only, never the LM
         {
@@ -356,7 +395,7 @@ public sealed class GameService
         else if (mm.EffectiveStunHost() is { Length: > 0 } stun)
             r.ServerInfo.Add(new Rsp.RegisterPcb.Types.ServerInfo { ServerType = ServerType.SrvStun, Uri = stun, Port = (uint)(mm.StunPort is > 0 and <= 65535 ? mm.StunPort : 3478) });
         resp.RegisterPcb = r;
-        _log.LogInformation("cabinet registered {Pcb} type={Type} matchmaker={Label}", pcb, type.ToString(), mm.Label);
+        _log.LogInformation("cabinet registered {Pcb} type={Type} matchmaker={Label}", pcb, type.ToString(), cutOff ? "none (files failed the check)" : mm.Label);
     }
 
     private void NoteFailedBattle(Request req)
@@ -835,7 +874,7 @@ public sealed class GameService
 
     private async Task<RoomInfo?> SelectedRoom(CardRecord card, CancellationToken ct)
     {
-        if (!_rooms.Configured) return null;
+        if (!RoomsConfigured) return null;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(Math.Clamp(Mm.TimeoutMs, 200, 10_000));
         try
@@ -885,7 +924,7 @@ public sealed class GameService
             _cards.Update(card.CardId, c => Cards.CardNgList.Add(c, ng));
             _log.LogInformation("NG from the results screen pilot={Pilot} ng={Ng}", card.PilotId, ng);
         }
-        if (_rooms is not IFriendsRegistry reg || !_rooms.Configured) return;
+        if (_rooms is not IFriendsRegistry reg || !RoomsConfigured) return;
         var name = card.Name;
         LastFriendCall = Task.Run(async () =>
         {
@@ -917,7 +956,7 @@ public sealed class GameService
         r.PilotId = card.PilotId;
         r.IsNewCard = false;
         IReadOnlyList<RoomInfo>? rooms = null;
-        if (_rooms.Configured)
+        if (RoomsConfigured)
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(Math.Clamp(Mm.TimeoutMs, 200, 10_000));
@@ -951,7 +990,7 @@ public sealed class GameService
         var p = req.RegisterRoom ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         var card = _cards.FindByPilot(p.PilotId);
         bool ok = false;
-        if (card is not null && _rooms.Configured)
+        if (card is not null && RoomsConfigured)
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(Math.Clamp(Mm.TimeoutMs, 200, 10_000));
