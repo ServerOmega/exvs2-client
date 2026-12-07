@@ -1896,8 +1896,8 @@ function showLmHealth(report) {
   actions.replaceChildren(...btns);
 }
 
-// [2026-12-03] Setup step 1 (Pick your game folder): picking a folder IS the setup. It adds the cab (and its _P2.._Pn
-// siblings when they're found), writes its seat and addresses, installs the hook and starts the built-in stand-in LM,
+// [2026-12-03] Setup step 1 (Pick your game folder): picking a folder IS the setup. It adds the primary cab
+// (sibling _P2.._Pn folders are listed but stay unticked), writes its seat and addresses, installs the hook and starts the built-in stand-in LM,
 // all with the Quick start planner: backups first, at most one Windows prompt (firewall / address), nothing to type.
 // Official, Lite, Custom and Relay LMs are in Settings only. The address plan stays under Details.
 // [2026-12-06 EXV-90] One found cab folder: a checkbox, its name and path, then what it already has (cab IP, LM IP and its
@@ -1969,7 +1969,7 @@ function mountQuickStart() {
   const box = $("#qs-folders");
   if (!box) return;
   const msg = $("#qs-detect-msg"), preview = $("#qs-preview"), out = $("#qs-msg"), health = $("#qs-health"), ready = $("#qs-ready");
-  const pathInp = $("#qs-path"), fwRow = $("#qs-fw-row"), fw = $("#qs-fw"), apply = $("#qs-apply");
+  const pathInp = $("#qs-path"), fwRow = $("#qs-fw-row"), fw = $("#qs-fw"), dhcpRow = $("#qs-dhcp-row"), dhcp = $("#qs-dhcp"), apply = $("#qs-apply");
   const hint = $("#qs-mode-hint");
   let folders = [], listed = [];
   let lastPlan = null;
@@ -2066,17 +2066,19 @@ function mountQuickStart() {
     if (!ticked().length) {
       if (preview) { preview.hidden = true; preview.replaceChildren(); }
       if (fwRow) fwRow.hidden = true;
+      if (dhcpRow) dhcpRow.hidden = true;
       const adm = $("#qs-admin");
       if (adm) { adm.hidden = true; adm.textContent = ""; }
       if (apply) apply.disabled = true;
       return null;
     }
     let p;
-    try { p = await api("/api/op/lm/quick/preview", { paths: ticked(), mode: mode(), applyFirewall: !!fw?.checked }); }
+    try { p = await api("/api/op/lm/quick/preview", { paths: ticked(), mode: mode(), applyFirewall: !!fw?.checked, confirmDhcp: !!dhcp?.checked }); }
     catch (e) { say(e.message || String(e), "bad"); return null; }
     lastPlan = p;
     showAuto(p);
     if (fwRow) fwRow.hidden = !p.firewallLikelyBlocked;
+    if (dhcpRow) dhcpRow.hidden = !p.dhcpConvertNeeded;
     if (hint) {
       hint.textContent = p.mode === "singleip" || p.mode === "thispconly"
         ? (p.lmIp ? `The cab and the LM use ${p.lmIp}.` : "The cab and the LM use this PC's network address.")
@@ -2097,7 +2099,10 @@ function mountQuickStart() {
     // a problem (for example a running cab) is one plain line where the player looks
     if ((p.problems || []).length) say(p.problems[0], "bad"); else if (out?.classList.contains("bad")) say("");
     const adm = $("#qs-admin");
-    if (adm) { adm.textContent = p.adminWarning || ""; adm.hidden = !p.adminWarning; }
+    if (adm) {
+      const warn = (p.adminWarningKey && window.t) ? window.t(p.adminWarningKey) : (p.adminWarning || "");
+      adm.textContent = warn; adm.hidden = !warn;
+    }
     if (apply) apply.disabled = !p.canApply;
     return p;
   }
@@ -2114,7 +2119,7 @@ function mountQuickStart() {
     if (!p || !p.canApply) { if (!out?.textContent) say((p && p.problems && p.problems[0]) || "That folder can't be set up yet.", "bad"); return false; }
     say(p.adminWarning ? "Setting up… Windows may ask once for permission." : "Setting up…");
     let r;
-    try { r = await api("/api/op/lm/quick/apply", { paths: ticked(), mode: mode(), applyFirewall: !!fw?.checked }); }
+    try { r = await api("/api/op/lm/quick/apply", { paths: ticked(), mode: mode(), applyFirewall: !!fw?.checked, confirmDhcp: !!dhcp?.checked }); }
     catch (e) { say(e.message || String(e), "bad"); return false; }
     await drawReady();
     renderFolders();
@@ -2136,6 +2141,7 @@ function mountQuickStart() {
   pathInp?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#qs-addpath")?.click(); } });
   $$("input[name=qs-mode]").forEach(r => r.addEventListener("change", () => { modeTouched = true; return refreshPreview(); }));
   fw?.addEventListener("change", refreshPreview);
+  dhcp?.addEventListener("change", refreshPreview);
   apply?.addEventListener("click", ev => busy(ev.target, run));
   window.exvs2QuickStart = { pending: () => ticked().length > 0, run, count: () => listed.length, refresh: async () => { await drawReady(); renderFolders(); } };
   return (async () => {

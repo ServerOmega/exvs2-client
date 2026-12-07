@@ -20,6 +20,8 @@ public static class ClientLmQuickStart
         public bool? ApplyFirewall { get; set; }
         /// <summary>One folder with its own LM address (Single IP off). Only Settings > LM sets it.</summary>
         public bool? Separate { get; set; }
+        /// <summary>The player confirmed that Windows may briefly drop the connection to switch a DHCP adapter to a fixed address.</summary>
+        public bool? ConfirmDhcp { get; set; }
     }
 
     public static LmHealthReport Health(ClientRuntime rt, IReadOnlyList<LmLanCandidate>? adapters = null, DateTimeOffset? now = null)
@@ -123,11 +125,12 @@ public static class ClientLmQuickStart
     }
 
     /// <summary>One found folder for the pages: its cab and LM addresses and its card masked to the last 4 only.</summary>
-    public static object DetectDto(DetectedGameFolder f)
+    public static object DetectDto(DetectedGameFolder f, IReadOnlyList<DetectedGameFolder>? all = null)
     {
         var info = GameFolderDetect.Describe(f.Path);
+        var tick = all is not null && GameFolderDetect.TickByDefault(f, all);
         return new { path = f.Path, name = f.Name, reason = f.Reason, listed = f.Listed, previous = f.Reason == GameFolderDetect.ReasonPrevious,
-            cabIp = info.CabIp, lmIp = info.LmIp, card = info.Card };
+            ticked = tick, cabIp = info.CabIp, lmIp = info.LmIp, card = info.Card };
     }
 
     public static void Map(WebApplication app, ClientRuntime rt)
@@ -144,10 +147,11 @@ public static class ClientLmQuickStart
             Op(h);
             var found = DetectFolders(rt);
             var adapters = rt.AutoNetwork.Adapters();
-            var mode = LmQuickStart.DefaultMode(adapters, found.Count);
+            // Setup ticks only the primary folder, so the default mode stays "This computer, one cab".
+            var mode = LmQuickStart.DefaultMode(adapters, found.Count(f => GameFolderDetect.TickByDefault(f, found)));
             return Ok(new
             {
-                folders = found.Select(DetectDto),
+                folders = found.Select(f => DetectDto(f, found)),
                 previousCount = found.Count(f => !f.Listed && f.Reason == GameFolderDetect.ReasonPrevious),
                 // [2026-12-03] The page picks the mode from how many folders are ticked (one cab = single IP), not from
                 // how many were found next to each other (_P2 to _P4 siblings made a one-cab player get loopback).
@@ -163,7 +167,7 @@ public static class ClientLmQuickStart
         {
             Op(h);
             var found = DetectFolders(rt).Where(f => !f.Listed).ToList();
-            return Ok(new { folders = found.Select(DetectDto), previousCount = found.Count(f => f.Reason == GameFolderDetect.ReasonPrevious) });
+            return Ok(new { folders = found.Select(f => DetectDto(f, found)), previousCount = found.Count(f => f.Reason == GameFolderDetect.ReasonPrevious) });
         });
 
         app.MapPost("/api/op/lm/quick/preview", async (HttpContext h) =>
@@ -315,8 +319,9 @@ public static class ClientLmQuickStart
         var plan = LmQuickStart.Plan(folders, adapters, $"{LmQuickStart.ThisPcHost}:{port}", mode, fw, wfw, windows, false);
         // [2026-12-05 settings freeze] Whether the adapter is on DHCP only matters when Windows has to add an address; it is read
         // (PowerShell, slow on some PCs) only then, and remembered for a minute.
+        // [2026-12-06] Converting DHCP needs an explicit confirm (the connection may drop briefly). A single cab never converts.
         if (windows && primary is not null && plan.AddressesToAdd.Count > 0 && rt.AutoNetwork.AdapterIsDhcp(primary.Address.ToString()))
-            plan = LmQuickStart.Plan(folders, adapters, $"{LmQuickStart.ThisPcHost}:{port}", mode, fw, wfw, windows, true);
+            plan = LmQuickStart.Plan(folders, adapters, $"{LmQuickStart.ThisPcHost}:{port}", mode, fw, wfw, windows, true, confirmDhcp: b.ConfirmDhcp == true);
         // Loopback is never assigned. With no network the plan cannot apply (the game cannot bind 127.0.0.x).
         return plan;
     }
@@ -350,11 +355,13 @@ public static class ClientLmQuickStart
         addressesToAdd = p.AddressesToAdd,
         adminNeeded = p.AdminNeeded,
         convertDhcp = p.ConvertDhcp,
+        dhcpConvertNeeded = p.DhcpConvertNeeded,
         firewallLikelyBlocked = p.FirewallLikelyBlocked,
         firewallCommands = p.FirewallCommands,
         notes = p.Notes,
         problems = p.Problems,
         adminWarning = LmQuickStart.AdminWarning(p, applyFirewall),
+        adminWarningKey = LmQuickStart.AdminWarningKey(p, applyFirewall),
         adminPrompts = LmQuickStart.AdminPromptCount(p, applyFirewall),
     };
 

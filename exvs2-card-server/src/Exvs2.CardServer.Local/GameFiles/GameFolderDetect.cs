@@ -92,6 +92,27 @@ public static class GameFolderDetect
     public const string ReasonPrevious = "Listed in a previous Client";
     public const string ReasonNextTo = "Next to your other game folders";
 
+    static readonly Regex PnSuffix = new(@"_P\d+$", RegexOptions.CultureInvariant);
+
+    /// <summary>[2026-12-06] The one folder Setup ticks by default: a main folder (not <c>_P2</c>..<c>_Pn</c>) when one is
+    /// in the list, else the first folder. Already-listed and previous-Client folders win when several mains are found.
+    /// Sibling copies and every other found folder stay unticked until the player ticks them.</summary>
+    public static string? DefaultTickPath(IReadOnlyList<DetectedGameFolder> found)
+    {
+        if (found is null || found.Count == 0) return null;
+        if (found.Count == 1) return found[0].Path;
+        var mains = found.Where(f => !PnSuffix.IsMatch(f.Name ?? "")).ToList();
+        var candidates = mains.Count > 0 ? mains : found.ToList();
+        var pick = candidates.FirstOrDefault(f => f.Listed)
+            ?? candidates.FirstOrDefault(f => f.Reason == ReasonPrevious)
+            ?? candidates[0];
+        return pick.Path;
+    }
+
+    /// <summary>True when Setup should tick this folder on first load.</summary>
+    public static bool TickByDefault(DetectedGameFolder folder, IReadOnlyList<DetectedGameFolder> found) =>
+        DefaultTickPath(found) is { } path && string.Equals(path, folder.Path, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>[2026-12-06 EXV-90] The parent folders of the game folders already added (each once), for <c>nextToRoots</c>.</summary>
     public static IReadOnlyList<string> ParentsOf(IEnumerable<string> listed)
     {

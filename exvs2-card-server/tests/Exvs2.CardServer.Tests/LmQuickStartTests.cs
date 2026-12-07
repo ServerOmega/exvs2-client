@@ -146,6 +146,11 @@ public class LmQuickStartTests
         Assert.Contains("nothing is changed and you can try again.", LmQuickStart.AdminWarnWinAddr, StringComparison.Ordinal);
         Assert.Contains("doesn't need a password", LmQuickStart.AdminWarnLinuxFwAddrs, StringComparison.Ordinal);
         Assert.DoesNotContain("twice", LmQuickStart.AdminWarnLinuxFwAddrs, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Your connection may drop briefly.", LmQuickStart.AdminWarnWinAddrDhcp, StringComparison.Ordinal);
+        Assert.Contains("Your connection may drop briefly.", LmQuickStart.AdminWarnWinBothDhcp, StringComparison.Ordinal);
+        Assert.DoesNotContain("may drop briefly", LmQuickStart.AdminWarnWinAddr, StringComparison.Ordinal);
+        Assert.Equal("setup.admin_prompt_win_addr_dhcp", LmQuickStart.AdminWarningKey(
+            LmQuickStart.Plan(new[] { new QuickFolderIn("/cabs/A", "A", false, "192.168.1.80", null, null, 1) }, new[] { Nic("192.168.1.10") }, "127.0.0.1:28080", LmNetworkMode.Lan, windows: true, adapterDhcp: true), false));
     }
 
     [Fact]
@@ -309,5 +314,42 @@ public class LmQuickStartTests
         var q = LmQuickStart.Plan(sep, new[] { Nic("192.168.1.69"), Nic("192.168.1.245") }, "127.0.0.1:28080", LmNetworkMode.SingleIp);
         Assert.DoesNotContain(LmQuickStart.AdoptedNote, q.Notes);
         Assert.Equal(q.LmIp, q.Folders[0].PcbIp);
+    }
+
+    [Fact]
+    public void Windows_dhcp_does_not_convert_without_an_explicit_confirm()
+    {
+        var folders = new[]
+        {
+            new QuickFolderIn("/cabs/A", "A", false, "192.168.1.80", null, null, 1),
+            new QuickFolderIn("/cabs/B", "B", false, null, null, null, 2),
+        };
+        var nics = new[] { Nic("192.168.1.10") };
+        var unconfirmed = LmQuickStart.Plan(folders, nics, "127.0.0.1:28080", LmNetworkMode.Lan, windows: true, adapterDhcp: true, confirmDhcp: false);
+        Assert.True(unconfirmed.DhcpConvertNeeded);
+        Assert.False(unconfirmed.ConvertDhcp);
+        Assert.False(unconfirmed.CanApply);
+        Assert.Contains(LmQuickStart.ConfirmDhcpNeeded, unconfirmed.Problems);
+        Assert.Equal(LmQuickStart.AdminWarnWinAddrDhcp, LmQuickStart.AdminWarning(unconfirmed, applyFirewall: false));
+        Assert.Contains("may drop briefly", unconfirmed.Notes.First(n => n.Contains("DHCP", StringComparison.Ordinal)), StringComparison.Ordinal);
+
+        var confirmed = LmQuickStart.Plan(folders, nics, "127.0.0.1:28080", LmNetworkMode.Lan, windows: true, adapterDhcp: true, confirmDhcp: true);
+        Assert.True(confirmed.DhcpConvertNeeded);
+        Assert.True(confirmed.ConvertDhcp);
+        Assert.True(confirmed.CanApply, string.Join(" ", confirmed.Problems));
+        Assert.DoesNotContain(LmQuickStart.ConfirmDhcpNeeded, confirmed.Problems);
+        Assert.NotEmpty(confirmed.AddressesToAdd);
+    }
+
+    [Fact]
+    public void A_single_cab_never_sets_convert_dhcp_even_when_confirm_is_sent()
+    {
+        var one = new[] { new QuickFolderIn("/cabs/V29", "V29", false, "192.168.1.80", "192.168.1.245", "127.0.0.1:28080", 1) };
+        var p = LmQuickStart.Plan(one, new[] { Nic("192.168.1.10") }, "127.0.0.1:28080", LmNetworkMode.SingleIp, windows: true, adapterDhcp: true, confirmDhcp: true);
+        Assert.Empty(p.AddressesToAdd);
+        Assert.False(p.DhcpConvertNeeded);
+        Assert.False(p.ConvertDhcp);
+        Assert.True(p.CanApply, string.Join(" ", p.Problems));
+        Assert.Null(LmQuickStart.AdminWarning(p, applyFirewall: false));
     }
 }

@@ -37,7 +37,7 @@ public class SimpleSetupWizardTests
         Assert.Contains("if (p && p !== before) { addPath(p, \"Picked here\"); pathInp.value = \"\"; await run(); }", js);
         Assert.Contains("window.exvs2QuickStart = { pending: () => ticked().length > 0, run,", js);
         Assert.Contains("if (q?.pending()) {", js);
-        Assert.Contains("api(\"/api/op/lm/quick/apply\", { paths: ticked(), mode: mode(), applyFirewall: !!fw?.checked })", js);
+        Assert.Contains("api(\"/api/op/lm/quick/apply\", { paths: ticked(), mode: mode(), applyFirewall: !!fw?.checked, confirmDhcp: !!dhcp?.checked })", js);
         var qs = js[js.IndexOf("function mountQuickStart()", StringComparison.Ordinal)..];
         qs = qs[..qs.IndexOf("\n}\n", StringComparison.Ordinal)];
         Assert.DoesNotContain("confirm(", qs);

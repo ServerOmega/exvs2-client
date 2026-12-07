@@ -414,7 +414,8 @@ public class SetupPageTests
         Assert.Contains("<p class=\"banner warn\" id=\"qs-admin\"", html);
         Assert.True(html.IndexOf("id=\"qs-admin\"", StringComparison.Ordinal) < html.IndexOf("id=\"qs-apply\"", StringComparison.Ordinal));
         Assert.Contains("p.adminWarning", js);
-        Assert.Contains("adm.textContent = p.adminWarning || \"\"", js);
+        Assert.Contains("p.adminWarningKey", js);
+        Assert.Contains("window.t(p.adminWarningKey)", js);
         Assert.Contains("Setting up… Windows may ask once for permission.", js);
         Assert.DoesNotContain("confirm(lines", js);   // [2026-12-03] no extra confirm: the folder pick is the go-ahead
         Assert.DoesNotContain("Windows or your system may show one or more administrator prompts.", js);
