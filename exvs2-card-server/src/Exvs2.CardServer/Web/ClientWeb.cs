@@ -303,6 +303,8 @@ public static class ClientWeb
                 // [2026-12-06 integrity gate] one red banner line per cab file that fails the check (empty = none)
                 integrity = op ? rt.Parity.IntegrityView() : null,
                 pilotClaim = op && rt.LastPilotClaim is { } pc ? new { at = pc.At, holder = pc.Holder, message = pc.Message } : null,
+                // Auto HTTPS stayed down: ask before using plain HTTP. No address, IP or location; a saved name is ok.
+                httpsFallbackAsk = op && rt.HttpsFallbackAsk is { } ask ? new { id = ask.Id, label = ask.Label, message = ask.Message, connectAnyway = HttpsFirst.ConnectAnyway, notNow = HttpsFirst.NotNow } : null,
             };
         }
 
@@ -656,9 +658,12 @@ public static class ClientWeb
             return Ok(new { upgradeUrl = upgrade, state = st.State.ToString().ToLowerInvariant(), message = st.Message, version = st.Version, online });
         });
         // [2026-11-27 plan §9.8] Switch a saved server (including the active one) to its usual HTTPS address.
-        app.MapPost("/api/op/servers/{id}/use-https", (HttpContext h, string id) =>
+        app.MapPost("/api/op/servers/{id}/use-https", async (HttpContext h, string id) =>
         {
             Op(h); Write(h);
+            // "Always HTTPS" never falls back, so switch only to an address that answers now (valid certificate); otherwise the server would be cut off
+            if (ClientRuntime.HttpsUpgradeUrl(rt.Servers.Get(id).MatchUrl) is { } offer && !await rt.ProbeHttpsFirstAsync(offer, false, h.RequestAborted))
+                throw new ApiException(400, "https_unreachable", HttpsFirst.HttpsDidntAnswer);
             var https = rt.SwitchServerToHttps(id);
             return Ok(new { ok = true, matchUrl = https, httpsMode = HttpsFirst.ModeHttps, pending = rt.PendingMatchSwitch is not null });
         });
@@ -669,6 +674,17 @@ public static class ClientWeb
             await rt.SetHttpsModeAsync(id, b.GetValueOrDefault("mode") ?? b.GetValueOrDefault("httpsMode"), h.RequestAborted);
             var e = rt.Servers.Get(id);
             return Ok(new { ok = true, matchUrl = e.MatchUrl, httpsMode = HttpsFirst.NormalizeMode(e.HttpsMode), httpsNote = rt.HttpsNote, pending = rt.PendingMatchSwitch is not null });
+        });
+        // Auto mode: the player's answer to "Connect without encryption?" after HTTPS stayed down.
+        app.MapPost("/api/op/servers/{id}/https-fallback", async (HttpContext h, string id) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<Dictionary<string, string>>(h);
+            var raw = b.GetValueOrDefault("anyway") ?? b.GetValueOrDefault("accept") ?? "";
+            var anyway = raw.Equals("true", StringComparison.OrdinalIgnoreCase) || raw.Equals("anyway", StringComparison.OrdinalIgnoreCase);
+            rt.AnswerHttpsFallback(id, anyway);
+            var e = rt.Servers.Get(id);
+            return Ok(new { ok = true, matchUrl = e.MatchUrl, httpsMode = HttpsFirst.NormalizeMode(e.HttpsMode), httpsNote = rt.HttpsNote, pending = rt.PendingMatchSwitch is not null, httpsFallbackAsk = rt.HttpsFallbackAsk is { } ask ? new { id = ask.Id, label = ask.Label, message = ask.Message } : null });
         });
         app.MapPost("/api/op/servers/add", async (HttpContext h) =>
         {

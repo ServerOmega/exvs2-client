@@ -269,11 +269,11 @@ public sealed class HttpsFirstTests
     }
 
     [Fact]
-    public async Task Auto_reconcile_falls_back_to_http_with_a_note_when_https_fails()
+    public async Task Auto_reconcile_keeps_https_and_asks_before_falling_back_when_https_fails()
     {
         var (url, note) = await HttpsFirst.ReconcileMatchAsync("https://203.0.113.9:28443/match", HttpsFirst.ModeAuto, Answers("http://203.0.113.9:28090/match"));
-        Assert.Equal("http://203.0.113.9:28090/match", url);
-        Assert.Equal(HttpsFirst.FellBackHttp, note);
+        Assert.Equal("https://203.0.113.9:28443/match", url);
+        Assert.Equal(HttpsFirst.NeedsFallbackAsk, note);
     }
 
     [Fact]
