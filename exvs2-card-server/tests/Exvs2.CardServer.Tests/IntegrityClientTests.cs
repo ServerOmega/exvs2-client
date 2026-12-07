@@ -245,4 +245,41 @@ public class IntegrityClientTests
     }
 
     sealed class NoCab : ICabRunningCheck { public string? RunningIn(string folder) => null; }
+
+    [Fact]
+    public async Task A_failing_cab_puts_found_and_approved_hashes_in_its_details_and_the_Cabs_page_draws_them()
+    {
+        await using var c = await TestClient.Start();
+        var dir = Good(c);
+        var entry = c.Rt.Games.Add(dir, "CAB1");
+        File.Delete(Path.Combine(c.Data, GameExeTrust.OverrideFileName));
+        var view = await c.Get("api/op/integrity");
+        var hashes = view["cabs"]![0]!["hashes"]!.AsArray();
+        var h = Assert.Single(hashes)!;
+        Assert.Equal("Game exe", h["label"]!.GetValue<string>());
+        var found = h["found"]!.GetValue<string>();
+        Assert.Equal(64, found.Length);
+        Assert.Equal(found, found.ToUpperInvariant());
+        Assert.DoesNotContain(found, view["cabs"]![0]!["row"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("Game exe: Found " + found + " · Approved " + string.Join(", ", h["approved"]!.AsArray().Select(a => a!.GetValue<string>())), h["text"]!.GetValue<string>());
+        Assert.NotEmpty(h["approved"]!.AsArray());
+        Assert.All(h["approved"]!.AsArray(), a => { var s = a!.GetValue<string>(); Assert.Equal(64, s.Length); Assert.Equal(s, s.ToUpperInvariant()); });
+        var cabs = await c.Get("api/op/cabs");
+        Assert.Equal(h["text"]!.GetValue<string>(), cabs["integrityHashes"]![entry.Id]![0]!["text"]!.GetValue<string>());
+
+        string Find(string f) { var d = new DirectoryInfo(AppContext.BaseDirectory); while (d is not null) { var p = Path.Combine(d.FullName, "src", "Exvs2.CardServer", "Web", "wwwroot", f); if (File.Exists(p)) return p; d = d.Parent; } throw new FileNotFoundException(f); }
+        var js = File.ReadAllText(Find("parity.js")); var css = File.ReadAllText(Find("app.css"));
+        Assert.Contains("fillIntegrityHashes", js);
+        Assert.Contains("File hashes", js);
+        Assert.Contains("integrityHashes", js);
+        Assert.Contains("cab-hash-copy", js);
+        Assert.Contains("Copy this SHA-256", js);
+        var from = css.IndexOf(".cab-hashes{", StringComparison.Ordinal);
+        var to = css.IndexOf(".top button.play.integrity-bad", StringComparison.Ordinal);
+        var block = css[from..to];
+        Assert.DoesNotContain("box-shadow", block); Assert.DoesNotContain("transform", block); Assert.DoesNotContain("animation", block);
+        Assert.DoesNotContain("server", h["text"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+    }
+
+
 }

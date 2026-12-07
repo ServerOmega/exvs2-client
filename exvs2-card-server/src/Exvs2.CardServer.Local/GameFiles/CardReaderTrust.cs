@@ -66,6 +66,9 @@ public sealed class CardReaderTrust(string dataDir, IReadOnlyCollection<string>?
     public bool Supported(string sha) =>
         !string.IsNullOrWhiteSpace(sha) && (supported ?? ExeFingerprints.KnownCardDllSha256).Contains(sha, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Every supported bngrw.dll SHA-256 on the allow list (test overrides are not included), as uppercase hex. The Client never ships this file.</summary>
+    public IReadOnlyList<string> SupportedHashes() => IntegrityHashCompare.HexList(supported ?? ExeFingerprints.KnownCardDllSha256);
+
     /// <summary>SHA-256 values in <c>data/dev-cardreader-override.json</c> (a JSON array, or an object with a "sha256" array). Off by default.</summary>
     public IReadOnlyList<string> DevOverrides()
     {

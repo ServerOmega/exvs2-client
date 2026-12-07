@@ -24,15 +24,69 @@ public sealed record IntegrityProblem(IntegrityPart Part, IntegrityState State)
     public string Text => PartName + " " + Phrase;
 }
 
+
+/// <summary>
+/// [2026-12-07] One failing file's SHA-256 next to every approved hash on its allow list. Matching files are omitted.
+/// Hashes are full uppercase hex. A missing file is "Not found"; a file that couldn't be read is "Couldn't be checked".
+/// </summary>
+public sealed record IntegrityHashCompare(IntegrityPart Part, string? FoundSha256, IReadOnlyList<string> ApprovedSha256)
+{
+    public const string NotFound = "Not found";
+    public const string Unreadable = "Couldn't be checked";
+
+    /// <summary>"Game exe", "Hook file", or "bngrw.dll".</summary>
+    public string PartLabel => Part switch { IntegrityPart.Exe => "Game exe", IntegrityPart.Hook => "Hook file", _ => "bngrw.dll" };
+
+    /// <summary>The found side: a full uppercase SHA-256, or <see cref="NotFound"/> / <see cref="Unreadable"/>.</summary>
+    public string FoundLabel => FoundSha256 is null ? NotFound : FoundSha256.Length == 0 ? Unreadable : FoundSha256;
+
+    /// <summary>Approved hashes as full uppercase hex, in allow-list order, with duplicates removed.</summary>
+    public IReadOnlyList<string> Approved => ApprovedSha256;
+
+    /// <summary>One plain line, e.g. "Game exe: Found ABC… · Approved DEF…" or "Hook file: Not found · Approved DEF…".</summary>
+    public string Text => Approved.Count == 0
+        ? $"{PartLabel}: Found {FoundLabel}"
+        : FoundSha256 is { Length: > 0 }
+            ? $"{PartLabel}: Found {FoundLabel} · Approved {string.Join(", ", Approved)}"
+            : $"{PartLabel}: {FoundLabel} · Approved {string.Join(", ", Approved)}";
+
+    /// <summary>A SHA-256 as 64 uppercase hex characters, or empty when it isn't one.</summary>
+    public static string Hex(string? sha)
+    {
+        if (string.IsNullOrWhiteSpace(sha)) return "";
+        var h = sha.Trim();
+        return h.Length == 64 && h.All(char.IsAsciiHexDigit) ? h.ToUpperInvariant() : "";
+    }
+
+    public static IReadOnlyList<string> HexList(IEnumerable<string> list)
+    {
+        var outList = new List<string>();
+        foreach (var s in list)
+        {
+            var h = Hex(s);
+            if (h.Length == 0 || outList.Contains(h, StringComparer.OrdinalIgnoreCase)) continue;
+            outList.Add(h);
+        }
+        return outList;
+    }
+
+    /// <summary>Found is null when the file is missing, "" when it couldn't be read, otherwise its SHA-256 (any case).</summary>
+    public static IntegrityHashCompare Of(IntegrityPart part, string? found, IEnumerable<string> approved) =>
+        new(part, found is null ? null : Hex(found), HexList(approved));
+}
+
 /// <summary>
 /// [2026-12-06 integrity gate] One verdict for one game folder: its game exe, hook DLL and bngrw.dll, each ok or not. A test override
 /// (data/dev-exe-override.json, dev-hook-override.json, dev-cardreader-override.json) counts as ok, exactly as it does for the
 /// separate checks. <see cref="Later"/> is set for a cab that is running on files that were fine when it booted but have changed on disk
 /// since: the change takes effect at its next start.
 /// </summary>
-public sealed record IntegrityVerdict(IReadOnlyList<IntegrityProblem> Problems, bool Later = false)
+public sealed record IntegrityVerdict(IReadOnlyList<IntegrityProblem> Problems, bool Later = false, IReadOnlyList<IntegrityHashCompare>? Hashes = null)
 {
     public static readonly IntegrityVerdict Clean = new(Array.Empty<IntegrityProblem>());
+
+    /// <summary>SHA-256 comparisons for each failing file only (never for a file that passed).</summary>
+    public IReadOnlyList<IntegrityHashCompare> HashLines => Hashes ?? Array.Empty<IntegrityHashCompare>();
 
     public bool Ok => Problems.Count == 0;
 
@@ -71,7 +125,7 @@ public sealed record IntegrityVerdict(IReadOnlyList<IntegrityProblem> Problems, 
 /// [2026-12-06 integrity gate] Read-only check of a game folder's game exe, hook DLL and bngrw.dll against their allow lists
 /// (<see cref="GameExeTrust"/>, <see cref="HookTrust"/>, <see cref="CardReaderTrust"/>), always the way an online cab is judged:
 /// an unknown, missing or unreadable file fails. Folders without the cab exe aren't game folders and are not judged. Never writes,
-/// installs, replaces or deletes anything, and never logs a path; hashes stay inside the three trust types.
+/// installs, replaces or deletes anything, and never logs a path. When a file fails, its found SHA-256 and the approved allow-list hashes are attached for the cab's details and the Client log (matching files stay quiet).
 /// </summary>
 public sealed class CabIntegrity(GameExeTrust exes, HookTrust hooks, CardReaderTrust readers)
 {
@@ -91,15 +145,25 @@ public sealed class CabIntegrity(GameExeTrust exes, HookTrust hooks, CardReaderT
     {
         if (!Judged(folder)) return IntegrityVerdict.Clean;
         var list = new List<IntegrityProblem>();
+        var hashes = new List<IntegrityHashCompare>();
         var e = exes.Evaluate(folder!, requireOfficial: true, forLaunch: false);
         if (e.Kind == GameExeTrust.Kind.Block)
+        {
             list.Add(new(IntegrityPart.Exe, e.Missing ? IntegrityState.Missing : e.Sha256 is "" ? IntegrityState.Unreadable : IntegrityState.Modified));
+            hashes.Add(IntegrityHashCompare.Of(IntegrityPart.Exe, e.Missing ? null : e.Sha256, exes.OfficialCabHashes()));
+        }
         var h = hooks.Evaluate(folder!, requireOfficial: true, forLaunch: false);
         if (h.Kind == HookTrust.Kind.Block)
+        {
             list.Add(new(IntegrityPart.Hook, h.Sha256 is null ? IntegrityState.Missing : h.Sha256 is "" ? IntegrityState.Unreadable : IntegrityState.Modified));
+            hashes.Add(IntegrityHashCompare.Of(IntegrityPart.Hook, h.Sha256, hooks.OfficialHashes()));
+        }
         var r = readers.Evaluate(folder!, requireSupported: true, forLaunch: false);
         if (r.Kind == CardReaderTrust.Kind.Block)
+        {
             list.Add(new(IntegrityPart.Reader, r.Missing ? IntegrityState.Missing : r.Sha256 is "" ? IntegrityState.Unreadable : IntegrityState.Modified));
-        return list.Count == 0 ? IntegrityVerdict.Clean : new IntegrityVerdict(list);
+            hashes.Add(IntegrityHashCompare.Of(IntegrityPart.Reader, r.Missing ? null : r.Sha256, readers.SupportedHashes()));
+        }
+        return list.Count == 0 ? IntegrityVerdict.Clean : new IntegrityVerdict(list, Hashes: hashes);
     }
 }

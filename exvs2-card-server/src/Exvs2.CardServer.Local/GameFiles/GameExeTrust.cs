@@ -83,6 +83,9 @@ public sealed class GameExeTrust(string dataDir, IReadOnlyCollection<string>? ca
     public bool OfficialCab(string sha) =>
         !string.IsNullOrWhiteSpace(sha) && (cabOfficial ?? ExeFingerprints.KnownCabExeSha256).Contains(sha, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Every official cab-exe SHA-256 on the allow list (test overrides are not included), as uppercase hex.</summary>
+    public IReadOnlyList<string> OfficialCabHashes() => IntegrityHashCompare.HexList(cabOfficial ?? ExeFingerprints.KnownCabExeSha256);
+
     public bool OfficialLm(string sha) =>
         !string.IsNullOrWhiteSpace(sha) && (lmOfficial ?? ExeFingerprints.KnownLmExeSha256).Contains(sha, StringComparer.OrdinalIgnoreCase);
 

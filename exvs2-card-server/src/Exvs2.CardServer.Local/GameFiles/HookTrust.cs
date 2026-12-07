@@ -139,6 +139,25 @@ public sealed class HookTrust(string dataDir, Func<string?>? shippedDll = null)
         return false;
     }
 
+    /// <summary>Every official hook SHA-256 this Client would accept for online play: the built-in allow list, the signed
+    /// allowed-hooks list (except revoked builds), and the hook shipped with this Client. Operator-approved local hashes and
+    /// test-hook overrides are not included. Uppercase hex.</summary>
+    public IReadOnlyList<string> OfficialHashes()
+    {
+        var raw = new List<string>();
+        void Add(string? sha)
+        {
+            if (!string.IsNullOrWhiteSpace(sha) && Official(sha)) raw.Add(sha);
+        }
+        foreach (var s in ExeFingerprints.KnownHookDllSha256) Add(s);
+        if (Allowed is { } allowed)
+            foreach (var h in allowed.Hooks)
+                if (!h.Revoked) Add(h.Sha256);
+        try { if (shippedDll?.Invoke() is { } p && HashOf(p) is { } h) Add(h); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return IntegrityHashCompare.HexList(raw);
+    }
+
     public static string ShortSha(string sha) => sha.Length >= 16 ? sha[..16] : sha;
 
     public static string OnlineLaunchUnofficial(string sha)
