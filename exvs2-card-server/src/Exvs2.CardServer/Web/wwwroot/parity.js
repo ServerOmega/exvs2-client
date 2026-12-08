@@ -330,6 +330,12 @@ pages.players = async () => {
       "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null,
       title: seat ? (seat.dropped ? "Disconnected from your room" : "In your room, getting ready to battle") : null });
     td.append(n);
+    return td;
+  };
+  // [2026-12-08] Connection column: the bars and wired/Wi-Fi icon (only here, not under the name), plus the hook's
+  // cab-to-cab ping for players in your current match
+  const connCell = (p, seat) => {
+    const td = el("td", {}, badges(p));
     const ms = p2p(seat);
     if (ms != null) td.append(" ", el("small", { class: "plp2p " + (ms < 80 ? "ping-ok" : ms < 150 ? "ping-mid" : "ping-bad"), text: `${ms} ms cab to cab`, title: "Measured by the hook in your current match" }));
     return td;
@@ -352,7 +358,7 @@ pages.players = async () => {
     return el("tr", { class: seat ? (seat.dropped ? "pl-dropped-row" : "pl-matched-row") : "", title: seat ? (seat.dropped ? "Disconnected from your room" : "In your room, getting ready to battle") : null },
       nameCell(p, seat), statusCell(p, serverId),
       el("td", { text: plModeText(p) }),
-      el("td", {}, badges(p)), ...flair(p, labels), ver(p.clientVersion), ver(p.gameVersion),
+      connCell(p, seat), ...flair(p, labels), ver(p.clientVersion), ver(p.gameVersion),
       serverLabel != null ? el("td", { text: serverLabel }) : null);
   };
   const ensureLegend = () => {
@@ -371,7 +377,8 @@ pages.players = async () => {
     const shown = plRoomFirst(on.size ? rows.filter(x => [...on].some(f => plMatches(x.p, f))) : rows, x => !!seatOf(x.p));
     $("#remote").replaceChildren(...(shown.length ? shown.map(x => playerRow(x.p, x.labels, showSrv ? x.serverLabel : null, x.serverId))
       : [emptyRow(cols, rows.length ? "Nobody matches this filter right now." : emptyText)]));
-    window.exvs2DecorateNames?.($("#remote"));
+    // [2026-12-08] no exvs2DecorateNames here: it appends a second set of bars and the wired/Wi-Fi icon under each name,
+    // and this table already has a Connection column (which stays visible, scrolling sideways, on narrow screens)
   };
   const drawListed = async (id) => {
     const showSrv = !id;

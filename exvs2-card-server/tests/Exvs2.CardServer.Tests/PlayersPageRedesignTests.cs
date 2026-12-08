@@ -239,6 +239,22 @@ public sealed class PlayersPageRedesignTests
     }
 
     [Fact]
+    public void Connection_bars_show_once_per_row_in_the_Connection_column_with_the_cab_to_cab_ping()
+    {
+        var js = Encoding.UTF8.GetString(ClientWeb.Asset("parity.js")!);
+        // the site-wide name decorator added a second set of bars and the wired/Wi-Fi icon under each name
+        Assert.DoesNotContain("exvs2DecorateNames?.($(\"#remote\"))", js);
+        Assert.DoesNotContain("exvs2DecorateNames?.($(\"#here\"))", js);
+        Assert.Contains("const connCell = (p, seat) => {", js);
+        Assert.Contains("const td = el(\"td\", {}, badges(p));", js);
+        Assert.Contains("connCell(p, seat), ...flair(p, labels),", js);
+        int a = js.IndexOf("const nameCell = (p, seat) => {", StringComparison.Ordinal), b = js.IndexOf("const connCell", StringComparison.Ordinal);
+        Assert.True(a > 0 && b > a);
+        Assert.DoesNotContain("cab to cab", js[a..b]);     // the ping moved out of the name cell
+        Assert.DoesNotContain("badges(", js[a..b]);
+    }
+
+    [Fact]
     public void Nav_icon_for_the_combined_page_is_our_own_svg()
     {
         var skins = Encoding.UTF8.GetString(ClientWeb.Asset("skins.js")!);
