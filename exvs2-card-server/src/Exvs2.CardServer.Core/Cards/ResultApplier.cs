@@ -6,8 +6,8 @@ namespace Exvs2.CardServer.Core.Cards;
 /// <summary>
 /// Applies a saved result to the card's player block (what PreLoadCard / LoadCard send back). Only fields whose
 /// meaning is clear from the game schema are touched; counters and high scores never go down, and a retried result is
-/// not applied twice (the ledger's idempotency key). The mode-to-counter mapping for online versus is marked "to verify
-/// on a real cab" in docs/spec/GAME-PROTOCOL.md §6.
+/// not applied twice (the ledger's idempotency key). Win/loss counters follow the previous card server: online results
+/// count in the totals and in Class (solo/team), Fes or Free (Mix); local versus counts in the totals and Shuffle or Team.
 /// </summary>
 public static class ResultApplier
 {
@@ -63,11 +63,12 @@ public static class ResultApplier
                 if (win) p.FesWin++; else p.FesLose++;
                 break;
             case OnlineMatchingMode.OmmFree:
-                if (save.ShuffleFlag) { if (win) p.ShuffleWin++; else p.ShuffleLose++; }
-                else { if (win) p.FreeWin++; else p.FreeLose++; }
+                // [2026-12-07 win-loss] Mix (Free) counts in Free whether the player came alone or as a pair, like the previous
+                // card server (SaveOnlineWinLossRecordCommand); the Mix board reads these counters
+                if (win) p.FreeWin++; else p.FreeLose++;
                 break;
             default:
-                if (save.ShuffleFlag) { if (win) p.ShuffleWin++; else p.ShuffleLose++; }
+                // other online modes count in the totals only (previous card server)
                 break;
         }
         AddLevel(p, r.LevelId, r.PlayerLevelId, r.LevelExp);
@@ -84,6 +85,12 @@ public static class ResultApplier
     {
         var r = save.Result;
         if (r is null) return false;
+        // [2026-12-07 win-loss] local versus counts in the totals and in Shuffle (shuffle_flag) or Team, like the previous
+        // card server (SaveWinLossRecordCommand)
+        var p = card.Profile;
+        Count(p, r.WinFlag, total: true);
+        if (save.ShuffleFlag) { if (r.WinFlag) p.ShuffleWin++; else p.ShuffleLose++; }
+        else { if (r.WinFlag) p.TeamWin++; else p.TeamLose++; }
         AddLevel(card.Profile, r.LevelId, r.PlayerLevelId, r.LevelExp);
         UsedSuit(card, r.MstMobileSuitId);
         Navi(card, r.GuestNavId, r.GuestNavFamiliarity);
