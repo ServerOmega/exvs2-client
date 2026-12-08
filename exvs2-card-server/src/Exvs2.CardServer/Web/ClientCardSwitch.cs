@@ -59,6 +59,7 @@ public static class ClientCardSwitch
         var dates = VaultDates(rt, ctx);
         var folders = rt.Games.List();
         var cabs = new List<object>();
+        var cabMasked = new List<string>();
         foreach (var f in folders)
         {
             try
@@ -69,6 +70,7 @@ public static class ClientCardSwitch
                 if (rt.Games.Vault.Find(ident) is { HiddenFromSignIn: true }) continue;
                 dates.TryGetValue(ident.Masked, out var cabDates);
                 var label = rt.Games.Vault.Find(ident)?.Label;
+                cabMasked.Add(ident.Masked);
                 cabs.Add(new
                 {
                     source = "cab",
@@ -86,7 +88,8 @@ public static class ClientCardSwitch
         }
 
         var saved = new List<object>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        // [2026-12-07] a card that a cab already uses is listed once, as that cab's row (not again as a saved card)
+        var seen = new HashSet<string>(cabMasked, StringComparer.Ordinal);
         try
         {
             var swap = new CardSwapper(rt.Config.DataDir, () => folders, new CabRunningCheck(), store: rt.Games.CabCards);
@@ -104,7 +107,7 @@ public static class ClientCardSwitch
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
                 dates.TryGetValue(s.Masked, out var savedDates);
-                seen.Add(s.Masked);
+                if (!seen.Add(s.Masked)) continue;
                 saved.Add(new { source = "saved", label = s.Label, name = PreferredName(profile, s.Label), masked = s.Masked, inCab = s.InCab, fromRemovedCab = CardSwapper.IsFromRemovedCab(s.Label, s.InCab, folders), created = savedDates?.Created, lastUsed = savedDates?.LastUsed });
             }
         }
