@@ -87,9 +87,13 @@ public class MyCardSwitchTests
         var masked = node["cabs"]!.AsArray().Concat(node["saved"]!.AsArray()).Select(x => x!["masked"]!.GetValue<string>()).ToList();
         Assert.All(masked, m => Assert.StartsWith(CardIdentity.Mask("12345678")[..4], m)); // "••••"
         Assert.Equal("V29", node["cabs"]![0]!["folderName"]!.GetValue<string>());
-        // the cab uses its Client card (the default since 2026-11-30); saving that card doesn't list it a second time
-        var cabCard = node["cabs"]![0]!["masked"]!.GetValue<string>();
-        Assert.Single(masked, m => m == cabCard);
+        Assert.Contains(node["saved"]!.AsArray(), x => x!["label"]!.GetValue<string>() == "Cab 1 card");
+        // the cab uses its Client card (the default since 2026-11-30); the saved copy of that card has the cab row's name,
+        // so the page (merging by card and name) shows it once
+        var cab = node["cabs"]![0]!;
+        var same = node["saved"]!.AsArray().Where(x => x!["masked"]!.GetValue<string>() == cab["masked"]!.GetValue<string>()).ToList();
+        Assert.NotEmpty(same);
+        Assert.All(same, x => Assert.Equal(cab["name"]?.ToString(), x!["name"]?.ToString()));
 
         // Picking a saved card by id must not sign anyone in.
         var sneak = await c.PostRaw("api/card/login", new { id = saved.Id, savedId = saved.Id });
