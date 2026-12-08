@@ -10,8 +10,8 @@
 (() => {
   // ---- matching (pure; the tests load this part in Node) ----
   const SYNONYMS = [
-    ["resolution", "display", "screen", "graphics", "fullscreen"],
-    ["controller", "pad", "gamepad", "joystick", "input", "binds", "controls", "keyboard"],
+    ["resolution", "display", "graphics"],
+    ["controller", "pad", "gamepad", "joystick", "input", "controls", "keyboard"],
     ["language", "translation", "locale"],
     ["look", "theme", "skin", "appearance", "color"],
     ["animation", "animations", "motion"],
@@ -94,7 +94,7 @@
 
   // ---- blocks: one setting = its control (or text) plus the help text right under it ----
   const HEAD = "h2,h3,h4,legend";
-  const SKIP = "script,style,template,h1,.lmpv-back,.ss-tabchip,.ss-none-msg";
+  const SKIP = "script,style,template,h1,.lmpv-back,.ss-tabchip";
   const CONTROL = "input,select,textarea,button,a.btn";
   const isHint = n => n.matches("p,small,ul.hint") && !n.querySelector(CONTROL);
   const isStruct = n => n.matches("details,fieldset,section,dialog") ||
@@ -200,7 +200,7 @@
             from = end;
             const prev = at > 0 ? low[at - 1] : "";
             if (/[\p{L}\p{N}]/u.test(prev)) continue;   // only from the start of a word
-            const plural = /^(e?s)(?=$|[^\p{L}\p{N}])/u.exec(low.slice(end));
+            const plural = n.length >= 3 ? /^(e?s)(?=$|[^\p{L}\p{N}])/u.exec(low.slice(end)) : null;
             if (plural) end += plural[1].length;          // highlight "ports" for "port" too
             else if (/[\p{L}\p{N}]/u.test(low[end] || "")) continue;
             if (canHL) { const r = doc.createRange(); r.setStart(t, at); r.setEnd(t, end); ranges.push(r); }
@@ -278,6 +278,9 @@
       sec.prepend(chip);
     }
     if (chip.dataset.tab !== tab) { chip.replaceChildren(tabLink(tab, tabName(tab))); chip.dataset.tab = tab; }
+    // The section's own heading already names it: no second label saying the same.
+    const h2 = sec.querySelector(":scope > h2");
+    chip.classList.toggle("ss-hide", !!h2 && norm(h2.textContent) === norm(tabName(tab)));
     return chip;
   }
   function tabLink(tab, text) {
@@ -350,19 +353,20 @@
   function pageMatches(t, q) {
     const out = [], seen = new Set();
     const add = (label, where) => { const k = norm(label); if (!k || k.length > 90 || seen.has(k)) return; seen.add(k); out.push({ label, where }); };
-    if (matches(t.text, q)) add(t.text, "");
+    const tabHit = matches(t.text, q);
     let items = null;
     const fr = frameHost && frameHost.querySelector("iframe");
     if (fr && api.current() === t.id) { try { const m = fr.contentDocument && fr.contentDocument.querySelector("main"); if (m) items = scan(m); } catch { } }
     if (!items) items = pages.get(t.id) || null;
     if (items) eachBlock(items, (b, groups) => {
       const own = textOf(b.els) + " " + (b.head ? b.head.textContent : "") + " " + groups.map(groupText).join(" ");
-      if (!hits(own, q) && !matches(t.text, q)) return;
+      if (!hits(own, q)) return;
       const lab = labelOf(b);
       const where = b.head && norm(b.head.textContent) !== norm(lab) ? b.head.textContent.trim() : "";
       add(lab, where);
     });
-    if (t.id === "games") for (const c of CAB_SETTINGS) if (matches(c.label + " " + c.where + " Game folders", q)) add(c.label, c.where);
+    if (t.id === "games") for (const c of CAB_SETTINGS) if (matches(c.label + " " + c.where, q)) add(c.label, c.where);
+    if (!out.length && tabHit) add(t.text, "");
     return out;
   }
   function pageCard(t, found) {
@@ -434,12 +438,7 @@
       if (saveRow) saveRow.classList.toggle("ss-hide", !wantsSave);
       if (saveMsg) saveMsg.classList.toggle("ss-hide", !wantsSave);
 
-      let none = panel.querySelector(":scope > .ss-none-msg");
-      if (!total && !frameView) {
-        if (!none) { none = make("p", { class: "ss-none-msg", role: "status", text: "No settings match" }); }
-        panel.prepend(none);
-        show(none);
-      } else if (none) none.remove();
+      // "No settings match" is the one status line under the search box.
 
       tabBadges(counts);
       clearBtn.hidden = !input.value;
@@ -541,7 +540,7 @@
 
   // Content added later by script (hook options, pickers, LM mode) is filtered too while searching.
   let moTimer = 0;
-  const ours = n => n.nodeType === 1 && n.matches(".ss-count,.ss-tabchip,.ss-none-msg,.ss-page");
+  const ours = n => n.nodeType === 1 && n.matches(".ss-count,.ss-tabchip,.ss-page");
   new MutationObserver(muts => {
     if (!active || applying) return;
     if (muts.every(m => m.target.closest?.(".ssearch") || [...m.addedNodes, ...m.removedNodes].every(ours))) return;
