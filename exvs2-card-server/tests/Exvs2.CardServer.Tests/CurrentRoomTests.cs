@@ -492,7 +492,7 @@ public class CurrentRoomTests
         Assert.Equal("SAYLA", seats[2]!["name"]!.GetValue<string>());   // a remote seat is left as its server sent it
         Assert.Equal(2, seats[2]!["bars"]!.GetValue<int>());
 
-        // the hide switch is gone: a leftover Set call does not strip the local name or connection
+        // The local operator retains diagnostic information even when the owner hides the public name.
         c.Rt.Parity.Hidden.Set(b.Id, true);
         partner = (await c.Get("api/room/current"))["rooms"]![0]!["seats"]![3]!;
         Assert.Equal("SERVER", partner["name"]!.GetValue<string>());

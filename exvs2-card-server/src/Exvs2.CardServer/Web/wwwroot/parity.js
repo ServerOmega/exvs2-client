@@ -213,7 +213,7 @@ pages.players = async () => {
   const drawListed = async (id) => {
     const showSrv = !id;
     if (!listed.length) {
-      paintRemote("On the matchmaking server", "Add a server to see its players.", [], false);
+      paintRemote("On the matchmaking server", "No servers are available. Automatic discovery can be configured under Servers > Master list.", [], false);
       return;
     }
     if (!showSrv) {
@@ -229,10 +229,11 @@ pages.players = async () => {
       paintRemote(title, msg, nodes, false);
       return;
     }
-    const lists = await Promise.all(listed.map(s => api(`/api/op/servers/${s.id}/players`).then(r => ({ s, r })).catch(() => ({ s, r: null }))));
+    const batch = await api("/api/op/servers/players");
+    const lists = (batch.servers || []).map(r => ({ s: { id: r.id, label: r.label }, r }));
     if ($("#plserver") && $("#plserver").value) return;
     const out = [];
-    let labels = {}, msg = "", truncated = false, anyOnline = false;
+    let labels = batch.labels || {}, msg = batch.message || "", truncated = false, anyOnline = false;
     for (const { s, r } of lists) {
       if (!r) continue;
       if (r.labels) Object.assign(labels, r.labels);

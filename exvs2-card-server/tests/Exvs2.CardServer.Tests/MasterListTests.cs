@@ -42,14 +42,18 @@ public sealed class MasterListTests : IDisposable
     public void Normalize(string raw, string? want) => Assert.Equal(want, ClientMasterList.Normalize(raw));
 
     [Fact]
-    public async Task Off_by_default_fetches_nothing()
+    public async Task Configured_master_automatically_fetches_without_saving_each_server()
     {
         var h = new FakeMaster(Listing);
         var l = new ClientMasterList(_dir, h);
+        l.SetUrl("https://master.example.net/");
         var r = await l.FetchAsync(default);
         Assert.True(r.Ok);
-        Assert.Empty(r.Rows);
-        Assert.Empty(h.Urls);
+        Assert.Single(r.Rows);
+        Assert.Equal(new[] { "https://master.example.net/api/v1/servers" }, h.Urls);
+        l.SetDiscoveryEnabled(false);
+        await l.FetchAsync(default);
+        Assert.Single(h.Urls);
     }
 
     [Fact]

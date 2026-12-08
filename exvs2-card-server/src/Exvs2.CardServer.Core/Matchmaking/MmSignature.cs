@@ -304,11 +304,29 @@ public static class MmTrust
 
     /// <summary>Decide on one reply. <paramref name="rotation"/> fetches and checks /match/identity for a key change.</summary>
     internal static async Task<(Verdict V, string Why)> DecideAsync(string origin, bool signedOk, byte[]? key, int status, Func<byte[], Task<bool>> rotation)
+        => await DecideAsync(origin, signedOk, key, status, rotation, rememberIdentity: true);
+
+    internal static async Task<(Verdict V, string Why)> DecideAsync(string origin, bool signedOk, byte[]? key, int status, Func<byte[], Task<bool>> rotation, bool rememberIdentity)
     {
         var mode = Mode;
         Pin? pin; List<TrustedMatchmaker> trusted;
         lock (Gate) { pin = FindPinLocked(origin); trusted = _m.Trusted.ToList(); }
         var id = key is null ? null : IdOf(key);
+        if (!rememberIdentity)
+        {
+            // Catalog reads enforce existing trust but cannot enroll, rotate or persist identities.
+            if (!signedOk)
+            {
+                if (status is 502 or 503 or 504 && key is null) return (Verdict.Accept, "proxy error");
+                return key is not null || pin is not null || mode is MmSigMode.Require or MmSigMode.TrustList
+                    ? (Verdict.Refuse, "public reply signature required or invalid") : (Verdict.Accept, "not signed");
+            }
+            var readSpki = Url(key!);
+            if (mode == MmSigMode.TrustList && !trusted.Any(t => t.ServerId == id && t.Spki == readSpki))
+                return (Verdict.Refuse, "key not on the trust list");
+            return pin is not null && pin.Spki != readSpki
+                ? (Verdict.Refuse, "key changed") : (Verdict.Accept, "signed public read");
+        }
         if (!signedOk)
         {
             // A proxy in front of the server (502/503/504) can't sign; nothing in those replies is used.
@@ -369,8 +387,11 @@ public sealed class MmSignatureHandler : DelegatingHandler
 {
     public const string NonceHeader = "X-MM-Nonce", SigHeader = "X-MM-Sig", KeyHeader = "X-MM-Key";
     private readonly long _maxReply;
+    private readonly bool _rememberIdentity;
 
-    public MmSignatureHandler(HttpMessageHandler inner, long maxReply = MmHttp.MaxReplyBytes) : base(inner) { _maxReply = maxReply; }
+    public MmSignatureHandler(HttpMessageHandler inner, long maxReply = MmHttp.MaxReplyBytes) : this(inner, maxReply, true) { }
+    public MmSignatureHandler(HttpMessageHandler inner, long maxReply, bool rememberIdentity) : base(inner)
+    { _maxReply = maxReply; _rememberIdentity = rememberIdentity; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
@@ -390,7 +411,7 @@ public sealed class MmSignatureHandler : DelegatingHandler
         catch { res.Dispose(); throw; }
         var origin = MmTrust.Origin(uri);
         var (ok, key) = Check(res, request.Method.Method, uri.PathAndQuery, nonce, reqBody, body);
-        var (v, why) = await MmTrust.DecideAsync(origin, ok, key, (int)res.StatusCode, oldKey => RotationOk(uri, oldKey, key!, ct));
+        var (v, why) = await MmTrust.DecideAsync(origin, ok, key, (int)res.StatusCode, oldKey => RotationOk(uri, oldKey, key!, ct), _rememberIdentity);
         if (v == MmTrust.Verdict.Refuse)
         {
             res.Dispose();

@@ -42,6 +42,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public ClientTagKeys TagKeys { get; set; }
     /// <summary>[2026-11-20 launcher counts] Live online / searching / playing per master-list server (the Client window).</summary>
     public ServerCounts MasterCounts { get; }
+    public ClientServerCatalog Catalog { get; internal set; }
     /// <summary>[2026-11-20] The hook DLL (shipped in hook\ next to the Client) per game folder. Settable for tests.</summary>
     HookDllSettings _hooks = new();
     public HookDllSettings Hooks
@@ -61,7 +62,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     internal bool ImportKeepsCardIdsForTests { get; set; }
     /// <summary>[2026-12-06] Which cabs count as running when an import hands an imported card to a cab (tests replace it).</summary>
     internal Exvs2.CardServer.Local.GameFiles.ICabRunningCheck CabRunning { get; set; } = new Exvs2.CardServer.Local.GameFiles.CabRunningCheck();
-    /// <summary>[2026-12-02 auto network] Watch for network changes (on by default). Tests turn it off so a test never reacts to this machine's real network.</summary>
+    /// <summary>Enable background network watchers/discovery. Tests turn it off to remain isolated from real networks.</summary>
     internal bool WatchNetwork { get; set; } = true;
     /// <summary>
     /// When true (the default), adding a matchmaker or master list URL probes HTTPS first. Tests turn this off
@@ -659,8 +660,9 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         Security = new WebSecurity(lc.DataDir);
         Servers = new ServerBook(lc.DataDir);
         TagKeys = new ClientTagKeys(this);
-        MasterCounts = new ServerCounts(new ClientMasterList(lc.DataDir), () => Config.Config.Matchmaking.MatchUrl);
         Parity = new ClientParity(this);
+        Catalog = new ClientServerCatalog(Servers, new ClientMasterList(lc.DataDir));
+        MasterCounts = new ServerCounts(Catalog, () => Config.Config.Matchmaking.MatchUrl);
         Backups.SupportedCardSha = sha => Parity.Cabs.CardReaders.Supported(sha);
         SeatChange = new SeatRestart(this);
         // The configured server is always in the browser's list (Ensure: never a second row, never overwrite a custom name).
@@ -744,7 +746,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
                 if (Exvs2.CardServer.Local.Update.UpdateRecovery.ConfirmStarted(Config.DataDir) is { } v) Log.Info("update", $"Version {v} started normally after the update.");
             });
         _monitor = MonitorAsync();
-        if (!Headless) _ = Task.Run(() => MasterCounts.RunAsync(_cts.Token));
+        if (WatchNetwork) _ = Task.Run(() => MasterCounts.RunAsync(_cts.Token));
         Parity.Start();
         // [2026-12-05] an in-app update keeps the old hook folder; bring it up to this build's hook before pushing it to cabs
         if (Exvs2.CardServer.Local.GameFiles.ShippedHookRefresh.Run(Hooks.ShippedDirectory, Config.DataDir) is { } hookNote) Log.Info("hook", hookNote);

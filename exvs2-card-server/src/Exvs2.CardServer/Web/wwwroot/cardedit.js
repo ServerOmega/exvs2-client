@@ -360,6 +360,17 @@
   // [2026-11-22 profiles] "Share my profile with other players": on by default. Off = other players (here and through
   // the matchmaker) see only the name, class and region the player list already shows. Saved at once, owner only.
   const tProfile = () => {
+    const publicName = el("input", { type: "checkbox", disabled: true });
+    const publicNote = el("div", { class: "oe-help" });
+    api("/api/card/public-name").then(s => { publicName.checked = s.visible; publicName.disabled = false; })
+      .catch(e => { publicNote.textContent = "Couldn't read your public-name setting: " + e.message; });
+    publicName.addEventListener("change", () => busy(publicName, async () => {
+      try {
+        const s = await api("/api/card/public-name", { visible: publicName.checked });
+        publicName.checked = s.visible;
+        publicNote.textContent = s.presenceUpdated ? "Visibility saved and active presence updated." : "Visibility saved. If the server is unreachable, stale entries disappear after its normal expiry.";
+      } catch (e) { publicName.checked = !publicName.checked; throw e; }
+    }));
     const box = el("input", { type: "checkbox", id: "pfshare", checked: true });
     const note = el("div", { class: "oe-help" });
     const view = el("button", { type: "button", class: "oe-btn", text: "View my profile", onclick: () => window.exvs2OpenProfile?.({ key: view.dataset.key || "", name: ed?.name || "" }) });
@@ -374,6 +385,10 @@
       banner(box.checked ? "Your profile is shared with other players." : "Your profile extras are private now.");
     }));
     return panel("Profile", null,
+      el("div", { class: "oe-inner", "data-nodirty": "" }, el("div", { class: "oe-ititle", "data-i18n": "extra.public_name_title", text: "Public display name" }),
+        el("label", { class: "check" }, publicName, el("span", { "data-i18n": "extra.public_name_toggle", text: "Show my display name on public player lists and live pages" })),
+        el("div", { class: "oe-help", "data-i18n": "extra.public_name_disclosure", text: "Visible by default unless you previously hid it. Your selected server may show your display name, server-derived mode/status and coarse connection information on its public live page. Connection type and quality are reported by the Client, not independently verified. Hide removes your public presence; an unreachable server may retain a stale entry until its normal expiry. This is separate from profile extras and netcode research sharing. Only you can change this setting." }),
+        publicNote),
       el("div", { class: "oe-inner", "data-nodirty": "" }, el("div", { class: "oe-ititle", text: "Sharing" }),
         el("label", { class: "check" }, box, " Share my profile with other players"),
         el("div", { class: "oe-help", text: "On: other players can open your level, class rates, favorite and most-used suits, win rates by mode, title, gauge and recent matches. Off: they see only your name, class and region, like on the player list. Only you can change this, and nobody can edit your card from a profile." }),

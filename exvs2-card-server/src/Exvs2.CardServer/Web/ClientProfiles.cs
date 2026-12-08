@@ -110,7 +110,25 @@ public static class ClientProfiles
             rt.Parity.ResendSoon(me.CardId);
             return Results.Json(new { share = b.Share }, Json);
         });
+        app.MapGet("/api/card/public-name", (HttpContext h) =>
+        {
+            var me = Me(h);
+            return Results.Json(new { visible = !rt.Parity.Hidden.IsHidden(me.CardId) }, Json);
+        });
+        app.MapPost("/api/card/public-name", async (HttpContext h) =>
+        {
+            if (!WebSecurity.SameOrigin(h)) throw new ApiException(403, "cross_site", "Blocked: the request didn't come from this web UI.");
+            var me = Me(h);
+            PublicNameEdit b;
+            try { b = await JsonSerializer.DeserializeAsync<PublicNameEdit>(h.Request.Body, Json, h.RequestAborted) ?? throw new JsonException(); }
+            catch (JsonException) { throw new ApiException(400, "bad_json", "The request body is not valid JSON."); }
+            if (b.Visible is not bool visible) throw new ApiException(400, "public_name", "Choose whether to show your public display name.");
+            var updated = await rt.Parity.SetPublicNameAsync(me.CardId, visible, h.RequestAborted);
+            rt.Log.Info("players", visible ? "A player enabled public-name visibility." : "A player hid their public name.");
+            return Results.Json(new { visible = !rt.Parity.Hidden.IsHidden(me.CardId), presenceUpdated = updated }, Json);
+        });
     }
+    public sealed class PublicNameEdit { public bool? Visible { get; set; } }
 
     private static object Reply(PlayerProfile p, string source, bool mine, bool shared, string region, FlairLabels.Labels labels, bool privateToYou)
     {

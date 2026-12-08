@@ -13,18 +13,21 @@ public sealed class ServerCounts
     public const int RefreshSeconds = 12, MaxServers = 12;
     public sealed record Line(string Name, string Region, string MatchUrl, bool Current, MatchmakerStatus Status);
 
-    private readonly ClientMasterList _list;
+    private readonly ClientMasterList? _list;
+    private readonly ClientServerCatalog? _catalog;
     private readonly Func<string?> _current;
-    private readonly MatchmakerProbe _probe;   // one HttpClient for all servers (its Last isn't used here)
+    private readonly MatchmakerProbe? _probe;   // one HttpClient for all servers (its Last isn't used here)
     private volatile IReadOnlyList<Line> _lines = Array.Empty<Line>();
 
     public ServerCounts(ClientMasterList list, Func<string?> currentMatchUrl, HttpMessageHandler? handler = null)
     { _list = list; _current = currentMatchUrl; _probe = new MatchmakerProbe(handler); }
 
+    public ServerCounts(ClientServerCatalog catalog, Func<string?> currentMatchUrl)
+    { _catalog = catalog; _current = currentMatchUrl; }
     public IReadOnlyList<Line> Lines => _lines;
     /// <summary>Why the list is empty or partial ("" = fine), from the master fetch.</summary>
     public string Message { get; private set; } = "";
-    public bool Configured => _list.Masters.Count > 0;
+    public bool Configured => (_catalog?.Masters ?? _list) is { } list && list.DiscoveryEnabled;
     public event Action? Changed;
 
     /// <summary>"2 online · 0 searching · 1 playing"; a dash when the server isn't answering.</summary>
@@ -38,6 +41,15 @@ public sealed class ServerCounts
     public async Task RefreshAsync(CancellationToken ct)
     {
         if (!Configured) { _lines = Array.Empty<Line>(); Message = ""; Raise(); return; }
+        if (_catalog is { } catalog)
+        {
+            var view = await catalog.ReadAsync(ct);
+            Message = view.Message;
+            _lines = view.Entries.Take(MaxServers).Select(e => new Line(e.Label, e.Region ?? "", e.MatchUrl,
+                ServerBook.Key(e.MatchUrl) == ServerBook.Key(_current() ?? ""), view.Samples[e.Id].Status)).ToList();
+            Raise(); return;
+        }
+        if (_list is null || _probe is null) throw new InvalidOperationException("No server count source configured.");
         var r = await _list.FetchAsync(ct);
         Message = r.Message ?? "";
         var cur = _current() is { Length: > 0 } c ? ServerBook.Key(c) : null;

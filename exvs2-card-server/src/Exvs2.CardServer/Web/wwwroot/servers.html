@@ -8,9 +8,10 @@
 <div id="banner" class="banner" hidden></div>
 <aside class="side" aria-label="Player pages"><nav class="sidenav"><a href="/card">My card</a><a href="/history">Match history</a><a href="/friends">Friends</a><a href="/friends#teams">Teams</a><a href="/rooms">Custom rooms</a><a href="/replays" data-op>Replays</a><a href="/leaderboards">Leaderboards</a><a href="/stats">Stats</a></nav></aside>
 <main>
-<div class="row spread"><div><h1>Server browser</h1><p class="muted">Pick which matchmaking server your cabs play online on. Online tag teams, friends, custom match rooms and appearing on a server's player list need a key for that server. This Client gets its own key from each server by itself; an invite-only server asks for an invite code from its operator. A server that hands out no keys still takes a private key from its operator. Keys are saved write-only and never shown.</p></div>
+<div class="row spread"><div><h1>Server browser</h1><p class="muted">Public servers and player lists are discovered automatically. Saving a discovered server is optional. Discovery never changes where your cabs play or requests keys for every server. Choose Use this server to connect; this Client then gets its own key when needed. Invite-only servers may require an invite. Keys are saved write-only and never shown.</p></div>
 <button type="button" id="srvaddbtn">Add a server</button></div>
 <div id="srvwarn" class="banner warn" hidden></div>
+<p id="srvdiscoverymsg" class="hint" aria-live="polite"></p>
 <div id="srvpending" class="banner warn" hidden><span id="srvpendingtext"></span> <button type="button" class="ghost" id="srvnow">Switch now anyway</button> <button type="button" class="ghost" id="srvcancel">Cancel, stay on the current server</button></div>
 <div class="tabs" id="srvtabs" role="tablist" aria-label="Server browser sections"><button type="button" class="tab on" role="tab" data-tab="servers">Servers</button><button type="button" class="tab" role="tab" data-tab="connection">Match preferences</button><button type="button" class="tab" role="tab" data-tab="master">Master list</button></div>
 <div data-srvtab="servers">
@@ -30,13 +31,13 @@
 <section class="card" id="srvconn" data-srvtab="connection" hidden><h2>Match preferences</h2>
 <p class="muted">Who the matchmaker may pair your signed-in card with: minimum connection, connection type, same region only, and never widen. Saved to that card; only the card's owner can change them. The same controls are on <a href="/card">My card</a> › Player settings › Connection.</p>
 <div id="srvconn-body"></div></section>
-<section class="card" id="mlsec" data-srvtab="master" hidden><div class="row spread"><div><h2>Master list <span class="muted">(optional)</span></h2>
-<p class="muted">A master server lists matchmaking servers whose operators chose to join it. Enter its address to browse them here and add any of them to your list. Add more than one (one per line) and the lists are merged, so the list still works when one is down. Leave it empty to turn this off.</p></div></div>
+<section class="card" id="mlsec" data-srvtab="master" hidden><div class="row spread"><div><h2>Automatic discovery</h2>
+<p class="muted">Automatic discovery is enabled by default, but no public master address is bundled. Configure a public master here once. Its servers then appear automatically in Servers and Players > All servers without saving each one. Edit these addresses to use custom masters (one per line); disable discovery to use only your saved servers. Explicitly disabled legacy settings stay disabled. Discovery does not grant server trust or change your active matchmaker.</p></div></div>
 <div id="mlbody">
-<form id="mlform" class="row"><label class="inline grow">Master server addresses (one per line, up to 5) <textarea autocomplete="off" id="ml-url" rows="2" placeholder="https://master.example.net"></textarea></label><button type="submit">Save</button></form>
+<form id="mlform" class="row"><label class="check"><input type="checkbox" id="ml-enabled"> Enable automatic discovery</label><label class="inline grow">Public master addresses (one per line, up to 5) <textarea autocomplete="off" id="ml-url" rows="2" placeholder="https://master.example.net"></textarea></label><button type="submit">Save settings</button></form>
 <p class="muted" id="mlmsg"></p>
 <div id="mlmasters" class="mlmasters"></div>
-<table class="tbl" id="mltbl" hidden><thead><tr><th>Server</th><th>Region</th><th>Players</th><th>LMs</th><th>Version</th><th></th></tr></thead><tbody id="mlrows"></tbody></table>
+<table class="tbl" id="mltbl" hidden><thead><tr><th>Server</th><th>Region</th><th>LMs</th><th>Version</th><th></th></tr></thead><tbody id="mlrows"></tbody></table>
 </div></section>
 <dialog id="adddlg"><h2>Add a server</h2><form id="srvadd" method="dialog"><div class="grid2"><label class="inline grow">Address <input autocomplete="off" id="a-url" placeholder="host:28090" required></label><label class="inline grow">Server name <input autocomplete="off" id="a-label" maxlength="40" placeholder="e.g. Server A"></label>
 <label>Region (optional) <input autocomplete="off" id="a-region" maxlength="40"></label><label>Invite code (only if the server is invite-only) <input autocomplete="off" id="a-invite" spellcheck="false" maxlength="64" placeholder="INV-XXXX-XXXX-XXXX"></label></div>

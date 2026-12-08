@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Exvs2.CardServer.Core.Security.Secrets;
 
 using Exvs2.CardServer.Core.Config;
 
@@ -15,29 +16,84 @@ public static class Badges
 }
 
 /// <summary>
-/// The old per-card player-list hide file (data/playerlist-hidden.json) is retired: everyone shows on the list.
-/// A leftover file is backed up as playerlist-hidden.json.bak-web-… and removed on first load, so a previously
-/// hidden player becomes visible. <see cref="IsHidden"/> is always false; <see cref="Set"/> is ignored.
+/// Owner-controlled public-name visibility, separate from profile extras and research sharing. Unset is visible.
+/// Legacy hidden choices, including the backup left by Clients that retired the switch, are preserved.
 /// </summary>
 public sealed class PlayerHideStore
 {
     public const string FileName = "playerlist-hidden.json";
+    public const string PreferencesFileName = "playerlist-visibility.json";
     private readonly string _file;
+    private readonly string _preferences;
+    private readonly object _gate = new();
+    private readonly Action<string> _warn;
+    private State _state;
+
+    private sealed class State
+    {
+        public int Version { get; set; } = 1;
+        public bool DefaultHidden { get; set; }
+        public Dictionary<long, bool> Hidden { get; set; } = new();
+    }
 
     /// <summary>Path of the backup written when a leftover file was retired; null if there was none.</summary>
     public string? BackupPath { get; private set; }
 
-    public PlayerHideStore(string dataDir)
+    public PlayerHideStore(string dataDir) : this(dataDir, message => System.Diagnostics.Trace.TraceWarning(message)) { }
+
+    public PlayerHideStore(string dataDir, Action<string> warn)
     {
         _file = Path.Combine(dataDir, FileName);
-        Retire();
+        _preferences = Path.Combine(dataDir, PreferencesFileName);
+        _warn = warn;
+        try
+        {
+            if (File.Exists(_preferences))
+            {
+                if (new FileInfo(_preferences).Length > 256 * 1024) throw new JsonException();
+                _state = JsonSerializer.Deserialize<State>(File.ReadAllText(_preferences)) ?? throw new JsonException();
+                if (_state.Version != 1 || _state.Hidden is null) throw new JsonException();
+            }
+            else
+            {
+                _state = new();
+                var legacy = File.Exists(_file) ? _file : Directory.Exists(dataDir)
+                    ? Directory.EnumerateFiles(dataDir, FileName + ".bak-web-*").OrderByDescending(p => p, StringComparer.Ordinal).FirstOrDefault()
+                    : null;
+                if (legacy is not null)
+                {
+                    if (new FileInfo(legacy).Length > 64 * 1024) throw new JsonException();
+                    var hidden = JsonSerializer.Deserialize<HashSet<long>>(File.ReadAllText(legacy)) ?? throw new JsonException();
+                    foreach (var id in hidden) if (id > 0) _state.Hidden[id] = true;
+                }
+                Save(_state);
+            }
+            Retire();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _state = new() { DefaultHidden = true };
+            _warn("Public-name preferences could not be read; names remain hidden until an owner saves a choice.");
+        }
     }
 
-    /// <summary>Always false. The hide switch is gone.</summary>
-    public bool IsHidden(long cardId) => false;
+    public bool IsHidden(long cardId)
+    {
+        lock (_gate) return _state.Hidden.TryGetValue(cardId, out var hidden) ? hidden : _state.DefaultHidden;
+    }
 
-    /// <summary>Ignored: nobody can hide from the player list.</summary>
-    public void Set(long cardId, bool hidden) { }
+    public void Set(long cardId, bool hidden)
+    {
+        if (cardId <= 0) throw new ArgumentOutOfRangeException(nameof(cardId));
+        lock (_gate)
+        {
+            var next = new State { DefaultHidden = _state.DefaultHidden, Hidden = new(_state.Hidden) { [cardId] = hidden } };
+            Save(next);
+            _state = next;
+        }
+    }
+
+    private void Save(State state) => OwnerOnlyFile.WriteAllText(_preferences, JsonSerializer.Serialize(state));
 
     void Retire()
     {
@@ -45,11 +101,12 @@ public sealed class PlayerHideStore
         {
             if (!File.Exists(_file)) return;
             var bak = Exvs2.CardServer.Local.GameFiles.BackupNames.Unique(_file + ".bak-web-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
-            File.Copy(_file, bak);
+            OwnerOnlyFile.Copy(_file, bak);
             File.Delete(_file);
             BackupPath = bak;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { _warn("Legacy public-name preferences were preserved but their backup could not be completed."); }
     }
 }
 
@@ -533,7 +590,7 @@ public sealed class PlayerListClient
         {
             Content = JsonContent.Create(new
             {
-                pilotId = r.PilotId, name = r.Name, hidden = r.Hidden, connection = Badges.Connection(r.Connection), quality = Badges.Quality(r.Quality),
+                pilotId = r.PilotId, name = r.Hidden ? "" : CleanName(r.Name) ?? "", hidden = r.Hidden, connection = Badges.Connection(r.Connection), quality = Badges.Quality(r.Quality),
                 classId = r.Hidden ? 0 : CardFlair.Class(r.ClassId),
                 clientVersion = Core.BuildInfo.CleanVersion(r.ClientVersion), gameVersion = Core.BuildInfo.CleanVersion(r.GameVersion),
                 // [2026-11-19] flair: numbers only, none at all for a hidden player
@@ -577,6 +634,7 @@ public sealed class PlayerListClient
         req.Headers.Add("X-Tag-Secret", secret.Trim());
         try
         {
+            await req.Content!.LoadIntoBufferAsync(32 * 1024);
             using var resp = await _http.SendAsync(req, ct);
             if (!resp.IsSuccessStatusCode)
                 return (false, null, (int)resp.StatusCode is 401 or 403);
@@ -683,6 +741,8 @@ public sealed class PlayerListClient
             if ((int)resp.StatusCode == 404) return new("no_list", "This matchmaking server doesn't publish a player list.", Array.Empty<PlayerRow>());
             if (!resp.IsSuccessStatusCode) return new("error", $"The matchmaking server answered {(int)resp.StatusCode}.", Array.Empty<PlayerRow>());
             var j = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct));
+            if (j?["players"] is not JsonArray)
+                return new("no_list", "This server didn't return a compatible public player list.", Array.Empty<PlayerRow>());
             var rows = new List<PlayerRow>();
             var region = RegionCodes.Clean(Str(j?["region"]));
             if (j?["players"] is JsonArray arr)
@@ -793,6 +853,7 @@ public sealed class SearchHold
 
     private readonly object _gate = new();
     private readonly Dictionary<string, Dictionary<string, (DateTimeOffset At, string? Mode, uint ClassId)>> _seen = new(StringComparer.Ordinal);
+    private readonly Queue<string> _serverOrder = new();
 
     static string? KeyOf(PlayerRow r) => !string.IsNullOrEmpty(r.ProfileKey) ? "k:" + r.ProfileKey : !string.IsNullOrEmpty(r.Name) ? "n:" + r.Name : null;
 
@@ -802,7 +863,12 @@ public sealed class SearchHold
         var result = new List<PlayerRow>(rows.Count);
         lock (_gate)
         {
-            if (!_seen.TryGetValue(server, out var mine)) _seen[server] = mine = new();
+            if (!_seen.TryGetValue(server, out var mine))
+            {
+                if (_seen.Count >= 128) _seen.Remove(_serverOrder.Dequeue());
+                _serverOrder.Enqueue(server);
+                _seen[server] = mine = new();
+            }
             foreach (var old in mine.Where(kv => (now - kv.Value.At).TotalSeconds > GraceSeconds).Select(kv => kv.Key).ToList()) mine.Remove(old);
             foreach (var r in rows)
             {

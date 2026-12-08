@@ -1,4 +1,7 @@
 {
+  "extra.public_name_title": "Public display name",
+  "extra.public_name_toggle": "Show my display name on public player lists and live pages",
+  "extra.public_name_disclosure": "Visible by default unless you previously hid it. Your selected server may show your display name, server-derived mode/status and coarse connection information on its public live page. Connection type and quality are reported by the Client, not independently verified. Hide removes your public presence; an unreachable server may retain a stale entry until its normal expiry. This is separate from profile extras and netcode research sharing. Only you can change this setting.",
   "app.1_bar_slower_or_heavy": "1칸: 느리거나 지터/패킷 손실이 심함.",
   "app.29_testmode_pcb_json_has": "29/testmode_pcb.json에 게임패드(useGamePad) 설정이 없습니다. 먼저 테스트 메뉴에서 켜세요.",
   "app.29_testmode_pcb_json_not": "29/testmode_pcb.json을 찾을 수 없습니다. 게임의 테스트 메뉴에서 만들어집니다.",

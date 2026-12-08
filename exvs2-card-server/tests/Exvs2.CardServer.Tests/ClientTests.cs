@@ -28,7 +28,8 @@ public sealed class TestClient : IAsyncDisposable
     /// <param name="bundledHook">[2026-12-04] true (default): the Client has a fake bundled hook (marker bytes, never the real
     /// DLL), like a real package, so tests written before the hook-required gate can switch servers and go online. Pass false
     /// to test a Client without one.</param>
-    public static async Task<TestClient> Start(Action<string>? prepare = null, bool freshImport = false, bool bundledHook = true)
+    public static async Task<TestClient> Start(Action<string>? prepare = null, bool freshImport = false, bool bundledHook = true,
+        Action<ClientRuntime>? configureRuntime = null)
     {
         var dir = Path.Combine(Path.GetTempPath(), "exvs2client-test-" + Guid.NewGuid().ToString("n")[..12]);
         Directory.CreateDirectory(Path.Combine(dir, "data"));
@@ -38,6 +39,8 @@ public sealed class TestClient : IAsyncDisposable
         var path = Path.Combine(dir, ConfigLoader.FileName);
         File.WriteAllText(path, JsonSerializer.Serialize(cfg, ServerConfig.JsonOptions));
         File.WriteAllText(Path.Combine(dir, "data", "client.json"), "{\"lm\":{\"mode\":\"off\"}}");
+        // General web fixtures are offline; discovery tests explicitly supply fake public masters.
+        File.WriteAllText(Path.Combine(dir, "data", "master_list.json"), "{\"version\":1,\"discoveryEnabled\":false,\"masters\":[]}");
         prepare?.Invoke(dir);
         if (bundledHook)   // [2026-12-06] a Client set up like a real one also accepts the fixture card reader (local test override)
             File.WriteAllText(Path.Combine(dir, "data", Exvs2.CardServer.Local.GameFiles.CardReaderTrust.OverrideFileName), "[\"" + ParityFixtures.ReaderFixtureSha + "\"]");
@@ -51,6 +54,7 @@ public sealed class TestClient : IAsyncDisposable
             File.WriteAllBytes(Path.Combine(ship, Exvs2.CardServer.Local.GameFiles.ExeFingerprints.HookDllName), Encoding.ASCII.GetBytes("exvs2 test hook fixture, not a DLL"));
             rt.Hooks = new Exvs2.CardServer.Local.GameFiles.HookDllSettings(shippedDir: ship);
         }
+        configureRuntime?.Invoke(rt);
         await rt.StartAsync(openBrowser: false);
         var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri(rt.WebUrl + "/") };
         http.DefaultRequestHeaders.Add("X-Requested-With", "exvs2");

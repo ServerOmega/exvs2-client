@@ -577,38 +577,40 @@ public static class ClientWeb
         });
         app.MapGet("/api/op/logs", (HttpContext h, long? after) => { Op(h); return Ok(rt.Log.Since(after ?? 0)); });
 
-        // [2026-11-19] optional master list source for the server browser (off until an address is set)
-        ClientMasterList.Map(app, rt, new ClientMasterList(rt.Config.DataDir), Op, Write, Body<Dictionary<string, string>>);
+        // Discovery settings share the runtime's cached public catalog source.
+        ClientMasterList.Map(app, rt, rt.Catalog.Masters, Op, Write, Body<Dictionary<string, string>>);
 
         // ---- server browser: switch the active matchmaking server, save a tag secret per server (write-only) ----
-        var browserProbe = new Exvs2.CardServer.Local.Net.MatchmakerProbe();
         app.MapGet("/api/op/servers", async (HttpContext h) =>
         {
             Op(h);
             var activeUrl = rt.Config.Config.Matchmaking.MatchUrl;
             var pendingUrl = rt.PendingMatchSwitch is null ? null : rt.SelectedMatchUrl();
-            var rows = rt.Servers.List();
-            var checksTask = Task.WhenAll(rows.Select(e => browserProbe.CheckAsync(e.MatchUrl, h.RequestAborted)));
-            var modesTask = Task.WhenAll(rows.Select(e => rt.TagKeys.KeyModeAsync(e.Id, h.RequestAborted)));
-            await Task.WhenAll(checksTask, modesTask);
-            var checks = await checksTask;
-            var modes = await modesTask;
+            var view = await rt.Catalog.ReadAsync(h.RequestAborted);
+            var rows = view.Entries;
+            var modes = await Task.WhenAll(rows.Select(e => e.Saved ? rt.TagKeys.KeyModeAsync(e.Id, h.RequestAborted) : Task.FromResult<string?>(null)));
             return Ok(new
             {
+                discoveryMessage = view.Message,
                 restartNeeded = rt.Settings.RestartNeeded, pending = rt.PendingMatchSwitch is { } ps ? new { label = ps.Offline ? "offline" : ps.Label, currentLabel = rt.LiveMatchLabel(), since = ps.Since } : null, envSecret = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EXVS2_TAG_SECRET")),
                 httpsNote = rt.HttpsNote,
                 // retired row id -> the row that took over: the page moves favorites made on a merged duplicate
-                idAliases = rt.Servers.IdAliases(),
+                idAliases = rt.Catalog.Aliases(rows),
                 servers = rows.Select((e, i) => new
                 {
+                    saved = e.Saved, sources = e.Sources, stale = e.Stale,
                     e.Id, e.Label, e.Region, e.MatchUrl, httpsUpgradeUrl = ClientRuntime.HttpsUpgradeUrl(e.MatchUrl),
                     httpsMode = HttpsFirst.NormalizeMode(e.HttpsMode),
                     active = activeUrl.Length > 0 && ServerBook.Key(e.MatchUrl) == ServerBook.Key(activeUrl),
                     pending = pendingUrl is { Length: > 0 } && ServerBook.Key(e.MatchUrl) == ServerBook.Key(pendingUrl),
-                    secretSaved = rt.Servers.HasSecret(e.Id), tagKey = KeyView(rt, e.Id), keyMode = modes[i],
-                    locked = rt.TagKeys.AccessBlocked(e.Id), lockMessage = rt.TagKeys.AccessBlocked(e.Id) ? ClientTagKeys.InviteNeededMessage : null,
-                    state = checks[i].State, online = checks[i].Online, searching = checks[i].Searching, inMatch = checks[i].InMatch,
-                    version = checks[i].Version, pingMs = checks[i].PingMs,
+                    secretSaved = e.Saved && rt.Servers.HasSecret(e.Id),
+                    tagKey = e.Saved ? KeyView(rt, e.Id) : new { status = "on-use", message = "A key is requested only when you choose this server." },
+                    keyMode = modes[i],
+                    locked = e.Saved && rt.TagKeys.AccessBlocked(e.Id), lockMessage = e.Saved && rt.TagKeys.AccessBlocked(e.Id) ? ClientTagKeys.InviteNeededMessage : null,
+                    state = view.Samples[e.Id].Status.State, online = view.Samples[e.Id].Status.Online,
+                    searching = view.Samples[e.Id].Status.Searching, inMatch = view.Samples[e.Id].Status.InMatch,
+                    message = view.Samples[e.Id].Status.Message, playersState = view.Samples[e.Id].Players.State,
+                    version = view.Samples[e.Id].Status.Version, pingMs = view.Samples[e.Id].Status.PingMs,
                 }),
             });
         });
@@ -626,16 +628,10 @@ public static class ClientWeb
                     hit = summaryCache.Body;
             }
             if (hit is not null) return Ok(hit);
-            var rows = rt.Servers.List();
-            var checks = await Task.WhenAll(rows.Select(e => browserProbe.CheckAsync(e.MatchUrl, h.RequestAborted)));
-            var lists = new IReadOnlyList<Exvs2.CardServer.Local.Parity.PlayerRow>?[rows.Count];
-            await Task.WhenAll(rows.Select(async (e, i) =>
-            {
-                if (checks[i].State != Exvs2.CardServer.Local.Net.MatchState.Online) return;
-                try { lists[i] = (await rt.Parity.Remote.FetchAsync(e.MatchUrl, h.RequestAborted)).Players; }
-                catch { lists[i] = null; }
-            }));
-            var tot = ServerBrowserSummary.From(rows.Select((e, i) => (checks[i], (IReadOnlyList<Exvs2.CardServer.Local.Parity.PlayerRow>?)lists[i])));
+            var view = await rt.Catalog.ReadAsync(h.RequestAborted);
+            var tot = ServerBrowserSummary.From(view.Entries.Select(e =>
+                (view.Samples[e.Id].Status, view.Samples[e.Id].Players.State == "online"
+                    ? (IReadOnlyList<Exvs2.CardServer.Local.Parity.PlayerRow>?)view.Samples[e.Id].Players.Players : null)));
             // [2026-12-07] today's event is the 1-on-1 rule: its line is listed even when nobody is in it yet
             var ev = rt.Config.Config.Event;
             var oneOnOneToday = ev.Enabled && Exvs2.CardServer.Core.Game.EventSchedule.Today(ev, DateTimeOffset.UtcNow, Exvs2.CardServer.Core.Game.EventSchedule.Zone(rt.Config.Config.TimeZone)).Name == "oneOnOneAllCost";
@@ -717,7 +713,19 @@ public static class ClientWeb
             await rt.TagKeys.EnsureAsync(id, b.GetValueOrDefault("invite"), force: b.GetValueOrDefault("force") == "true", ct: h.RequestAborted);
             return Ok(new { ok = true, tagKey = KeyView(rt, id) });
         });
-        app.MapPost("/api/op/servers/{id}/use", async (HttpContext h, string id) => { Op(h); Write(h); await rt.UseServerAsync(id, h.RequestAborted); return Ok(new { ok = true, pending = rt.PendingMatchSwitch is not null }); });
+        app.MapPost("/api/op/servers/{id}/save", async (HttpContext h, string id) =>
+        {
+            Op(h); Write(h);
+            var e = await rt.Catalog.SaveAsync(id, h.RequestAborted);
+            return Ok(new { e.Id });
+        });
+        app.MapPost("/api/op/servers/{id}/use", async (HttpContext h, string id) =>
+        {
+            Op(h); Write(h);
+            var e = await rt.Catalog.SaveAsync(id, h.RequestAborted);
+            await rt.UseServerAsync(e.Id, h.RequestAborted);
+            return Ok(new { ok = true, pending = rt.PendingMatchSwitch is not null, id = e.Id });
+        });
         app.MapPost("/api/op/servers/switch-now", (HttpContext h) => { Op(h); Write(h); var done = rt.ApplyPendingSwitchNow(); if (done) rt.Log.Warn("client", "Pending matchmaking switch applied now by the operator."); return Ok(new { ok = done }); });
         app.MapPost("/api/op/servers/switch-cancel", (HttpContext h) => { Op(h); Write(h); var stay = rt.LiveMatchLabel(); var done = rt.CancelPendingSwitch(); return Ok(new { ok = done, label = stay }); });
         app.MapPost("/api/op/servers/{id}/secret", async (HttpContext h, string id) =>

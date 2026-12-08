@@ -8,6 +8,63 @@ This is not a database migration. Player stats live on the **player's own card s
 
 Related documents: [PLAN.md](PLAN.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md).
 
+## Automatic public discovery
+
+Automatic discovery is enabled by default, with no bundled operational master
+address. Fresh installs require a one-time public master configuration under
+**Servers > Master list**. Once a master is configured, Servers and **Players > All servers**
+use a shared saved-plus-discovered catalog: no Master list Save, Add-to-my-list
+or per-region key is required just to see compatible public player feeds.
+Startup/background refresh uses the same bounded cache as the web pages.
+This needs a future Client update; stock pre.8 only aggregates saved servers.
+
+**Servers > Master list** enables/disables discovery and changes custom master
+addresses. `data/master_list.json` version 1 records the explicit enabled state
+and up to five masters. Missing settings leave automatic discovery enabled with
+no master; the UI explains where to configure one and does not invent or contact
+a fallback endpoint. Legacy custom URLs
+survive and a legacy explicitly empty file remains disabled. Corrupt or
+unsupported-version settings fail closed with a notice instead of resetting
+preferences. Existing saved settings are never replaced with a default.
+For example, `https://master.example.net/` is a documentation placeholder, not a
+service to contact. Public IP URLs supplied by the user remain supported.
+Saving discovery settings never selects a matchmaker.
+
+Discovered rows are not bulk-written to `ServerBook`. Saved labels, addresses,
+keys, TLS/HTTP choices and IDs win. Optional **Save to my list** only saves that
+row without registering a key. **Use this server** saves only the chosen row and
+uses the normal connection/key/integrity/pending-switch flow. Discovery itself
+never changes active/selected/pending LA, acquires Client keys, copies card data,
+changes pin/trust state or enables federation. A removed saved copy can remain
+visible as a discovered row; a master disappearance never deletes saved rows.
+Stable URL-derived discovery IDs map to saved IDs so favorites follow a save.
+
+Normal HTTP/HTTPS upgrade twins are deduplicated by the existing canonical URL
+key, not by IP address or unverified master-provided identity. Source master
+URLs and cached-list status remain attached to rows. Fresh results replace the
+discovered catalog (including removals); failed masters can use an exact-source
+last-good cache for at most 24 hours. Counts come from current compatible
+public endpoints, never master counts substituted as live zero/green data.
+
+Bounds: 1 MiB and three seconds per master, 500 parsed rows, at most 50
+discovered plus 50 saved rows, 15-second shared read cache, four concurrent
+server reads (status and players per server), three-second endpoint timeouts,
+64-KiB status / 256-KiB player bodies, and a ten-second overall read deadline.
+Large/unresponsive catalogs rotate the refresh starting point; unavailable
+details remain unknown and are retried, rather than delaying matching.
+Public player observations remain per-server, not deduplicated by name.
+
+Automatic public reads require HTTPS. A plain-HTTP discovered row stays
+visible but is not polled or saved from discovery. Add it manually to configure
+plain HTTP through the normal explicit policy. Manually configured local/LAN
+servers remain supported separately.
+Discovery rejects private/loopback/link-local/metadata URLs and checks every DNS
+answer at socket connection time, connecting only to checked public IPs.
+No proxy, cookies, redirects or credential forwarding are used. Existing TLS,
+MM signature, pinned identity and trust-list checks apply; public discovery
+cannot enroll or rotate a pin. Discovery does not fetch private profiles,
+research data or registration endpoints.
+
 ## What stays put
 
 Player stats live on the operator's card server, in the database this process owns:
@@ -34,6 +91,65 @@ Each saved matchmaking server has its own MatchUrl and its own tag secret. The s
 - A secret is never sent to a different matchmaker, and is never reused as an example or default for another saved server.
 - This server hands cabinets the configured URL and uses the configured secret, as the existing licensed matchmaker already expects.
 - Private host addresses and real secrets are never examples in this repository. Labels such as "Server A", "EU", or "third-party test" are fine in docs and in stored metadata.
+
+## Public player names and beamMag live presence
+
+The existing authenticated **POST `/tag/presence`** is reused; there is no second
+presence protocol and no use of research rows as a public directory. A Client
+reports only to the matchmaker selected for that card/cab, never to every region
+or master-list entry. Ordinary server-derived matchmaking mode/state is not
+invented by the Client. Coarse `wired`/`wifi`/`unknown` and quality words are
+Client-reported context, not independently verified connection quality or P2P
+latency.
+
+**Public names are visible by default**, independently of netcode research
+sharing. On **My card > Profile > Public display name**, only the signed-in owner
+can change "Show my display name on public player lists and live pages".
+The owner API is GET/POST `/api/card/public-name`; POST requires a same-origin
+request and a boolean `visible`. It cannot choose another card through its body.
+Profile extras and research retain their separate preferences.
+
+`data/playerlist-visibility.json` privately stores explicit owner choices. An
+existing `playerlist-hidden.json`, or the latest preserved `.bak-web-*` file left
+by an older Client that retired the switch, is imported before new defaults.
+Hidden owners stay hidden; explicit show/hide survives restart. Invalid or
+unreadable visibility data fails closed instead of re-enabling public names.
+No card data or old result ledger is rewritten.
+
+Hiding saves the preference first, serializes behind any in-flight presence,
+sends the existing authenticated `{pilotId,leave:true}` request, then sends blank
+`name`, `hidden:true` and no profile extras on any remaining active heartbeat.
+Local public player rows also omit the hidden card. The local operator/owner
+can still inspect private cab diagnostics. The game/card-out `SaveCharge`
+signal removes the active presence; cab exit, stale-card cleanup and per-origin
+switch leaves use the same endpoint. An unreachable/old server may retain a
+stale row until its normal expiry; a successful preference save is not claimed
+as a confirmed remote update unless the presence request was acknowledged.
+Public caches may add their documented short refresh delay.
+
+The pilot contract retains a **32-KiB request bound**, 30-second heartbeat,
+90-second server TTL, signed matchmaker replies, scoped per-origin
+`X-Tag-Secret` Client keys and normal `X-Pilot-Proof` card signatures.
+Presence and leave share the exact same POST route. Hidden names are blanked
+inside the serializer as well as at the Client call site. Raw IP/adapter
+identifiers, card/access/serial data, credentials and arbitrary profile keys
+must not enter the website's allowlisted public projection.
+
+Normal onboarding follows each server's advertised policy: open servers issue
+an untrusted zero-ID Client key automatically when a connection needs it;
+invite-only or privately provisioned servers retain their existing restrictions.
+Master publisher credentials are never Client/tag keys. Generic `/tag/*`,
+admin/card and research-export permissions are not granted by discovery.
+When manual provisioning is required, import only the raw own-key string through the supported saved-server secret
+API; it seals the key using `SecretFiles` in
+`data/server-secrets/{saved-server-id}.secret`. Do not copy raw keys over sealed
+files or paste credentials into source, logs, screenshots or public docs.
+Old servers without public details keep ordinary matching/room/research
+behavior; an unsupported presence route fails only that optional presence
+request, with no tight retry or registration storm.
+In particular, an optional presence 401/403 is not promoted into the Client's
+required matchmaking-access gate. Existing explicit invite/key, integrity and
+netcode gates remain in force for the operations that require them.
 
 ## Leaderboards
 

@@ -276,6 +276,40 @@ public sealed class MmSignatureTests : IDisposable
     private static HttpClient Client(FakeMm mm, long max = 1 << 20) => new(new MmSignatureHandler(mm, max)) { BaseAddress = new Uri("http://mm.test:28090/") };
 
     [Fact]
+    public async Task Discovery_verifies_signatures_without_pinning_or_enrolling_seen_identities()
+    {
+        var mm = new FakeMm();
+        using var c = new HttpClient(MmHttp.PublicRead(mm, 4096)) { BaseAddress = new("https://discovered.example.net/") };
+        Assert.Equal(mm.Body, await c.GetStringAsync("players"));
+        Assert.Empty(MmTrust.Pins);
+        Assert.Empty(MmTrust.Seen);
+        mm.Tamper = true;
+        await Assert.ThrowsAsync<HttpRequestException>(() => c.GetStringAsync("players"));
+        Assert.Empty(MmTrust.Pins);
+        MmTrust.SetMode(MmSigMode.TrustList);
+        mm.Tamper = false;
+        await Assert.ThrowsAsync<HttpRequestException>(() => c.GetStringAsync("players"));
+    }
+
+    [Fact]
+    public async Task Discovery_honors_saved_pins_but_cannot_rotate_them()
+    {
+        var mm = new FakeMm();
+        using var ordinary = Client(mm);
+        await ordinary.GetStringAsync("players");
+        var origin = "http://mm.test:28090";
+        var oldId = MmTrust.Pins[origin].ServerId;
+        using var c = new HttpClient(MmHttp.PublicRead(mm, 4096)) { BaseAddress = new(origin) };
+        mm.Sign = false;
+        await Assert.ThrowsAsync<HttpRequestException>(() => c.GetStringAsync("/players"));
+        mm.Sign = true;
+        mm.Prev = mm.Key;
+        mm.Key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        await Assert.ThrowsAsync<HttpRequestException>(() => c.GetStringAsync("/players"));
+        Assert.Equal(oldId, MmTrust.Pins[origin].ServerId);
+    }
+
+    [Fact]
     public async Task First_signed_reply_pins_the_key_then_unsigned_or_forged_replies_are_refused()
     {
         var mm = new FakeMm();

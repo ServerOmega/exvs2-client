@@ -235,16 +235,16 @@ public class WebUiBugHuntTests
     }
 
     [Fact]
-    public void Player_list_hide_switch_is_gone_and_a_leftover_file_is_retired()
+    public void Public_name_visibility_preserves_the_legacy_owner_choice_and_adds_an_owner_control()
     {
         var dir = Directory.CreateTempSubdirectory("plhide").FullName;
         try
         {
             File.WriteAllText(Path.Combine(dir, "playerlist-hidden.json"), "[12345]");
             var store = new Exvs2.CardServer.Local.Parity.PlayerHideStore(dir);
-            Assert.False(store.IsHidden(12345));
+            Assert.True(store.IsHidden(12345));
             Assert.False(store.IsHidden(67890));
-            store.Set(12345, true);
+            store.Set(12345, false);
             Assert.False(store.IsHidden(12345));
             Assert.False(File.Exists(Path.Combine(dir, "playerlist-hidden.json")));
             Assert.True(store.BackupPath is { } bak && File.Exists(bak));
@@ -253,6 +253,7 @@ public class WebUiBugHuntTests
         var js = Asset("parity.js");
         Assert.DoesNotContain("id: \"plshow\"", js);
         Assert.DoesNotContain("/api/card/playerlist", js);
+        Assert.Contains("/api/card/public-name", Asset("cardedit.js"));
     }
 
     [Theory]

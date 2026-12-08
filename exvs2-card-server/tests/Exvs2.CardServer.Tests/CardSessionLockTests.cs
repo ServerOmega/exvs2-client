@@ -150,6 +150,8 @@ public class CardSessionLockTests
     {
         await using var c = await TestClient.Start();
         var game = c.Rt.Server!.Context.Game;
+        var ended = new List<IReadOnlyList<long>>();
+        game.CardSessionsEnded += ended.Add;
         var card = FakeCard.Make(41);
         var a = new FakeCab("CAB-A-SERIAL-0003");
         var b = new FakeCab("CAB-B-SERIAL-0004");
@@ -168,6 +170,8 @@ public class CardSessionLockTests
         Assert.NotEmpty(charge.SaveCharge.SaveChargeResult);
         Assert.All(charge.SaveCharge.SaveChargeResult, r => Assert.Equal(Response.Types.SaveCharge.Types.SaveChargeResult.Types.Hc2Error.Hc2Success, r.Hc2Error));
         Assert.Null(c.Rt.Server!.Context.Cards.ActiveCabinet(id));
+        Assert.Equal(id, Assert.Single(Assert.Single(ended)));
+        Assert.DoesNotContain(id, c.Rt.Parity.Here.Active());
 
         var ok = await game.HandleAsync(b.PreLoad(card), CancellationToken.None);
         Assert.Equal(Error.Success, ok.Error);

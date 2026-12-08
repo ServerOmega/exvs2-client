@@ -23,6 +23,9 @@ public static class MmHttp
     /// <summary>[2026-11-27 plan §6] Wrap a handler so replies are signature-checked per <see cref="MmTrust"/> (no-op while the mode is Off).</summary>
     public static HttpMessageHandler Signed(HttpMessageHandler inner, long maxReply = MaxReplyBytes) => new HookRejectHandler(new HookHeaderHandler(new MmSignatureHandler(inner, maxReply)));
 
+    /// <summary>Public catalog reads verify replies without enrolling identities or changing connection policy.</summary>
+    public static HttpMessageHandler PublicRead(HttpMessageHandler inner, long maxReply) => new MmSignatureHandler(inner, maxReply, rememberIdentity: false);
+
     /// <summary>An HttpClient over <paramref name="handler"/> with the reply size cap.</summary>
     public static HttpClient Client(HttpMessageHandler handler, TimeSpan timeout, bool disposeHandler = true, long maxReply = MaxReplyBytes)
         => new(handler, disposeHandler) { Timeout = timeout, MaxResponseContentBufferSize = maxReply };

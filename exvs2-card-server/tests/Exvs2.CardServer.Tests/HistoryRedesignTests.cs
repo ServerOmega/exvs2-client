@@ -60,13 +60,13 @@ public class HistoryRedesignTests
         Assert.Null(m2[0]!["nameFrom"]);
         Assert.Equal(7001u, m2[0]!["pilotId"]!.GetValue<uint>());   // the page shows "Pilot #7001"
 
-        // the hide switch is gone: another card's owner still sees the teammate's name
+        // Public-name opt-out also protects the teammate's name from another card's owner.
         c.Rt.Parity.Hidden.Set(b.Id, true);
         var fa = FakeCard.Make(821);
         await c.Post("api/card/login", new { accessCode = fa.AccessCode, chipId = fa.ChipId });
         var mine = (await c.Get("api/card/combat?limit=50"))["history"]!.AsArray();
-        Assert.Equal("BRAVO", mine[0]!["teammate"]!["name"]!.GetValue<string>());
-        Assert.False(mine[0]!["teammate"]!["hidden"]!.GetValue<bool>());
+        Assert.Equal("Hidden player", mine[0]!["teammate"]!["name"]!.GetValue<string>());
+        Assert.True(mine[0]!["teammate"]!["hidden"]!.GetValue<bool>());
 
         Assert.Equal(before, Ledger());   // read only: nothing stored changed
     }

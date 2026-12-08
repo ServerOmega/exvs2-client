@@ -216,14 +216,15 @@ public sealed class MasterListImportTests : IDisposable
     [Fact]
     public async Task Import_api_adds_listed_servers_and_is_idempotent()
     {
-        using var master = new LoopbackMaster("""
+        using var master = new PublicMasterFixture("""
             {"service":"exvs2-master","servers":[
               {"id":"a","name":"Server A","regionCode":"NA","matchUrl":"http://a.example.net:28090/match",
                "hub":{"host":"hub.example.net","port":48100,"cardSignin":true,"hubKey":"abcdefghijklmnopqrstuvwxyz0123456789ABCDE-_"}},
               {"id":"b","name":"Server B","regionCode":"EU","matchUrl":"http://b.example.net:28090/match"}
             ]}
             """);
-        await using var c = await TestClient.Start();
+        await using var c = await TestClient.Start(configureRuntime: rt =>
+            rt.Catalog = new(rt.Servers, new ClientMasterList(rt.Config.DataDir, master), master, master));
         await c.Post("api/op/servers/master", new { masters = master.Url });
         var first = await c.Post("api/op/servers/master/import", new { activate = "false", preferRegion = "" });
         Assert.True(first["ok"]!.GetValue<bool>());
@@ -241,13 +242,14 @@ public sealed class MasterListImportTests : IDisposable
     [Fact]
     public async Task Import_api_joins_hubs_when_a_card_is_present()
     {
-        using var master = new LoopbackMaster("""
+        using var master = new PublicMasterFixture("""
             {"service":"exvs2-master","servers":[
               {"id":"a","name":"Server A","matchUrl":"http://a.example.net:28090/match",
                "hub":{"host":"hub.example.net","port":48100,"cardSignin":true,"hubKey":"abcdefghijklmnopqrstuvwxyz0123456789ABCDE-_"}}
             ]}
             """);
-        await using var c = await TestClient.Start();
+        await using var c = await TestClient.Start(configureRuntime: rt =>
+            rt.Catalog = new(rt.Servers, new ClientMasterList(rt.Config.DataDir, master), master, master));
         c.Rt.Server!.Context.Cards.Create(CardKeys.Derive(FakeCard.Make(1).AccessCode, FakeCard.Make(1).ChipId), c.Rt.Config.Config);
         Assert.Equal(1, c.Rt.Server.Context.Cards.CardCount());
         await c.Post("api/op/servers/master", new { masters = master.Url });
@@ -257,55 +259,11 @@ public sealed class MasterListImportTests : IDisposable
         Assert.Equal(1, r["hub"]!["offered"]!.GetValue<int>());
     }
 
-    private sealed class LoopbackMaster : IDisposable
+    private sealed class PublicMasterFixture(string json) : HttpMessageHandler
     {
-        readonly HttpListener _l;
-        readonly CancellationTokenSource _cts = new();
-        public string Url { get; }
-
-        public LoopbackMaster(string json)
-        {
-            var port = Free();
-            _l = new HttpListener();
-            Url = $"http://127.0.0.1:{port}";
-            _l.Prefixes.Add(Url + "/");
-            _l.Start();
-            _ = Task.Run(() => Serve(json));
-        }
-
-        async Task Serve(string json)
-        {
-            try
-            {
-                while (!_cts.IsCancellationRequested)
-                {
-                    var ctx = await _l.GetContextAsync();
-                    var ok = ctx.Request.Url?.AbsolutePath.TrimEnd('/') == "/api/v1/servers";
-                    ctx.Response.StatusCode = ok ? 200 : 404;
-                    ctx.Response.ContentType = "application/json";
-                    var bytes = Encoding.UTF8.GetBytes(ok ? json : "{}");
-                    ctx.Response.ContentLength64 = bytes.Length;
-                    await ctx.Response.OutputStream.WriteAsync(bytes);
-                    ctx.Response.Close();
-                }
-            }
-            catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException) { }
-        }
-
-        static int Free()
-        {
-            var l = new TcpListener(IPAddress.Loopback, 0);
-            l.Start();
-            var p = ((IPEndPoint)l.LocalEndpoint).Port;
-            l.Stop();
-            return p;
-        }
-
-        public void Dispose()
-        {
-            _cts.Cancel();
-            try { _l.Close(); } catch { }
-            _cts.Dispose();
-        }
+        public string Url => "https://master.example.net";
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(req.RequestUri!.AbsolutePath == "/api/v1/servers" ? HttpStatusCode.OK : HttpStatusCode.NotFound)
+            { Content = new StringContent(req.RequestUri.AbsolutePath == "/api/v1/servers" ? json : "{}", Encoding.UTF8, "application/json") });
     }
 }

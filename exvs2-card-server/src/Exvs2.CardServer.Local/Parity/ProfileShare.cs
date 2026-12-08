@@ -7,8 +7,8 @@ namespace Exvs2.CardServer.Local.Parity;
 
 /// <summary>
 /// [2026-11-22 profiles] "Share my profile with other players", per card (data/profile-share.json: the local card ids
-/// that turned it OFF). Default ON: name, class and region were already shared and stay governed by the player-list
-/// switch; this switch adds or removes the extras (level, class rates, suits, win rates, title, gauge, recent results)
+/// that turned it OFF). Default ON: public-name visibility has its own owner preference; this switch adds or
+/// removes the extras (level, class rates, suits, win rates, title, gauge, recent results)
 /// both on this Client's profile pages and in what presence sends to the matchmaker. Only the signed-in card owner's
 /// session reaches <see cref="Set"/> (see ClientProfiles).
 /// </summary>

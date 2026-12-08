@@ -180,6 +180,7 @@ public sealed class ClientParity : IAsyncDisposable
     /// <summary>[2026-11-21] Auto-detected regions from the matchmaker's presence reply (never an IP, never the server's region).</summary>
     internal readonly System.Collections.Concurrent.ConcurrentDictionary<long, string> AutoRegion = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<long, (string Url, string Secret)> _sentTo = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, long> _presenceAcks = new();
     public int PresenceLeft { get; private set; }
     /// <summary>[2026-11-20 current room] Polls the matchmaker's room view for the cards in here (ClientCurrentRoom.cs).</summary>
     public CurrentRoomWatch Room { get; }
@@ -211,7 +212,7 @@ public sealed class ClientParity : IAsyncDisposable
     {
         _rt = rt;
         Settings = ParitySettings.Load(rt.Config.DataDir);
-        Hidden = new PlayerHideStore(rt.Config.DataDir);
+        Hidden = new PlayerHideStore(rt.Config.DataDir, m => rt.Log.Warn("players", m));
         Remote = new PlayerListClient(matchmaker);
         Cabs = cabs ?? new CabLauncher(rt.Config.DataDir, rt.Games, hooks: new HookTrust(rt.Config.DataDir, () => rt.Hooks.HasShipped ? rt.Hooks.ShippedDll : null) { Allowed = rt.AllowedHooks });
         Cabs.Hooks.Allowed ??= rt.AllowedHooks;
@@ -350,8 +351,8 @@ public sealed class ClientParity : IAsyncDisposable
         }
     }
 
-    /// <summary>Presence always goes out while a card is in, so every online Client is visible and reports
-    /// hook and netcode data. The operator player-list setting only controls this Client's Players page.</summary>
+    /// <summary>Presence metadata goes out while a card is in; the owner's hidden flag controls public visibility.
+    /// The operator player-list setting only controls this Client's Players page.</summary>
     public bool Sending(IEnumerable<long> ids) => true;
 
     /// <summary>Called each time the card server (re)starts.</summary>
@@ -365,6 +366,11 @@ public sealed class ClientParity : IAsyncDisposable
         {
             Here.Seen(id);
             if (Sending(new[] { id })) _ = Task.Run(() => SendAsync(new[] { id }, _cts.Token));
+        };
+        ctx.Game.CardSessionsEnded += ids =>
+        {
+            foreach (var id in ids) Here.Drop(id);
+            _ = Task.Run(() => SendAsync(Here.Active(), _cts.Token));
         };
         // [2026-11-20 split cabs] cabs on an extra game port use that port's saved server (results label, SRV_MATCH, presence).
         // [2026-11-23] matchingTag true: those cabs still get the custom-room matching tag; the room itself is looked up on the Client's active registry.
@@ -684,6 +690,9 @@ public sealed class ClientParity : IAsyncDisposable
     {
         var ctx = _rt.Server?.Context;
         if (ctx is null) return;
+        var active = Here.Active().ToHashSet();
+        var gone = _sentTo.Keys.Where(id => !active.Contains(id)).ToList();
+        if (gone.Count > 0) await LeaveCardsAsync(gone, ctx, ct);
         await LeaveStaleAsync(ids, ctx, ct);
         string? q = null, game = null;
         var connByUrl = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -699,6 +708,7 @@ public sealed class ClientParity : IAsyncDisposable
         var netByCard = NetByCard();
         foreach (var id in ids)
         {
+            if (!Here.Active().Contains(id)) continue;
             // [2026-11-20 split cabs] a card at a routed cab reports to that cab's server with its own secret
             if (PresenceTarget(id) is not { } target) continue;
             var (url, secret) = target;
@@ -707,11 +717,10 @@ public sealed class ClientParity : IAsyncDisposable
             if (c is null || c.PilotId == 0) continue;
             if (!connByUrl.TryGetValue(url, out var conn)) connByUrl[url] = conn = Connection(url);
             q ??= Quality(); game ??= GameVersion();
-            // Everyone shows on the player list. hidden stays in the body as false so older matchmakers still list this card.
-            const bool hidden = false;
+            var hidden = Hidden.IsHidden(id);
             var fl = CardFlair.From(c);
             var prefs = Filters.Prefs(id);
-            var (ok, reply, tagRefused) = await Remote.SendWithReplyAsync(url, secret, new PresenceReport(c.PilotId, PlayerListClient.CleanName(c.Name) ?? "", hidden, conn, q, fl.ClassId,
+            var (ok, reply, _) = await Remote.SendWithReplyAsync(url, secret, new PresenceReport(c.PilotId, hidden ? "" : PlayerListClient.CleanName(c.Name) ?? "", hidden, conn, q, fl.ClassId,
                     ClientVersion: Core.BuildInfo.ClientVersion, GameVersion: game, Grade: fl.Grade, FavMsId: fl.FavMsId, BadgeId: fl.BadgeId,
                     ConnFilter: prefs.Filter, ProbeSession: _sessionByCard.TryGetValue(id, out var sess) ? sess : null,
                     MinBars: prefs.MinBars, NoWiden: prefs.NoWiden, Region: Regions.Get(id), SameRegion: prefs.SameRegion,
@@ -731,9 +740,9 @@ public sealed class ClientParity : IAsyncDisposable
                         ExeOk = netByCard.TryGetValue(id, out nb) ? nb.ExeOk : null,
                         NetActive = netByCard.TryGetValue(id, out nb) ? nb.NetActive : null,
                     }, ct);
-            if (tagRefused) _rt.TagKeys.NoteTagRefused(url);
             if (!ok) continue;
             PresenceSent++;
+            _presenceAcks.AddOrUpdate(id, 1, (_, value) => value + 1);
             _sentTo[id] = (url, secret);
             if (reply is null) { ConnStatus.TryRemove(id, out _); _sessionByCard.TryRemove(id, out _); continue; }
             ConnStatus[id] = reply;
@@ -833,6 +842,22 @@ public sealed class ClientParity : IAsyncDisposable
         if (Sending(ids)) _ = Task.Run(() => SendAsync(ids, _cts.Token));
     }
 
+    internal async Task<bool> SetPublicNameAsync(long cardId, bool visible, CancellationToken ct)
+    {
+        Hidden.Set(cardId, !visible);
+        _profileCache.TryRemove(cardId, out _);
+        await _sendGate.WaitAsync(ct);
+        try
+        {
+            if (!visible && _ctx is { } ctx) await LeaveCardsAsync(new[] { cardId }, ctx, ct);
+            if (!Here.Active().Contains(cardId)) return false;
+            var before = _presenceAcks.GetValueOrDefault(cardId);
+            await SendCoreAsync(new[] { cardId }, ct);
+            return _presenceAcks.GetValueOrDefault(cardId) > before;
+        }
+        finally { _sendGate.Release(); }
+    }
+
     // [2026-11-22 profiles] the summary is rebuilt when a match ended or after 5 minutes, not on every heartbeat
     private readonly System.Collections.Concurrent.ConcurrentDictionary<long, (DateTimeOffset At, int Done, long Revision, object Summary)> _profileCache = new();
 
@@ -868,7 +893,7 @@ public sealed class ClientParity : IAsyncDisposable
         foreach (var id in Here.Active())
         {
             var c = ctx.Cards.FindById(id);
-            if (c is null) continue;
+            if (c is null || Hidden.IsHidden(id)) continue;
             conn ??= Connection(); q ??= Quality(); game ??= GameVersion();
             var fl = CardFlair.From(c);
             // [2026-11-20 quality] with the matchmaker's probes: its word and bars, not this PC's own guess
@@ -1309,9 +1334,25 @@ public sealed class ClientParity : IAsyncDisposable
         app.MapGet("/api/op/servers/{id}/players", async (HttpContext h, string id) =>
         {
             Op(h);
-            var e = rt.Servers.Get(id);
-            var remote = await p.Remote.FetchAsync(e.MatchUrl, h.RequestAborted);
+            var view = await rt.Catalog.ReadAsync(h.RequestAborted);
+            var e = view.Entries.FirstOrDefault(e => e.Id == id || ClientServerCatalog.DiscoveredId(e.MatchUrl) == id)
+                ?? throw new ApiException(404, "server", "No such server in the catalog.");
+            var remote = view.Samples[e.Id].Players;
             return Ok(new { id = e.Id, label = e.Label, remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, labels = FlairLabels.Load(rt.Config.DataDir) });
+        });
+        app.MapGet("/api/op/servers/players", async (HttpContext h) =>
+        {
+            Op(h);
+            var view = await rt.Catalog.ReadAsync(h.RequestAborted);
+            return Ok(new
+            {
+                message = view.Message, labels = FlairLabels.Load(rt.Config.DataDir),
+                servers = view.Entries.Select(e =>
+                {
+                    var remote = view.Samples[e.Id].Players;
+                    return new { e.Id, label = e.Label, remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, stale = e.Stale };
+                }),
+            });
         });
 
         // ---- [2026-11-20] connection filter: the signed-in card owner only (the operator has no route that changes it) ----

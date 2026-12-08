@@ -3,6 +3,8 @@
 (() => {
   const start = async () => {
     if (!document.getElementById("mlsec")) return;
+    let settingsDirty = false;
+    $("#mlform").addEventListener("input", () => { settingsDirty = true; });
     // [2026-11-21] Master list is hideable; shown by default; the choice is kept in this browser only.
     const ML_KEY = "exvs2.masterlist.open";
     const mlOpen = () => { try { return localStorage.getItem(ML_KEY) !== "0"; } catch { return true; } };
@@ -32,10 +34,11 @@
       try { r = await api("/api/op/servers/master"); } catch (e) { $("#mlmsg").textContent = e.status === 403 ? "Operator only." : e.message; return; }
       // [2026-11-20 F1] several masters: merged list, per-master state, last-known cache when all are down
       const masters = r.masters || (r.url ? [r.url] : []);
-      if (document.activeElement !== $("#ml-url")) $("#ml-url").value = masters.join("\n");
+      if (!settingsDirty && $("#ml-enabled")) $("#ml-enabled").checked = !!r.discoveryEnabled;
+      if (!settingsDirty && document.activeElement !== $("#ml-url")) $("#ml-url").value = masters.join("\n");
       const rows = r.servers || [];
       $("#mltbl").hidden = !masters.length || !rows.length;
-      const msg = !masters.length ? "Off." : r.stale ? r.message : !r.ok ? r.message
+      const msg = !r.discoveryEnabled ? (r.message || "Automatic discovery is disabled. Your saved servers remain available.") : !masters.length ? "No master configured." : r.stale ? r.message : !r.ok ? r.message
         : (rows.length ? `${rows.length} server(s) listed${masters.length > 1 ? ` from ${masters.length} master servers` : ""}.` : "No servers are listed on this master right now.") + (r.message ? " " + r.message : "");
       $("#mlmsg").textContent = msg;
       $("#mlmsg").classList.toggle("warn", !!r.stale);
@@ -48,30 +51,27 @@
           el("div", { class: "muted srvaddr", text: s.matchUrl }), s.description ? el("div", { class: "muted", text: s.description }) : null,
           policy(s.connFilter)),
         el("td", {}, s.regionCode ? el("b", { text: s.regionCode }) : null, s.regionCode && s.region ? " · " : null, s.region || (s.regionCode ? null : "—")),
-        el("td", { text: `${s.online} online · ${s.searching} searching` }),
         el("td", { text: (s.lms || []).map(l => `${l.name} (${l.maxCabs})`).join(", ") || "—" }),
         el("td", { text: s.version || "—" }),
-        el("td", {}, s.inMyList ? el("span", { class: "pill ok", text: "In your list" })
-          : el("button", { type: "button", class: "ghost", text: "Add to my list", onclick: async e => {
+        el("td", {}, s.inMyList ? el("span", { class: "pill ok", text: "Saved" })
+          : el("button", { type: "button", class: "ghost", text: "Save (optional)", onclick: async e => {
               e.target.disabled = true;
-              try { await api("/api/op/servers/add", { matchUrl: s.matchUrl, label: s.name, region: s.region }); banner(`${s.name} added to your servers.`); setTimeout(() => location.reload(), 600); }
+              try {
+                const catalog = await api("/api/op/servers");
+                const row = (catalog.servers || []).find(x => x.matchUrl === s.matchUrl);
+                if (!row) throw new Error("This server is no longer in the discovered catalog.");
+                await api(`/api/op/servers/${row.id}/save`, {});
+                banner(`${s.name} saved. It was already available through automatic discovery.`); setTimeout(() => location.reload(), 600);
+              }
               catch (err) { banner(err.message, "bad"); e.target.disabled = false; }
             } })))));
     };
     $("#mlform").addEventListener("submit", async e => {
       e.preventDefault();
       try {
-        const r = await api("/api/op/servers/master", { masters: $("#ml-url").value });
-        let note = r.masters?.length ? `Saved ${r.masters.length} master server address(es).` : "Master list turned off.";
-        // [2026-11-23] Saving a master (the join action) also adds every listed server to the browser, same as Setup.
-        // Not done on the 30s refresh, so a server the operator removed stays removed until they save the list again.
-        if (r.masters?.length) {
-          try {
-            const imp = await api("/api/op/servers/master/import", { activate: "true" });
-            const extra = window.masterImportStatus?.(imp, false);
-            if (extra) note += " " + extra;
-          } catch (impErr) { note += " " + (impErr.message || "Couldn't add the listed servers to your browser."); }
-        }
+        await api("/api/op/servers/master", { masters: $("#ml-url").value, discoveryEnabled: $("#ml-enabled")?.checked ? "true" : "false" });
+        settingsDirty = false;
+        const note = "Discovery settings saved. Your active matchmaker and saved servers were not changed.";
         banner(note);
         await draw();
       }

@@ -2348,7 +2348,7 @@ pages.setup = async () => {
     const li = el("li", { class: "cabrow" });
     const use = el("button", { type: "button", text: "Use", onclick: () => busy(use, () => useListed(li, x)) });
     li.append(el("span", { class: "ml-name" }, el("b", { text: x.name || x.matchUrl }), " ", window.exvs2RegionChip?.(x.regionCode) || "",
-      el("span", { class: "muted", text: ` ${x.region || ""} · ${x.online ?? 0} online · ${x.searching ?? 0} searching` })),
+      el("span", { class: "muted", text: ` ${x.region || ""} · Discovered server` })),
       el("span", { class: "ml-acts" }, use));
     return li;
   };
@@ -2371,15 +2371,7 @@ pages.setup = async () => {
       $("#s-mlrows").replaceChildren(...rows.map(mlRow));
       let status = !r.ok && !r.stale ? (r.message || "The master server didn't answer.") : rows.length ? `${rows.length} server(s) listed.${r.stale && r.message ? " " + r.message : ""}` : "No servers are listed on this master right now.";
       let failed = !r.ok && !r.stale;
-      if (rows.length && (r.ok || r.stale)) {
-        const preferRegion = (window.exvs2SetupRegionCode && window.exvs2SetupRegionCode()) || "";
-        const imp = await api("/api/op/servers/master/import", { preferRegion, activate: "false" });
-        let hubFilled = false;
-        // Never copy a listed or picked server into the manual address boxes.
-        const extra = window.masterImportStatus(imp, hubFilled);
-        if (extra) status = status + " " + extra;
-        if (imp.failed && imp.failed.length) failed = true;
-      }
+      if (rows.length && (r.ok || r.stale)) status += " Available automatically; choose Use only when you want to connect.";
       msg.className = "hint " + (failed ? "bad" : "");
       msg.textContent = status;
     } catch (err) { msg.className = "hint bad"; msg.textContent = err.message || String(err); }
@@ -2389,6 +2381,7 @@ pages.setup = async () => {
     $("#s-master").value = savedMasters.length ? savedMasters.join(" ") : DEFAULT_MASTER;
     $("#s-mlload").addEventListener("click", e => busy(e.target, loadMasterList));
     $("#s-master").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#s-mlload").click(); } });
+    if (savedMasters.length) await loadMasterList();
   }
   // HTTPS is used by itself when the server offers it (Next probes it). The plain-HTTP box only appears when the server
   // did not answer on HTTPS, or when plain HTTP was chosen earlier, so a new player never has to decide anything.
@@ -3598,7 +3591,8 @@ pages.servers = async () => {
     if (moved) try { localStorage.setItem(FAV_KEY, JSON.stringify([...f])); } catch { }
   };
   const setFav = (id, on) => { const s = favsOf(); if (on) s.add(id); else s.delete(id); try { localStorage.setItem(FAV_KEY, JSON.stringify([...s])); } catch { } };
-  const secretPill = s => { const k = s.tagKey || { status: s.secretSaved ? "shared" : "none" }; const [text, cls] = KEY_STATUS[k.status] || [k.status, ""];
+  const secretPill = s => { if (s.saved === false) return el("span", { class: "pill", text: "On connection", title: "Public discovery needs no key. Your own key is requested when you choose this server." });
+    const k = s.tagKey || { status: s.secretSaved ? "shared" : "none" }; const [text, cls] = KEY_STATUS[k.status] || [k.status, ""];
     return el("span", { class: "pill " + cls, text, title: k.message || "" }); };
   const needsInvite = s => /^(needs-invite|invite-invalid)$/.test(s.tagKey?.status || "");
   const canRegister = s => !s.tagKey || !/^(shared|env|needs-invite|invite-invalid)$/.test(s.tagKey.status);
@@ -3622,13 +3616,18 @@ pages.servers = async () => {
     }
     return busy(ev?.target, async () => {
       if (s.active) return;
+      let target = s;
       try {
-        const x = await api(`/api/op/servers/${s.id}/use`, {});
+        if (s.saved === false) {
+          const saved = await api(`/api/op/servers/${s.id}/save`, {});
+          target = { ...s, id: saved.id, saved: true };
+        }
+        const x = await api(`/api/op/servers/${target.id}/use`, {});
         banner(x.pending ? `${s.label} is next: it switches when the game or match on this PC ends.` : `Now using ${s.label}. No restart needed; cabs pick it up when they next start.`);
         await draw();
       } catch (err) {
         // A listed server can still need an invite when the row wasn't marked locked yet (mode not known).
-        if (err.code === "needs_invite") { banner(err.message || lockLine(s), "warn"); openInvite(s); return; }
+        if (err.code === "needs_invite") { banner(err.message || lockLine(target), "warn"); openInvite(target); return; }
         throw err;
       }
     });
@@ -3636,7 +3635,7 @@ pages.servers = async () => {
   const pingClass = ms => ms == null ? "" : ms < 80 ? "ok" : ms < 150 ? "mid" : "bad";
   const playersCell = s => {
     if (s.state !== "online") return el("td", { class: "muted", text: "—" });
-    return el("td", { class: "srvplayers-cell", text: String(s.online ?? 0) });
+    return el("td", { class: "srvplayers-cell", text: s.online == null ? "—" : String(s.online) });
   };
   const matchesFilter = (s, q) => {
     if (!q) return true;
@@ -3686,11 +3685,23 @@ pages.servers = async () => {
       wrap.append(b);
       return b;
     };
+    if (s.saved === false && !/^https:/i.test(s.matchUrl || "")) {
+      add("Configure plain HTTP manually", () => {
+        $("#srvaddbtn").click(); $("#a-url").value = s.matchUrl || ""; $("#a-label").value = s.label || "";
+      });
+      return wrap;
+    }
     if (s.active && isLocked(s)) { wrap.append(el("span", { class: "pill warn", text: "Locked" })); add("Enter invite code", () => openInvite(s), ""); }
     else if (s.active) add("In use", () => {}, "ghost").disabled = true;
     else if (isLocked(s)) add("Enter invite code", () => openInvite(s), "");
     else if (s.pending) { wrap.append(el("span", { class: "pill warn", text: "Switches after the match" })); add("Cancel", cancelPending); }
     else add("Use this server", ev => useServer(s, ev), "");
+    if (s.saved === false) {
+      add("Save to my list (optional)", e => busy(e.target, async () => {
+        await api(`/api/op/servers/${s.id}/save`, {}); await draw();
+      }));
+      return wrap;
+    }
     add("Edit", () => openEdit(s));
     if (canRegister(s) && s.tagKey?.status !== "own-key") add("Re-register", e => busy(e.target, async () => { await register(s, "", true); await draw(); }));
     if (s.tagKey?.status === "shared") add("Switch to own key", e => busy(e.target, async () => {
@@ -3698,9 +3709,9 @@ pages.servers = async () => {
       await register(s, "", true); await draw();
     }));
     if (showPrivateKeyButton(s)) add("Private key", () => openSecret(s));
-    const remove = add("Remove", e => busy(e.target, async () => {
+    const remove = add("Remove saved copy", e => busy(e.target, async () => {
       if (s.active) return banner("Switch to another server before removing the active one.", "warn");
-      if (!confirm(`Remove ${s.label} and its saved key from the list?`)) return;
+      if (!confirm(`Remove ${s.label} and its saved key? It may still appear through automatic discovery.`)) return;
       await api(`/api/op/servers/${s.id}/remove`, {}); await draw();
     }));
     if (s.active) { remove.disabled = true; remove.title = "Switch to another server before removing the active one."; }
@@ -3757,13 +3768,15 @@ pages.servers = async () => {
         el("td", { class: "srvname" },
           el("div", { class: "srvname-line" }, dot, el("b", { text: s.label }), s.active ? el("span", { class: "pill ok", text: " Active " }) : s.pending ? el("span", { class: "pill warn", text: "Switches after the match" }) : null, kebab),
           el("div", { class: "muted srvaddr", title: s.matchUrl, text: s.matchUrl + transportNote(s) }),
+          el("div", { class: "muted", text: (s.saved === false ? "Discovered" : "Saved") + (s.stale ? " · cached master list" : ""), title: (s.sources || []).join("\n") }),
+          s.message && s.state !== "online" ? el("div", { class: "muted", text: s.message }) : null,
           isLocked(s) ? el("div", { class: "oneline", text: lockLine(s) }) : null),
         el("td", {}, region),
         playersCell(s),
         el("td", { class: "srvping " + pingClass(s.pingMs), title: s.pingMs != null ? "Round trip from this Client to the server's status page" : "", text: s.pingMs != null ? `${s.pingMs} ms` : "—" }),
         el("td", { class: s.version ? "" : "muted", text: s.version || (s.state === "online" ? "not reported" : "—") }),
         el("td", {}, secretPill(s)));
-    }) : [el("tr", {}, el("td", { colspan: 7, class: "muted", text: rows.length ? "No servers match this filter." : "No servers yet. Use Add a server." }))]));
+    }) : [el("tr", {}, el("td", { colspan: 7, class: "muted", text: rows.length ? "No servers match this filter." : "No servers found. Check automatic discovery under Master list, or add a server manually." }))]));
     paintSortHeaders();
     markSelected();
     drawFoot();
@@ -3772,6 +3785,7 @@ pages.servers = async () => {
   const draw = async () => {
     const r = await api("/api/op/servers");
     rows = r.servers; moveFavs(r.idAliases);
+    if ($("#srvdiscoverymsg")) $("#srvdiscoverymsg").textContent = r.discoveryMessage || "";
     fetchedAt = Date.now();
     tickUpdated();
     let hn = $("#srvhttpsnote");

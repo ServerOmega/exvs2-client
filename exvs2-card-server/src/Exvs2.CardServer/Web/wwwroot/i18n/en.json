@@ -1,4 +1,7 @@
 {
+  "extra.public_name_title": "Public display name",
+  "extra.public_name_toggle": "Show my display name on public player lists and live pages",
+  "extra.public_name_disclosure": "Visible by default unless you previously hid it. Your selected server may show your display name, server-derived mode/status and coarse connection information on its public live page. Connection type and quality are reported by the Client, not independently verified. Hide removes your public presence; an unreachable server may retain a stale entry until its normal expiry. This is separate from profile extras and netcode research sharing. Only you can change this setting.",
   "app.1_bar_slower_or_heavy": "1 bar: slower, or heavy jitter / packet loss.",
   "app.29_testmode_pcb_json_has": "29/testmode_pcb.json has no Gamepad (useGamePad) setting; turn it on in the test menu first.",
   "app.29_testmode_pcb_json_not": "29/testmode_pcb.json not found; it is created by the game's test menu.",

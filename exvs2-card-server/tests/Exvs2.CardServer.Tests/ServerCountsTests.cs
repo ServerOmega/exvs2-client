@@ -64,7 +64,9 @@ public sealed class ServerCountsTests : IDisposable
     public async Task No_master_list_means_no_lines_and_no_requests()
     {
         var h = new Net();
-        var sc = new ServerCounts(new ClientMasterList(_dir, h), () => null, h);
+        var master = new ClientMasterList(_dir, h);
+        master.SetUrl("");
+        var sc = new ServerCounts(master, () => null, h);
         await sc.RefreshAsync(default);
         Assert.False(sc.Configured);
         Assert.Empty(sc.Lines);

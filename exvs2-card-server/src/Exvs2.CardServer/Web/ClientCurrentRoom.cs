@@ -800,7 +800,8 @@ public static class ClientCurrentRoom
                 if (here && (onlyCard is null || you) && (s.Name is null || s.Hidden)) name = PlayerListClient.CleanName(localPk[s.Pk!].Card!.Name);
                 // [2026-11-22 partner names] a local card whose server sent no profile for its seat: fill flair and
                 // connection from this Client (what its own server would have said), never for a card hidden here
-                var bare = here && s.Name is null && !s.Hidden && s.ClassId == 0 && s.Bars == 0 && !rt.Parity.Hidden.IsHidden(localPk[s.Pk!].CardId);
+                var bare = here && s.Name is null && !s.Hidden && s.ClassId == 0 && s.Bars == 0 &&
+                    (onlyCard is null || you || !rt.Parity.Hidden.IsHidden(localPk[s.Pk!].CardId));
                 var flair = bare ? CardFlair.From(localPk[s.Pk!].Card) : null;
                 var cs = bare && rt.Parity.ConnStatus.TryGetValue(localPk[s.Pk!].CardId, out var csr) && csr.Enabled ? csr : null;
                 var region = bare ? (rt.Parity.ShownRegion(localPk[s.Pk!].CardId) is { Length: > 0 } rg ? rg : s.Region) : s.Region;

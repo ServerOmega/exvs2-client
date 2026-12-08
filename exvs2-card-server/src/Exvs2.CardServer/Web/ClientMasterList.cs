@@ -5,9 +5,8 @@ using Exvs2.CardServer.Http;
 namespace Exvs2.CardServer.Web;
 
 /// <summary>
-/// [2026-11-19] Optional master list source for the server browser (exvs2-lobbies docs/MASTER-SERVER.md). The operator
-/// sets a master server URL (empty = off, the default); the Servers page then shows that master's public list and can
-/// add any listed server to this PC's own list with one click. Nothing is fetched while the URL is empty. The list is
+/// Public master sources for automatic server/player discovery. The operator can disable or customize
+/// the default master without changing saved servers or the selected matchmaker. The list is
 /// fetched by this program (not the browser), cached for a few seconds, size-capped and cleaned before it is shown.
 /// [2026-11-20 F1] Several masters (exvs2-lobbies docs/FEDERATION.md "F1 as built"): each is fetched in parallel with a
 /// 3 s timeout; rows are merged by match address (phase-1 ids differ per master, so ids become aliases); the newest
@@ -19,10 +18,13 @@ public sealed class ClientMasterList
 {
     public const int MaxBytes = 1 << 20, MaxRows = 500, CacheSeconds = 15, MaxMasters = 5;
     public static readonly TimeSpan PerMasterTimeout = TimeSpan.FromSeconds(3);
+    public static readonly TimeSpan MaxCacheAge = TimeSpan.FromHours(24);
 
     /// <summary>"url" = the first master (kept so an older Client still reads the file); "masters" = all of them.</summary>
     public sealed class Stored
     {
+        [JsonPropertyName("version")] public int Version { get; set; }
+        [JsonPropertyName("discoveryEnabled")] public bool? DiscoveryEnabled { get; set; }
         [JsonPropertyName("url")] public string Url { get; set; } = "";
         [JsonPropertyName("masters")] public List<string>? Masters { get; set; }
     }
@@ -84,6 +86,7 @@ public sealed class ClientMasterList
         [JsonPropertyName("aliases")] public List<string> Aliases { get; set; } = new();
         /// <summary>[F1] How many masters list this server.</summary>
         [JsonPropertyName("sources")] public int Sources { get; set; } = 1;
+        [JsonPropertyName("masterSources")] public List<string> MasterSources { get; set; } = new();
         /// <summary>[2026-11-20 card sign-in] The server's relay hub (host, port, key fingerprint, card sign-in), or null.</summary>
         [JsonPropertyName("hub")] public HubRow? Hub { get; set; }
     }
@@ -129,6 +132,7 @@ public sealed class ClientMasterList
     private readonly string _file, _cacheFile;
     private readonly HttpClient _http;
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _fetchGate = new(1, 1);
     private (string Key, DateTime At, Result R)? _cache;
 
     public ClientMasterList(string dataDir, HttpMessageHandler? handler = null)
@@ -137,8 +141,49 @@ public sealed class ClientMasterList
         _cacheFile = Path.Combine(dataDir, "masterlist.cache.json");
         // [2026-11-20] older builds backed the cache up on every refresh (up to 20 .bak-web- files): keep only the newest
         AtomicSettings.PruneBackups(dataDir, "masterlist.cache.json", keep: 1);
-        _http = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(6) };
+        _http = new HttpClient(handler ?? PublicDiscoveryHttp.Handler()) { Timeout = TimeSpan.FromSeconds(6) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("exvs2-client/1");
+        if (!File.Exists(_file))
+            AtomicSettings.Write(_file, JsonSerializer.Serialize(new Stored
+            { Version = 1, DiscoveryEnabled = true, Masters = new() }));
+        else
+        {
+            var old = ReadSettings();
+            if (ConfigurationMessage.Length == 0 && old.Version == 0)
+            {
+                old.Version = 1;
+                old.DiscoveryEnabled ??= old.Masters is { Count: > 0 } || !string.IsNullOrWhiteSpace(old.Url);
+                AtomicSettings.Write(_file, JsonSerializer.Serialize(old));
+            }
+        }
+    }
+
+    public string ConfigurationMessage { get; private set; } = "";
+    private Stored ReadSettings()
+    {
+        try
+        {
+            if (new FileInfo(_file).Length > 32768) throw new InvalidDataException("Master settings are too large.");
+            var st = JsonSerializer.Deserialize<Stored>(File.ReadAllText(_file))
+                ?? throw new JsonException("Missing master settings.");
+            if (st.Version > 1) throw new InvalidDataException("Master settings require a newer Client.");
+            ConfigurationMessage = "";
+            return st;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            ConfigurationMessage = "Automatic discovery is disabled: couldn't read the saved master settings. Review and save the Master list settings.";
+            return new Stored { DiscoveryEnabled = false };
+        }
+    }
+
+    public bool DiscoveryEnabled
+    {
+        get
+        {
+            var st = ReadSettings();
+            return st.DiscoveryEnabled ?? (st.Masters is { Count: > 0 } || !string.IsNullOrWhiteSpace(st.Url));
+        }
     }
 
     /// <summary>The first master ("" = off). Kept for older callers.</summary>
@@ -149,14 +194,9 @@ public sealed class ClientMasterList
     {
         get
         {
-            try
-            {
-                if (!File.Exists(_file)) return Array.Empty<string>();
-                var st = JsonSerializer.Deserialize<Stored>(File.ReadAllText(_file));
-                var raw = st?.Masters is { Count: > 0 } m ? m : new List<string> { st?.Url ?? "" };
-                return Dedupe(raw.Select(Normalize));
-            }
-            catch (Exception ex) when (ex is IOException or JsonException) { return Array.Empty<string>(); }
+            var st = ReadSettings();
+            var raw = st.Masters is { Count: > 0 } m ? m : new List<string> { st.Url };
+            return Dedupe(raw.Select(Normalize));
         }
     }
 
@@ -190,7 +230,15 @@ public sealed class ClientMasterList
         var masters = Dedupe(list);
         if (list.Distinct(StringComparer.OrdinalIgnoreCase).Count() > MaxMasters)
             throw new ApiException(400, "master_url", $"At most {MaxMasters} master servers.");
-        AtomicSettings.Write(_file, JsonSerializer.Serialize(new Stored { Url = masters.FirstOrDefault() ?? "", Masters = masters }));
+        AtomicSettings.Write(_file, JsonSerializer.Serialize(new Stored { Version = 1, DiscoveryEnabled = masters.Count > 0, Url = masters.FirstOrDefault() ?? "", Masters = masters }));
+        lock (_gate) _cache = null;
+    }
+
+    public void SetDiscoveryEnabled(bool enabled)
+    {
+        var masters = Masters.ToList();
+        AtomicSettings.Write(_file, JsonSerializer.Serialize(new Stored
+        { Version = 1, DiscoveryEnabled = enabled, Url = masters.FirstOrDefault() ?? "", Masters = masters }));
         lock (_gate) _cache = null;
     }
 
@@ -206,8 +254,17 @@ public sealed class ClientMasterList
 
     public async Task<Result> FetchAsync(CancellationToken ct)
     {
+        await _fetchGate.WaitAsync(ct);
+        try { return await FetchCoreAsync(ct); }
+        finally { _fetchGate.Release(); }
+    }
+
+    private async Task<Result> FetchCoreAsync(CancellationToken ct)
+    {
+        if (!DiscoveryEnabled) return new(true, ConfigurationMessage, new(), null);
         var masters = Masters;
-        if (masters.Count == 0) return new(true, "", new(), null);
+        if (masters.Count == 0) return new(false,
+            "No master is configured. Enter and save a public master address under Servers > Master list to enable automatic server and player discovery.", new(), null);
         var key = string.Join("\n", masters);
         lock (_gate)
             if (_cache is { } c && c.Key == key && (DateTime.UtcNow - c.At).TotalSeconds < CacheSeconds) return c.R;
@@ -245,6 +302,8 @@ public sealed class ClientMasterList
         var best = new Dictionary<string, Row>(StringComparer.OrdinalIgnoreCase);
         var ids = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         var count = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var sources = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var https = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var order = new List<string>();
         foreach (var rows in perMaster)
         {
@@ -253,7 +312,10 @@ public sealed class ClientMasterList
             {
                 var k = MergeKey(row);
                 if (k.Length == 0) continue;
+                if (row.MatchUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) https.TryAdd(k, row.MatchUrl);
                 if (!ids.TryGetValue(k, out var l)) { ids[k] = l = new(); order.Add(k); }
+                if (!sources.TryGetValue(k, out var origins)) sources[k] = origins = new(StringComparer.OrdinalIgnoreCase);
+                foreach (var source in row.MasterSources) origins.Add(source);
                 if (row.Id.Length > 0 && !l.Contains(row.Id)) l.Add(row.Id);
                 l.AddRange(row.Aliases.Where(a => a.Length > 0 && !l.Contains(a)));
                 if (seenHere.Add(k)) count[k] = count.GetValueOrDefault(k) + 1;
@@ -266,6 +328,9 @@ public sealed class ClientMasterList
             var copy = JsonSerializer.Deserialize<Row>(JsonSerializer.Serialize(b))!;
             copy.Aliases = ids[k].Where(x => x != b.Id).Take(8).ToList();
             copy.Sources = count[k];
+            copy.MasterSources = sources[k].Take(MaxMasters).ToList();
+            if (!copy.MatchUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && https.TryGetValue(k, out var secure))
+                copy.MatchUrl = copy.HttpsUrl = secure;
             return copy;
         }).ToList();
     }
@@ -311,8 +376,11 @@ public sealed class ClientMasterList
         {
             if (!File.Exists(_cacheFile) || new FileInfo(_cacheFile).Length > 4 * MaxBytes) return null;
             var c = JsonSerializer.Deserialize<CacheFile>(File.ReadAllText(_cacheFile));
-            if (c is null || !c.Masters.Any(m => masters.Contains(m, StringComparer.OrdinalIgnoreCase))) return null;
-            c.Servers = c.Servers.Take(MaxRows).Select(Sanitize).Where(x => x.MatchUrl.Length > 0 && x.Name.Length > 0).ToList();
+            if (c?.Masters is null || c.Servers is null || c.SavedAt > DateTime.UtcNow.AddMinutes(5)
+                || DateTime.UtcNow - c.SavedAt > MaxCacheAge
+                || !c.Masters.Order(StringComparer.OrdinalIgnoreCase).SequenceEqual(masters.Order(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase)) return null;
+            c.Servers = c.Servers.Where(x => x is not null).Take(MaxRows).Select(Sanitize).Where(x => x.MatchUrl.Length > 0 && x.Name.Length > 0).ToList();
+            foreach (var row in c.Servers) row.MasterSources = row.MasterSources.Where(m => masters.Contains(m, StringComparer.OrdinalIgnoreCase)).ToList();
             return c;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return null; }
@@ -325,17 +393,20 @@ public sealed class ClientMasterList
         HttpsUrl = Exvs2.CardServer.Core.Matchmaking.PublicAddress.PublicUrlOrNull(ClientRuntime.NormalizeMatchUrl(Clean(x.HttpsUrl ?? "", 220))) is { } hu && hu.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? hu : null,
         Version = Clean(x.Version, 48), GameVersion = Clean(x.GameVersion, 48),
         Online = Math.Max(0, x.Online), Searching = Math.Max(0, x.Searching), InMatch = Math.Max(0, x.InMatch), Verified = x.Verified,
-        Lms = (x.Lms ?? new()).Take(32).Select(l => new Lm { Id = Clean(l.Id, 32), Name = Clean(l.Name, 40), MaxCabs = Math.Clamp(l.MaxCabs, 0, 16) }).ToList(),
+        Lms = (x.Lms ?? new()).Where(l => l is not null).Take(32).Select(l => new Lm { Id = Clean(l.Id, 32), Name = Clean(l.Name, 40), MaxCabs = Math.Clamp(l.MaxCabs, 0, 16) }).ToList(),
         ConnFilter = ConnFilter.Clean(x.ConnFilter),
         RegionCode = Exvs2.CardServer.Local.Parity.RegionCodes.Clean(x.RegionCode),
         LastSeen = x.LastSeen, Seq = Math.Max(0, x.Seq),
         Aliases = (x.Aliases ?? new()).Take(8).Select(a => Clean(a, 40)).Where(a => a.Length > 0).ToList(),
         Sources = Math.Clamp(x.Sources, 1, MaxMasters),
+        MasterSources = (x.MasterSources ?? new()).Take(MaxMasters).Where(m => Normalize(m) == m).ToList(),
         Hub = HubRow.Clean(x.Hub),
     };
 
     private async Task<Result> FetchOne(string url, CancellationToken ct)
     {
+        if (!PublicDiscoveryHttp.AllowedUrl(url, allowHttp: true))
+            return new(false, "Automatic discovery requires a public master address.", new(), null);
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -349,7 +420,7 @@ public sealed class ClientMasterList
             while ((n = await stream.ReadAsync(buf, cts.Token)) > 0) { ms.Write(buf, 0, n); if (ms.Length > MaxBytes) throw new InvalidDataException("too large"); }
             var reply = JsonSerializer.Deserialize<Reply>(ms.ToArray());
             if (reply?.Service != "exvs2-master" || reply.Servers is null) return new(false, "That address is not an EXVS2 master server.", new(), null);
-            var rows = reply.Servers.Take(MaxRows).Select(x => { var r = Sanitize(x); r.Sources = 1; r.Aliases = new(); return r; })
+            var rows = reply.Servers.Where(x => x is not null).Take(MaxRows).Select(x => { var r = Sanitize(x); r.Sources = 1; r.Aliases = new(); r.MasterSources = new() { url }; return r; })
                 .Where(x => x.MatchUrl.Length > 0 && x.Name.Length > 0).ToList();
             return new(true, "", rows, DateTime.UtcNow);
         }
@@ -368,7 +439,8 @@ public sealed class ClientMasterList
             var mine = rt.Servers.List().Select(e => ServerBook.Key(e.MatchUrl)).ToHashSet();
             return Results.Json(new
             {
-                url = list.Url, masters = list.Masters, ok = r.Ok, message = r.Message, fetchedAt = r.FetchedAt, stale = r.Stale,
+                url = list.Url, masters = list.Masters, discoveryEnabled = list.DiscoveryEnabled,
+                ok = r.Ok, message = r.Message, fetchedAt = r.FetchedAt, stale = r.Stale,
                 masterStatus = (r.Masters ?? Array.Empty<MasterStatus>()).Select(m => new { m.Url, m.Ok, m.Message, m.Count }),
                 servers = r.Rows.Select(x => new
                 {
@@ -384,9 +456,17 @@ public sealed class ClientMasterList
         {
             op(h); write(h);
             var b = await body(h);
+            bool? discoveryEnabled = null;
+            if (b.TryGetValue("discoveryEnabled", out var enabled))
+            {
+                if (!bool.TryParse(enabled, out var on)) throw new ApiException(400, "discovery_enabled", "Discovery enabled must be true or false.");
+                discoveryEnabled = on;
+            }
             // [F1] "masters" = one per line (or comma separated); the older "url" field still sets a single master
             var raw = b.TryGetValue("masters", out var many) ? SplitList(many) : (IEnumerable<string?>)new[] { b.GetValueOrDefault("url") };
-            list.SetMasters(await rt.PreferMasterUrlsOnAddAsync(raw, h.RequestAborted));
+            if (b.ContainsKey("masters") || b.ContainsKey("url"))
+                list.SetMasters(discoveryEnabled == false ? raw : await rt.PreferMasterUrlsOnAddAsync(raw, h.RequestAborted));
+            if (discoveryEnabled is { } active) list.SetDiscoveryEnabled(active);
             rt.Log.Info("client", list.Url.Length == 0 ? "Master list turned off." : $"Master list: {list.Masters.Count} master server(s) saved.");
             return Results.Json(new { ok = true, url = list.Url, masters = list.Masters });
         });

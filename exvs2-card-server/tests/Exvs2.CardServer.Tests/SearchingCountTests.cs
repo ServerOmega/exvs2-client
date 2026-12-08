@@ -19,6 +19,17 @@ public class SearchingCountTests
         ServerBrowserSummary.From(new[] { (Online(), (IReadOnlyList<PlayerRow>?)rows) });
 
     [Fact]
+    public void Rotating_discovered_servers_does_not_keep_unbounded_search_history()
+    {
+        var hold = new SearchHold();
+        var now = DateTimeOffset.UtcNow;
+        hold.Apply("first", new[] { P("A", "searching") }, now);
+        for (var i = 0; i < 1024; i++) hold.Apply("server-" + i, new[] { P("B", "searching") }, now);
+        Assert.Equal("idle", Assert.Single(hold.Apply("first", new[] { P("A", "idle") }, now)).State);
+        Assert.Equal("searching", Assert.Single(hold.Apply("server-1023", new[] { P("B", "idle") }, now)).State);
+    }
+
+    [Fact]
     public void Lines_use_the_plain_wording_for_each_mode_with_searchers()
     {
         var t = Totals(P("A", "searching", "mix-match"), P("B", "searching", "mix-match"), P("C", "searching", "free-mixed"),
