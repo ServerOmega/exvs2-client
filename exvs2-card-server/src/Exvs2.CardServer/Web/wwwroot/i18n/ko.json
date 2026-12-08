@@ -1674,7 +1674,7 @@
   "common.click_a_server_to_see": "서버를 클릭하면 플레이어를 볼 수 있습니다.",
   "common.client": "Client",
   "common.client_default": "Client 기본값",
-  "common.client_default_not_set": "Client default (not set)",
+  "common.client_default_not_set": "기본 서버가 선택되지 않음",
   "common.client_default_x": "Client 기본값 ({0})",
   "common.close": "닫기",
   "common.close_only_x_its_own": "{0}만 닫기 (그 프로세스만)",

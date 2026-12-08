@@ -380,6 +380,7 @@ public static class ClientMultiCab
                     LinuxMultiCabIps.SaveState(rt.Config.DataDir, st);
                 }
                 rt.Log.Info("netip", "Multi-cab IPs On: " + (o.Ok ? o.Method + (o.Persistent ? ", saved" : "") + "." : "not added automatically."));
+                if (o.Ok) await FollowAddressesAsync(rt);
                 return Ok(new { ok = o.Ok, cancelled = false, message = o.Message, detail = o.Detail, command = o.Command, backup = o.BackupFile, method = o.Method, added = plan.ToAdd });
             }
             if (!OperatingSystem.IsWindows()) throw new ApiException(400, "windows_only", "Multi-cab IPs are Windows-only for now.");
@@ -390,6 +391,7 @@ public static class ClientMultiCab
                 return ips.TurnOn(Needs(), b.FixSkip, b.ConvertDhcp);
             });
             rt.Log.Info("netip", "Multi-cab IPs On: " + r.Message);
+            if (r.Ok && !r.Cancelled) await FollowAddressesAsync(rt);
             return Ok(new { r.Ok, r.Cancelled, r.Message, r.Added, r.Skipped, r.Errors, autoFix = fixLine });
         });
         app.MapPost("/api/op/netip/off", async (HttpContext h) =>
@@ -406,13 +408,31 @@ public static class ClientMultiCab
                 var o = await LmAddressSetup.RemoveManyAsync(st.Adapter, gone, st.Prefix, Path.Combine(rt.Config.DataDir, "network-backups"), ClientLanHint.Run, ClientLanHint.HasAddress, ct: h.RequestAborted);
                 if (o.Ok) LinuxMultiCabIps.SaveState(rt.Config.DataDir, new LinuxMultiCabState());
                 rt.Log.Info("netip", "Multi-cab IPs Off: " + (o.Ok ? "removed." : "not removed automatically."));
+                if (o.Ok) await FollowAddressesAsync(rt);
                 return Ok(new { ok = o.Ok, cancelled = false, message = o.Message, detail = o.Detail, command = o.Command, backup = o.BackupFile });
             }
             if (!OperatingSystem.IsWindows()) throw new ApiException(400, "windows_only", "Multi-cab IPs are Windows-only for now.");
             var r = ips.TurnOff();
             rt.Log.Info("netip", "Multi-cab IPs Off: " + r.Message);
+            if (r.Ok && !r.Cancelled) await FollowAddressesAsync(rt);
             return Ok(r);
         });
+    }
+
+    /// <summary>
+    /// [2026-12-08] After Multi-cab IPs turned on or off, this PC's addresses changed. Match the cab and LM files to them (the
+    /// network auto-setup) and move the built-in stand-in LM onto the LM address the cabs' lmnfig.ini files now name, so it
+    /// doesn't keep listening on an address that is gone. Never while a cab's game is running.
+    /// </summary>
+    internal static async Task FollowAddressesAsync(ClientRuntime rt)
+    {
+        ClientAutoNetwork.InvalidateNetCache();
+        bool cabsUp; try { cabsUp = rt.Parity.Cabs.RunningCount() > 0 || rt.Lm.Status().Cabs > 0; } catch { cabsUp = true; }
+        if (cabsUp) return;
+        try { await rt.AutoNetwork.RunAsync(user: false); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { rt.Log.Warn("network", "Network check after Multi-cab IPs failed: " + ex.Message); }
+        try { await rt.Lm.FollowLmIniAsync(); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { rt.Log.Warn("lm", "The stand-in LM couldn't follow the new addresses: " + ex.Message); }
     }
 
     private static IEnumerable<string> LocalIps()

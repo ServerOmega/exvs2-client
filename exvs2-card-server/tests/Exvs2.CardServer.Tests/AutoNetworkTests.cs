@@ -445,4 +445,42 @@ public class AutoNetworkTests
         Assert.True(d.NeedsFolderWrite);
         Assert.True(d.Plan.SharedIpReuse);
     }
+
+    // ---- [2026-12-08] the stand-in LM follows the cabs' LM address ----
+
+    [Fact]
+    public void A_consistent_setup_whose_stand_in_is_still_on_an_address_this_pc_lost_asks_for_an_lm_rebind()
+    {
+        // Multi-cab IPs moved this PC to .245, .246, .70, .71; the cabs' lmnfig.ini files name .245; the stand-in still has .69.
+        var adapters = new[] { Nic("eth0", "192.168.1.245"), Nic("eth0", "192.168.1.246", order: 1), Nic("eth0", "192.168.1.70", order: 2), Nic("eth0", "192.168.1.71", order: 3) };
+        var folders = new[]
+        {
+            new QuickFolderIn("/g/c1", "Cab 1", true, "192.168.1.70", "192.168.1.245", null, 1),
+            new QuickFolderIn("/g/c2", "Cab 2", true, "192.168.1.246", "192.168.1.245", null, 2),
+            new QuickFolderIn("/g/c3", "Cab 3", true, "192.168.1.71", "192.168.1.245", null, 3),
+        };
+        var snap = new NetSnapshot("eth0", "192.168.1.245", 24, "192.168.1.1", "");
+        var d = AutoNetwork.Decide(new(snap, adapters, new AutoNetworkState { Key = snap.Key }, folders, "auto", "192.168.1.69", 28080, true, LinuxFirewallHint.None, WindowsFirewallHint.None));
+        Assert.True(d.Consistent);
+        Assert.False(d.NeedsFolderWrite);
+        Assert.True(d.NeedsLmRebind);
+    }
+
+    [Fact]
+    public void A_consistent_setup_whose_stand_in_is_on_another_live_address_than_the_cabs_lm_asks_for_an_lm_rebind_unless_the_player_saved_it()
+    {
+        var adapters = new[] { Nic("eth0", "192.168.1.69"), Nic("eth0", "192.168.1.245", order: 1), Nic("eth0", "192.168.1.71", order: 2), Nic("eth0", "192.168.1.80", order: 3) };
+        var folders = new[]
+        {
+            new QuickFolderIn("/g/c1", "Cab 1", true, "192.168.1.69", "192.168.1.245", null, 1),
+            new QuickFolderIn("/g/c2", "Cab 2", true, "192.168.1.71", "192.168.1.245", null, 2),
+        };
+        var snap = new NetSnapshot("eth0", "192.168.1.69", 24, "192.168.1.1", "");
+        AutoNetworkDecision D(string saved) => AutoNetwork.Decide(new(snap, adapters, new AutoNetworkState { Key = snap.Key }, folders, saved, "192.168.1.80", 28080, false, LinuxFirewallHint.None, WindowsFirewallHint.None));
+        var auto = D("auto");
+        Assert.True(auto.Consistent);
+        Assert.True(auto.NeedsLmRebind);          // bound .80 is on this PC but isn't the LM address the cabs name (.245)
+        var savedPick = D("192.168.1.80");
+        Assert.False(savedPick.NeedsLmRebind);    // the player saved .80 and it is still on this PC: kept
+    }
 }

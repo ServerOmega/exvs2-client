@@ -116,7 +116,8 @@ public class SetupPageTests
     public void Setup_game_folder_server_dropdown_uses_a_distinct_client_default_label()
     {
         var js = Asset("app.js");
-        Assert.Contains("Client default (${data.matchDefault.label})", js);   // [2026-12-03] Setup's own copy went with its cab map
+        Assert.Contains("md.label ? `Client default (${md.label})` : \"Client default\"", js);   // [2026-12-03] Setup's own copy went with its cab map
+        Assert.Contains("md.set === false ? \"No default server chosen\"", js);   // [2026-12-08] plain wording instead of "Client default (not set)"
         // The old Setup label used only the active server's name, so the server name appeared twice in the dropdown.
         Assert.DoesNotContain("const def = (games.matchDefault && games.matchDefault.label) || \"Client default\";", js);
     }

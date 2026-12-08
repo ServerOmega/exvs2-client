@@ -811,10 +811,12 @@ public sealed partial class LmModule : IAsyncDisposable
     {
         var s = _settings.Clone();
         if (s.OneLmPerCab) return null; // per-cab bindings are explicit; lmnfig.ini configures the real LM, not cab discovery
-        if (s.Mode is LmMode.Off || !LmLanPick.IsAuto(s.LanIp) || _state != LmState.Running) return null;
+        // [2026-12-08] Also with a saved LM address (not only Auto): the pick ignores a saved address this PC no longer has,
+        // and a saved address that is still here is kept, so a fixed pick is never overridden.
+        if (s.Mode is not (LmMode.Local or LmMode.Relay) || _state != LmState.Running) return null;
         IReadOnlyList<LmLanCandidate> adapters; IReadOnlyList<LmFolderLan> folders;
         try { adapters = Adapters() ?? Array.Empty<LmLanCandidate>(); folders = Folders() ?? Array.Empty<LmFolderLan>(); } catch { return null; }
-        var pick = LmLanPick.Choose(s.LanIp, adapters, folders);
+        var pick = LmLanPick.Choose(s.LanIp, adapters, folders, WindowsHostOverride ?? OperatingSystem.IsWindows());
         if (pick.Address is null || pick.Address.Equals(_lan)) return null;
         if ((_node?.CabCount ?? 0) > 0)
         {

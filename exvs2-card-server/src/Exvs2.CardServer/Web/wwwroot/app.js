@@ -4143,7 +4143,8 @@ function bindFolderSettings(opts) {
   const select = (opts, cur, ph) => el("select", {}, el("option", { value: "", text: ph }), ...opts.map(o => el("option", { value: o, text: o, selected: o === cur })));
   const matchServerRow = f => {
     const mid = (data && data.match && data.match[fid(f)]) || {};
-    const def = data?.matchDefault?.label ? `Client default (${data.matchDefault.label})` : "Client default";
+    const md = data?.matchDefault || {};
+    const def = md.set === false ? "No default server chosen" : (md.label ? `Client default (${md.label})` : "Client default");
     const seen = new Set();
     const opts = (data?.matchServers || []).filter(s => s.id && (seen.has(s.id) ? false : seen.add(s.id)));
     const sel = el("select", { "aria-label": "Matchmaking server" },

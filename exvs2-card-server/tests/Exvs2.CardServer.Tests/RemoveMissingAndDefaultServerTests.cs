@@ -111,10 +111,12 @@ public class RemoveMissingAndDefaultServerTests
         var path = ParityFixtures.GameFolder(Path.Combine(c.Dir, "Games"), "EXVS2IB_V29");
         await c.Post("api/op/games/add", new { path, name = "Cab 1" });
         var after = (await c.Get("api/op/games")).ToJsonString();
-        Assert.Contains("Client default (not set)", after);
+        Assert.Contains("No default server chosen", after);
+        Assert.DoesNotContain("Client default (not set)", after);
         Assert.DoesNotContain("Client default (local)", after);
         var cabs = (await c.Get("api/op/cabs")).ToJsonString();
-        Assert.Contains("Client default (not set)", cabs);
+        Assert.Contains("No default server chosen", cabs);
+        Assert.DoesNotContain("Client default (not set)", cabs);
         Assert.DoesNotContain("Client default (local)", cabs);
 
         var card = FakeCard.Make(33);

@@ -1674,7 +1674,7 @@
   "common.click_a_server_to_see": "点击服务器查看其玩家。",
   "common.client": "Client",
   "common.client_default": "Client 默认",
-  "common.client_default_not_set": "Client default (not set)",
+  "common.client_default_not_set": "尚未选择默认服务器",
   "common.client_default_x": "Client 默认（{0}）",
   "common.close": "关闭",
   "common.close_only_x_its_own": "只关闭 {0}（它自己的进程）",

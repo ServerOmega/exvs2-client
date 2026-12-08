@@ -711,7 +711,7 @@ pages.cabs = async () => {
       setState(r, c);
       const mv = (data.match && data.match[key(c)]) || {};
       const def = data.matchDefault || {};
-      const fallback = def.set === false ? "Client default (not set)" : (def.label ? `Client default (${def.label})` : "Client default");
+      const fallback = def.set === false ? "No default server chosen" : (def.label ? `Client default (${def.label})` : "Client default");
       const label = mv.liveLabel || mv.label || fallback;
       const srvText = label + (mv.pending ? " (next start: " + mv.label + ")" : "");
       if (setText(r.server, srvText)) r.server.title = mv.note ? srvText + "\n" + mv.note : srvText;

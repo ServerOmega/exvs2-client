@@ -30,10 +30,13 @@ internal static class ClientCabIpRepair
         }
     }
 
-    /// <summary>Folders whose cab or LM IP is loopback, or whose LM IP is not the stand-in LM's bound address (when it is bound).</summary>
+    /// <summary>Folders whose cab or LM IP is loopback, or whose LM IP is not the stand-in LM's bound address (when it is bound).
+    /// [2026-12-08] A bound address this PC no longer has is not compared: the stand-in moves to the cabs' LM address by itself,
+    /// and the banner must not blame a cab's config for the stand-in's stale address.</summary>
     public static List<string> Mismatch(ClientRuntime rt, string? bound)
     {
         var off = new List<string>();
+        if (!string.IsNullOrWhiteSpace(bound) && !BoundOnThisPc(bound)) bound = null;
         foreach (var g in rt.Games.List())
         {
             try
@@ -58,4 +61,19 @@ internal static class ClientCabIpRepair
               + (string.IsNullOrWhiteSpace(bound) ? "." : ", not the stand-in LM address " + bound + ".");
 
     static bool IsLoopback(string? ip) => LmLanPick.ParseV4(ip) is { } a && IPAddress.IsLoopback(a);
+
+    /// <summary>True when the stand-in's bound address is on this PC (or loopback, or this PC lists no address at all).</summary>
+    internal static bool BoundOnThisPc(string? bound) => BoundOnThisPc(bound, SafeLocal());
+
+    internal static bool BoundOnThisPc(string? bound, IReadOnlyCollection<string> local)
+    {
+        if (LmLanPick.ParseV4(bound) is not { } b || IPAddress.IsLoopback(b) || local.Count == 0) return true;
+        return local.Contains(b.ToString());
+    }
+
+    static IReadOnlyCollection<string> SafeLocal()
+    {
+        try { return LmLanPick.EnumerateCached().Where(LmLanPick.Usable).Select(a => a.Address.ToString()).ToHashSet(StringComparer.Ordinal); }
+        catch (Exception) { return Array.Empty<string>(); }
+    }
 }
