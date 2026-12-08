@@ -253,6 +253,155 @@ public class GameFlowTests
     }
 }
 
+public class BadgeSaveTests
+{
+    private static Request Research(FakeCab cab, string session, uint pilot, uint badge, ulong playTime = 600)
+    {
+        var r = cab.R(MethodType.MthdSaveUserPlayResearchData);
+        r.SaveUserPlayResearchData = ProtoRequired.Fill(new Request.Types.SaveUserPlayResearchData
+        {
+            SessionId = session, PilotId = pilot, BadgeId = badge, PlayTime = playTime,
+            PlayerLevelId = 999, ClassIdSolo = 4, ClassIdTeam = 4,
+        });
+        return r;
+    }
+
+    [Fact]
+    public async Task Earned_route_badge_reloads_after_restart_without_changing_other_progression()
+    {
+        var s = await TestServer.Start();
+        var cab = new FakeCab();
+        var identity = FakeCard.Make(9201);
+        var (session, pilot) = await cab.Login(s, identity);
+        var vsc = cab.R(MethodType.MthdSaveVscResult);
+        vsc.SaveVscResult = ProtoRequired.Fill(new Request.Types.SaveVscResult { SessionId = session, PilotId = pilot });
+        vsc.SaveVscResult.Result.ObtainedBadgePoint = 17;
+        Assert.Equal(Error.Success, (await s.Send(vsc)).Error);
+        var before = s.Ctx.Cards.FindByPilot(pilot)!;
+        var expectedUser = before.User.Clone();
+        expectedUser.BadgeId = 8;
+        var historyBefore = new Core.Play.CombatStats(s.Ctx.Db).ForCard(before.CardId).HistoryTotal;
+
+        Assert.Equal(Error.Success, (await s.Send(Research(cab, session, pilot, 8))).Error);
+        var saved = s.Ctx.Cards.FindByPilot(pilot)!;
+        Assert.Equal(expectedUser, saved.User);
+        Assert.Equal(before.Profile, saved.Profile);
+        Assert.Equal(before.LoadCard, saved.LoadCard);
+        Assert.Equal(before.LastPlayedAt, saved.LastPlayedAt);
+        Assert.Equal(historyBefore, new Core.Play.CombatStats(s.Ctx.Db).ForCard(saved.CardId).HistoryTotal);
+
+        var dir = await s.StopKeepData();
+        await using var reopened = await TestServer.Start(dir: dir);
+        var pre = await reopened.Send(cab.PreLoad(identity));
+        Assert.Equal(Error.Success, pre.Error);
+        Assert.Equal(8u, pre.PreLoadCard.User.BadgeId);
+        Assert.Equal(17, pre.PreLoadCard.User.BadgeExp);
+        Assert.Equal(before.Profile, pre.PreLoadCard.LoadPlayer);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Online_and_research_snapshots_agree_in_either_order_and_old_retries_do_not_undo_changes(bool researchFirst)
+    {
+        var s = await TestServer.Start();
+        var cab = new FakeCab();
+        var identity = FakeCard.Make(9202);
+        var (session, pilot) = await cab.Login(s, identity);
+        var research = Research(cab, session, pilot, 8);
+        var online = cab.OnlineResult(session, pilot, true, OnlineMatchingMode.OmmFree, 1_800_000_000);
+        online.SaveVsmOnResult.Result.BadgeId = 8;
+        online.SaveVsmOnResult.Result.ObtainedBadgePoint = 7;
+        foreach (var r in researchFirst ? new[] { research, online } : new[] { online, research })
+            Assert.Equal(Error.Success, (await s.Send(r)).Error);
+        var card = s.Ctx.Cards.FindByPilot(pilot)!;
+        Assert.Equal((8u, 7), (card.User.BadgeId, card.User.BadgeExp));
+
+        // A later game report may demote the badge. Old retries must not restore a larger ID.
+        Assert.Equal(Error.Success, (await s.Send(Research(cab, session, pilot, 2, playTime: 601))).Error);
+        online.RequestId = "online-retry";
+        research.RequestId = "research-retry";
+        Assert.Equal(Error.Success, (await s.Send(online)).Error);
+        Assert.Equal(Error.Success, (await s.Send(research)).Error);
+        card = s.Ctx.Cards.FindByPilot(pilot)!;
+        Assert.Equal((2u, 7), (card.User.BadgeId, card.User.BadgeExp));
+        Assert.Equal(1u, card.Profile.TotalWin);
+        Assert.Equal(3, s.Ctx.Cards.ResultCount(card.CardId));
+        Assert.Single(new Core.Play.CombatStats(s.Ctx.Db).ForCard(card.CardId).History);
+
+        var dir = await s.StopKeepData();
+        await using var reopened = await TestServer.Start(dir: dir);
+        var (newSession, _) = await cab.Login(reopened, identity);
+        research.SaveUserPlayResearchData.SessionId = newSession;
+        online.SaveVsmOnResult.SessionId = newSession;
+        Assert.Equal(Error.Success, (await reopened.Send(research)).Error);
+        Assert.Equal(Error.Success, (await reopened.Send(online)).Error);
+        card = reopened.Ctx.Cards.FindByPilot(pilot)!;
+        Assert.Equal((2u, 7), (card.User.BadgeId, card.User.BadgeExp));
+        Assert.Equal(3, reopened.Ctx.Cards.ResultCount(card.CardId));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_absent_badge_does_not_reset_but_an_explicit_zero_does(bool research)
+    {
+        await using var s = await TestServer.Start();
+        var cab = new FakeCab();
+        var (session, pilot) = await cab.Login(s, FakeCard.Make(9203));
+        var card = s.Ctx.Cards.FindByPilot(pilot)!;
+        s.Ctx.Cards.Update(card.CardId, c => { c.User.BadgeId = 9; c.User.BadgeExp = 40; return true; });
+        var request = research ? Research(cab, session, pilot, 0)
+            : cab.OnlineResult(session, pilot, true, OnlineMatchingMode.OmmFree, 1_800_000_000);
+        if (research) request.SaveUserPlayResearchData.ClearBadgeId();
+        else request.SaveVsmOnResult.Result.ClearBadgeId();
+        Assert.Equal(research ? Error.ErrRequest : Error.Success, (await s.Send(request)).Error);
+        card = s.Ctx.Cards.FindByPilot(pilot)!;
+        Assert.Equal((9u, 40), (card.User.BadgeId, card.User.BadgeExp));
+        var before = card.Profile.Clone();
+        if (research) request.SaveUserPlayResearchData.BadgeId = 0;
+        else
+        {
+            request.SaveVsmOnResult.Result.BadgeId = 0;
+            request.SaveVsmOnResult.Result.PlayedAt++;
+        }
+        Assert.Equal(Error.Success, (await s.Send(request)).Error);
+        card = s.Ctx.Cards.FindByPilot(pilot)!;
+        Assert.Equal((0u, 40), (card.User.BadgeId, card.User.BadgeExp));
+        if (research) Assert.Equal(before, card.Profile);
+    }
+
+    [Theory]
+    [InlineData("unknown-session", Error.ErrTokenExpire)]
+    [InlineData("expired-session", Error.ErrTokenExpire)]
+    [InlineData("wrong-pilot", Error.ErrRequest)]
+    [InlineData("missing-pilot", Error.ErrRequest)]
+    [InlineData("missing-body", Error.ErrRequest)]
+    public async Task Invalid_badge_reports_cannot_change_either_card(string invalid, Error error)
+    {
+        await using var s = await TestServer.Start();
+        var cab = new FakeCab();
+        var (session, pilot) = await cab.Login(s, FakeCard.Make(9204));
+        var (_, otherPilot) = await new FakeCab("FAKEPCB00002").Login(s, FakeCard.Make(9205));
+        var before = s.Ctx.Cards.FindByPilot(pilot)!;
+        var otherBefore = s.Ctx.Cards.FindByPilot(otherPilot)!;
+        var report = Research(cab, session, pilot, 12);
+        switch (invalid)
+        {
+            case "unknown-session": report.SaveUserPlayResearchData.SessionId = "unknown"; break;
+            case "expired-session": s.Ctx.Cards.EndSessions(before.CardId); break;
+            case "wrong-pilot": report.SaveUserPlayResearchData.PilotId = otherPilot; break;
+            case "missing-pilot": report.SaveUserPlayResearchData.ClearPilotId(); break;
+            case "missing-body": report.SaveUserPlayResearchData = null; break;
+        }
+        Assert.Equal(error, (await s.Send(report)).Error);
+        Assert.Equal(before.User, s.Ctx.Cards.FindByPilot(pilot)!.User);
+        Assert.Equal(otherBefore.User, s.Ctx.Cards.FindByPilot(otherPilot)!.User);
+        Assert.Equal(0, s.Ctx.Cards.ResultCount(before.CardId));
+        Assert.Equal(0, s.Ctx.Cards.ResultCount(otherBefore.CardId));
+    }
+}
+
 public class CoverageTests
 {
     [Fact]

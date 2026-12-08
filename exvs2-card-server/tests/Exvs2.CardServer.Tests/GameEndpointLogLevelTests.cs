@@ -12,7 +12,6 @@ public class GameEndpointLogLevelTests
     [Theory]
     [InlineData(MethodType.MthdSaveBattleLogOn)]
     [InlineData(MethodType.MthdSaveBattleLog)]
-    [InlineData(MethodType.MthdSaveUserPlayResearchData)]
     [InlineData(MethodType.MthdSaveMedal)]
     public void Stub_answers_are_logged_at_information(MethodType type)
     {
@@ -31,6 +30,7 @@ public class GameEndpointLogLevelTests
     public void Implemented_success_is_information_and_errors_are_warnings()
     {
         Assert.Equal(LogLevel.Information, GameEndpoint.LevelFor(MethodType.MthdSaveVsmOnResult, Error.Success, Coverage.Implemented));
+        Assert.Equal(LogLevel.Information, GameEndpoint.LevelFor(MethodType.MthdSaveUserPlayResearchData, Error.Success, GameService.Table[MethodType.MthdSaveUserPlayResearchData]));
         Assert.Equal(LogLevel.Warning, GameEndpoint.LevelFor(MethodType.MthdSaveBattleLogOn, Error.ErrServer, Coverage.Stub));
         Assert.Equal(LogLevel.Warning, GameEndpoint.LevelFor(MethodType.MthdPing, Error.ErrRequest, Coverage.Implemented));
     }

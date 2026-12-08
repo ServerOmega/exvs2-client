@@ -71,7 +71,7 @@ public static class ResultApplier
                 break;
         }
         AddLevel(p, r.LevelId, r.PlayerLevelId, r.LevelExp);
-        if (r.BadgeId != 0) card.User.BadgeId = r.BadgeId;
+        if (r.HasBadgeId) card.User.BadgeId = r.BadgeId;
         AddBadge(card, r.ObtainedBadgePoint);
         UsedSuit(card, r.MstMobileSuitId);
         Navi(card, r.GuestNavId, r.GuestNavFamiliarity);

@@ -251,7 +251,7 @@ public sealed class GameService
         [MethodType.MthdSaveMedal] = Coverage.Stub,
         [MethodType.MthdSaveBattleLog] = Coverage.Stub,
         [MethodType.MthdSaveBattleLogOn] = Coverage.Stub,
-        [MethodType.MthdSaveUserPlayResearchData] = Coverage.Stub,
+        [MethodType.MthdSaveUserPlayResearchData] = Coverage.Implemented,
         [MethodType.MthdSaveResultCapture] = Coverage.Implemented,
         [MethodType.MthdSaveFailedBattleLogOn] = Coverage.Partial,
         [MethodType.MthdCheckCommunication] = Coverage.Implemented,
@@ -307,7 +307,7 @@ public sealed class GameService
                 case MethodType.MthdSaveMedal: resp.SaveMedal = new(); break;
                 case MethodType.MthdSaveBattleLog: resp.SaveBattleLog = new(); break;
                 case MethodType.MthdSaveBattleLogOn: resp.SaveBattleLogOn = new(); break;
-                case MethodType.MthdSaveUserPlayResearchData: resp.SaveUserPlayResearchData = new(); break;
+                case MethodType.MthdSaveUserPlayResearchData: SaveUserPlayResearch(req, resp); break;
                 case MethodType.MthdSaveResultCapture: SaveResultCapture(req, resp); break;
                 case MethodType.MthdSaveFailedBattleLogOn: NoteFailedBattle(req); resp.SaveFailedBattleLogOn = new(); break;
                 case MethodType.MthdCheckCommunication: NotePreBattle(req); resp.CheckCommunication = new(); break;
@@ -741,6 +741,19 @@ public sealed class GameService
     }
 
     // ------------------------------------------------------------------ results
+
+    private void SaveUserPlayResearch(Request req, Response resp)
+    {
+        var s = req.SaveUserPlayResearchData ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        var card = SessionCard(s.SessionId);
+        if (!s.HasPilotId || s.PilotId != card.PilotId) throw new GameRequestException(Error.ErrRequest, "pilot mismatch");
+        if (!s.HasBadgeId) throw new GameRequestException(Error.ErrRequest, "missing badge id");
+        // This is a badge snapshot, not another battle or EXP delta. play_time is not established as played_at.
+        var outcome = _cards.RecordResult(card.CardId, card.Uid, "badge", Canonical(s), Now, null, null, Mm.Label,
+            c => { c.User.BadgeId = s.BadgeId; return true; });
+        resp.SaveUserPlayResearchData = new();
+        _log.LogInformation("result saved kind=badge card={Card} outcome={Outcome}", card.Uid[..6], outcome.ToString());
+    }
 
     private void SaveVsm(Request req, Response resp)
     {

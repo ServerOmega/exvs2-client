@@ -18,7 +18,7 @@ public static class GameEndpoint
 
     /// <summary>
     /// Log level for one answered game request. [2026-11-24] Stub answers (SaveBattleLogOn, SaveCharge,
-    /// SaveUserPlayResearchData, SaveBattleLog, SaveMedal, ...) are logged at Information like the rest, so the
+    /// SaveBattleLog, SaveMedal, ...) are logged at Information like the rest, so the
     /// card-server log shows whether the game sends them (EXV-4: they were Debug and never reached the log file).
     /// Only the frequent attract-mode polls (Ping, LoadRanking, CheckResourceData) stay at Debug when they succeed.
     /// </summary>

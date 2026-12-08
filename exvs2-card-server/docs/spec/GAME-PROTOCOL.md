@@ -77,7 +77,8 @@ empty success reply (results are still kept in the ledger where noted). Missing 
 | 210 | SaveCharge | Implemented | acknowledges each charge item and ends this cab's open card session |
 | 211 | SaveMedal | Stub | |
 | 220, 221, 225 | SaveBattleLog, SaveBattleLogOn, SaveFailedBattleLogOn | Stub | |
-| 223, 224 | SaveUserPlayResearchData, SaveResultCapture | Stub | |
+| 223 | SaveUserPlayResearchData | Implemented | local badge identity snapshot only, session + pilot scoped; canonical retries are ledgered once; no EXP/points/counter changes or remote telemetry |
+| 224 | SaveResultCapture | Stub | |
 | 300 | CheckCommunication | Implemented | |
 | 303 | LoadAccessCode | **Missing** | never seen in our logs |
 | 305, 306 | UsePCoinTicket, RegisterOption | Stub | option settings are owner data (M3/M5) |
@@ -94,6 +95,26 @@ empty success reply (results are still kept in the ledger where noted). Missing 
 | 500–503 | Ping, CheckTime, SaveLog, CheckResourceData | Implemented | |
 
 The table is the code's `GameService.Table`; `CoverageTests` sends every listed request and checks the reply is complete.
+
+### Badge identity saves
+
+`SaveUserPlayResearchData.badge_id` (required tag 6) is the game's reported badge, including after route play.
+It is stored in the card's existing `user_data` and returned by the next `PreLoadCard`; an explicit zero resets
+the badge, while an absent badge field is rejected without changing the card. The session must be active and
+its card must match `pilot_id`. The `badge` ledger row is not a second battle and does not change player EXP,
+class/rate, wins/losses, badge points or last-played time. This game request does not enable remote research telemetry.
+
+Online results likewise apply a present `badge_id`, including zero, and retain the existing badge-point floor,
+overflow and no-reset policies. Each result kind uses the existing canonical ledger (session ID excluded), so
+an exact retry after a later badge change cannot restore the old badge or add points twice, even across sessions
+or a restart. Distinct snapshots are applied in commit/receipt order: research `play_time` has not been established
+as the online result's `played_at`, and there is no verified cross-message sequence key. A first-seen conflicting
+delayed snapshot cannot safely be classified as old; no timestamp conversion, monotonic badge assumption or
+source-priority rule is invented here.
+
+Behavioral reference: MMMIYon/EXVS2-IB-Server's
+[`SaveUserPlayResearchData` handler at ddbd45a](https://github.com/MMMIYon/EXVS2-IB-Server/blob/ddbd45a90a389da3b8844b4c41a3932a75285156/Server-Infinite/Handlers/Game/SaveUserPlayResearchDataCommandHandler.cs#L29-L43).
+This implementation uses our existing protocol and persistence; no fork code, protocol definitions or artwork are imported.
 
 ## 5. Unknowns that need a capture
 
