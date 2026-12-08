@@ -730,6 +730,16 @@ public sealed class GameService
         var card = SessionCard(p.SessionId);
         if (p.PilotId != 0 && p.PilotId != card.PilotId) throw new GameRequestException(Error.ErrRequest, "pilot mismatch");
         _cards.BindSession(p.SessionId, card.CardId, SessionTtl);
+        // [2026-12-07 ex tutorial] the cab says it has shown the EX tutorial notice: stop offering it on this card, like the
+        // previous card server (ExTutorialCommand); the PreLoadCard reply then sends ex_tutorial_playable_flag false
+        bool tutorialShown = p.HasExTutorialDispFlag && p.ExTutorialDispFlag && card.Profile.ExTutorialPlayableFlag;
+        if (tutorialShown)
+            card = _cards.Update(card.CardId, c =>
+            {
+                if (!c.Profile.ExTutorialPlayableFlag) return false;
+                c.Profile.ExTutorialPlayableFlag = false;
+                return true;
+            });
         resp.LoadCard = card.LoadCard.Clone();
         // the stored card may still hold teams made with tag_status 0, which the game hides (Online Tag greyed out)
         if (resp.LoadCard.MobileUserGroup is { } mu && TagTeamIds.MarkListed(mu.TagTeams) is > 0 and var listed)
