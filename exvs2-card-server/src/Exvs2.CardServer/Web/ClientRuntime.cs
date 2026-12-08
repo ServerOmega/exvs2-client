@@ -1056,10 +1056,11 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     readonly object _namesGate = new();
 
     /// <summary>
-    /// [2026-12-07] Keeps card names and registrations settled, quietly and safely to repeat:
+    /// [2026-12-08] Keeps card names and registrations settled, quietly and safely to repeat:
     /// (1) every Client card on a cab that uses this card server is registered here (with the name the player gave it, else the default
-    /// "PILOT"), so the game never asks to set it up; (2) an older card named only in the Client, whose in-game name is still "PILOT",
-    /// gets that name as its in-game name, once. A card in a cab session is skipped and tried again later. Never changes stats or keys.
+    /// "PILOT"), so the game never asks to set it up; (2) each older card in this Client's card list is checked once: its in-game name becomes
+    /// the in-game name, or the list name when the in-game name is missing, made to fit the characters the game's font can draw. A card in a
+    /// cab session is skipped and tried again later. A backup of the card database is saved before the first change. Never changes stats or keys.
     /// Runs at start, after cards are made, and (at most every 20 seconds) when "Your cards" is read.
     /// </summary>
     public void SettleCardNames(bool force = false)
@@ -1086,21 +1087,43 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { }
                 }
+                string? backupFile = null;
+                var backupTried = false;
+                bool BackupOnce()
+                {
+                    if (backupTried) return backupFile is not null;
+                    backupTried = true;
+                    try
+                    {
+                        var dir = ctx.BackupDir;
+                        Directory.CreateDirectory(dir);
+                        var path = Path.Combine(dir, $"before-card-names-{DateTime.Now:yyyyMMdd-HHmmss}.db");
+                        ctx.Db.BackupTo(path);
+                        backupFile = path;
+                        Log.Info("cards", "Saved a backup of the card database before updating older card names.");
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+                    {
+                        Log.Warn("cards", "Couldn't save a backup of the card database, so older card names were left as they are for now.");
+                    }
+                    return backupFile is not null;
+                }
                 foreach (var (entry, card) in Games.Vault.UnsettledNames())
                 {
                     try
                     {
-                        if (CardVault.IsDefaultLabel(entry.Label)) continue;
-                        switch (ClientCardNames.AdoptListName(ctx, card, entry.Label))
+                        var outcome = ClientCardNames.AdoptName(ctx, card, entry.Label, BackupOnce);
+                        switch (outcome.Result)
                         {
-                            case ClientCardNames.AdoptResult.Done:
-                                Log.Info("cards", $"An older card ({card.Masked}) now has its list name '{entry.Label}' as its in-game name.");
+                            case ClientCardNames.AdoptResult.Changed:
+                                Log.Info("cards", $"Card {card.Masked}: in-game name changed from '{outcome.OldName}' to '{outcome.NewName}'.");
                                 Games.Vault.MarkNameChecked(entry.Id);
                                 break;
-                            case ClientCardNames.AdoptResult.AlreadyNamed:
-                            case ClientCardNames.AdoptResult.Unusable:
+                            case ClientCardNames.AdoptResult.NoChange:
+                            case ClientCardNames.AdoptResult.NotOwned:
                                 Games.Vault.MarkNameChecked(entry.Id);
                                 break;
+                            // NotOnServer, InUse, BackupFailed: try again later
                         }
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { }
