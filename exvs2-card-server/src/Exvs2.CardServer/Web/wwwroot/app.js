@@ -2061,7 +2061,9 @@ const pages = {};
 // operator sign-in, and bind Start/Stop LM, Restart card server and operator login (ids from the old Status page).
 function drawStatusCards(s) {
   if (!s) return;
-  const lm = s.lm, mm = s.matchmaking;
+  // [2026-12-08] A status answer without the LM or matchmaking part (an older or partial reply) must not stop the
+  // page with "Cannot read properties of undefined (reading 'label')": treat a missing part as empty.
+  const lm = s.lm || {}, mm = s.matchmaking || {};
   const versions = $("#versions");
   if (versions && drawKeyChanged(versions, JSON.stringify([s.client, s.version, mm.label, mm.version, mm.state]))) {
     const c = s.client || {};
@@ -2087,7 +2089,7 @@ function drawStatusCards(s) {
     if (lm.perCab && lm.perCab.length) lmmsg.append(...lm.perCab.map(x => el("div", { class: "percab-line " + (x.state === "running" ? "ok" : x.state === "error" ? "bad" : "muted") },
       el("b", { text: x.folder + ": " }), document.createTextNode((x.state === "running" ? `Running · ${x.cabs} cab(s)` : x.message || x.state) + (x.lmIp ? " · LM on " + x.lmIp : "")))));
   }
-  if ($("#seats")) $("#seats").replaceChildren(...(lm.seats.length ? lm.seats.map(x => el("tr", {}, el("td", { text: x.label }), el("td", { text: new Date(x.since).toLocaleTimeString() })))
+  if ($("#seats")) $("#seats").replaceChildren(...(lm.seats?.length ? lm.seats.map(x => el("tr", {}, el("td", { text: x.label }), el("td", { text: new Date(x.since).toLocaleTimeString() })))
     : [el("tr", {}, el("td", { colspan: 2, class: "muted", text: "No cabs on the LM yet." }))]));
   const login = $("#oplogin"); if (login) login.hidden = s.operatorAccess || !s.passwordSet;
 }
