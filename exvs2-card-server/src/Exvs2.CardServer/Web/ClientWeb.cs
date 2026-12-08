@@ -181,6 +181,7 @@ public static class ClientWeb
             return Results.Bytes(Asset("settings.html")!, "text/html; charset=utf-8");
         });
         app.MapGet("/settings-tabs.js", () => ClientWeb.Static(Asset("settings-tabs.js"), "text/javascript; charset=utf-8"));
+        app.MapGet("/settings-search.js", () => ClientWeb.Static(Asset("settings-search.js"), "text/javascript; charset=utf-8"));
 
         // ---- pages ----
         app.MapGet("/{page?}", (HttpContext h, string? page) =>
