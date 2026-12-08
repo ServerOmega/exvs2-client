@@ -715,7 +715,9 @@ public sealed class PlayerListClient
         var row = CleanCore(o, serverRegion);
         // [2026-11-22 ping] the matchmaker's last probe round trip, only next to measured bars (older matchmakers: none)
         var rtt = Num(o["rttMs"]);
-        return row.Bars > 0 && rtt is > 0 and <= 5000 ? row with { RttMs = (int)rtt } : row;
+        if (row.Bars > 0 && rtt is > 0 and <= 5000) row = row with { RttMs = (int)rtt };
+        // [2026-12-08 profile] the custom room this player is in (newer matchmakers only)
+        return row with { Room = PlayerRoom.Clean(o["room"]) };
     }
 
     private static PlayerRow CleanCore(JsonObject o, string? serverRegion)
