@@ -84,6 +84,8 @@ public sealed class PresenceStatusTests
         await ParityWebTests.CardIn(c, FakeCard.Make(62));
         var id = c.Rt.Parity.Here.Active().Single();
         Assert.Equal("fake-tag-secret-for-tests", c.Rt.Parity.PresenceTarget(id)!.Value.Secret);
+        await ParityWebTests.Until(() => mm.Snapshot().Any(x => x.Path == "/tag/presence"));
+        await Task.Delay(200);                                // the report is on record once it has been answered
 
         c.Rt.Parity.CabRunningOverride = _ => true;          // the cab keeps running through the switch
         c.Rt.MatchBusyCheck = () => false;
