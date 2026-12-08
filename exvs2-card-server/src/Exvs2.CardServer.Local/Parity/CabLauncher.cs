@@ -21,6 +21,9 @@ public sealed record CabLaunchReceipt(string Name, bool Started, string Message)
 /// </summary>
 public sealed class CabLauncher
 {
+    /// <summary>Start of the Play message for a cab that failed the file check: it plays local matches only.</summary>
+    public const string LocalPlayOnly = "Started for local play only. ";
+
     public const int MaxCabs = 16;
     private readonly GameFolderService _games;
     private readonly IExeRunningCheck _running;
@@ -419,7 +422,7 @@ public sealed class CabLauncher
                 var gameExe = GameExes.Evaluate(g.Path, requireOfficial: false, forLaunch: true);
                 if (gameExe.Kind == GameExeTrust.Kind.Warn && hookWarn is null) hookWarn = gameExe.Message;
                 var verdict = new CabIntegrity(GameExes, Hooks, CardReaders).Evaluate(g.Path);
-                if (!verdict.Ok && (hookWarn is null || hookWarn == CardReaderTrust.WarnTestOverride || hookWarn == GameExeTrust.WarnTestOverride)) hookWarn = "Started for local play only. " + verdict.RowLine;   // the three warnings above name the file and its hash; this covers a missing or unreadable one
+                if (!verdict.Ok && (hookWarn is null || hookWarn == CardReaderTrust.WarnTestOverride || hookWarn == GameExeTrust.WarnTestOverride)) hookWarn = LocalPlayOnly + verdict.RowLine;   // the three warnings above name the file and its hash; this covers a missing or unreadable one
                 if (requireOfficial && OfficialLmExePath?.Invoke() is { Length: > 0 } lmExe && File.Exists(lmExe)
                     && GameExes.EvaluateLm(lmExe, requireOfficial: true, forLaunch: true) is { Kind: GameExeTrust.Kind.Block } lmEv)
                 { receipts.Add(new(g.Name, false, lmEv.Message ?? GameExeTrust.LaunchLmModified)); continue; }

@@ -198,6 +198,34 @@ public class LmLanPickTests
     [InlineData("10.0.0.1", "10.1.0.200", 16, false)]
     public void OnSubnet_UsesTheAdapterPrefix(string a, string b, int prefix, bool same) =>
         Assert.Equal(same, LmLanPick.OnSubnet(Ip(a), Ip(b), prefix));
+
+    [Fact]
+    public void Manual_NotOnThisPcAnyMore_IsIgnored_AndThePickFollowsTheCabsLmIni()
+    {
+        // The stand-in was saved on 192.168.1.69; Multi-cab IPs left this PC with .245, .246 and .70, and the cabs' lmnfig.ini name .245.
+        var adapters = new[] { Nic("eth", "192.168.1.245", order: 0), Nic("eth", "192.168.1.246", order: 1), Nic("eth", "192.168.1.70", order: 2) };
+        var folders = new[] { Folder("192.168.1.70", "192.168.1.245"), Folder("192.168.1.246", "192.168.1.245") };
+        var r = LmLanPick.Choose("192.168.1.69", adapters, folders, windows: true);
+        Assert.Equal(Ip("192.168.1.245"), r.Address);
+        Assert.Equal(LmLanPick.IgnoredGone, r.Ignored);
+    }
+
+    [Fact]
+    public void Manual_StillOnThisPc_IsKept_EvenIfTheCabsLmIniNamesAnother()
+    {
+        var adapters = new[] { Nic("eth", "192.168.1.245", order: 0), Nic("eth", "192.168.1.246", order: 1) };
+        var r = LmLanPick.Choose("192.168.1.246", adapters, new[] { Folder("192.168.1.70", "192.168.1.245") }, windows: true);
+        Assert.Equal(Ip("192.168.1.246"), r.Address);
+        Assert.Equal(LmLanPickKind.Manual, r.Kind);
+    }
+
+    [Fact]
+    public void Manual_WithNoAddressListedOnThisPc_IsKept()
+    {
+        var r = LmLanPick.Choose("192.168.1.69", Array.Empty<LmLanCandidate>(), new[] { Folder("192.168.1.70", "192.168.1.245") }, windows: true);
+        Assert.Equal(Ip("192.168.1.69"), r.Address);
+    }
+
 }
 
 public class LmModuleLanPickTests
@@ -251,5 +279,6 @@ public class LmModuleLanPickTests
         Assert.Contains(log.Since(0), l => l.Level == "warn" && l.Text == LmLanPick.IgnoredCab);
         await lm.StopAsync();
     }
+
 
 }

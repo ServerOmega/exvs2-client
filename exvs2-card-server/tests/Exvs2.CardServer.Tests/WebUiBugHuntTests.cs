@@ -495,7 +495,7 @@ public sealed class WebUiBatchNov22Tests
     [Fact]
     public void Servers_page_has_tabs_totals_and_strict_wired()
     {
-        var html = Www("servers.html"); var app = Www("app.js"); var card = Www("cardedit.js");
+        var html = Www("players.html"); var app = Www("app.js"); var card = Www("cardedit.js");
         Assert.Contains("id=\"srvtabs\"", html); Assert.Contains("data-srvtab=\"connection\"", html); Assert.Contains("data-srvtab=\"master\"", html);
         Assert.Contains("Matchmaking in Mix", app); Assert.Contains("Matchmaking in Class", app); Assert.Contains("Searching for a partner in Class", app);
         Assert.Contains("wired-strict", card); Assert.Contains("strictWired", card);

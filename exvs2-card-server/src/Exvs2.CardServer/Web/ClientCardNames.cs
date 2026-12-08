@@ -80,33 +80,51 @@ public static class ClientCardNames
         return name;
     }
 
-    public enum AdoptResult { Done, AlreadyNamed, NotOnServer, InUse, Unusable }
+    public enum AdoptResult { Changed, NoChange, NotOnServer, InUse, NotOwned, BackupFailed }
+
+    public sealed record AdoptOutcome(AdoptResult Result, string? OldName = null, string? NewName = null);
 
     /// <summary>
-    /// [2026-12-07] An older card named only in the Client: when the card server still has the default "PILOT" for it, sets the in-game
-    /// name to the list name. Never touches a card whose in-game name is anything but "PILOT" (checked again inside the one database
-    /// change, so a name changed meanwhile is kept), never touches stats or keys, skips a card that is in a cab session, and a second
-    /// call changes nothing. Only the Client's own card (the caller got it from the card list) is ever changed.
+    /// [2026-12-08] One older card, once. The wanted name is the in-game name, or the Client's list name when the in-game name is missing
+    /// (empty or the default "PILOT"), made to fit the characters the game's font can draw (<see cref="PlayerNames.Fit"/>: characters it can't
+    /// draw are dropped, cut to 12, "PILOT" when nothing is left). When the wanted name differs from the in-game name, the in-game name is set
+    /// to it, after a backup of the card database was made (<paramref name="backupOnce"/>, called at most once per run). Only the name columns
+    /// change: pilot id, uid and leaderboard key stay, and no row is added. A card that is in a cab session is skipped (tried again later), and
+    /// so is a card whose stored key isn't the key of the card values this Client holds. Only cards in this Client's own card list are passed in.
     /// </summary>
-    public static AdoptResult AdoptListName(ServerContext ctx, CardIdentity card, string? listName)
+    public static AdoptOutcome AdoptName(ServerContext ctx, CardIdentity card, string? listName, Func<bool> backupOnce)
     {
         var keys = CardKeys.Derive(CardIdentity.Norm(card.AccessCode), CardIdentity.Norm(card.ChipId));
         var rec = ctx.Cards.FindByUid(keys.Uid);
-        if (rec is null) return AdoptResult.NotOnServer;
-        if (!PlayerNames.IsExactDefault(rec.Name) || !PlayerNames.IsExactDefault(rec.User.PlayerName)) return AdoptResult.AlreadyNamed;
-        if (!PlayerNames.TryClean(listName, out var name, out _) || PlayerNames.IsExactDefault(name)) return AdoptResult.Unusable;
-        if (rec.Key is not { Length: 32 } stored || !CryptographicOperations.FixedTimeEquals(stored, keys.Key)) return AdoptResult.Unusable;
-        if (ctx.Cards.ActiveCabinet(rec.CardId) is not null) return AdoptResult.InUse;
+        if (rec is null) return new(AdoptResult.NotOnServer);
+        if (rec.Key is not { Length: 32 } stored || !CryptographicOperations.FixedTimeEquals(stored, keys.Key)) return new(AdoptResult.NotOwned);
+        if (ctx.Cards.ActiveCabinet(rec.CardId) is not null) return new(AdoptResult.InUse);
+
+        var inGame = rec.User.PlayerName ?? "";
+        var source = PlayerNames.IsDefault(inGame)
+            ? (CardVault.IsDefaultLabel(listName) ? null : listName)
+            : inGame;
+        var wanted = PlayerNames.Fit(source);
+        if (wanted == inGame && wanted == rec.Name) return new(AdoptResult.NoChange);
+        if (!backupOnce()) return new(AdoptResult.BackupFailed);
+
+        string? old = null;
         var changed = false;
         ctx.Cards.Update(rec.CardId, c =>
         {
-            if (!PlayerNames.IsExactDefault(c.User.PlayerName)) return false;
-            c.User.PlayerName = name;
+            // re-check inside the change: a name set meanwhile is judged again from what is stored now
+            var now = c.User.PlayerName ?? "";
+            var src = PlayerNames.IsDefault(now) ? (CardVault.IsDefaultLabel(listName) ? null : listName) : now;
+            var want = PlayerNames.Fit(src);
+            if (want == now) return false;
+            old = now;
+            c.User.PlayerName = want;
             c.SyncColumns();
             changed = true;
             return true;
         });
-        if (changed) ctx.Cards.Audit("client", "card.rename", rec.CardId, "player name set from the Client list");
-        return changed ? AdoptResult.Done : AdoptResult.AlreadyNamed;
+        if (!changed) return new(AdoptResult.NoChange);
+        ctx.Cards.Audit("client", "card.rename", rec.CardId, "player name set to one the game can show");
+        return new(AdoptResult.Changed, old, wanted);
     }
 }

@@ -87,8 +87,34 @@
       : el("p", { class: "hint", text: "No match history found for this replay. Only results saved on this Client can be linked, matched by time and suit." }));
     box.append(el("p", { class: "hint", text: `${x.file}${x.size ? " · " + Math.round(x.size / 1024) + " KB" : ""}${x.spot ? " · store " + x.spot : ""} ${x.stage > 0 ? " · stage #" + x.stage : ""}${x.gameVersion ? " · game " + x.gameVersion : ""}` }));
     if (x.onDisk && window.exvs2ReplayActs) box.append(window.exvs2ReplayActs(folder, x.file, data.folders.map(o => o.folder).filter(n => n !== folder)));
+    // [EXV-51] Watch: the built-in LM offers this replay to the next cab that boots. One button; the line above the list says what to do next.
+    if (x.onDisk) {
+      const on = isWatched(folder, x.file);
+      box.append(el("div", { class: "row rwatch" }, el("button", { type: "button", class: on ? "ghost" : "", text: on ? "Stop watching" : "Watch",
+        title: on ? "Stop offering this replay. The built-in LM goes back to normal." : "Watch this replay in the game. Close any running cab first.",
+        onclick: e => busy(e.target, async () => {
+          const r = on ? await api("/api/op/replays/watch/stop", {}) : await api("/api/op/replays/watch", { folder, file: x.file });
+          data.watch = r.watch; drawWatch(); banner(r.message || "");
+          const d = e.target.closest(".replay-detail"); if (d) { const again = detail(x, folder); d.replaceWith(again); }
+        }) })));
+    }
     return box;
   }
+  // [EXV-51] Watch a replay: banner above the list while one replay is offered.
+  const isWatched = (folder, file) => !!(data && data.watch && data.watch.folder === folder && data.watch.file === file);
+  function drawWatch() {
+    let box = $("#rwatch");
+    if (!box) { box = el("div", { id: "rwatch" }); const probs = $("#rprobs"); if (probs) probs.after(box); }
+    const w = data && data.watch;
+    if (!w) { box.replaceChildren(); return; }
+    box.replaceChildren(el("p", { class: "banner" },
+      el("b", { text: "Watching a replay. " }),
+      el("span", { text: w.message || "Start one cab with Play, then in the game open Replay → Local and pick the replay." }), " ",
+      el("button", { type: "button", class: "ghost", text: "Stop watching", onclick: e => busy(e.target, async () => {
+        const r = await api("/api/op/replays/watch/stop", {}); data.watch = r.watch; drawWatch(); banner(r.message || ""); redraw();
+      }) })));
+  }
+
   function row(x, folder, showFolder) {
     const d = el("details", { class: "replay" },
       el("summary", {},
@@ -205,6 +231,7 @@
     });
     await Promise.all([window.exvs2LoadSuitNames?.(), window.exvs2LoadStageNames?.()]);
     data = await api("/api/op/replays");
+    drawWatch();
     all = data.folders.flatMap(f => f.replays.map(x => ({ x, folder: f.folder })));
     all.sort((a, b) => String(b.x.savedAt || "").localeCompare(String(a.x.savedAt || "")));
     const probs = data.folders.filter(f => f.problem || !f.found);

@@ -93,9 +93,11 @@ public class ProfileCacheTests
 
         var app = Asset("app.js");
         var view = app[app.IndexOf("function profileView(p, asked)", StringComparison.Ordinal)..];
-        Assert.Contains("profileBadge(p),", view[..view.IndexOf("const out = [head];", StringComparison.Ordinal)]);
-        Assert.Contains("\"/api/img/badges/\" + id + \".webp\"", app);
-        Assert.Contains("img.addEventListener(\"error\", () => img.remove(), { once: true });", app[app.IndexOf("function profileBadge(", StringComparison.Ordinal)..]);
+        Assert.Contains("profileBadge(p)", view[..view.IndexOf("if (!p.found)", StringComparison.Ordinal)]);
+        // [2026-12-08 profile] the imported Badge/<id>.png is tried first, the older badges/<id>.webp next, then the label alone
+        var badge = app[app.IndexOf("function profileBadge(", StringComparison.Ordinal)..];
+        Assert.Contains("pfPaths.badge(id)", badge);   // card-pics.js paths: Badge/<id>.png, then badges/<id>.webp
+        Assert.Contains("\"/api/img/Badge/\" + Number(id) + \".png\", \"/api/img/badges/\" + Number(id) + \".webp\"", app);
         Assert.Contains("p.badgeName || `Badge #${id}`", app);
         Assert.Contains(".pf-badge{", Asset("app.css"));
     }

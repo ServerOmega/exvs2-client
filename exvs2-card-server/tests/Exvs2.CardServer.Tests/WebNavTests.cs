@@ -9,7 +9,7 @@ namespace Exvs2.CardServer.Tests;
 public sealed class WebNavTests
 {
     private static string Text(string name) => Encoding.UTF8.GetString(ClientWeb.Asset(name)!);
-    private static readonly string[] Pages = { "index", "servers", "card", "players", "games", "cabs", "replays", "binds", "patches", "updates", "settings", "logs", "setup", "event", "rooms", "stats", "leaderboard", "room", "history", "friends", "home" };
+    private static readonly string[] Pages = { "index", "card", "players", "games", "cabs", "replays", "binds", "patches", "updates", "settings", "logs", "setup", "event", "rooms", "stats", "leaderboard", "room", "history", "friends", "home" };
 
     [Fact]
     public void Every_page_has_the_same_nav_with_Play_and_Servers_second_and_no_Event_tab()
@@ -32,7 +32,7 @@ public sealed class WebNavTests
             Assert.DoesNotContain("href=\"/event\"", side);
         }
         var hrefs = Regex.Matches(first!, "href=\"([^\"]+)\"").Select(m => m.Groups[1].Value).ToArray();
-        Assert.Equal(new[] { "/home", "/room", "/servers", "/players", "/cabs", "/settings" }, hrefs);
+        Assert.Equal(new[] { "/home", "/room", "/players", "/cabs", "/settings" }, hrefs);
         var sideHrefs = Regex.Matches(firstSide!, "href=\"([^\"]+)\"").Select(m => m.Groups[1].Value).ToArray();
         Assert.Equal(new[] { "/card", "/history", "/friends", "/friends#teams", "/rooms", "/replays", "/leaderboards", "/stats" }, sideHrefs);
         Assert.Contains("id=\"evsave\"", Text("settings.html"));   // [2026-11-22] Event mode inline in Settings
@@ -49,7 +49,8 @@ public sealed class WebNavTests
         Assert.Contains("\"/event\": \"/settings\"", js);
         // [2026-11-20 current room] Current room sits right after Home
         // [2026-12-01 web-UI-only Client] Home (operator) comes first: it is what the Client's own window used to show
-        Assert.Matches("TOP_NAV = \\[\\s*\\[\"/home\", \"Home\", true, \"home\"\\], \\[\"/room\", \"Current room\", false, \"room\"\\], \\[\"/servers\", \"Servers\", true, \"servers\"\\]", js);
+        Assert.Matches("TOP_NAV = \\[\\s*\\[\"/home\", \"Home\", true, \"home\"\\], \\[\"/room\", \"Current room\", false, \"room\"\\], \\[\"/players\", \"Players\", false, \"playersrv\"\\]", js);
+        Assert.DoesNotContain("[\"/servers\", \"Servers\"", js);   // [2026-12-08] Servers is a tab of Players
         Assert.Contains("[\"/friends\", \"Friends\", false, ", js);
         Assert.Contains("[\"/friends#teams\", \"Teams\", false, ", js);
         Assert.Contains("function navHere()", js);
@@ -148,7 +149,7 @@ public sealed class WebNavTests
     {
         var html = Text("setup.html"); var js = Text("app.js");
         Assert.Contains("id=\"s-matchport\" type=\"number\" min=\"1\" max=\"65535\" value=\"28090\"", html);
-        Assert.Contains("joinMatchUrl(val(\"s-match\"), $(\"#s-matchport\").value)", js);
+        Assert.Contains("joinMatchUrl(val(\"s-match\"), $(\"#s-matchport\") ? $(\"#s-matchport\").value : \"\")", js);
         Assert.Contains("const p = +port || 28090", js);
         // Step 1 and the Game folders page share the same picker (browseFolder → /api/op/games/browse), shown on loopback.
         Assert.Contains("<button type=\"button\" class=\"browse\" id=\"qs-browse\">", html);

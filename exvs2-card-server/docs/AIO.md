@@ -83,8 +83,7 @@ window, and the operator commands (`import-legacy`, `admin`, ...).
   use a supported copy already on this PC (another game folder, a folder the Client can find, or a file the player picks, hash
   checked first). The current file is copied into that folder's `exvs2-backups/` catalog first and can be restored in one click.
   The player's file is never deleted. `card.ini`, `card.txt`, the card store and `bngrw_orig.dll` are never written. After a swap,
-  the game still reads the card file in the folder (`card.ini` or `card.txt`). `data/dev-cardreader-override.json` (a JSON array of
-  SHA-256 values, off when missing) lets one PC try a different build for local testing. Presence already sends `cardDllKey`; a
+  the game still reads the card file in the folder (`card.ini` or `card.txt`). Presence already sends `cardDllKey`; a
   Client that doesn't send it counts as unknown on a matchmaker, never as a refusal. No matchmaker rule uses it yet.
 - Player flair (2026-11-19): presence also sends the card's `classId` (solo class; team only when solo is 0) and
   optional `grade`, `favMsId` (first non-zero favorite slot, not LoadCard's Triad partner suit) and `badgeId`. A hidden

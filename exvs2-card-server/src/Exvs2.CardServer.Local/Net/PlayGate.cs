@@ -31,6 +31,9 @@ public static class PlayGate
     public static string? Check(IEnumerable<PlayGateCab> cabs, IReadOnlyCollection<string> localIps, string? lmBound)
     {
         var bound = LmLanPick.ParseV4(lmBound)?.ToString();
+        // [2026-12-08] A stand-in address this PC no longer has is stale, not a cab problem: the stand-in follows the cabs' LM
+        // address by itself, so don't stop Play with "a different LM address" that names a dead address.
+        if (bound is not null && localIps.Count > 0 && !IPAddress.IsLoopback(IPAddress.Parse(bound)) && !localIps.Contains(bound)) bound = null;
         foreach (var c in cabs)
         {
             var lm = LmLanPick.ParseV4(c.LmIp)?.ToString();

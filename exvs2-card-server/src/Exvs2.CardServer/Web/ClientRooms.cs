@@ -47,6 +47,8 @@ public static class ClientRooms
     }
     public sealed class CodeBody { public string? Code { get; set; } }
     public sealed class RoomBody { public uint RoomId { get; set; } }
+    /// <summary>[2026-12-08 presence] A public room picked from a player list: its id and the saved server whose list showed it.</summary>
+    public sealed class PublicJoinBody { public long RoomId { get; set; } public string? Server { get; set; } }
 
     public static void Map(WebApplication app, ClientRuntime rt, ServerContext ctx)
     {
@@ -92,11 +94,65 @@ public static class ClientRooms
             Write(h); On(); var who = Owner(h);
             return Results.Json(await rooms.Leave(who, (await Body<RoomBody>(h)).RoomId, close: true, h.RequestAborted), Json);
         });
+        // [2026-12-08 presence] today's public rooms on every saved server (each server's own GET /players list; no codes)
+        app.MapGet("/api/rooms/public", async Task<IResult> (HttpContext h) =>
+        {
+            if (!rt.Settings.CustomRooms) return Results.Json(new { enabled = false, rooms = Array.Empty<object>() }, Json);
+            if (sec.OwnerSession(h) is null && !sec.Operator(h)) throw new ApiException(401, "signed_out", "Sign in with your card first.");
+            return Results.Json(new { enabled = true, rooms = (await PublicRooms(rt, h.RequestAborted)).Select(x => x.View()) }, Json);
+        });
+        app.MapPost("/api/card/rooms/join-public", async Task<IResult> (HttpContext h) =>
+        {
+            Write(h); On(); var who = Owner(h);
+            var b = await Body<PublicJoinBody>(h);
+            if (b.RoomId is <= 0 or > int.MaxValue) throw new ApiException(400, "room", "Pick a room from the list.");
+            // the room as its server lists it (public, class range); joined through this Client's own server, which forwards it
+            var list = await PublicRooms(rt, h.RequestAborted);
+            var hit = list.FirstOrDefault(x => x.Room.Id == b.RoomId && (b.Server is null || x.ServerId == b.Server))
+                ?? throw new ApiException(404, "not_found", "That room isn't open any more.");
+            return Results.Json(await rooms.JoinPublic(who, hit.Room, hit.ServerLabel, hit.Active, h.RequestAborted), Json);
+        });
         app.MapPost("/api/card/rooms/select", async Task<IResult> (HttpContext h) =>
         {
             Write(h); On(); var who = Owner(h);
             return Results.Json(await rooms.Select(who, (await Body<RoomBody>(h)).RoomId, h.RequestAborted), Json);
         });
+    }
+
+    /// <summary>[2026-12-08 presence] One public room and the saved server that listed it.</summary>
+    public sealed record ListedRoom(Exvs2.CardServer.Local.Parity.PlayerRoom Room, string ServerId, string ServerLabel, bool Active)
+    {
+        /// <summary>[2026-12-08 private rooms] kind is "public" or "private"; a private room is a locked row (its id is a handle for
+        /// the code prompt, never the code).</summary>
+        public object View() => new
+        {
+            roomId = Room.Id, kind = Room.Kind == Exvs2.CardServer.Local.Parity.PlayerRoom.Private ? "private" : "public",
+            name = Room.Name, mode = Room.Mode, members = Room.Members, limit = Room.Limit, home = Room.Home,
+            classMin = Room.ClassMin, classMax = Room.ClassMax, open = Room.Open, server = ServerId, serverLabel = ServerLabel, active = Active,
+        };
+    }
+
+    /// <summary>[2026-12-08 presence] Public rooms from every saved server's player list, in parallel (3 s each). A room shows once,
+    /// under the server that keeps it; servers that don't answer or are older simply add none.</summary>
+    public static async Task<List<ListedRoom>> PublicRooms(ClientRuntime rt, CancellationToken ct)
+    {
+        var activeId = rt.Servers.FindByUrl(rt.Config.Config.Matchmaking.MatchUrl)?.Id;
+        var servers = rt.Servers.List().Take(20).ToList();
+        var lists = await Task.WhenAll(servers.Select(async e =>
+        {
+            try { return (e, r: await rt.Parity.Remote.FetchAsync(e.MatchUrl, ct)); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { return (e, r: (Exvs2.CardServer.Local.Parity.RemotePlayers?)null); }
+        }));
+        var seen = new HashSet<(string?, long?)>();
+        var outp = new List<ListedRoom>();
+        foreach (var (e, r) in lists)
+            foreach (var room in r?.PublicRooms ?? Array.Empty<Exvs2.CardServer.Local.Parity.PlayerRoom>())
+                if (seen.Add((room.Home ?? e.Id, room.Id))) outp.Add(new ListedRoom(room, e.Id, e.Label, e.Id == activeId));
+        // [2026-12-08 private rooms] redacted private rooms after the public ones (older matchmakers send none)
+        foreach (var (e, r) in lists)
+            foreach (var room in r?.PrivateRooms ?? Array.Empty<Exvs2.CardServer.Local.Parity.PlayerRoom>())
+                if (seen.Add((room.Home ?? e.Id, room.Id))) outp.Add(new ListedRoom(room, e.Id, e.Label, e.Id == activeId));
+        return outp;
     }
 
     private static async Task<T> Body<T>(HttpContext h) where T : new()
@@ -208,6 +264,32 @@ public static class ClientRooms
             cards.Audit("owner", "room.join", c.CardId, $"joined room {r.Room?.RoomId}");
             var id = r.Room?.RoomId ?? look.Room?.RoomId;
             var picked = id is { } rid && await TryPick(c, rid, ct);
+            return new { ok = true, room = r.Room is null ? null : View(r.Room, Card(s), now()), picked };
+        }
+
+        /// <summary>[2026-12-08 presence] Join a public room from the player list, through this Client's own server (which forwards it
+        /// to the room's home when the two are linked), then pick it for the cab like a code join.</summary>
+        public async Task<object> JoinPublic(OwnerSession s, Exvs2.CardServer.Local.Parity.PlayerRoom room, string serverLabel, bool onActive, CancellationToken ct)
+        {
+            var c = Card(s);
+            if (room.ClassMin is uint lo && room.ClassMax is uint hi)
+            {
+                var p = c.Profile;
+                uint cls = room.Mode == "team" ? p.ClassIdTeam : Math.Max(p.ClassIdSolo, room.Mode == "mix" ? p.ClassIdTeam : 0u);
+                if (cls == 0) cls = 1;
+                if (cls < lo || cls > hi) throw new ApiException(403, "class_range", $"This room is for class {lo}-{hi}; your card is class {cls}.");
+            }
+            var r = await M.JoinPublic(room.Id!.Value, c.PilotId, c.Name, ct);
+            if (r.Status == RoomStatus.Unsupported)
+                throw new ApiException(409, "unsupported", onActive
+                    ? "Your server is too old to join rooms from the list. Ask the room's owner for its code."
+                    : $"Your server can't join that room from the list. Switch to {serverLabel} in Players › Server, or ask for the room's code.");
+            if (r.Status == RoomStatus.NotFound && !onActive)
+                throw new ApiException(404, "other_server", $"That room is on {serverLabel}, which your server isn't linked with. Switch to {serverLabel} to join it.");
+            Throw(r);
+            cards.Audit("owner", "room.join", c.CardId, $"joined public room {r.Room?.RoomId}");
+            var id = r.Room?.RoomId ?? (uint)room.Id!.Value;
+            var picked = await TryPick(c, id, ct);
             return new { ok = true, room = r.Room is null ? null : View(r.Room, Card(s), now()), picked };
         }
 

@@ -16,7 +16,10 @@ public static class ServerBrowserSummary
 
     /// <param name="InOneOnOne">Humans searching the 1-on-1 event.</param>
     /// <param name="Listed">Servers whose player list was read (0 = the per-mode counts are unknown, so nothing is shown for them).</param>
-    public sealed record Totals(int Online, int InMix, int InClass, int? ClassPartner, int Searching, int InMatch, int Answered, int InOneOnOne = 0, int Listed = 0);
+    /// <param name="InCustom">[2026-12-08 presence] Players in custom rooms; null when no listed server reports it (older servers).</param>
+    /// <param name="AtMenu">[2026-12-08 presence] Players at the main menu; null when no listed server reports it.</param>
+    public sealed record Totals(int Online, int InMix, int InClass, int? ClassPartner, int Searching, int InMatch, int Answered, int InOneOnOne = 0, int Listed = 0,
+        int? InCustom = null, int? AtMenu = null);
 
     public static bool IsMix(string? mode) =>
         string.Equals(mode, "mix-match", StringComparison.OrdinalIgnoreCase)
@@ -60,8 +63,13 @@ public static class ServerBrowserSummary
         if (IsClassPartner(mode)) classPartner++;
     }
 
-    public static Totals From(IEnumerable<(MatchmakerStatus Status, IReadOnlyList<PlayerRow>? Players)> rows)
+    public static Totals From(IEnumerable<(MatchmakerStatus Status, IReadOnlyList<PlayerRow>? Players)> rows) =>
+        From(rows.Select(r => (r.Status, r.Players, (int?)null, (int?)null)));
+
+    /// <summary>[2026-12-08 presence] Same, with each server's own custom-room and main-menu counts (null = it doesn't report them).</summary>
+    public static Totals From(IEnumerable<(MatchmakerStatus Status, IReadOnlyList<PlayerRow>? Players, int? InCustom, int? AtMenu)> rows)
     {
+        int? custom = null, menu = null;
         var online = 0;
         var inMix = 0;
         var inClass = 0;
@@ -72,10 +80,12 @@ public static class ServerBrowserSummary
         var answered = 0;
         var inOneOnOne = 0;
         var listed = 0;
-        foreach (var (status, players) in rows)
+        foreach (var (status, players, inCustomHere, atMenuHere) in rows)
         {
             if (status.State != MatchState.Online) continue;
             answered++;
+            if (inCustomHere is int ic) custom = (custom ?? 0) + ic;
+            if (atMenuHere is int am) menu = (menu ?? 0) + am;
             online += status.Online ?? 0;
             inMatch += status.InMatch ?? 0;
             if (status.SearchingClassPartner is int n)
@@ -92,7 +102,7 @@ public static class ServerBrowserSummary
             listed++;
             foreach (var p in players) CountSearching(p.State, p.Mode, ref inMix, ref inClass, ref inOneOnOne, ref searching);
         }
-        return new Totals(online, inMix, inClass, classPartnerKnown ? classPartner : null, searching, inMatch, answered, inOneOnOne, listed);
+        return new Totals(online, inMix, inClass, classPartnerKnown ? classPartner : null, searching, inMatch, answered, inOneOnOne, listed, custom, menu);
     }
 
     /// <summary>

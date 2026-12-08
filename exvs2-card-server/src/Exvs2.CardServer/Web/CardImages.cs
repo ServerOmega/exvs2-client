@@ -171,6 +171,25 @@ public static class CardImages
         app.MapGet("/cardedit.css", () => ClientWeb.Static(ClientWeb.Asset("cardedit.css"), "text/css; charset=utf-8"));
         app.MapGet("/api/img/{**path}", (HttpContext h, string? path) => Serve(h, "images", path, ImageExt, MaxImageBytes));
         app.MapGet("/api/catalog/{**path}", (HttpContext h, string? path) => Serve(h, "data", path, new[] { ".json" }, MaxJsonBytes));
+        // [2026-12-08] the game's class plates, made from this PC's own game files into the local cache (Local/GameFiles/ClassPlates)
+        IEnumerable<string> GameDirs() => SafeFolders(rt);
+        app.MapGet("/api/classplates", (HttpContext h) =>
+        {
+            Reader(h);
+            var cp = Exvs2.CardServer.Local.GameFiles.ClassPlates.For(rt.Config.DataDir);
+            cp.Ensure(GameDirs);
+            h.Response.Headers.CacheControl = "no-store";
+            return Results.Json(new { ready = cp.Ready, busy = cp.Busy });
+        });
+        app.MapGet("/api/classplate/{cls:int}", (HttpContext h, int cls) =>
+        {
+            Reader(h);
+            var file = Exvs2.CardServer.Local.GameFiles.ClassPlates.For(rt.Config.DataDir).PathOf(cls);
+            if (file is null) return Results.NotFound();
+            h.Response.Headers.CacheControl = "private, max-age=86400";
+            h.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            return Results.File(file, "image/png", enableRangeProcessing: false);
+        });
         // [2026-12-06 room data] every suit name this Client knows (image folder, own labels, learned from its servers)
         app.MapGet("/api/suit-names", (HttpContext h) =>
         {

@@ -355,6 +355,11 @@ public sealed partial class LmModule : IAsyncDisposable
     public DateTimeOffset? ExeReadyAt { get; private set; }
     private int? _exePid;
 
+    /// <summary>[EXV-51] Watch a replay: the svd1 body the built-in LM offers to a cab that boots (ULG 24 role 2), or null
+    /// for the normal LM. In memory only. A restart of the built-in LM (for example when it follows the cabs' LM address)
+    /// keeps it, because every start reads this field.</summary>
+    public byte[]? WatchReplayBody { get; private set; }
+
     /// <summary>[2026-11-24] The last replay the built-in LM received (saved or not), for status.</summary>
     public Exvs2LmStandin.Replays.ReplaySaveResult? LastReplay { get; private set; }
 
@@ -811,10 +816,12 @@ public sealed partial class LmModule : IAsyncDisposable
     {
         var s = _settings.Clone();
         if (s.OneLmPerCab) return null; // per-cab bindings are explicit; lmnfig.ini configures the real LM, not cab discovery
-        if (s.Mode is LmMode.Off || !LmLanPick.IsAuto(s.LanIp) || _state != LmState.Running) return null;
+        // [2026-12-08] Also with a saved LM address (not only Auto): the pick ignores a saved address this PC no longer has,
+        // and a saved address that is still here is kept, so a fixed pick is never overridden.
+        if (s.Mode is not (LmMode.Local or LmMode.Relay) || _state != LmState.Running) return null;
         IReadOnlyList<LmLanCandidate> adapters; IReadOnlyList<LmFolderLan> folders;
         try { adapters = Adapters() ?? Array.Empty<LmLanCandidate>(); folders = Folders() ?? Array.Empty<LmFolderLan>(); } catch { return null; }
-        var pick = LmLanPick.Choose(s.LanIp, adapters, folders);
+        var pick = LmLanPick.Choose(s.LanIp, adapters, folders, WindowsHostOverride ?? OperatingSystem.IsWindows());
         if (pick.Address is null || pick.Address.Equals(_lan)) return null;
         if ((_node?.CabCount ?? 0) > 0)
         {
@@ -955,6 +962,8 @@ public sealed partial class LmModule : IAsyncDisposable
                 TrafficLogDir = s.TrafficLog ? Path.Combine(_dataDir, "logs") : null,
                 ReplayRejectDir = Path.Combine(_dataDir, "replay-rejected"),
                 ReplaySaved = r => { LastReplay = r; try { Changed?.Invoke(); } catch { } },
+                // [EXV-51] Watch a replay: offer this one replay to a cab that boots (null = normal LM).
+                WatchReplayBody = WatchReplayBody,
                 LmSettings = WithKeepNames(s.BootSettings, folders),
                 SeatConflict = string.Equals(s.SeatConflict, "replace", StringComparison.OrdinalIgnoreCase) ? SeatConflictPolicy.Replace : SeatConflictPolicy.Keep,
                 AllowedCabs = (s.AllowCabs is { Count: > 0 } list) ? new CabAllowList(list.Select(IPAddress.Parse)) : new CabAllowList(),
@@ -988,6 +997,25 @@ public sealed partial class LmModule : IAsyncDisposable
                 : $"Stand-in LM running on {lan} (local). Cabs use LM IP {lan}.{share}{why}");
         }
         finally { _switch.Release(); }
+    }
+
+    /// <summary>[EXV-51] Turns "watch a replay" on (a body) or off (null) on the built-in LM. Restarts the built-in LM so the
+    /// new offer applies, unless the caller says not to. The caller checks first that no cab is running. Returns null when
+    /// done, or a plain one-line reason when this LM can't offer replays (Off, or an external LM program).</summary>
+    public async Task<string?> SetWatchReplayAsync(byte[]? body, bool restart = true, CancellationToken ct = default)
+    {
+        var mode = _settings.Mode;
+        if (body is not null && mode is not (LmMode.Local or LmMode.Relay))
+            return mode == LmMode.Off
+                ? "The built-in stand-in LM is off. Start it on the Cabs page, then press Watch again."
+                : "Watching a replay needs the built-in stand-in LM. The LM set on the Cabs page is another program.";
+        var same = ReferenceEquals(WatchReplayBody, body);
+        WatchReplayBody = body;
+        foreach (var m in _fleet) m.Lm.WatchReplayBody = body;
+        if (!restart || same) return null;
+        if (_state == LmState.Running && mode is LmMode.Local or LmMode.Relay) await ApplyAsync(_settings.Clone(), ct);
+        else foreach (var m in _fleet) if (m.Lm._state == LmState.Running) await m.Lm.ApplyAsync(m.Lm._settings.Clone(), ct);
+        return null;
     }
 
     public async Task StopAsync()

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Exvs2.CardServer.Core.Cards;
+using Exvs2.CardServer.Core.Security;
 using Exvs2.CardServer.Core.Storage;
 using Microsoft.Data.Sqlite;
 
@@ -230,7 +231,7 @@ public sealed partial class OldDbImport
                 });
                 FromLegacy(sum, rep);
             }
-            else { sum.Format = "an earlier build of this Client"; FromThisServer(sum, copy.Path, apply, r.Overwrite); }
+            else { sum.Format = "an earlier build of this Client"; FromThisServer(sum, copy.Path, apply, r.Overwrite, loc.DbPath); }
 
             sum.OriginalUnchanged = copy.OriginalUnchanged();
             if (!sum.OriginalUnchanged) sum.Warnings.Add("The old database changed while it was being read (the old server is probably running). Close it and try again for a complete copy.");
@@ -392,7 +393,7 @@ public sealed partial class OldDbImport
         foreach (var n in rep.Notes) s.Warnings.Add(n);
     }
 
-    private void FromThisServer(Summary s, string copy, bool apply, bool overwrite)
+    private void FromThisServer(Summary s, string copy, bool apply, bool overwrite, string? originalDbPath = null)
     {
         // An earlier build's cardserver.db: bring the copy's schema forward (it is our private copy), export it to a
         // bundle in memory and import that. Cards already here are always left alone for this format.
@@ -402,6 +403,10 @@ public sealed partial class OldDbImport
         if (v > Database.LatestVersion) throw new LegacyImportException("That database is from a newer build of this server. Update this one first.");
         src.Migrate();
         var srcStore = new CardStore(src);
+        // the access-code key file sits beside the original database, not our copy; read it (never create it) so the
+        // sign-in index can come along when it is the same key as this server's
+        if (originalDbPath is not null && AccessCodeIndex.IfPresent(Path.GetDirectoryName(Path.GetFullPath(originalDbPath)) ?? ".") is { } srcAccess)
+            srcStore.Access = srcAccess;
         var w = new StringWriter();
         CardExchange.Export(srcStore, "earlier-build", w);
         using var cc = src.Open();
@@ -422,7 +427,7 @@ public sealed partial class OldDbImport
         }
         s.Categories.Add(new Category("Cards with all their game data (stats, settings, unlocks)", "imported", rep.Cards, "same format as this server"));
         s.Categories.Add(new Category("Match history", "imported", results, null));
-        if (legacyRows > 0) s.NotCarried.Add($"Old-server extra data kept with {legacyRows} imported card(s) in that database: not copied (it isn't used by the game).");
+        if (legacyRows > 0) s.Categories.Add(new Category("Old-server extra data kept with imported cards", "imported", legacyRows, null));
         s.NotCarried.Add("Sessions, cabinets list and audit log of the earlier build: not copied.");
         foreach (var p in rep.Problems) s.Warnings.Add(p);
     }

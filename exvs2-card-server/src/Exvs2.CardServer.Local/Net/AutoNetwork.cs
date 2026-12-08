@@ -252,7 +252,16 @@ public static class AutoNetwork
             // Nothing to rewrite. Only the firewall can still need the player; a stale saved LM address is reset quietly, and an LM
             // that is running on a cab's own address is moved off it. A one-cab setup that already shares this PC's LAN address is left as is.
             var onCab = lmBound is not null && LmLanPick.IsCabAddress(lmBound, i.Folders.Select(f => new LmFolderLan(f.PcbIp, f.LmIp, f.Name)).ToList(), i.Windows);
-            return new(true, changed, plan, false, false, staleSaved, onCab, stale, fwBlocked, fwCmds, !i.Windows && fwBlocked,
+            // [2026-12-08] The files fit this PC, but the running stand-in LM is still on an address this PC no longer has, or on
+            // another address than the one every cab's lmnfig.ini names (Multi-cab IPs or the network moved the addresses while the
+            // Client ran). Move the stand-in to the cabs' LM address; it is on this PC because the setup is consistent.
+            var folderLm = i.Folders.Select(f => LmLanPick.ParseV4(f.LmIp)?.ToString()).OfType<string>().Distinct().ToList();
+            var boundGone = lmBound is not null && !IPAddress.IsLoopback(IPAddress.Parse(lmBound)) && !local.Contains(lmBound);
+            var boundDiffers = lmBound is not null && folderLm.Count == 1 && local.Contains(folderLm[0]) && !string.Equals(lmBound, folderLm[0], StringComparison.Ordinal);
+            // A saved LM address that is still on this PC is the player's pick: never move the LM off it here.
+            var savedKeepsBound = !LmLanPick.IsAuto(i.SavedLanIp) && !staleSaved;
+            var rebindConsistent = onCab || (!savedKeepsBound && (boundGone || boundDiffers));
+            return new(true, changed, plan, false, false, staleSaved, rebindConsistent, stale, fwBlocked, fwCmds, !i.Windows && fwBlocked,
                 fwBlocked ? FirewallLine(i.Windows) : null) { Consistent = true };
         }
 

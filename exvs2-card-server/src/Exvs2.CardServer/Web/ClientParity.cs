@@ -38,7 +38,7 @@ public sealed class ParitySettings
 /// Launcher parity for the Client (docs/spec/PARITY.md): cab launching, the player list and
 /// matchmaker presence, read-only replays. Separate from ClientRuntime/ClientWeb so other branches merge cleanly.
 /// </summary>
-public sealed class ClientParity : IAsyncDisposable
+public sealed partial class ClientParity : IAsyncDisposable
 {
     public static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(30);
     private readonly ClientRuntime _rt;
@@ -50,6 +50,8 @@ public sealed class ClientParity : IAsyncDisposable
     public ParitySettings Settings { get; }
     public PlayerHideStore Hidden { get; }
     public LocalPlayers Here { get; } = new();
+    /// <summary>[2026-12-08 presence] What each card's cab last did (menu / practice / offline), sent with presence.</summary>
+    public CardActivityLog Activity { get; } = new();
     /// <summary>[2026-11-19] Seat map: the last card loaded from each cab address (in memory only; addresses never leave
     /// this process).</summary>
     public System.Collections.Concurrent.ConcurrentDictionary<string, (long CardId, DateTimeOffset At)> CabCards { get; } = new();
@@ -273,7 +275,7 @@ public sealed class ClientParity : IAsyncDisposable
     {
         var ids = CardsInFolder(folder);
         try { CabSessions.EndForFolder(_rt, folder); } catch (Exception ex) when (ex is not OperationCanceledException) { _rt.Log.Warn("cards", "Couldn't end the closed cab's card session: " + ex.GetType().Name); }
-        foreach (var id in ids) Here.Drop(id);
+        foreach (var id in ids) { Here.Drop(id); Activity.Forget(id); }
         if (ids.Count > 0 && _rt.Server?.Context is { } leaveCtx)
             _ = Task.Run(() => LeaveCardsAsync(ids, leaveCtx, _cts.Token));
         try
@@ -361,6 +363,7 @@ public sealed class ClientParity : IAsyncDisposable
         CabSessions.EndStale(_rt, ctx);
         Match.NoteBoundPorts();
         Match.MigrateClosed();
+        ctx.Game.CardActivity += (id, kind) => Activity.Note(id, kind);   // [2026-12-08 presence]
         ctx.Game.CardSeen += id =>
         {
             Here.Seen(id);
@@ -730,6 +733,8 @@ public sealed class ClientParity : IAsyncDisposable
                         ExeKey = netByCard.TryGetValue(id, out var nb) ? nb.ExeKey : null,
                         ExeOk = netByCard.TryGetValue(id, out nb) ? nb.ExeOk : null,
                         NetActive = netByCard.TryGetValue(id, out nb) ? nb.NetActive : null,
+                        // [2026-12-08 presence] main menu / practice / offline, for the player list status
+                        Activity = Activity.Of(id).Word, ActivityAgeSeconds = Activity.Of(id).AgeSeconds,
                     }, ct);
             if (tagRefused) _rt.TagKeys.NoteTagRefused(url);
             if (!ok) continue;
@@ -877,7 +882,7 @@ public sealed class ClientParity : IAsyncDisposable
             var region = ShownRegion(id);
             rows.Add(new PlayerRow(PlayerListClient.CleanName(c.Name), "card_in", null, Shown(srv, conn), q, fl.ClassId, Core.BuildInfo.ClientVersion, game,
                 fl.Grade, fl.FavMsId, fl.BadgeId, srv?.Bars ?? 0, region, PlayerListClient.ViaOf(region, serverRegion))
-                { ProfileKey = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null });
+                { ProfileKey = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null, Activity = Activity.Of(id).Word });
         }
         return rows.Select((r, i) => rtts[i] is int ms ? r with { RttMs = ms } : r).ToList();
     }
@@ -1260,6 +1265,8 @@ public sealed class ClientParity : IAsyncDisposable
     public sealed class ConnFilterBody { public string? Filter { get; set; } public int? MinBars { get; set; } public bool? NoWiden { get; set; } public bool? SameRegion { get; set; } public bool? StrictWired { get; set; } }
     public sealed class RegionBody { public string? Region { get; set; } }
     public sealed class SeatBody { public string? Name { get; set; } public int? Seat { get; set; } public bool Save { get; set; } public string? With { get; set; } }
+    /// <summary>[EXV-51]</summary>
+    public sealed class ReplayWatchBody { public string? Folder { get; set; } public string? File { get; set; } }
     public sealed class ReplayCopyBody { public string? From { get; set; } public string? To { get; set; } public string? File { get; set; } public bool Apply { get; set; } }
 
     /// <summary>[2026-11-24 security audit L10] This replay in this folder is linked (ReplayLinks) to the owner's card.</summary>
@@ -1300,18 +1307,21 @@ public sealed class ClientParity : IAsyncDisposable
             // [2026-11-19] labels: the operator's own names for suit / badge numbers (data/playerlist-labels.json)
             // [2026-11-21 player region] each card's own pick or Auto-detected region; Via is the server when it differs
             var here = p.HereRows(remote.Region);
-            return Ok(new { enabled = true, here, server = new { label = rt.Config.Config.Matchmaking.Label, version = rt.Matchmaker.Last.Version, remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region },
+            // [2026-12-08 presence] id: which saved server this is (the page joins its public rooms through it); publicRooms: today's public rooms there
+            var activeId = rt.Servers.FindByUrl(rt.Config.Config.Matchmaking.MatchUrl)?.Id;
+            return Ok(new { enabled = true, here, server = new { id = activeId, label = rt.Config.Config.Matchmaking.Label, version = rt.Matchmaker.Last.Version, remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, remote.PrivateRooms },
                 labels = FlairLabels.Load(rt.Config.DataDir) });
         });
 
         // [2026-11-19] Servers page, right column: one listed server's players, from that server's own GET /players
         // (same public fields and filtering as /api/players; no tag secret is sent for a read).
+        bool activeOf(string id) => string.Equals(rt.Servers.FindByUrl(rt.Config.Config.Matchmaking.MatchUrl)?.Id, id, StringComparison.Ordinal);
         app.MapGet("/api/op/servers/{id}/players", async (HttpContext h, string id) =>
         {
             Op(h);
             var e = rt.Servers.Get(id);
             var remote = await p.Remote.FetchAsync(e.MatchUrl, h.RequestAborted);
-            return Ok(new { id = e.Id, label = e.Label, remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, labels = FlairLabels.Load(rt.Config.DataDir) });
+            return Ok(new { id = e.Id, label = e.Label, active = activeOf(e.Id), remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, remote.PrivateRooms, labels = FlairLabels.Load(rt.Config.DataDir) });
         });
 
         // ---- [2026-11-20] connection filter: the signed-in card owner only (the operator has no route that changes it) ----
@@ -1689,6 +1699,7 @@ public sealed class ClientParity : IAsyncDisposable
                 }),
                 ownerDownloads = rt.Settings.ReplayDownloadsForOwners,
                 me = me is null ? null : new { name = PlayerListClient.CleanName(ctx.Cards.FindById(me.CardId)?.Name) },
+                watch = p.ReplayWatchView(rt),
             });
         });
 
@@ -1730,6 +1741,86 @@ public sealed class ClientParity : IAsyncDisposable
             rt.Log.Info("replays", $"Copied a replay from {from.Name} to {to.Name}" + (backup is null ? " (already there)." : " (backup kept)."));
             return Ok(new { preview = false, copied = backup is not null, plan });
         });
+
+        // [EXV-51] Watch a replay: the built-in stand-in LM offers this one replay (ULG 24 role 2) to a cab that boots, and sends
+        // it if the cab asks. Read-only for game folders: nothing is written into 29/replay_store. Refused while a cab runs.
+        app.MapPost("/api/op/replays/watch", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<ReplayWatchBody>(h);
+            var f = G(() => rt.Games.Find(b.Folder ?? ""));
+            var path = ReplayStore.FilePath(f.Path, b.File ?? "") ?? throw new ApiException(404, "no_replay", "That replay isn't there.");
+            if (RunningCabs(rt) is { Count: > 0 } running)
+                throw new ApiException(409, "cab_running", $"Close {(running.Count == 1 ? running[0] : "the running cabs")} first, then press Watch.");
+            byte[] body;
+            try { body = Exvs2LmStandin.Replays.WatchStore.LoadBody(path); }
+            catch (Exception ex) when (ex is Exvs2LmStandin.Replays.Svd1Exception or IOException or UnauthorizedAccessException)
+            { throw new ApiException(409, "unreadable", "That replay couldn't be read. Nothing was changed."); }
+            if (body.Length <= Exvs2LmStandin.Replays.Svd1.InnerHeaderLength)
+                throw new ApiException(409, "unreadable", "That replay is empty. Nothing was changed.");
+            var why = await rt.Lm.SetWatchReplayAsync(body, restart: true, h.RequestAborted);
+            if (why is not null) throw new ApiException(409, "lm", why);
+            var lm = rt.Lm.Status();
+            if (lm.State != LmState.Running)
+            {
+                await rt.Lm.SetWatchReplayAsync(null, restart: false);
+                throw new ApiException(409, "lm_not_running", "The built-in stand-in LM isn't running. Start it on the Cabs page, then press Watch again.");
+            }
+            lock (p.WatchGate) p._watch = new ReplayWatchChoice(f.Name, Path.GetFileName(path));
+            rt.Log.Info("replays", $"Watch a replay is on for one replay from {f.Name}. The built-in LM offers it to the next cab that boots.");
+            return Ok(new { watch = p.ReplayWatchView(rt), message = WatchReadyText });
+        });
+
+        app.MapPost("/api/op/replays/watch/stop", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            if (RunningCabs(rt) is { Count: > 0 } running)
+                throw new ApiException(409, "cab_running", $"Close {(running.Count == 1 ? running[0] : "the running cabs")} first, then stop watching.");
+            await rt.Lm.SetWatchReplayAsync(null, restart: true, h.RequestAborted);
+            lock (p.WatchGate) p._watch = null;
+            rt.Log.Info("replays", "Watch a replay is off. The built-in LM is back to normal.");
+            return Ok(new { watch = p.ReplayWatchView(rt), message = "Stopped watching. The built-in LM is back to normal." });
+        });
+    }
+}
+
+/// <summary>[EXV-51] The replay the built-in LM is set to offer for watching.</summary>
+public sealed record ReplayWatchChoice(string Folder, string File);
+
+public sealed partial class ClientParity
+{
+    private readonly object WatchGate = new();
+    private ReplayWatchChoice? _watch;
+
+    public const string WatchReadyText = "Ready to watch. Start one cab with Play, then in the game open Replay → Local and pick the replay.";
+
+    /// <summary>Game folders whose cab is running (display names).</summary>
+    private static List<string> RunningCabs(ClientRuntime rt)
+    {
+        var list = new List<string>();
+        foreach (var g in rt.Games.List())
+        {
+            bool running;
+            try { running = rt.SeatChange.IsRunning(g.Id); } catch (GameFolderException) { running = false; }
+            if (running) list.Add(g.Name);
+        }
+        return list;
+    }
+
+    /// <summary>What the Replays page shows about watching: the chosen replay, or null. Cleared if the built-in LM stopped
+    /// or was switched to another program, so the page never says a replay is offered when it isn't.</summary>
+    private object? ReplayWatchView(ClientRuntime rt)
+    {
+        ReplayWatchChoice? w;
+        lock (WatchGate) w = _watch;
+        if (w is null) return null;
+        var lm = rt.Lm.Status();
+        if (rt.Lm.WatchReplayBody is null || lm.State != LmState.Running || lm.Mode is not (LmMode.Local or LmMode.Relay))
+        {
+            lock (WatchGate) _watch = null;
+            return null;
+        }
+        return new { folder = w.Folder, file = w.File, message = WatchReadyText };
     }
 }
 

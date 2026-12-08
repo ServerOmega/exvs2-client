@@ -19,6 +19,14 @@ public class GameEndpointLogLevelTests
         Assert.Equal(LogLevel.Information, GameEndpoint.LevelFor(type, Error.Success, Coverage.Stub));
     }
 
+    [Fact]
+    public void Play_report_saves_the_badge_and_is_logged_at_information()
+    {
+        // [2026-12-07 badge] the play report is answered in full now: it keeps the badge the cab reports
+        Assert.Equal(Coverage.Implemented, GameService.Table[MethodType.MthdSaveUserPlayResearchData]);
+        Assert.Equal(LogLevel.Information, GameEndpoint.LevelFor(MethodType.MthdSaveUserPlayResearchData, Error.Success, Coverage.Implemented));
+    }
+
     [Theory]
     [InlineData(MethodType.MthdPing)]
     [InlineData(MethodType.MthdLoadRanking)]

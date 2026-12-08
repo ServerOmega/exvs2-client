@@ -7,12 +7,39 @@ using Exvs2.CardServer.Core.Storage;
 namespace Exvs2.CardServer.Core.Stats;
 
 public sealed record ProfileClass(uint ClassId, uint Grade, double Rate);
-public sealed record ProfileSuit(uint Id, long Uses);
+public sealed record ProfileSuit(uint Id, long Uses)
+{
+    /// <summary>[2026-12-08 profile] Wins and losses with this suit (null: the source didn't say, e.g. an older Client).</summary>
+    public long? Wins { get; init; }
+    public long? Losses { get; init; }
+}
 public sealed record ProfileMode(string Mode, long Wins, long Losses)
 {
     public double WinRate => Wins + Losses == 0 ? 0 : Math.Round(100.0 * Wins / (Wins + Losses), 1);
 }
-public sealed record ProfileResult(string Mode, bool Win, uint SuitId, DateTimeOffset? PlayedAt = null);
+public sealed record ProfileResult(string Mode, bool Win, uint SuitId, DateTimeOffset? PlayedAt = null)
+{
+    /// <summary>[2026-12-08 profile] The teammate and opponents of that match (names as the owner's Client knew them), when the source has them.</summary>
+    public ProfilePlayer? Mate { get; init; }
+    public IReadOnlyList<ProfilePlayer> Foes { get; init; } = Array.Empty<ProfilePlayer>();
+    /// <summary>The saved server's name the match was played through (the owner's own label; local profiles only).</summary>
+    public string? Server { get; init; }
+}
+
+/// <summary>[2026-12-08 profile] Another player in a recent match: a name (a CPU is "CPU"), the suit they flew and, when known, their opaque profile key.</summary>
+public sealed record ProfilePlayer(string Name, uint SuitId, bool Cpu = false)
+{
+    public string? Key { get; init; }
+}
+
+/// <summary>[2026-12-08 profile] How many results in a row the player has won (Win) or lost, newest first.</summary>
+public sealed record ProfileStreak(bool Win, int Count);
+
+/// <summary>[2026-12-08 profile] The player's most frequent teammate: how many matches together and how many were won.</summary>
+public sealed record ProfilePartner(string Name, int Matches, int Wins)
+{
+    public string? Key { get; init; }
+}
 
 /// <summary>
 /// [2026-11-22 profiles] A read-only player profile: name, level / prestige, solo and team class (with rate), favorite
@@ -25,6 +52,13 @@ public sealed record PlayerProfile(
     IReadOnlyList<uint> Favorites, IReadOnlyList<ProfileSuit> TopSuits, IReadOnlyList<ProfileMode> Modes,
     uint TitleId, string TitleText, uint GaugeId, uint BadgeId, IReadOnlyList<ProfileResult> Recent)
 {
+    /// <summary>[2026-12-08 profile] Current win or loss streak over the player's results (null: none known).</summary>
+    public ProfileStreak? Streak { get; init; }
+    /// <summary>Class rate after each recent class match, oldest first (empty: not known).</summary>
+    public IReadOnlyList<double> SoloRates { get; init; } = Array.Empty<double>();
+    public IReadOnlyList<double> TeamRates { get; init; } = Array.Empty<double>();
+    public ProfilePartner? Partner { get; init; }
+
     /// <summary>The fields a player always shows (they were shared before profiles existed): name, class / grade and
     /// favorite suit. Everything else is an "extra" governed by "Share my profile with other players".</summary>
     public PlayerProfile BasicOnly() => this with
@@ -33,6 +67,7 @@ public sealed record PlayerProfile(
         Solo = Solo is null ? null : Solo with { Rate = 0 }, Team = Team is null ? null : Team with { Rate = 0 },
         Favorites = Favorites.Take(1).ToList(), TopSuits = Array.Empty<ProfileSuit>(), Modes = Array.Empty<ProfileMode>(),
         TitleId = 0, TitleText = "", GaugeId = 0, Recent = Array.Empty<ProfileResult>(),
+        Streak = null, SoloRates = Array.Empty<double>(), TeamRates = Array.Empty<double>(), Partner = null,
     };
 }
 
@@ -40,7 +75,7 @@ public sealed record PlayerProfile(
 public sealed class PlayerProfiles(Database db)
 {
     internal PlayerProfiles(Database db, TimeProvider time) : this(db) => _time = time;
-    public const int MaxTopSuits = 5, MaxFavorites = 5, MaxRecent = 10, MaxTitleChars = 40;
+    public const int MaxTopSuits = 8, MaxFavorites = 5, MaxRecent = 10, MaxTitleChars = 40, MaxRates = 20;
     /// <summary>Modes a shared profile may carry (the matchmaker accepts the same list).</summary>
     public static readonly string[] SharedModes = { "class-solo", "class-team", "free", "fes", "shuffle", "private", "online", "tournament", "offline", "cpu" };
 
@@ -142,26 +177,35 @@ public sealed class PlayerProfiles(Database db)
 
     /// <summary>The full profile of one local card (null = no such card).</summary>
     /// <param name="titleName">The operator's label for a title id (data/playerlist-labels.json), when there is one.</param>
-    public PlayerProfile? Build(long cardId, Func<uint, string?>? titleName = null)
+    /// <param name="full">[2026-12-08 profile] The card's whole combat report, when the caller already has it (saves reading the results twice).</param>
+    public PlayerProfile? Build(long cardId, Func<uint, string?>? titleName = null, CombatStats.Report? full = null)
     {
         var card = new Cards.CardStore(db).FindById(cardId);
         if (card is null) return null;
         var p = card.Profile; var u = card.User;
         static ProfileClass? Cls(uint id, uint grade, float rate) =>
             id is > 0 and <= 4 ? new ProfileClass(id, grade is > 0 and <= 10 ? grade : 0, float.IsFinite(rate) && rate >= 0 ? Math.Round(rate, 2) : 0) : null;
-        var report = new CombatStats(db).ForCard(cardId, MaxRecent);
+        var report = full ?? new CombatStats(db).ForCard(cardId, MaxRecent, allHistory: true);
         var favs = u.FavoriteMobileSuits.Select(f => f.MstMobileSuitId).Where(x => x is > 0 and <= 999_999).Distinct().Take(MaxFavorites).ToList();
-        var top = report.Suits.Where(s => s.SuitId is > 0 and <= 999_999 && s.Battles > 0).Take(MaxTopSuits).Select(s => new ProfileSuit(s.SuitId, s.Battles)).ToList();
+        var top = report.Suits.Where(s => s.SuitId is > 0 and <= 999_999 && s.Battles > 0).Take(MaxTopSuits).Select(s => new ProfileSuit(s.SuitId, s.Battles) { Wins = s.Wins, Losses = s.Losses }).ToList();
         var modes = report.Modes.Where(m => m.Battles > 0).Select(m => new ProfileMode(m.Mode, m.Wins, m.Losses)).ToList();
         var recent = report.History.Where(h => h.Win is not null).Take(MaxRecent)
             .Select(h => new ProfileResult(h.Mode, h.Win == true, h.SuitId is > 0 and <= 999_999 ? h.SuitId : 0, h.PlayedAt)).ToList();
+        // [2026-12-08 profile] streak and rate history from the whole history (the report above carries all of it)
+        var streak = ProfileStats.Streak(report.History.Where(h => h.Win is not null && SharedModes.Contains(h.Mode)).Select(h => h.Win == true));
+        var rateRows = report.History.Where(h => h.AfterRate is not null).Select(h => (h.Mode, h.PlayedAt, h.AfterRate)).ToList();
         var title = u.CustomizeGroup?.DefaultTitleCustomize;
         var titleId = title?.TitleTextId ?? 0;
         var titleText = CleanText(title is { HasCustomText: true } && !string.IsNullOrWhiteSpace(title.CustomText) ? title.CustomText : titleId != 0 ? titleName?.Invoke(titleId) : null);
         var gauge = card.LoadCard.MobileUserGroup?.Customize?.DefaultGaugeDesignId ?? 0;
         return new PlayerProfile(CardKeys.FromKey(card.Key).ProfileKey, card.Name, p.PlayerLevelId, Prestige(cardId),
             Cls(p.ClassIdSolo, p.GradeSolo, p.RateSolo), Cls(p.ClassIdTeam, p.GradeTeam, p.RateTeam),
-            favs, top, modes, titleId is <= 999_999 ? titleId : 0, titleText, gauge is <= 999_999 ? gauge : 0, u.BadgeId is <= 65_535 ? u.BadgeId : 0, recent);
+            favs, top, modes, titleId is <= 999_999 ? titleId : 0, titleText, gauge is <= 999_999 ? gauge : 0, u.BadgeId is <= 65_535 ? u.BadgeId : 0, recent)
+        {
+            Streak = streak,
+            SoloRates = ProfileStats.RateSeries(rateRows, "class-solo", MaxRates),
+            TeamRates = ProfileStats.RateSeries(rateRows, "class-team", MaxRates),
+        };
     }
 
     private uint Prestige(long cardId)

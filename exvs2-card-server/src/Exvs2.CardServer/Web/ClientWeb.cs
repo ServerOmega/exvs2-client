@@ -12,7 +12,7 @@ namespace Exvs2.CardServer.Web;
 /// <summary>Web UI routes on the game listener (docs/spec/WEBUI.md). Pages are embedded files; the API is JSON under /api.</summary>
 public static class ClientWeb
 {
-    private static readonly string[] Pages = { "index", "home", "setup", "settings", "servers", "games", "patches", "updates", "card", "logs", "anim-preview" };
+    private static readonly string[] Pages = { "index", "home", "setup", "settings", "games", "patches", "updates", "card", "logs", "anim-preview" };
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
 
     /// <summary>[2026-11-22] Settings sub-tabs (deep links are /settings/&lt;tab&gt; or /settings#&lt;tab&gt;).</summary>
@@ -152,6 +152,13 @@ public static class ClientWeb
                     h.Response.Redirect("/home" + q);
                     return;
                 }
+                // [2026-12-08] The Server browser is the Server tab of Players. The browser keeps an old link's #hash
+                // (#master, #connection) across the redirect; ?from=servers opens the Server tab when there is none.
+                if (path.Equals("/servers", StringComparison.OrdinalIgnoreCase) || path.Equals("/servers/", StringComparison.OrdinalIgnoreCase))
+                {
+                    h.Response.Redirect("/players?from=servers");
+                    return;
+                }
                 if (path.Equals("/patches", StringComparison.OrdinalIgnoreCase)
                     || path.Equals("/settings/patches", StringComparison.OrdinalIgnoreCase))
                 {
@@ -174,6 +181,7 @@ public static class ClientWeb
             return Results.Bytes(Asset("settings.html")!, "text/html; charset=utf-8");
         });
         app.MapGet("/settings-tabs.js", () => ClientWeb.Static(Asset("settings-tabs.js"), "text/javascript; charset=utf-8"));
+        app.MapGet("/settings-search.js", () => ClientWeb.Static(Asset("settings-search.js"), "text/javascript; charset=utf-8"));
 
         // ---- pages ----
         app.MapGet("/{page?}", (HttpContext h, string? page) =>
@@ -578,7 +586,21 @@ public static class ClientWeb
         app.MapGet("/api/op/logs", (HttpContext h, long? after) => { Op(h); return Ok(rt.Log.Since(after ?? 0)); });
 
         // [2026-11-19] optional master list source for the server browser (off until an address is set)
-        ClientMasterList.Map(app, rt, new ClientMasterList(rt.Config.DataDir), Op, Write, Body<Dictionary<string, string>>);
+        var masterList = new ClientMasterList(rt.Config.DataDir);
+        // [2026-12-08] servers on a master the player added list themselves (and follow it); with no master saved this does nothing
+        var autoList = new MasterAutoList(rt, masterList);
+        ClientMasterList.Map(app, rt, masterList, Op, Write, Body<Dictionary<string, string>>, autoList);
+        app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(async () =>
+        {
+            try
+            {
+                var stop = app.Lifetime.ApplicationStopping;
+                await Task.Delay(TimeSpan.FromSeconds(10), stop);
+                using var tick = new PeriodicTimer(TimeSpan.FromMinutes(2));
+                do { await autoList.RunAsync(stop, force: true); } while (await tick.WaitForNextTickAsync(stop));
+            }
+            catch (OperationCanceledException) { }
+        }));
 
         // ---- server browser: switch the active matchmaking server, save a tag secret per server (write-only) ----
         var browserProbe = new Exvs2.CardServer.Local.Net.MatchmakerProbe();
@@ -587,7 +609,10 @@ public static class ClientWeb
             Op(h);
             var activeUrl = rt.Config.Config.Matchmaking.MatchUrl;
             var pendingUrl = rt.PendingMatchSwitch is null ? null : rt.SelectedMatchUrl();
+            // [2026-12-08] pick up servers the player's master lists now (at most one pass per 30 s; a slow master never holds the page more than 4 s)
+            try { await Task.WhenAny(autoList.RunAsync(app.Lifetime.ApplicationStopping), Task.Delay(TimeSpan.FromSeconds(4), h.RequestAborted)); } catch (OperationCanceledException) { }
             var rows = rt.Servers.List();
+            var crossMatch = CrossMatchView.Build(masterList.RecentRows(CrossMatchView.MaxAge), rows);   // [2026-12-08] which servers cross-match (the player's own master list)
             var checksTask = Task.WhenAll(rows.Select(e => browserProbe.CheckAsync(e.MatchUrl, h.RequestAborted)));
             var modesTask = Task.WhenAll(rows.Select(e => rt.TagKeys.KeyModeAsync(e.Id, h.RequestAborted)));
             await Task.WhenAll(checksTask, modesTask);
@@ -601,7 +626,7 @@ public static class ClientWeb
                 idAliases = rt.Servers.IdAliases(),
                 servers = rows.Select((e, i) => new
                 {
-                    e.Id, e.Label, e.Region, e.MatchUrl, httpsUpgradeUrl = ClientRuntime.HttpsUpgradeUrl(e.MatchUrl),
+                    e.Id, e.Label, e.Region, e.MatchUrl, fromMaster = e.AutoListed, httpsUpgradeUrl = ClientRuntime.HttpsUpgradeUrl(e.MatchUrl),
                     httpsMode = HttpsFirst.NormalizeMode(e.HttpsMode),
                     active = activeUrl.Length > 0 && ServerBook.Key(e.MatchUrl) == ServerBook.Key(activeUrl),
                     pending = pendingUrl is { Length: > 0 } && ServerBook.Key(e.MatchUrl) == ServerBook.Key(pendingUrl),
@@ -609,7 +634,21 @@ public static class ClientWeb
                     locked = rt.TagKeys.AccessBlocked(e.Id), lockMessage = rt.TagKeys.AccessBlocked(e.Id) ? ClientTagKeys.InviteNeededMessage : null,
                     state = checks[i].State, online = checks[i].Online, searching = checks[i].Searching, inMatch = checks[i].InMatch,
                     version = checks[i].Version, pingMs = checks[i].PingMs,
+                    crossMatch = crossMatch.TryGetValue(e.Id, out var xm) ? new { state = xm.State, group = xm.Group, with = xm.With } : null,
                 }),
+            });
+        });
+        // [2026-12-08 cross-match links] Light read (no probes, no fetch): how every saved server relates to the one in use, for the Open rooms notice.
+        app.MapGet("/api/op/crossmatch", (HttpContext h) =>
+        {
+            Op(h);
+            var saved = rt.Servers.List();
+            var items = CrossMatchView.Build(masterList.RecentRows(CrossMatchView.MaxAge), saved);
+            var activeUrl = rt.Config.Config.Matchmaking.MatchUrl;
+            return Ok(new
+            {
+                known = items.Count > 0,
+                servers = saved.ToDictionary(e => e.Id, e => CrossMatchView.Relation(items, saved, activeUrl, e.Id)),
             });
         });
         // [2026-11-24] Shared player-counter totals (Players page + Status page). Short cache so both stay in sync
@@ -628,19 +667,19 @@ public static class ClientWeb
             if (hit is not null) return Ok(hit);
             var rows = rt.Servers.List();
             var checks = await Task.WhenAll(rows.Select(e => browserProbe.CheckAsync(e.MatchUrl, h.RequestAborted)));
-            var lists = new IReadOnlyList<Exvs2.CardServer.Local.Parity.PlayerRow>?[rows.Count];
+            var lists = new Exvs2.CardServer.Local.Parity.RemotePlayers?[rows.Count];
             await Task.WhenAll(rows.Select(async (e, i) =>
             {
                 if (checks[i].State != Exvs2.CardServer.Local.Net.MatchState.Online) return;
-                try { lists[i] = (await rt.Parity.Remote.FetchAsync(e.MatchUrl, h.RequestAborted)).Players; }
+                try { var r = await rt.Parity.Remote.FetchAsync(e.MatchUrl, h.RequestAborted); lists[i] = r; }
                 catch { lists[i] = null; }
             }));
-            var tot = ServerBrowserSummary.From(rows.Select((e, i) => (checks[i], (IReadOnlyList<Exvs2.CardServer.Local.Parity.PlayerRow>?)lists[i])));
+            var tot = ServerBrowserSummary.From(rows.Select((e, i) => (checks[i], lists[i]?.Players, lists[i]?.InCustom, lists[i]?.AtMenu)));
             // [2026-12-07] today's event is the 1-on-1 rule: its line is listed even when nobody is in it yet
             var ev = rt.Config.Config.Event;
             var oneOnOneToday = ev.Enabled && Exvs2.CardServer.Core.Game.EventSchedule.Today(ev, DateTimeOffset.UtcNow, Exvs2.CardServer.Core.Game.EventSchedule.Zone(rt.Config.Config.TimeZone)).Name == "oneOnOneAllCost";
             var body = new { online = tot.Online, inMix = tot.InMix, inClass = tot.InClass, classPartner = tot.ClassPartner, searching = tot.Searching, inMatch = tot.InMatch, answered = tot.Answered,
-                inOneOnOne = tot.InOneOnOne, searchLines = ServerBrowserSummary.SearchingLines(tot, oneOnOneToday), updatedAt = DateTimeOffset.UtcNow };
+                inOneOnOne = tot.InOneOnOne, inCustom = tot.InCustom, atMenu = tot.AtMenu, searchLines = ServerBrowserSummary.SearchingLines(tot, oneOnOneToday), updatedAt = DateTimeOffset.UtcNow };
             lock (summaryGate) summaryCache = (DateTimeOffset.UtcNow, body);
             return Ok(body);
         });
@@ -717,6 +756,8 @@ public static class ClientWeb
             await rt.TagKeys.EnsureAsync(id, b.GetValueOrDefault("invite"), force: b.GetValueOrDefault("force") == "true", ct: h.RequestAborted);
             return Ok(new { ok = true, tagKey = KeyView(rt, id) });
         });
+        // [2026-12-08] a favorite star is the player's choice: keep that row even if its master stops listing it
+        app.MapPost("/api/op/servers/{id}/keep", (HttpContext h, string id) => { Op(h); Write(h); rt.Servers.Get(id); rt.Servers.MarkKept(id); return Ok(new { ok = true }); });
         app.MapPost("/api/op/servers/{id}/use", async (HttpContext h, string id) => { Op(h); Write(h); await rt.UseServerAsync(id, h.RequestAborted); return Ok(new { ok = true, pending = rt.PendingMatchSwitch is not null }); });
         app.MapPost("/api/op/servers/switch-now", (HttpContext h) => { Op(h); Write(h); var done = rt.ApplyPendingSwitchNow(); if (done) rt.Log.Warn("client", "Pending matchmaking switch applied now by the operator."); return Ok(new { ok = done }); });
         app.MapPost("/api/op/servers/switch-cancel", (HttpContext h) => { Op(h); Write(h); var stay = rt.LiveMatchLabel(); var done = rt.CancelPendingSwitch(); return Ok(new { ok = done, label = stay }); });

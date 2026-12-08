@@ -42,6 +42,8 @@ public static class LmLanPick
         "No LAN address found for the stand-in LM. Connect to your network or pick this PC's IP in Settings.";
     public const string IgnoredCab = "The saved LM address is a cab's own address, so the Client ignored it and picked the LM's address itself.";
     public const string BadManual = "The LM IP in Settings isn't a valid IPv4 address.";
+    /// <summary>[2026-12-08] One plain line when the LM address saved in Settings isn't on this PC any more.</summary>
+    public const string IgnoredGone = "The saved LM address isn't on this PC any more, so the Client picked the LM's address itself.";
     public const string WhyLmIni = "from a game folder's lmnfig.ini (the LM address those cabs already use)";
     public const string WhyShared = "this PC's network address, shared with this cab";
     public const string WhySubnet = "auto-picked a free address on the cab subnet (not used by any cab)";
@@ -186,7 +188,16 @@ public static class LmLanPick
             // value that is one is ignored with one plain line and the automatic pick below is used. Exception: the one-cab "no extra address" setup, where the lone
             // cab's own address is the LM's address on purpose (its lmnfig.ini says the same).
             var clash = cabs.Contains(manual) && !SharesWithOneCab(manual, folders, windows);
-            if (!clash) return new LmLanPickResult(manual, LmLanPickKind.Manual, WhyManual, WhyManual, false);
+            // [2026-12-08] A saved LM address this PC no longer has (Multi-cab IPs or the network moved this PC's addresses)
+            // can't be bound: ignore it and pick automatically, which follows the address the cabs' lmnfig.ini files name.
+            // Only when this PC lists some address, so a PC with no network keeps the saved value.
+            var gone = usable.Count > 0 && !IPAddress.IsLoopback(manual) && !usable.Any(c => c.Address.Equals(manual));
+            if (!clash && !gone) return new LmLanPickResult(manual, LmLanPickKind.Manual, WhyManual, WhyManual, false);
+            if (!clash)
+            {
+                var autoGone = ChooseAuto(usable, local, cabs, preferred, folders, windows);
+                return autoGone with { Ignored = IgnoredGone, StatusWhy = autoGone.Address is null ? autoGone.StatusWhy : autoGone.StatusWhy + ". " + IgnoredGone };
+            }
             var auto = ChooseAuto(usable, local, cabs, preferred, folders, windows);
             return auto with { Ignored = IgnoredCab, StatusWhy = auto.Address is null ? auto.StatusWhy : auto.StatusWhy + ". " + IgnoredCab };
         }

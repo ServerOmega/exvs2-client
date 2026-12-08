@@ -59,6 +59,7 @@ public static class ClientCardSwitch
         var dates = VaultDates(rt, ctx);
         var folders = rt.Games.List();
         var cabs = new List<object>();
+        var cabNames = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var f in folders)
         {
             try
@@ -69,12 +70,14 @@ public static class ClientCardSwitch
                 if (rt.Games.Vault.Find(ident) is { HiddenFromSignIn: true }) continue;
                 dates.TryGetValue(ident.Masked, out var cabDates);
                 var label = rt.Games.Vault.Find(ident)?.Label;
+                var cabName = PreferredName(NameOf(ctx, ident.AccessCode), label);
+                cabNames.TryAdd(ident.Masked, cabName);
                 cabs.Add(new
                 {
                     source = "cab",
                     folderId = f.Id,
                     folderName = f.Name,
-                    name = PreferredName(NameOf(ctx, ident.AccessCode), label),
+                    name = cabName,
                     masked = ident.Masked,
                     created = cabDates?.Created,
                     lastUsed = cabDates?.LastUsed,
@@ -87,6 +90,9 @@ public static class ClientCardSwitch
 
         var saved = new List<object>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        // [2026-12-07] a saved card that a cab already uses carries that cab row's name, so the page (which merges rows by
+        // card and name) shows it once; the saved row stays for its own actions
+        string? SameAsCab(string masked, string? name) => cabNames.TryGetValue(masked, out var n) ? n : name;
         try
         {
             var swap = new CardSwapper(rt.Config.DataDir, () => folders, new CabRunningCheck(), store: rt.Games.CabCards);
@@ -105,7 +111,7 @@ public static class ClientCardSwitch
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
                 dates.TryGetValue(s.Masked, out var savedDates);
                 seen.Add(s.Masked);
-                saved.Add(new { source = "saved", label = s.Label, name = PreferredName(profile, s.Label), masked = s.Masked, inCab = s.InCab, fromRemovedCab = CardSwapper.IsFromRemovedCab(s.Label, s.InCab, folders), created = savedDates?.Created, lastUsed = savedDates?.LastUsed });
+                saved.Add(new { source = "saved", label = s.Label, name = SameAsCab(s.Masked, PreferredName(profile, s.Label)), masked = s.Masked, inCab = s.InCab, fromRemovedCab = CardSwapper.IsFromRemovedCab(s.Label, s.InCab, folders), created = savedDates?.Created, lastUsed = savedDates?.LastUsed });
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
@@ -120,7 +126,7 @@ public static class ClientCardSwitch
                 string? profile = null;
                 try { if (!string.IsNullOrEmpty(v.Uid)) profile = ctx.Cards.FindByUid(v.Uid)?.Name; } catch (Exception) { }
                 var label = CardVault.DisplayLabel(v.Label, PreferredName(profile, null), v.Sources);
-                saved.Add(new { source = "saved", label, name = PreferredName(profile, label), masked = v.Masked, inCab = (string?)null, fromRemovedCab = false, created = vd?.Created, lastUsed = vd?.LastUsed });
+                saved.Add(new { source = "saved", label, name = SameAsCab(v.Masked, PreferredName(profile, label)), masked = v.Masked, inCab = (string?)null, fromRemovedCab = false, created = vd?.Created, lastUsed = vd?.LastUsed });
             }
         }
         catch (Exception) { }

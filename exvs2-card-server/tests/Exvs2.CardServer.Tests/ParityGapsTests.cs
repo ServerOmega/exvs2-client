@@ -61,7 +61,8 @@ public class OfflineResultApplyTests
         card = s.Ctx.Cards.FindByPilot(pilot)!;
         Assert.Equal(8u, card.Profile.PlayerLevelId);
         Assert.Equal(250u, card.Profile.PlayerExp);
-        Assert.Equal(40u, card.User.GuestNavs.Single(n => n.GuestNavId == 3).GuestNavFamiliarity);
+        // [2026-12-07 navigators] familiarity is what this play earned: it adds up, like the previous card server
+        Assert.Equal(45u, card.User.GuestNavs.Single(n => n.GuestNavId == 3).GuestNavFamiliarity);
         Assert.Equal(2u, card.LoadCard.PilotDataGroup.MsSkills.Single(x => x.MstMobileSuitId == 1101).MsUsedNum);
         Assert.Equal(2, s.Ctx.Cards.Results(card.CardId, 10).Count);
 
