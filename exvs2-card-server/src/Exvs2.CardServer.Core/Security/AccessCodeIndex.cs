@@ -36,6 +36,17 @@ public sealed class AccessCodeIndex
         return new AccessCodeIndex(key);
     }
 
+    /// <summary>A short public fingerprint of the key (not the key and not usable to test codes). Two databases with the
+    /// same fingerprint share the key, so their access hashes can be copied between them.</summary>
+    public string KeyId => Convert.ToHexString(HMACSHA256.HashData(_key, Encoding.UTF8.GetBytes("exvs2-access-index-key-id-v1"))).ToLowerInvariant()[..16];
+
+    /// <summary>The key file's index when the file already exists; null otherwise (never creates one).</summary>
+    public static AccessCodeIndex? IfPresent(string dir)
+    {
+        var file = Path.Combine(dir, FileName);
+        return File.Exists(file) ? ForDirectory(dir) : null;
+    }
+
     /// <summary>Null for an empty code.</summary>
     public string? Hash(string? accessCode)
     {

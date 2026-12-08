@@ -45,6 +45,10 @@ public sealed class CardStore
         set => _access = value;
     }
 
+    /// <summary>The index if one is set or its key file already exists (an export never creates a key file).</summary>
+    public AccessCodeIndex? AccessIfPresent() =>
+        _access ?? AccessCodeIndex.IfPresent(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(_db.Path)) ?? ".");
+
     /// <summary>Remembers (the keyed hash of) the card's access code. The code itself is never stored.</summary>
     public void NoteAccessCode(long cardId, string? accessCode)
     {
