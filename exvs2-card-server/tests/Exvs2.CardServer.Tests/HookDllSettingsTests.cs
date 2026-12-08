@@ -219,10 +219,8 @@ public class HookDllSettingsTests
     [Theory]
     [InlineData("TimeRentalInfinite", "; TimeRentalInfinite: Time Rental never runs out")]
     [InlineData("NoMenuTimers", "; NoMenuTimers: Menu and select countdowns stop at 0")]
-    [InlineData("ClearRentalOnTestReset", "; ClearRentalOnTestReset: After a test-menu reset, skip the resume interrupted time rental screen")]
     [InlineData("TeamUpPracticeHold", "; TeamUpPracticeHold: Team Up pair practice: when the practice is stuck loading")]
     [InlineData("PracticeNetTrace", "; PracticeNetTrace: Team Up practice diagnosis: while searching or in the waiting practice")]
-    [InlineData("TeamUpLanRedirect", "; TeamUpLanRedirect: Team Up practice fix for cabs behind the same router")]
     [InlineData("SharedIpReuseAddr", "; SharedIpReuseAddr: Sets SO_REUSEADDR on this cab's discovery")]
     public void Dev13_mod_keys_ship_off_with_a_comment(string key, string comment)
     {

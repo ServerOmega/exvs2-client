@@ -59,7 +59,7 @@ public sealed class HookDllSettings
     {
         ("Log", "Write xinput-hook.log", "Writes xinput-hook.log in the cab folder when the cab starts.", "1", "onoff"),
         ("Trace", "Trace log", "A more detailed hook log. Off by default.", "0", "onoff"),
-        ("PairKeepContinuePair", "Keep a continuing pair together", "When winners carry on as a pair, keep them together for the next search.", "1", "onoff"),
+        ("PairKeepContinuePair", "Keep a continuing pair together", "When winners carry on as a pair, keep them together for the next search. Off by default.", "0", "onoff"),
         ("DelayBattleOnly", "Delay changes in battle only", "Input-delay changes apply during battle, not in menus.", "1", "onoff"),
         ("FreePlayNoLimit", "Free play: no credit limit", "Free play is not ended by a credit or play-count limit.", "1", "onoff"),
         ("NameProbe", "Name probe", "Optional debug name probe. Leave blank unless you were asked to set it.", "", "text"),
@@ -111,13 +111,13 @@ public sealed class HookDllSettings
         ("TimeRentalInfinite", "Infinite time rental", "Time Rental never runs out (the timer stays at 30:00). Off by default.", "0", "onoff"),
         ("NoMenuTimers", "No menu timers", "Menu and select countdowns stop at 0 and wait for a button. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
         // Hook 1.3.0-dev16 (older hooks ignore this key).
-        ("ClearRentalOnTestReset", "Clear rental on test reset", "After a test-menu reset, skip the resume interrupted time rental screen and go to the normal card login (the interrupted rental is dropped). Off by default; needs hook 1.3.0-dev16.", "0", "onoff"),
+        ("ClearRentalOnTestReset", "Clear rental on test reset", "After a test-menu reset, skip the resume interrupted time rental screen and go to the normal card login (the interrupted rental is dropped). On by default; needs hook 1.3.0-dev16.", "1", "onoff"),
         // Hook 1.3.0-dev18 (older hooks ignore this key).
         ("TeamUpPracticeHold", "Team Up: hold practice", "Team Up pair practice: when the practice is stuck loading after a results-screen Team Up, hold the 10 s partner lost countdown so the pair keeps searching (gives up after 120 s). Off by default; set it on every cab; needs hook 1.3.0-dev18.", "0", "onoff"),
         // Hook 1.3.0-dev19 (older hooks ignore this key).
         ("PracticeNetTrace", "Practice network trace", "Team Up practice diagnosis: while searching or in the waiting practice, write every peer's UDP packet counts to xinput-hook-trace.log every 2 s (read-only, needs Trace=1 and LivePing=1). Off by default; set it on both cabs of the pair for a test; needs hook 1.3.0-dev19.", "0", "onoff"),
         // Hook 1.3.0-dev20 (older hooks ignore this key).
-        ("TeamUpLanRedirect", "Team Up: LAN redirect", "Team Up practice fix for cabs behind the same router: packets the game sends to this cab's own public address go to the partner's LAN address instead, and the partner's replies are shown as coming from the public address (needs LivePing=1). Off by default; set it on both cabs of the pair for a test; needs hook 1.3.0-dev20.", "0", "onoff"),
+        ("TeamUpLanRedirect", "Team Up: LAN redirect", "Team Up practice fix for cabs behind the same router: packets the game sends to this cab's own public address go to the partner's LAN address instead, and the partner's replies are shown as coming from the public address (needs LivePing=1). On by default; set it on both cabs of the pair; needs hook 1.3.0-dev20.", "1", "onoff"),
         // SharedIpReuseAddr (older hooks ignore this key). A one-cab setup no longer needs it; the Client leaves it as it is.
         ("SharedIpReuseAddr", "Share this PC's LAN address with the stand-in LM", "Sets SO_REUSEADDR on this cab's discovery (UDP 49000-49015) and session (UDP 48001-48016) binds so a stand-in LM can use the same ordinary LAN address as this cab. Off by default; a one-cab setup no longer needs it (the stand-in shares the address by itself). Two or more cabs on this PC still need separate addresses.", "0", "onoff"),
         // [2026-12-03] Hook lmalt1 (older hooks ignore this key). Linux (Wine/Proton) single IP only.
@@ -136,8 +136,8 @@ public sealed class HookDllSettings
         ("RenderScale", "3D render scale (%)", "3D scene resolution as a percent of 1080p, 50-100. 100 = full quality (off). The HUD stays at 1080p. Built-in default is 100.", "100", "int"),
         // [2026-12-05] Hook res-test1 (older hooks ignore this key). Hidden with the scaler keys until it is finished.
         ("NativeResolution", "3D view follows the game resolution", "Makes the 3D view follow the game resolution set in config.ini (0 = off, 1 = on, 2 = also smaller passes, 3 = log only). Off by default.", "0", "int"),
-        // [2026-12-06] Hook nofs1 (older hooks ignore this key). Off by default.
-        ("NoFullscreenFlash", "No fullscreen flash at launch", "With Windowed on and a resolution other than 1080p, the game briefly switches to exclusive fullscreen at launch and back, which blanks the screen. 1 = skip that switch, 2 = skip it without resize events, 0 = off. Off by default.", "0", "int"),
+        // [2026-12-06] Hook nofs1 (older hooks ignore this key). [2026-12-08] On by default.
+        ("NoFullscreenFlash", "No fullscreen flash at launch", "With Windowed on and a resolution other than 1080p, the game briefly switches to exclusive fullscreen at launch and back, which blanks the screen. 1 = skip that switch, 2 = skip it without resize events, 0 = off. On by default.", "1", "int"),
         // [2026-12-06] Hook 1.3.5 (older hooks ignore this key). Diagnostic log only; off by default.
         ("LoadHitchLog", "Loading timings log", "1 = write boot and loading timings to xinput-hook.log, 0 = off. Off by default.", "0", "onoff"),
         // [2026-11-27 ping overlay] In-game ping overlay drawn by the hook itself into the game's own frame (D3D12 Present

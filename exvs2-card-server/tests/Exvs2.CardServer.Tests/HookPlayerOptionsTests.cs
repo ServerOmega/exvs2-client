@@ -95,8 +95,8 @@ public class HookPlayerOptionsTests
             Assert.Contains("\r\nRenderScale=100\r\n", def);
             Assert.Contains("\r\nNativeResolution=0\r\n", def);
             Assert.True(def.IndexOf("\r\nNativeResolution=0\r\n", StringComparison.Ordinal) < 65536);   // the hook reads the first 64 KB
-            Assert.Contains("\r\nNoFullscreenFlash=0\r\n", def);
-            Assert.True(def.IndexOf("\r\nNoFullscreenFlash=0\r\n", StringComparison.Ordinal) < 65536);
+            Assert.Contains("\r\nNoFullscreenFlash=1\r\n", def);   // [2026-12-08] on by default
+            Assert.True(def.IndexOf("\r\nNoFullscreenFlash=1\r\n", StringComparison.Ordinal) < 65536);
             Assert.Contains("\r\nLoadHitchLog=0\r\n", def);   // loading timings log, off in the template
             Assert.True(def.IndexOf("\r\nLoadHitchLog=0\r\n", StringComparison.Ordinal) < 65536);
             // the Client refuses any non-default value, blank included
