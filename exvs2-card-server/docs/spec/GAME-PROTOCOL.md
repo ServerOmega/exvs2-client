@@ -116,28 +116,6 @@ Behavioral reference: MMMIYon/EXVS2-IB-Server's
 [`SaveUserPlayResearchData` handler at ddbd45a](https://github.com/MMMIYon/EXVS2-IB-Server/blob/ddbd45a90a389da3b8844b4c41a3932a75285156/Server-Infinite/Handlers/Game/SaveUserPlayResearchDataCommandHandler.cs#L29-L43).
 This implementation uses our existing protocol and persistence; no fork code, protocol definitions or artwork are imported.
 
-### Player level, legacy prestige and route difficulty
-
-The current schema carries `player_level_id` and `player_exp`, not a separate PreLoad prestige/EX-round field.
-Result application already accepts game-reported levels past 200; it does not add a level-200 cap or reset a card
-to level 1. Imported `PrestigeId` remains legacy metadata, not an offset to add to the protocol level.
-The [parent's current level handler](https://github.com/Chiang-17/EXVS2-IB-Server/blob/7f4b28057631dbd7801c0b079b8455dcaa9c9a7b/Server-Infinite/Commands/SaveBattle/Common/SavePlayerLevelCommand.cs#L17-L28)
-also removes legacy caps/resets, and its
-[old round-up endpoint is disabled](https://github.com/Chiang-17/EXVS2-IB-Server/blob/7f4b28057631dbd7801c0b079b8455dcaa9c9a7b/Server-Infinite/Handlers/UI/Player/UpdatePlayerLevelRoundCommandHandler.cs#L7-L13).
-Neither source establishes a separate compatible IB1.13.30 EX-round transition or its display thresholds.
-Do not introduce legacy tags, guessed level offsets, round-up buttons or data-loss migrations for that purpose.
-
-Route difficulty is distinct from player level, badge and online class. The
-[official route update notes](https://web.vsmobile.jp/exvs2ib/news/detail/54) describe higher difficulties
-(five stars and above) as requiring a card and a clear of the previous difficulty. The
-[community route guide](https://w.atwiki.jp/exvs2infiniteboost/?page=VS.%E3%83%AB%E3%83%BC%E3%83%88%E3%83%90%E3%83%88%E3%83%AB)
-specifies a nine-star Stage 3 clear for EXTREME. These describe gameplay conditions, not verified IB1.13.30
-numeric difficulty IDs or a protocol unlock predicate. This server already saves per-difficulty stage records
-and returns them as `LoadCard.pilot_data_group.high_score_info`; the boot schema has route point parameters and
-`root_pattern_id`, not an explicit EXTREME-enable field. A known-eligible, redacted result/next-load fixture or
-an authoritative compatible field mapping is needed before changing server behavior. Do not grant fabricated
-clears, rewrite badges or patch game/hook binaries as an assumed unlock.
-
 ## 5. Unknowns that need a capture
 
 1. `LoadGameData` MS id lists and `OnVsInfo` time limits. With empty lists the cab may show no unlocked suits.
