@@ -996,12 +996,18 @@ public sealed class GameService
         if (d is null || string.IsNullOrEmpty(d.SessionId)) return;
         var s = _cards.GetSession(d.SessionId);
         if (s?.CardId is not { } id || _cards.FindById(id) is not { } card || (d.PilotId != 0 && d.PilotId != card.PilotId)) return;
-        if (card.User?.BadgeId == d.BadgeId) return;
+        // no badge (0): never clears one, and there is nothing to remember
+        if (d.BadgeId == 0) return;
         var before = card.User?.BadgeId ?? 0;
         try
         {
-            var saved = _cards.Update(id, c => ResultApplier.ReportedBadge(c, d.BadgeId));
-            if (saved.User?.BadgeId == d.BadgeId)
+            // [2026-12-08 badge resend] the report goes through the result ledger (kind "badge"), so a report the cab sends
+            // again later, even in a new session or after a restart, is a duplicate and cannot put back a badge the card
+            // has since moved off. The row is written even when the badge is the one already kept, so that report is
+            // remembered too. Based on ideas and tests from PR 17.
+            var outcome = _cards.RecordResult(card.CardId, card.Uid, CardStore.BadgeReportKind, Canonical(d), Now, null, null, Mm.Label,
+                c => ResultApplier.ReportedBadge(c, d.BadgeId));
+            if (outcome == ResultOutcome.Applied && _cards.FindById(id)?.User?.BadgeId == d.BadgeId && d.BadgeId != before)
                 _log.LogInformation("badge {Dir} card={Card} {Before} -> {After}", d.BadgeId > before ? "up" : "down", card.Uid[..6], before, d.BadgeId);
         }
         catch (Exception ex) when (ex is KeyNotFoundException or ConcurrencyException or Microsoft.Data.Sqlite.SqliteException)

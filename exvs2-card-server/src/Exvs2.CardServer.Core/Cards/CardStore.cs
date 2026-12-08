@@ -15,6 +15,13 @@ namespace Exvs2.CardServer.Core.Cards;
 /// </summary>
 public sealed class CardStore
 {
+    /// <summary>
+    /// [2026-12-08 badge resend] Ledger kind for the cab's play report (SaveUserPlayResearchData), kept only so a report
+    /// sent again is recognized. Not a battle: left out of result counts, the results lists and the result rows of card
+    /// bundles (bundles carry only the rows' keys, as badgeReportKeys).
+    /// </summary>
+    public const string BadgeReportKind = "badge";
+
     private readonly Database _db;
     private readonly TimeProvider _time;
 
@@ -447,7 +454,7 @@ public sealed class CardStore
     {
         using var c = _db.Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT COUNT(*) FROM results WHERE card_id=$c";
+        cmd.CommandText = "SELECT COUNT(*) FROM results WHERE card_id=$c AND kind <> '" + BadgeReportKind + "'";
         cmd.Parameters.AddWithValue("$c", cardId);
         return Convert.ToInt32(cmd.ExecuteScalar());
     }
@@ -458,7 +465,7 @@ public sealed class CardStore
     {
         using var c = _db.Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT result_id, kind, played_at, mode, win, matchmaker, applied FROM results WHERE card_id=$c ORDER BY played_at DESC, result_id DESC LIMIT $l";
+        cmd.CommandText = "SELECT result_id, kind, played_at, mode, win, matchmaker, applied FROM results WHERE card_id=$c AND kind <> '" + BadgeReportKind + "' ORDER BY played_at DESC, result_id DESC LIMIT $l";
         cmd.Parameters.AddWithValue("$c", cardId);
         cmd.Parameters.AddWithValue("$l", Math.Clamp(limit, 1, 500));
         using var r = cmd.ExecuteReader();

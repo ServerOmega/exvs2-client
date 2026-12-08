@@ -40,7 +40,7 @@ public static class CardExchange
         string Uid, string Key, uint PilotId, string Name, string Origin, long CreatedAt, long UpdatedAt, long? LastPlayedAt, long Revision,
         string Profile, string User, string LoadCard, uint? SelectedRoomId, long? SelectedRoomAt, List<ResultLine> Results,
         BoardKeyLine? BoardKey = null, PlayDataLine? PlayData = null, string? ClassProgress = null, LegacyLine? Legacy = null,
-        string? AccessHash = null, List<string>? LinkedAccessHashes = null);
+        string? AccessHash = null, List<string>? LinkedAccessHashes = null, List<string>? BadgeReportKeys = null);
 
     /// <summary>The card's kept leaderboard key (card_board_keys).</summary>
     public sealed record BoardKeyLine(string Key, string Source, long CreatedAt, int? Hidden);
@@ -77,7 +77,7 @@ public static class CardExchange
             var results = new List<ResultLine>();
             using (var rc = c.CreateCommand())
             {
-                rc.CommandText = "SELECT kind, idem_key, played_at, mode, win, matchmaker, applied, payload, received_at FROM results WHERE card_id=$c ORDER BY result_id";
+                rc.CommandText = "SELECT kind, idem_key, played_at, mode, win, matchmaker, applied, payload, received_at FROM results WHERE card_id=$c AND kind <> '" + CardStore.BadgeReportKind + "' ORDER BY result_id";
                 rc.Parameters.AddWithValue("$c", id);
                 using var rr = rc.ExecuteReader();
                 while (rr.Read())
@@ -97,6 +97,7 @@ public static class CardExchange
                     x => new LegacyLine(x.GetInt64(0), x.GetInt64(1), x.GetInt64(2), x.GetInt64(3), x.GetString(4))),
                 AccessHash = One(c, "SELECT access_hash FROM card_access WHERE card_id=$c", id, x => x.GetString(0)),
                 LinkedAccessHashes = Many(c, "SELECT access_hash FROM card_access_linked WHERE card_id=$c ORDER BY access_hash", id),
+                BadgeReportKeys = Many(c, "SELECT idem_key FROM results WHERE card_id=$c AND kind = '" + CardStore.BadgeReportKind + "' ORDER BY result_id", id),
             };
             w.WriteLine(JsonSerializer.Serialize(line, Json));
             written++;
@@ -174,6 +175,7 @@ public static class CardExchange
                     VALUES($c, $k, $i, $p, $m, $w, $mm, $a, $b, $r) ON CONFLICT(idem_key) DO NOTHING
                     """;
                 cmd.Parameters.AddWithValue("$c", id);
+                if (res.Kind == CardStore.BadgeReportKind) continue;   // [2026-12-08 badge resend] kept as a key, see ImportSideData
                 cmd.Parameters.AddWithValue("$k", res.Kind);
                 cmd.Parameters.AddWithValue("$i", res.IdemKey);
                 cmd.Parameters.AddWithValue("$p", res.PlayedAt);
@@ -218,6 +220,23 @@ public static class CardExchange
             if (Exec(c, tx, "INSERT OR IGNORE INTO legacy_cards(card_id, source_server_id, source_card_id, source_pilot_id, imported_at, extra) VALUES($c, $a, $b, $d, $e, $f)",
                     id, lg.SourceServerId, lg.SourceCardId, lg.SourcePilotId, lg.ImportedAt, lg.Extra ?? "{}") == 0)
                 problems.Add($"line {lineNo}: its old-server data is already kept with another card here; not copied");
+        }
+        // [2026-12-08 badge resend] keys of the play reports this card already took, so a report sent again after the move
+        // is still recognized. A bundle from an older build may carry them as "badge" result rows instead; those are moved
+        // here too. They are not battles, so they never count as results.
+        foreach (var brk in (cl.BadgeReportKeys ?? new()).Concat(cl.Results.Where(x => x.Kind == CardStore.BadgeReportKind).Select(x => x.IdemKey)))
+        {
+            if (!IsAccessHash(brk)) continue;   // same shape: 64 lower-case hex
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO results(card_id, kind, idem_key, played_at, mode, win, matchmaker, applied, payload, received_at)
+                VALUES($c, $k, $i, 0, NULL, NULL, '', 1, x'', 0) ON CONFLICT(idem_key) DO NOTHING
+                """;
+            cmd.Parameters.AddWithValue("$c", id);
+            cmd.Parameters.AddWithValue("$k", CardStore.BadgeReportKind);
+            cmd.Parameters.AddWithValue("$i", brk);
+            cmd.ExecuteNonQuery();
         }
         if (!sameAccessKey) return;
         if (IsAccessHash(cl.AccessHash)) CardStore.SetAccessHash(c, tx, id, cl.AccessHash!);

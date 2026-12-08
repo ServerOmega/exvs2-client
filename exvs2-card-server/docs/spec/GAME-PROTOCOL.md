@@ -77,7 +77,7 @@ empty success reply (results are still kept in the ledger where noted). Missing 
 | 210 | SaveCharge | Implemented | acknowledges each charge item and ends this cab's open card session |
 | 211 | SaveMedal | Stub | |
 | 220, 221, 225 | SaveBattleLog, SaveBattleLogOn, SaveFailedBattleLogOn | Stub | |
-| 223 | SaveUserPlayResearchData | Implemented | keeps the badge the cab reports after each play (0 = none, ignored) |
+| 223 | SaveUserPlayResearchData | Implemented | keeps the badge the cab reports after each play (0 = none, ignored); each report is remembered in the result ledger (kind `badge`, not counted as a result), so a report sent again later cannot put back an earlier badge |
 | 224 | SaveResultCapture | Implemented | one-time upload address for the result screenshot when uploads are on |
 | 300 | CheckCommunication | Implemented | |
 | 303 | LoadAccessCode | **Missing** | never seen in our logs |

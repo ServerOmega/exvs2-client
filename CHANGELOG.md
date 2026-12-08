@@ -18,6 +18,8 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ### Changed
 
+- **A play report sent again no longer brings back an old badge:** each badge the game reports after a play is remembered, so if the cab sends an earlier report again (a retry, a new session or after a restart), the badge the card has now stays. A reported badge of 0 still changes nothing, and the cab always gets a success answer.
+
 - **Badges are kept the way the game reports them:** the badge the game gives you after a play (Route Battle included) is now saved, so a Route Battle rank up or down sticks. Badge points can go below zero after losses, as the game counts them.
 - **Badges can't be picked in the card editor:** a badge is earned in play, like on other Server-Infinite servers.
 - **Route Battle continue:** when a route ends without a save point (lost or given up), there is no longer a stale "continue" left on the card.
