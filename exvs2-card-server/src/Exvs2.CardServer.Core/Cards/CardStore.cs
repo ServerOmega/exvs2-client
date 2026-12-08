@@ -348,6 +348,31 @@ public sealed class CardStore
         return ResultOutcome.Applied;
     }
 
+    /// <summary>
+    /// [2026-12-08] A one-time data fix that is all or nothing: in ONE transaction, when <paramref name="markerKey"/> is not
+    /// in the meta table yet, runs each change on its card and then writes the marker, so a crash half way leaves nothing
+    /// changed and no marker, and a finished fix can never run again. Returns the number of cards that changed, or -1 when
+    /// the marker was already set. Card ids, pilot ids, keys and the result ledger are never touched.
+    /// </summary>
+    internal int ApplyOnce(string markerKey, IReadOnlyDictionary<long, Func<CardRecord, bool>> changes, Func<int, string> markerValue)
+    {
+        using var c = _db.Open();
+        using var tx = c.BeginTransaction();
+        if (MetaIn(c, tx, markerKey) is not null) return -1;
+        int changed = 0;
+        foreach (var (id, change) in changes)
+        {
+            var card = One(c, tx, "card_id = $i", ("$i", id));
+            if (card is null || !change(card)) continue;
+            Write(c, tx, card, card.Revision);
+            changed++;
+        }
+        MetaIn(c, tx, markerKey, markerValue(changed));
+        tx.Commit();
+        if (changed > 0) Changed();
+        return changed;
+    }
+
     private static string? MetaIn(SqliteConnection c, SqliteTransaction tx, string key)
     {
         using var cmd = c.CreateCommand();

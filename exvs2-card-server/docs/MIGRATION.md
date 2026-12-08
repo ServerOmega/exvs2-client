@@ -149,3 +149,17 @@ database) carries each card's game data and result history, plus what is stored 
 
 Every one of these is optional in the bundle. Older bundles still import (without them), and older builds ignore them.
 Import stays copy-only: a card that is already here is skipped, and nothing on an existing card changes.
+
+## One-time fixes to cards saved by earlier builds
+
+When the server starts, it runs each of these once (a marker in the database's meta table, written in the same
+transaction as the fix, so a fix is all or nothing and never runs twice). When a fix has something to change, it first
+saves a copy of the database in the `backups` folder (`before-fix-…`), and it logs one plain line with the counts. No
+fix touches card ids, pilot ids, card keys, leaderboard keys or the result ledger.
+
+- **Win/loss recount.** Local versus results that earlier builds never counted now count in the totals and in Shuffle or
+  Team. An online Mix result from a solo player that was counted in Shuffle moves to Free, and an online result of any
+  other mode that was counted in Shuffle leaves Shuffle (it counts in the totals only). Class and Fes counts are not
+  changed. The difference is added to the card's counters (never below zero); nothing is recounted from scratch.
+- **Battle navigator.** A card with a menu navigator but no battle navigator gets the battle flag on that navigator, so
+  it talks in battle without a visit to the card editor. After that, the editor's In Battle Navigator picker decides.
