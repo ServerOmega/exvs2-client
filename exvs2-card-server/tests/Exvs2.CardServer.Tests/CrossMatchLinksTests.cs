@@ -203,4 +203,40 @@ public sealed class CrossMatchLinksTests : IDisposable
         Assert.NotNull(rows);
         Assert.Equal(2, rows!.Single(r => r.Name == "Bravo").CrossMatch!.WithKeys.Count);
     }
+
+    // ---- through the real web app ----
+
+    [Fact]
+    public async Task The_crossmatch_endpoint_says_how_each_saved_server_relates_to_the_one_in_use()
+    {
+        var rows = (await Fetch()).ToList();
+        await using var c = await TestClient.Start(prepare: dir =>
+        {
+            var data = Path.Combine(dir, "data");
+            File.WriteAllText(Path.Combine(data, "master_list.json"), "{\"url\":\"http://master.example.net:28200\",\"masters\":[\"http://master.example.net:28200\"]}");
+            File.WriteAllText(Path.Combine(data, "masterlist.cache.json"), System.Text.Json.JsonSerializer.Serialize(new { savedAt = DateTime.UtcNow, masters = new[] { "http://master.example.net:28200" }, servers = rows }));
+        });
+        var ids = new Dictionary<string, string>();
+        foreach (var n in new[] { "alpha", "bravo", "charlie", "delta", "echo" })
+            ids[n] = c.Rt.Servers.Add($"http://{n}.example.net:28090/match", "My " + n).Id;
+        c.Rt.Config.Config.Matchmaking.MatchUrl = "http://alpha.example.net:28090/match";
+        var r = (await c.Get("api/op/crossmatch"));
+        Assert.True(r["known"]!.GetValue<bool>());
+        string Rel(string n) => r["servers"]![ids[n]]!.GetValue<string>();
+        Assert.Equal("active", Rel("alpha"));
+        Assert.Equal("linked", Rel("bravo"));
+        Assert.Equal("not-linked", Rel("charlie"));
+        Assert.Equal("not-linked", Rel("delta"));
+        Assert.Equal("unknown", Rel("echo"));   // the master said nothing about it
+    }
+
+    [Fact]
+    public async Task With_no_master_the_crossmatch_endpoint_knows_nothing_and_leaves_every_room_alone()
+    {
+        await using var c = await TestClient.Start();
+        var a = c.Rt.Servers.Add("http://alpha.example.net:28090/match", "My alpha").Id;
+        var r = await c.Get("api/op/crossmatch");
+        Assert.False(r["known"]!.GetValue<bool>());
+        Assert.Equal("unknown", r["servers"]![a]!.GetValue<string>());
+    }
 }
