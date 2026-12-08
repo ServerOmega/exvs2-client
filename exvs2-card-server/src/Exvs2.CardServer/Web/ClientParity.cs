@@ -664,6 +664,35 @@ public sealed class ClientParity : IAsyncDisposable
         return false;
     }
 
+    /// <summary>[2026-12-08 presence] Cabs that were running when the matchmaking server was switched live keep using the server they
+    /// booted with, so their cards keep reporting there until the cab is closed.</summary>
+    internal CabMatchPins CabPins { get; } = new();
+
+    internal (string Url, string Secret)? PinnedFor(long cardId)
+    {
+        if (CabPins.Count == 0) return null;
+        try
+        {
+            var folders = _rt.Games.List().Where(g => CardsInFolder(g.Path).Contains(cardId)).Select(g => g.Path).ToList();
+            return folders.Count == 0 ? null : CabPins.For(folders);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return null; }
+    }
+
+    /// <summary>Tests: say which cab folders count as running.</summary>
+    internal Func<string, bool>? CabRunningOverride { get; set; }
+
+    private bool CabRunning(string folderPath)
+    {
+        if (CabRunningOverride is { } o) return o(folderPath);
+        try
+        {
+            var g = _rt.Games.List().FirstOrDefault(x => string.Equals(x.Path, folderPath, StringComparison.OrdinalIgnoreCase));
+            return g is not null && !string.IsNullOrWhiteSpace(_rt.Games.State(g.Id).Running);
+        }
+        catch (Local.GameFiles.GameFolderException) { return false; }
+    }
+
     internal (string Url, string Secret)? PresenceTarget(long cardId)
     {
         if (CardInBlockedCab(cardId)) return null;
@@ -677,6 +706,7 @@ public sealed class ClientParity : IAsyncDisposable
                 // saved server was removed: use the Client default rather than sending nowhere
             }
         }
+        else if (PinnedFor(cardId) is { } pin) { url = pin.Url; secret = pin.Secret; }   // [2026-12-08 presence] the server this card's running cab booted with
         if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(secret)) return null;
         var row = _rt.Servers.FindByUrl(url);
         if (row is not null && _rt.TagKeys.AccessBlocked(row.Id)) return null;
@@ -687,6 +717,7 @@ public sealed class ClientParity : IAsyncDisposable
     {
         var ctx = _rt.Server?.Context;
         if (ctx is null) return;
+        CabPins.Release(CabRunning);
         await LeaveStaleAsync(ids, ctx, ct);
         string? q = null, game = null;
         var connByUrl = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -905,6 +936,11 @@ public sealed class ClientParity : IAsyncDisposable
     {
         var ids = Here.Active();
         var ctx = _rt.Server?.Context;
+        // [2026-12-08 presence] a cab that is running now keeps searching on the old server (the game reads it at boot): pin it there
+        // so its player-list status isn't moved to a server it isn't on. Closing the cab lets it go.
+        if (!string.IsNullOrWhiteSpace(oldUrl) && !string.IsNullOrWhiteSpace(oldSecret))
+            try { foreach (var g in _rt.Games.List()) if (CabRunning(g.Path)) CabPins.Pin(g.Path, oldUrl, oldSecret); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { }
         if (ctx is not null) await LeaveStaleAsync(ids, ctx, ct, oldUrl, oldSecret);
         if (Sending(ids)) await SendAsync(ids, ct);
     }
