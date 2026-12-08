@@ -578,6 +578,11 @@ public sealed class GameService
         r.LoadPlayer = card.Profile.Clone();
         r.User = card.User.Clone();
         CardDefaults.Normalize(r.LoadPlayer, r.User, null);
+        ResultApplier.SyncFavoriteUseCounts(card, r.User);
+        // [2026-12-07] a top-class card's place on this server by rate, like the previous card server
+        var (soloRank, teamRank) = _cards.TopClassRank(card.CardId);
+        r.LoadPlayer.TopPointRankSolo = soloRank;
+        r.LoadPlayer.TopPointRankTeam = teamRank;
         if (AttachMatchingTag && await SelectedRoom(card, ct) is { } room)
             r.MatchingTag = MatchingTag(room);
         if (Offline.Value)

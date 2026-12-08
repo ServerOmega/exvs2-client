@@ -722,6 +722,55 @@ public sealed class CardStore
         return true;
     }
 
+    // ---- [2026-12-07] top-class point rank (PreLoadCard top_point_rank_solo/team) ----
+    private (long Version, Dictionary<long, (uint Solo, uint Team)> Ranks)? _topRanks;
+    /// <summary>The highest class whose cards get a point rank.</summary>
+    public const uint TopClass = 4;
+    /// <summary>Ranks shown to the game only up to this place.</summary>
+    public const uint TopRankLimit = 1000;
+
+    /// <summary>Each top-class card's place on this server by rate (dense: equal rates share a place), solo and team; 0 =
+    /// not in the top class or past <see cref="TopRankLimit"/>. Like the previous card server. Cached until the next card change.</summary>
+    public (uint Solo, uint Team) TopClassRank(long cardId)
+    {
+        var v = Version(_db.Path);
+        if (_topRanks is not { } tr || tr.Version != v)
+        {
+            var solo = new List<(long Id, float Rate)>();
+            var team = new List<(long Id, float Rate)>();
+            using (var c = _db.Open())
+            {
+                using var cmd = c.CreateCommand();
+                cmd.CommandText = "SELECT card_id, profile FROM cards";
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    Response.Types.PreLoadCard.Types.LoadPlayer p;
+                    try { p = Response.Types.PreLoadCard.Types.LoadPlayer.Parser.ParseFrom((byte[])r[1]); }
+                    catch (Google.Protobuf.InvalidProtocolBufferException) { continue; }
+                    if (p.ClassIdSolo == TopClass) solo.Add((r.GetInt64(0), p.RateSolo));
+                    if (p.ClassIdTeam == TopClass) team.Add((r.GetInt64(0), p.RateTeam));
+                }
+            }
+            var map = new Dictionary<long, (uint Solo, uint Team)>();
+            foreach (var (id, rank) in Dense(solo)) map[id] = (rank, 0);
+            foreach (var (id, rank) in Dense(team)) map[id] = (map.GetValueOrDefault(id).Solo, rank);
+            _topRanks = tr = (v, map);
+        }
+        return tr.Ranks.GetValueOrDefault(cardId);
+
+        static IEnumerable<(long, uint)> Dense(List<(long Id, float Rate)> list)
+        {
+            uint rank = 0; float? last = null;
+            foreach (var e in list.OrderByDescending(x => x.Rate).ThenBy(x => x.Id))
+            {
+                if (last != e.Rate) { rank++; last = e.Rate; }
+                if (rank > TopRankLimit) yield break;
+                yield return (e.Id, rank);
+            }
+        }
+    }
+
     /// <summary>The card's key on the matchmakers' boards: the kept one, else the one derived from its card key.</summary>
     public string? LeaderboardKeyOf(CardRecord card) =>
         BoardKeyOf(card.CardId) ?? (card.Key is { Length: 32 } ? CardKeys.FromKey(card.Key).LeaderboardKey : null);

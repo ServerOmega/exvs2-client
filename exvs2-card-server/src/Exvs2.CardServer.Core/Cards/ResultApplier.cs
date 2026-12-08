@@ -217,6 +217,17 @@ public static class ResultApplier
         return true;
     }
 
+    /// <summary>[2026-12-07] Each favorite suit's use count is the card's sortie count on that suit (LoadCard ms_skills), like
+    /// the previous card server, so a favorite added later still shows the suit's real count. A suit with no sorties
+    /// keeps the count it has.</summary>
+    public static void SyncFavoriteUseCounts(CardRecord card, Response.Types.PreLoadCard.Types.MobileUserGroup? user)
+    {
+        if (user is null || card.LoadCard.PilotDataGroup is not { } pd) return;
+        var used = pd.MsSkills.GroupBy(x => x.MstMobileSuitId).ToDictionary(g => g.Key, g => g.Max(x => x.MsUsedNum));
+        foreach (var f in user.FavoriteMobileSuits)
+            if (used.TryGetValue(f.MstMobileSuitId, out var n)) f.MsUsedNum = n;
+    }
+
     /// <summary>One more sortie with this mobile suit: LoadCard's ms_skills use count (the old DB's ms_usage), and the
     /// favourite entry's count when the card has that suit as a favourite. Unknown suit id 0 is ignored.</summary>
     internal static void UsedSuit(CardRecord card, uint ms)

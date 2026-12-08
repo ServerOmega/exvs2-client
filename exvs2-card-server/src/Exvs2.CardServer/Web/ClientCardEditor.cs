@@ -364,6 +364,7 @@ public static class ClientCardEditor
                     foreach (var o in old) u.SkinChangeMobilesuits.Remove(o);
                     if (f.SkinId != 0) u.SkinChangeMobilesuits.Add(new SkinChange { MstMobileSuitId = f.SuitId, SkinId = f.SkinId });
                 }
+                ResultApplier.SyncFavoriteUseCounts(c, u);   // a newly added favorite shows the suit's real sortie count
             }
             if (b.Customize is { } cz)
             {
