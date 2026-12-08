@@ -333,6 +333,9 @@ public sealed class CardActivityLog
         if (WordOf(kind) is { } w) _last[cardId] = (w, _now());
     }
 
+    /// <summary>Only the three known words go out on the wire; anything else is "not known" (null).</summary>
+    public static string? Clean(string? word) => word is Menu or Offline or Practice ? word : null;
+
     public void Forget(long cardId) => _last.TryRemove(cardId, out _);
 
     /// <summary>(word, age in seconds) or (null, null). Older than an hour = not known.</summary>
@@ -678,6 +681,10 @@ public sealed class PlayerListClient
                 profile = r.ShareProfile == true && !r.Hidden ? r.Profile : null,
                 // [2026-12-05] router port mapping result (state words and port numbers); older matchmakers ignore it
                 portMap = CleanPortMap(r.PortMap),
+                // [2026-12-08 presence] what the cab is doing when it isn't searching or in a match (a word and its age, never an id);
+                // every report restates it, so an omitted value clears it. Older matchmakers ignore both.
+                activity = CardActivityLog.Clean(r.Activity),
+                activityAgeSeconds = CardActivityLog.Clean(r.Activity) is null ? (int?)null : Math.Clamp(r.ActivityAgeSeconds ?? 0, 0, 3600),
             }),
         };
         req.Headers.Add("X-Tag-Secret", secret.Trim());
