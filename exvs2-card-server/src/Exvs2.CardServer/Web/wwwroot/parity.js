@@ -30,12 +30,24 @@ const suitCell = (p, labels) => {
   td.append(el("span", { text: name }));
   return td;
 };
+// [2026-12-08] the game's own class plate when this PC's game files gave us one (/api/classplates, made locally from the
+// player's files, never bundled); the grade number goes on top like in the game. Otherwise the drawn chip.
+let PL_PLATES = false;
+const plLoadPlates = async () => {
+  if (PL_PLATES) return;
+  try { PL_PLATES = !!(await api("/api/classplates")).ready; } catch { PL_PLATES = false; }
+};
+const classChip = (cls, g) => el("span", { class: "clschip t" + cls, "aria-hidden": "true" }, el("b", { text: CLASS[cls][0] }), g ? el("i", { text: String(g) }) : null);
 const classCell = p => {
   if (!CLASS[p.classId]) return el("td", { text: "—" });
   const g = p.grade >= 1 && p.grade <= 10 ? p.grade : 0;
-  return el("td", { class: "plclass", translate: "no" },
-    el("span", { class: "clschip t" + p.classId, "aria-hidden": "true" }, el("b", { text: CLASS[p.classId][0] }), g ? el("i", { text: String(g) }) : null),
-    el("span", { text: CLASS[p.classId] + (g ? " " + g : "") }));
+  let art = classChip(p.classId, g);
+  if (PL_PLATES) {
+    const img = el("img", { class: "plplate-img", src: `/api/classplate/${p.classId}`, alt: "", loading: "lazy", decoding: "async" });
+    art = el("span", { class: "plplate", "aria-hidden": "true" }, img, g ? el("b", { text: String(g) }) : null);
+    img.addEventListener("error", () => art.replaceWith(classChip(p.classId, g)), { once: true });
+  }
+  return el("td", { class: "plclass", translate: "no" }, art, el("span", { text: CLASS[p.classId] + (g ? " " + g : "") }));
 };
 const flair = (p, labels) => [suitCell(p, labels), classCell(p)];
 const emptyRow = (n, t) => el("tr", {}, el("td", { colspan: n, class: "muted", text: t }));
@@ -415,7 +427,7 @@ pages.players = async () => {
     el("td", {}, badges(p)), ...flair(p, labels), ver(p.clientVersion), ver(p.gameVersion));
   const draw = async () => {
     await window.exvs2LoadSuitNames?.();
-    const [r] = await Promise.all([api("/api/players"), loadRoom()]);
+    const [r] = await Promise.all([api("/api/players"), loadRoom(), plLoadPlates()]);
     $("#listoff").hidden = r.enabled;
     $("#here").replaceChildren(...(r.here.length ? plRoomFirst(r.here, p => !!seatOf(p)).map(p => hereRow(p, r.labels))
       : [emptyRow(7, r.enabled ? "No cards in right now." : "Off.")]));

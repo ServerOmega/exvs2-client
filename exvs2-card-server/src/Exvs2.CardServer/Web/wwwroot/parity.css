@@ -283,3 +283,8 @@ button.srvsum-tile.pick.on { border-color: var(--accent); box-shadow: inset 0 0 
 @media (prefers-reduced-motion: reduce) { #pltbl tr.pl-matched-row, #pltbl tr.pl-dropped-row, #pltbl tr.pl-matched-row > td, #pltbl tr.pl-dropped-row > td, #here tr.pl-matched-row > td, #here tr.pl-dropped-row > td { animation: none; } }
 .plp2p { font-variant-numeric: tabular-nums; }
 .plp2p.ping-ok { color: var(--ok); } .plp2p.ping-mid { color: var(--warn); } .plp2p.ping-bad { color: var(--bad); }
+
+/* [2026-12-08] the game's class plate (from this PC's own game files) with the grade number on it, like in the game */
+.plplate { position: relative; display: inline-block; height: 28px; aspect-ratio: 224 / 76; vertical-align: middle; margin-right: 6px; }
+.plplate-img { display: block; height: 100%; width: auto; }
+.plplate b { position: absolute; right: 9%; bottom: 8%; font: 700 .8rem/1 var(--font-head, inherit); color: #fff; text-shadow: 0 0 2px #000, 0 0 3px #000; }
