@@ -8,6 +8,8 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ### Added
 
+- **Badge, cost, mastery and player-level pictures in the card editor:** from the pictures you imported. The card's level shows its level picture, the Titles page shows the badge picture, cost icons sit beside suits, and suit mastery shows its mastery picture. Each picture falls back to text when it isn't in your imported files. Nothing is shipped with the Client.
+
 - **Import pictures from a .zip, and from a server and its pictures pack:** the Import pictures box now takes a folder or a .zip: a server's release zip, its separate pictures pack zip, or a download of its repository. Import them one after the other. Only pictures and name lists are copied; the server's programs are ignored. Pictures are stored on your PC only and never shipped with the Client.
 - **No duplicate pictures:** a picture you already have is kept and never replaced or added twice. Importing again only adds the missing ones, and the result shows how many pictures were added and how many were already here. Name lists are still refreshed when they differ.
 - **Server-Infinite 1.13 card databases** are recognized by the card import (shown as "Server-Infinite 1.13 (MMMIYon build)"), and every Route Battle difficulty row in them is kept.

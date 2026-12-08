@@ -285,3 +285,15 @@ body[data-page=card] #editor .oe-savenote{margin:14px 0 0;font-size:12px;color:v
   body[data-page=card] #editor .oe-pagehead{flex-direction:column}
   body[data-page=card] .card-emblem{width:48px;height:48px;font-size:18px}body[data-page=card] .card-emblem.has-suit{width:min(100%,200px);height:124px}
 }
+
+/* [2026-12-08] Imported badge, cost, mastery and player-level pictures (runtime from the player's imported files; text tile when missing). */
+.cardpic{display:inline-block;height:auto;vertical-align:middle;object-fit:contain}
+.cardpic-tile{display:inline-grid;place-items:center;min-height:22px;min-width:22px;padding:2px 6px;margin:0;font-size:12px}
+body[data-page=card] .card-level .cardpic-playerLevel{max-height:34px;width:auto}
+.cardpic-costcell{display:inline-flex;align-items:center;gap:6px}
+.cardpic-cost{max-height:26px;width:auto}
+.cardpic-mastery{display:inline-flex;align-items:center;gap:6px}
+.cardpic-mastery .cardpic-mastery{max-height:32px}
+.cardpic-mastery img.cardpic-mastery{max-height:32px;width:auto}
+.cardpic-badgerow{display:flex;align-items:center;gap:12px}
+.cardpic-badge{max-height:64px;width:auto}

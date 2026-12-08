@@ -34,6 +34,32 @@
     if (L && L[id]) return L[id];
     return fallback ?? `#${id}`;
   };
+  // [2026-12-08] Imported badge, cost, mastery and player-level pictures (card-pics.js). Every one falls back to text
+  // when the picture isn't in the player's imported files, and to the plain text when the helper didn't load.
+  const CP = () => window.exvs2CardPics || null;
+  const cpPic = (kind, id, text, opts) => {
+    const cp = CP();
+    if (cp) return cp.pic(kind, id, text, opts);
+    return el("span", { class: "oe-tile cardpic-tile", text: text || "" });
+  };
+  const suitCost = id => { const r = C.byId?.suits?.get(+id); const c = Number(r?.Cost); return Number.isFinite(c) && c > 0 ? c : 0; };
+  const costIcon = (cost, px, text) => { const n = cpPic("cost", cost, text ?? "", { width: px || 56 }); n.classList.add("cardpic-cost"); return n; };
+  const usedOf = suitId => {
+    const c = (ed.costumes || []).find(x => +x.suitId === +suitId);
+    if (c && c.usedNum != null) return Number(c.usedNum);
+    const f = (ed.favorites || []).find(x => +x.suitId === +suitId);
+    return f && f.usedNum != null ? Number(f.usedNum) : null;
+  };
+  /** Suit mastery picture + "★N" text for a suit, from how many times it was used. Null when the usage isn't known. */
+  const masteryChip = suitId => {
+    const used = usedOf(suitId);
+    if (used == null) return null;
+    const cp = CP();
+    const row = cp ? cp.masteryRowForUses(used, C.mastery) : null;
+    const label = row ? (row.Description || ("Mastery " + (row.Id ?? ""))) : "Used " + used;
+    const pic = row ? cpPic("mastery", Number(row.Id ?? row.ID ?? 0), "", { width: 40 }) : null;   // the text beside it carries the words
+    return el("span", { class: "cardpic-mastery", title: `${label} · used ${used} time${used === 1 ? "" : "s"}` }, pic, el("span", { class: "cardpic-mastery-t", text: label }));
+  };
   const suitText = id => { const r = C.byId?.suits?.get(+id); return r ? `${r.Value} / ${r.Pilot}` : nm("suits", id, "MS #" + id); };
 
   // ---------------------------------------------------------------- small building blocks
@@ -181,7 +207,8 @@
     { h: "Mobile Suit", cell: r => el("div", { class: "oe-ms" }, pic(`mobile_suits/${idOf(r)}.webp`, r.Value), el("span", { text: r.Value })) },
     { h: "Pilot", cell: r => el("div", { class: "oe-name" }, width(pic(`pilots/${idOf(r)}_0.webp`, ""), 90), el("div", { text: r.Pilot || "" })) },
     { h: "Seiyuu", cell: r => r.PilotSeiyuu || "" }, { h: "Series", cell: r => r.Series || "" },
-    { h: "Cost", cell: r => { const s = el("span", { class: "oe-cost", text: r.Cost || "" }); s.style.color = costColor(r.Cost); return s; } }];
+    { h: "Cost", cell: r => { const s = el("span", { class: "oe-cost", text: r.Cost || "" }); s.style.color = costColor(r.Cost);
+        return r.Cost ? el("span", { class: "cardpic-costcell" }, costIcon(r.Cost, 44), s) : s; } }];
   const pickSuit = (title, current, extraCols) => pickOne({ title, current, size: 5, noun: "mobile suit", search: textSearch, asList: true,
     rows: catRows("suits", Object.keys(ed.labels.suits || {})).filter(r => idOf(r) > 0), columns: suitColumns().concat(extraCols || []) });
 
@@ -223,7 +250,7 @@
     return panel("Name", { save: btn => busy(btn, async () => { await saveName(); await save(null, collect(), "Name saved."); }) },
       name.node, opl.node,
       el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "Player Level" }),
-        el("div", { class: "oe-level" }, el("div", { class: "oe-name" }, lv.level >= 1 && lv.level <= 1000 ? width(pic(`player_level/0/${lv.level}.webp`, ""), 150) : null, el("div", { text: `Lv. ${lv.level}` })),
+        el("div", { class: "oe-level" }, el("div", { class: "oe-name" }, lv.level >= 1 && lv.level <= 1000 ? cpPic("playerLevel", lv.level, "Lv. " + lv.level, { width: 150 }) : null, el("div", { text: `Lv. ${lv.level}` })),
           el("div", {}, bar, el("div", { class: "oe-name" }, el("b", { text: `EXP: ${lv.exp} / ${need}` }))))));
   };
 
@@ -415,7 +442,15 @@
       reset: () => { title = 0; custom.input.value = ""; drawTitle(); } },
       slot.node,
       title ? null : el("div", { class: "oe-unset", text: "Not set" }),
-      titleBox, custom.node, subTitle(1), subTitle(2));
+      titleBox, custom.node, badgeBox(), subTitle(1), subTitle(2));
+  };
+  /** [2026-12-08] The card's badge, shown with its picture next to the title. Display only: the badge comes from play. */
+  const badgeBox = () => {
+    const id = Number(ed.profile?.badgeId ?? 0);
+    if (!(id > 0)) return null;
+    const label = (ed.labels?.badges && ed.labels.badges[String(id)]) || ("Badge #" + id);
+    return el("div", { class: "oe-inner cardpic-badgebox" }, el("div", { class: "oe-ititle", text: "Badge" }),
+      el("div", { class: "cardpic-badgerow" }, cpPic("badge", id, label, { width: 72 }), el("span", { class: "oe-name", text: label })));
   };
 
   const tGauge = () => {
@@ -505,15 +540,17 @@
       el("td", {}, el("div", { class: "oe-ms" }, pic(`mobile_suits/${f.suitId}.webp`, nm("suits", f.suitId, "MS #" + f.suitId)), el("span", { text: nm("suits", f.suitId, "MS #" + f.suitId) }))),
       el("td", {}, el("div", { class: "oe-name" }, width(pic(`pilots/${f.suitId}_0.webp`, ""), 70), el("div", { text: C.byId?.suits?.get(f.suitId)?.Pilot || "" }))),
       el("td", {}, width(pic(`bursts/${f.burstType}.webp`, burstName(f.burstType)), 55)),
+      el("td", {}, suitCost(f.suitId) ? costIcon(suitCost(f.suitId), 48, String(suitCost(f.suitId))) : el("span", { class: "muted", text: "—" })),
+      el("td", {}, masteryChip(f.suitId) || el("span", { class: "muted", text: "—" })),
       el("td", {}, el("div", { class: "row" }, iconBtn("edit", "Edit", async () => { const w = await editFav(f); if (w) { favs[i] = w; draw(); } }, true),
-        iconBtn("del", "Remove", () => { favs.splice(i, 1); draw(); }, true))))) : [el("tr", {}, el("td", { colspan: 4, class: "muted", text: "No Entries" }))])); };
+        iconBtn("del", "Remove", () => { favs.splice(i, 1); draw(); }, true))))) : [el("tr", {}, el("td", { colspan: 6, class: "muted", text: "No Entries" }))])); };
     draw();
     const collect = () => ({ favorites: favs });
     sections.push({ collect });
     return panel("Favorite Mobile Suits", btn => save(btn, collect(), "Favorite suits saved."),
       el("div", { class: "row" }, el("button", { type: "button", class: "oe-btn", text: "Add Item", onclick: async () => {
         if (favs.length >= 10) { banner("Up to 10 favorite suits.", "warn"); return; } const w = await editFav({}, true); if (w) { favs.push(w); draw(); } } })),
-      el("table", { class: "oe-tbl" }, el("thead", {}, el("tr", {}, ...["Mobile Suit", "Pilot", "Burst Type", ""].map(h => el("th", { text: h })))), tb));
+      el("table", { class: "oe-tbl" }, el("thead", {}, el("tr", {}, ...["Mobile Suit", "Pilot", "Burst Type", "Cost", "Mastery", ""].map(h => el("th", { text: h })))), tb));
   };
 
   /** Pilot costumes and suit skins: every suit that has more than one, as image chips. */
@@ -527,6 +564,7 @@
     if (!rows.length) rows = [...cur.keys()].map(id => ({ Id: id, Value: nm("suits", id, "MS #" + id), [isSkin ? "Skins" : "Costumes"]: [{ Id: 0, Value: "Default" }, { Id: cur.get(id), Value: "#" + cur.get(id) }] }));
     const g = grid({ rows, search: textSearch, pageSize: 5, columns: [
       { h: "Mobile Suit", cell: r => r.Value }, { h: "Pilot", cell: r => r.Pilot || "" },
+      ...(isSkin ? [] : [{ h: "Mastery", cell: r => masteryChip(idOf(r)) || el("span", { class: "muted", text: "—" }) }]),
       { h: isSkin ? "Skin" : "Costume", cell: r => known.has(idOf(r))
         ? chips((r[isSkin ? "Skins" : "Costumes"]).map(c => ({ id: idOf(c), label: c.Value, img: `${isSkin ? "ms_skins" : "pilots"}/${idOf(r)}_${idOf(c)}.webp` })),
           changed.get(idOf(r)) ?? cur.get(idOf(r)) ?? 0, id => changed.set(idOf(r), id), isSkin ? 120 : 80)
@@ -810,7 +848,8 @@
       const lv = ed.level || { level: 1, exp: 0 }, need = 300;
       const bar = el("span", { class: "card-lvbar", role: "progressbar", "aria-label": "EXP", "aria-valuemin": 0, "aria-valuemax": need, "aria-valuenow": Math.min(lv.exp, need) }, el("i"));
       bar.firstChild.style.width = Math.min(100, 100 * lv.exp / need) + "%";
-      put(lvBox, el("b", { text: `Lv. ${lv.level}` }), bar, el("span", { class: "muted", text: `EXP ${lv.exp} / ${need}` }));
+      put(lvBox, lv.level >= 1 && lv.level <= 1000 ? cpPic("playerLevel", lv.level, "Lv. " + lv.level, { width: 44 }) : null,
+        el("b", { text: `Lv. ${lv.level}` }), bar, el("span", { class: "muted", text: `EXP ${lv.exp} / ${need}` }));
     }
     const facts = document.getElementById("cardfacts");
     if (facts) put(facts, ...["Titles", "Gauge", "Battle BGM", "Favorite suits"].map(t => el("button", { type: "button", class: "card-fact", title: "Change " + t,

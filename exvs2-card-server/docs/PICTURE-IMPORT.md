@@ -51,3 +51,21 @@ The card import reads a Server-Infinite 1.13 database by column name like the ea
 [LEGACY-IMPORT.md](LEGACY-IMPORT.md)); the preview names its format "Server-Infinite 1.13 (MMMIYon build)". Route Battle
 high scores are copied row by row with their difficulty, so extra difficulties are kept. That server has no online tags,
 so its ServerId is 0 (pilot id = card number).
+
+## Using the imported badge, cost, mastery and player-level pictures
+
+`wwwroot/card-pics.js` is a small shared helper. It only builds `/api/img/...` paths; the pictures themselves are read at
+runtime from the player's imported files. It is loaded by the My card page (`card.html`) before `cardedit.js`.
+
+| Call | Paths tried, in order | Notes |
+|---|---|---|
+| `window.exvs2CardPics.paths.playerLevel(level)` | `player_level/0/<level>.webp` | level 1..1000; optional second argument = variant folder |
+| `window.exvs2CardPics.paths.badge(id)` | `Badge/<id>.png`, then `badges/<id>.webp` | pictures pack uses `Badge/*.png`; id 0 = no badge |
+| `window.exvs2CardPics.paths.cost(cost)` | `cost/<cost>.webp` | cost 1500, 2000, 2500, 3000 |
+| `window.exvs2CardPics.paths.mastery(id)` | `mastery/mobile_suit/<id>.webp` | mastery id 0..22 |
+| `window.exvs2CardPics.masteryRowForUses(uses, rows)` / `masteryIdForUses(...)` | | row / id of the mastery for a suit's usage count, from `data/mastery/MobileSuitFamiliarity.json` (highest `MinimumPoint` reached; the filler row past MASTER is ignored) |
+| `window.exvs2CardPics.pic(kind, id, text, { width, variant })` | | an `<img>` that tries each path in turn and then becomes a text tile with `text` (hidden when `text` is empty) |
+
+Card editor spots: player-level picture on the Name page and in the card header; badge picture on the Titles page
+(display only); cost icons in the suit picker and the Favorite suits table; mastery picture in the Favorite suits table and
+the Pilot costumes page. The player profile popup is not changed by this; it can call the same helper.

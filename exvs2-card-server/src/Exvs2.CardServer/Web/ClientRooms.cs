@@ -65,6 +65,7 @@ public static class ClientRooms
         });
         app.MapGet("/rooms.js", () => ClientWeb.Static(ClientWeb.Asset("rooms.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/cardedit.js", () => ClientWeb.Static(ClientWeb.Asset("cardedit.js"), "text/javascript; charset=utf-8"));
+        app.MapGet("/card-pics.js", () => ClientWeb.Static(ClientWeb.Asset("card-pics.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/social.js", () => ClientWeb.Static(ClientWeb.Asset("social.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/api/card/rooms", async Task<IResult> (HttpContext h) =>
         {
