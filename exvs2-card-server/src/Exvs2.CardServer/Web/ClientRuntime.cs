@@ -1030,6 +1030,12 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             // [2026-12-05] "Last used" in Your cards = when the card last signed in on a cab (not when it was handed over)
             // [2026-12-07] a card the player named in the Client but that the card server doesn't have yet gets that name when the game registers it
             g.NewCardNameFor = uid => Games.Vault.PendingName(uid);
+            // [2026-12-07 sticker trackers] the image folder's tracker list gives the sticker tracker frames their rarity
+            g.CatalogJson = rel =>
+            {
+                var f = CardImages.ResolveServed(this, "data", rel, new[] { ".json" });
+                return f is not null && new FileInfo(f).Length <= CardImages.MaxJsonBytes ? File.ReadAllText(f) : null;
+            };
             g.CardSignedIn = (pcb, uid) => System.Threading.Tasks.Task.Run(() =>
             {
                 try { var cab = Games.List().FirstOrDefault(f => GameFolderService.IsPcbOf(f.Path, pcb))?.Name; Games.Vault.MarkUsedUid(uid, cab); }
@@ -1306,6 +1312,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         {
             Log.Warn("hook", "Couldn't install or check the bundled hook: " + ex.Message);
         }
+        foreach (var note in Hooks.DefaultsMigrationNotes) Log.Info("hook", note);   // [2026-12-08] one plain line per cab moved once to the new hook defaults
         if (Parity.Cabs.Hooks.OverrideActiveNow())
             Log.Warn("hook", HookTrust.OverrideActive);
         LogCardReaders();
@@ -1374,6 +1381,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EXVS2_TAG_SECRET")))
             throw new ApiException(409, "env_secret", "EXVS2_TAG_SECRET is set for this program, so per-server secrets can't be used. Remove it and start again.");
         var e = Servers.Get(id);
+        Servers.MarkKept(id);   // [2026-12-08] picking a server makes it the player's own: a master dropping it later never hides it
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EXVS2_TAG_SECRET")) && !Servers.HasSecret(id))
         {
             try { await TagKeys.EnsureAsync(id, ct: ct); }

@@ -106,6 +106,21 @@ public class ExeDetectTests
     }
 
     [Fact]
+    public void A_fresh_exe_rewritten_within_the_same_file_time_is_read_again()
+    {
+        // [2026-12-07] the cause of an old flaky failure: a same-size rewrite inside one file-time tick kept the cached status
+        using var e = Make();
+        Assert.True(e.Svc.Apply("Cab 1", new[] { e.Svc.ListPatches()[0].Id }).Ok);
+        var when = File.GetLastWriteTimeUtc(e.Exe);
+        Assert.Equal("patched", e.Svc.Status("Cab 1").State);
+        var bytes = File.ReadAllBytes(e.Exe);
+        bytes[0x400] ^= 0x5A;
+        File.WriteAllBytes(e.Exe, bytes);
+        File.SetLastWriteTimeUtc(e.Exe, when);                                         // same size, same time
+        Assert.Equal("patched-plus", e.Svc.Status("Cab 1").State);
+    }
+
+    [Fact]
     public void Game_folders_list_reuses_the_cabs_list_and_hook_settings_still_link_from_settings()
     {
         string T(string f) => System.Text.Encoding.UTF8.GetString(Exvs2.CardServer.Web.ClientWeb.Asset(f)!);

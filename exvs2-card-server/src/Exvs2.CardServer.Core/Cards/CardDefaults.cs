@@ -17,6 +17,13 @@ public static class CardDefaults
 {
     public const uint StartingGp = 10000;
 
+    /// <summary>
+    /// [2026-12-07 navigators] What the previous card server stored and sent as a navigator's guest_nav_remains (its
+    /// navigator row default). The field is optional in the game schema, so a navigator entry saved without it goes to the
+    /// game with no remains at all, where it reads as 0.
+    /// </summary>
+    public const uint NavigatorRemains = 9999;
+
     /// <summary>For a card created on this server.</summary>
     public static void ApplyNew(LoadPlayer p, PreUser u, LoadCardData lc)
     {
@@ -46,6 +53,15 @@ public static class CardDefaults
             if (p.ClassIdTeam == 0) { p.ClassIdTeam = 1; filled.Add("class_team"); }
         }
         if (u is not null && u.GamePadStyle == 0 && lc?.MobileUserGroup?.Gamepad is null) { u.GamePadStyle = 2; filled.Add("pad_style"); }
+        // [2026-12-07 navigators] a navigator saved by the card editor or added from a match result has no remains (or 0);
+        // send it the way the previous card server did, 9999. Only the copy in the reply changes; the saved card is not touched.
+        if (u is not null)
+        {
+            var navs = 0;
+            foreach (var n in u.GuestNavs)
+                if (!n.HasGuestNavRemains || n.GuestNavRemains == 0) { n.GuestNavRemains = NavigatorRemains; navs++; }
+            if (navs > 0) filled.Add("navigator_remains");
+        }
         if (lc is not null)
         {
             lc.PilotDataGroup ??= new Pilot();

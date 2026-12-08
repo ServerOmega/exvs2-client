@@ -23,7 +23,22 @@ public sealed class ServerBook
         public string HttpsMode { get; set; } = HttpsFirst.ModeAuto;
         /// <summary>The id a master list gave this server, when it came from one. Lets a re-import find the same server even if its address changed.</summary>
         public string? ServerId { get; set; }
+        /// <summary>[2026-12-08] True while this row was only listed automatically from a master list the player added and the
+        /// player has never used, edited, favorited or keyed it. Such a row can be hidden again when its master drops it.</summary>
+        public bool AutoListed { get; set; }
+        /// <summary>[2026-12-08] An auto-listed row its master no longer lists: hidden from every list, never deleted. It returns
+        /// (same id, same favorite star) if a master lists the server again.</summary>
+        public bool Unlisted { get; set; }
+        /// <summary>[2026-12-08] The player removed this auto-listed row: it stays hidden even if a master still lists it, until they add it again.</summary>
+        public bool Dismissed { get; set; }
+        /// <summary>[2026-12-08] When a fresh, complete master fetch last listed this row (UTC).</summary>
+        public DateTime? LastListed { get; set; }
     }
+
+    /// <summary>Most rows the player sees at once (manual and auto-listed together).</summary>
+    public const int MaxRows = 50;
+    /// <summary>Most hidden auto-listed rows kept; older ones beyond this are dropped (they hold no key, choice or edit).</summary>
+    public const int MaxHidden = 50;
 
     private readonly string _file, _secretDir, _aliasFile;
     private readonly object _gate = new();
@@ -34,7 +49,11 @@ public sealed class ServerBook
         _aliasFile = Path.Combine(dataDir, "servers.merged.json");
     }
 
-    public List<Entry> List()
+    /// <summary>The rows the player sees: every saved row except auto-listed ones their master dropped (<see cref="Entry.Unlisted"/>).</summary>
+    public List<Entry> List() => Load().Where(e => !e.Unlisted).ToList();
+
+    /// <summary>Every row in servers.json, hidden ones included. Anything that saves the file must start from this, so a hidden row is never lost.</summary>
+    private List<Entry> Load()
     {
         lock (_gate)
         {
@@ -94,7 +113,7 @@ public sealed class ServerBook
         var mode = HttpsFirst.NormalizeMode(httpsMode);
         lock (_gate)
         {
-            var list = List();
+            var list = Load();
             // The same server on its other scheme is the same row: its key, invite registration and favorite stay with it.
             if (FindSame(list, url, serverId) is { } have)
             {
@@ -102,9 +121,10 @@ public sealed class ServerBook
                 if (Clean(region) is { } r) have.Region = r;
                 if (httpsMode is not null) have.HttpsMode = mode;
                 if (string.IsNullOrEmpty(have.ServerId) && !string.IsNullOrWhiteSpace(serverId)) have.ServerId = serverId;
+                have.AutoListed = false; have.Unlisted = false; have.Dismissed = false;   // the player added it themselves: it is theirs now
                 Save(list); return have;
             }
-            if (list.Count >= 50) throw new ApiException(400, "too_many", "The server list is full (50).");
+            if (list.Count(x => !x.Unlisted) >= MaxRows) throw new ApiException(400, "too_many", "The server list is full (50).");
             var e = new Entry { Id = Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant(), Label = label, MatchUrl = url, Region = Clean(region), HttpsMode = mode, ServerId = string.IsNullOrWhiteSpace(serverId) ? null : serverId };
             list.Add(e); Save(list); return e;
         }
@@ -121,22 +141,118 @@ public sealed class ServerBook
         label = Clean(label) ?? new Uri(url).Host;
         lock (_gate)
         {
-            var list = List();
+            var list = Load();
             if (FindSame(list, url, serverId) is { } have)
             {
                 added = false;
                 var dirty = false;
+                if (have.Unlisted) { have.Unlisted = false; have.Dismissed = false; dirty = true; }   // the operator loaded the master list again: list it
                 if (string.IsNullOrWhiteSpace(have.Region) && Clean(region) is { } r) { have.Region = r; dirty = true; }
                 if (string.IsNullOrEmpty(have.ServerId) && !string.IsNullOrWhiteSpace(serverId)) { have.ServerId = serverId; dirty = true; }
                 if (dirty) Save(list);
                 return have;
             }
-            if (list.Count >= 50) throw new ApiException(400, "too_many", "The server list is full (50).");
+            if (list.Count(x => !x.Unlisted) >= MaxRows) throw new ApiException(400, "too_many", "The server list is full (50).");
             var e = new Entry { Id = Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant(), Label = label, MatchUrl = url, Region = Clean(region), ServerId = string.IsNullOrWhiteSpace(serverId) ? null : serverId };
             list.Add(e); Save(list);
             added = true;
             return e;
         }
+    }
+
+    /// <summary>One server a master list advertises (already cleaned by <see cref="ClientMasterList"/>: public address, HTTPS preferred when advertised).</summary>
+    public sealed record Listed(string MatchUrl, string Name, string? Region, string? Id);
+
+    /// <summary>What one <see cref="AutoList"/> pass changed.</summary>
+    public sealed record AutoListResult(int Added, int Relisted, int Updated, int Hidden, int Skipped)
+    {
+        public bool Changed => Added + Relisted + Updated + Hidden > 0;
+    }
+
+    /// <summary>
+    /// [2026-12-08] List every server a master list advertises, with no click. Pure listing: nothing is activated, no key is
+    /// requested and no card data is sent. A server already in the book (same address, its HTTP/HTTPS twin, or the same
+    /// master id) is never added twice. A row the player owns (typed, used, edited, keyed) is never changed. A row that was
+    /// only auto-listed follows its master (name, region, a changed address). When <paramref name="complete"/> (every master
+    /// answered with a fresh list), an auto-listed row that no master lists any more and was last listed more than
+    /// <paramref name="grace"/> ago is hidden (<see cref="Entry.Unlisted"/>), unless <paramref name="isKept"/> says the
+    /// player relies on it. Nothing is deleted, except the oldest hidden rows beyond <see cref="MaxHidden"/>.
+    /// </summary>
+    public AutoListResult AutoList(IEnumerable<Listed> listed, bool complete, DateTime nowUtc, TimeSpan grace, Func<Entry, bool> isKept)
+    {
+        lock (_gate)
+        {
+            var all = Load();
+            var seen = new HashSet<Entry>();
+            int added = 0, relisted = 0, updated = 0, hidden = 0, skipped = 0;
+            var dirty = false;
+            foreach (var row in listed)
+            {
+                var url = ClientRuntime.NormalizeMatchUrl(row.MatchUrl ?? "");
+                if (string.IsNullOrEmpty(url)) continue;
+                var id = string.IsNullOrWhiteSpace(row.Id) ? null : row.Id;
+                var name = SafeLabel(row.Name);
+                var region = SafeLabel(row.Region);
+                var have = FindSame(all, url, id);
+                if (have is null)
+                {
+                    if (all.Count(x => !x.Unlisted) >= MaxRows) { skipped++; continue; }
+                    var e = new Entry
+                    {
+                        Id = Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant(), Label = name ?? new Uri(url).Host, MatchUrl = url, Region = region,
+                        ServerId = id, AutoListed = true, LastListed = nowUtc,
+                    };
+                    all.Add(e); seen.Add(e); added++; dirty = true;
+                    continue;
+                }
+                seen.Add(have);
+                if (string.IsNullOrEmpty(have.ServerId) && id is not null) { have.ServerId = id; dirty = true; }
+                if (!have.AutoListed || have.Dismissed) continue;   // the player's own row (only its master id may be learned), or one they removed
+                if (have.LastListed != nowUtc) { have.LastListed = nowUtc; dirty = true; }
+                if (have.Unlisted) { have.Unlisted = false; relisted++; dirty = true; }
+                var changed = false;
+                if (name is not null && have.Label != name) { have.Label = name; changed = true; }
+                if (region is not null && have.Region != region) { have.Region = region; changed = true; }
+                // the master moved the server: follow it, unless that address is already another row's
+                if (Key(have.MatchUrl) != Key(url) && !all.Any(x => x != have && Key(x.MatchUrl) == Key(url))) { have.MatchUrl = url; changed = true; }
+                if (changed) updated++;
+            }
+            if (complete)
+            {
+                foreach (var e in all)
+                {
+                    if (!e.AutoListed || e.Unlisted || seen.Contains(e)) continue;
+                    if (e.LastListed is { } last && nowUtc - last <= grace) continue;
+                    if (isKept(e)) continue;
+                    e.Unlisted = true; hidden++; dirty = true;
+                }
+                var extra = all.Where(e => e.Unlisted && e.AutoListed).OrderBy(e => e.Dismissed).ThenBy(e => e.LastListed ?? DateTime.MinValue).SkipLast(MaxHidden).ToList();
+                if (extra.Count > 0) { all.RemoveAll(e => extra.Contains(e)); dirty = true; }
+            }
+            if (dirty) Save(all);
+            return new AutoListResult(added, relisted, updated, hidden, skipped);
+        }
+    }
+
+    /// <summary>The player used, favorited or otherwise chose this row: it stops being a mere auto-listing and is never hidden.</summary>
+    public bool MarkKept(string id)
+    {
+        lock (_gate)
+        {
+            var all = Load();
+            var e = all.FirstOrDefault(x => x.Id == id);
+            if (e is null || (!e.AutoListed && !e.Unlisted)) return false;
+            e.AutoListed = false; e.Unlisted = false; e.Dismissed = false;
+            Save(all);
+            return true;
+        }
+    }
+
+    private static string? SafeLabel(string? s)
+    {
+        s = new string((s ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
+        if (s.Length == 0) return null;
+        return s.Length > 40 ? s[..40] : s;
     }
 
     /// <param name="matchUrl">New address, or null to keep it. Another row with the same address is refused. The caller
@@ -145,7 +261,7 @@ public sealed class ServerBook
     {
         lock (_gate)
         {
-            var list = List();
+            var list = Load();
             var e = list.FirstOrDefault(x => x.Id == id) ?? throw new ApiException(404, "server", "No such server in the list.");
             if (!string.IsNullOrWhiteSpace(matchUrl))
             {
@@ -154,8 +270,8 @@ public sealed class ServerBook
                 if (list.Any(x => x.Id != id && Key(x.MatchUrl) == Key(url))) throw new ApiException(409, "duplicate", "Another server in the list already uses that address.");
                 e.MatchUrl = url;
             }
-            if (Clean(label) is { } l) e.Label = l;
-            if (region is not null) e.Region = Clean(region);
+            if (Clean(label) is { } l) { e.Label = l; e.AutoListed = false; }   // a name the player typed is theirs, never replaced by the master's
+            if (region is not null) { e.Region = Clean(region); e.AutoListed = false; }
             if (httpsMode is not null) e.HttpsMode = HttpsFirst.NormalizeMode(httpsMode);
             Save(list);
         }
@@ -178,7 +294,7 @@ public sealed class ServerBook
             if (!string.IsNullOrWhiteSpace(id)) refs[id] = refs.GetValueOrDefault(id) + 1;
         lock (_gate)
         {
-            var list = List();
+            var list = Load();
             var changes = new List<Merge>();
             foreach (var g in list.GroupBy(e => Key(e.MatchUrl)).Where(g => g.Count() > 1).ToList())
             {
@@ -198,6 +314,10 @@ public sealed class ServerBook
                     changes.Add(new Merge(other.Id, survivor.Id, other.Label, survivor.Label));
                     RememberAlias(other.Id, survivor.Id);
                 }
+                survivor.AutoListed = members.All(m => m.AutoListed);
+                survivor.Unlisted = members.All(m => m.Unlisted);
+                survivor.Dismissed = survivor.Unlisted && members.All(m => m.Dismissed || !m.AutoListed);
+                if (members.Select(m => m.LastListed).Max() is { } seen) survivor.LastListed = seen;
                 survivor.MatchUrl = SurvivorUrl(members, survivor, activeUrl);
                 list.RemoveAll(x => others.Any(o => o.Id == x.Id));
             }
@@ -284,8 +404,11 @@ public sealed class ServerBook
     {
         lock (_gate)
         {
-            var list = List();
-            if (list.RemoveAll(e => e.Id == id) == 0) throw new ApiException(404, "server", "No such server in the list.");
+            var list = Load();
+            if (list.FirstOrDefault(e => e.Id == id) is not { } gone) throw new ApiException(404, "server", "No such server in the list.");
+            // a row only a master put there is hidden, not deleted: otherwise the next refresh would list it again (and its id/favorite would change)
+            if (gone.AutoListed) { gone.Unlisted = true; gone.Dismissed = true; }
+            else list.Remove(gone);
             Save(list);
             SecretFiles.Delete(SecretPath(id));
         }

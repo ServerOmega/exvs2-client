@@ -149,7 +149,7 @@ public sealed class WebNavTests
     {
         var html = Text("setup.html"); var js = Text("app.js");
         Assert.Contains("id=\"s-matchport\" type=\"number\" min=\"1\" max=\"65535\" value=\"28090\"", html);
-        Assert.Contains("joinMatchUrl(val(\"s-match\"), $(\"#s-matchport\").value)", js);
+        Assert.Contains("joinMatchUrl(val(\"s-match\"), $(\"#s-matchport\") ? $(\"#s-matchport\").value : \"\")", js);
         Assert.Contains("const p = +port || 28090", js);
         // Step 1 and the Game folders page share the same picker (browseFolder → /api/op/games/browse), shown on loopback.
         Assert.Contains("<button type=\"button\" class=\"browse\" id=\"qs-browse\">", html);

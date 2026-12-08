@@ -97,27 +97,58 @@
       busy(e.submitter, async () => { await api("/api/card/login", { accessCode: ac, pin: $("#acpin")?.value || "" }); $("#ac").value = ""; if ($("#acpin")) $("#acpin").value = ""; await afterLogin(); }); });
   };
 
-  // [2026-12-08] Public rooms on every saved server (each server's own list; no codes travel). Join goes through this
-  // Client's server, which forwards it to the room's home when the two servers are linked.
+  // [2026-12-08] Open rooms tab: today's public rooms from every saved server's player list (no codes travel). Join goes through
+  // this Client's server, which forwards it to the room's home when the two servers are linked (same path as the Players page).
+  // Private rooms aren't listed anywhere (the servers only say "a private room"), so they keep the code join on My rooms.
   const PUB_MODE = { solo: "Solo", team: "Team", mix: "Mix" };
+  const OPEN_REFRESH_MS = 15000;
+  const joinable = x => !(x.limit && x.members >= x.limit) && x.open !== false;
+  // joinable rooms first, then rooms opening later, then full ones; within each group the order the servers sent
+  const openRank = x => joinable(x) ? 0 : x.open === false && !(x.limit && x.members >= x.limit) ? 1 : 2;
+  const openRoomOrder = rooms => rooms.map((x, i) => ({ x, i })).sort((p, q) => openRank(p.x) - openRank(q.x) || p.i - q.i).map(o => o.x);
+  const lock = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("class", "roomlock"); s.setAttribute("aria-hidden", "true");
+    s.innerHTML = '<rect x="3" y="7" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/>'; return s; };
+  let openTimer = null;
   const loadPublic = async () => {
     const body = $("#pubrows"); if (!body) return;
     let r;
-    try { r = await api("/api/rooms/public"); } catch (e) { body.replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "muted", text: e.message }))); return; }
-    const rooms = r.rooms || [];
-    if (!rooms.length) { body.replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "muted", text: "No public rooms open right now." }))); return; }
+    try { r = await api("/api/rooms/public"); }
+    catch (e) { body.replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "muted", text: e.message }))); return; }
+    const rooms = openRoomOrder(r.rooms || []);
+    const cnt = $("#openroomcount"); if (cnt) { const n = rooms.filter(joinable).length; cnt.hidden = !n; cnt.textContent = String(n); }
+    const stamp = $("#openstamp"); if (stamp) stamp.textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    if (r.enabled === false) { body.replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "muted", text: "Custom rooms are off on this Client." }))); return; }
+    if (!rooms.length) { body.replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "muted openempty", text: "No open rooms right now" }))); return; }
     body.replaceChildren(...rooms.map(x => {
       const full = x.limit && x.members >= x.limit;
-      const cls = x.classMin && x.classMax ? (x.classMin === x.classMax ? CLS[x.classMin] : `${CLS[x.classMin] || x.classMin}–${CLS[x.classMax] || x.classMax}`) : "Any";
-      const btn = full || x.open === false ? el("span", { class: "pill", text: full ? "Full" : "Closed" })
+      const cls = x.classMin && x.classMax ? (x.classMin === x.classMax ? CLS[x.classMin] : `${CLS[x.classMin] || x.classMin}–${CLS[x.classMax] || x.classMax}`) : "Any class";
+      const priv = x.kind === "private";
+      const act = priv ? el("span", { class: "pill", text: "Code needed" })
+        : full || x.open === false ? el("span", { class: "pill", text: full ? "Full" : "Opens later" })
         : el("button", { type: "button", text: "Join", onclick: e => busy(e.target, async () => {
           const j = await api("/api/card/rooms/join-public", { roomId: x.roomId, server: x.server });
           banner(j.picked ? `Joined "${x.name || "the room"}" and picked it for your cab. Re-insert your card, then choose Custom Match.` : `Joined "${x.name || "the room"}".`);
           await loadRooms(); await loadPublic(); }) });
-      return el("tr", {}, el("td", { text: x.name || "Room", translate: "no" }), el("td", { text: PUB_MODE[x.mode] || x.mode || "" }),
-        el("td", { text: x.limit ? `${x.members || 0}/${x.limit}` : String(x.members || 0) }), el("td", { text: cls, translate: "no" }),
-        el("td", { text: (x.serverLabel || "") + (x.active ? " (yours)" : "") }), el("td", {}, btn));
+      const type = priv ? el("span", { class: "pill roompriv" }, lock(), " Private") : el("span", { class: "pill roompub", text: "Public" });
+      return el("tr", { class: joinable(x) && !priv ? "" : "openroom-off" },
+        el("td", { class: "openroom-name", "data-label": "Room", text: x.name || "Room", translate: "no" }),
+        el("td", { "data-label": "Type" }, type),
+        el("td", { "data-label": "Players", text: x.limit ? `${x.members || 0}/${x.limit}` : String(x.members || 0) }),
+        el("td", { "data-label": "Mode and class", text: `${PUB_MODE[x.mode] || x.mode || "Solo"} · ${cls}`, translate: "no" }),
+        el("td", { "data-label": "Server", text: (x.serverLabel || "") + (x.active ? " (yours)" : "") }),
+        el("td", { class: "openroom-act" }, act));
     }));
+  };
+  // auto-refresh only while the Open rooms tab is showing and the page is visible
+  const openShowing = () => $("#openpane") && !$("#openpane").hidden && !$("#roomsui").hidden && document.visibilityState !== "hidden";
+  const startOpenRefresh = () => { clearInterval(openTimer); openTimer = setInterval(() => { if (openShowing()) loadPublic(); }, OPEN_REFRESH_MS); };
+  const ROOMS_TAB_ALIAS = { open: "open", "open-rooms": "open", public: "open", list: "open", my: "my", create: "my", join: "my", rooms: "my" };
+  let roomsTab = () => "my";
+  const setupRoomsTabs = () => {
+    // ?tab=open opens the list directly too (links); the hash wins when both are given
+    const q = (new URLSearchParams(location.search).get("tab") || "").toLowerCase();
+    if (q && !location.hash) history.replaceState(null, "", location.pathname + location.search + "#" + (ROOMS_TAB_ALIAS[q] || "my"));
+    roomsTab = window.exvs2HashTabs ? window.exvs2HashTabs("roomstabs", "rtab", ROOMS_TAB_ALIAS, "my", id => { if (id === "open" && !$("#roomsui").hidden) loadPublic(); }) : () => "my";
   };
   const afterLogin = async () => { $("#login").hidden = true; $("#roomsui").hidden = false; await loadRooms(); await applyOldDefaults(); await loadPublic(); };
 
@@ -127,6 +158,8 @@
     $("#roomsclock").textContent = "Now " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " on this PC. Rooms close at the daily reset.";
     $("#roomsrefresh").addEventListener("click", () => busy($("#roomsrefresh"), loadRooms));
     $("#pubrefresh")?.addEventListener("click", () => busy($("#pubrefresh"), loadPublic));
+    setupRoomsTabs(); startOpenRefresh();
+    document.addEventListener("visibilitychange", () => { if (openShowing()) loadPublic(); });
     $("#roomjoin").addEventListener("submit", e => { e.preventDefault(); busy(e.submitter, async () => {
       const r = await api("/api/card/rooms/join", { code: $("#roomcode").value });
       $("#roomcode").value = "";

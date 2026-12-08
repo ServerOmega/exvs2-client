@@ -59,8 +59,10 @@
   pick.addEventListener("change", () => go(pick.value, true));
   layout.before(pick);
   let frame = null;
+  let opened = null;
   const go = (id, push) => {
     if (!known.has(id)) id = "language";
+    opened = id;
     const tab = TABS.find(t => t[0] === id);
     for (const [k, a] of links) { const on = k === id; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
     pick.value = id;
@@ -85,6 +87,13 @@
   });
   window.addEventListener("popstate", () => go(tabOf(), false));
   window.exvs2SettingsTab = id => go(id, true);
+  // [2026-12-08] Settings search (settings-search.js): the tab list, which tab is open, and a way to open one without
+  // adding a history entry (clearing the search puts the open tab back).
+  window.exvs2SettingsTabs = {
+    tabs: TABS.map(([id, text, page]) => ({ id, text, page: page || null })),
+    current: () => opened,
+    open: (id, push) => go(id, !!push),
+  };
   go(tabOf(), false);
   const sec = location.hash && document.getElementById(location.hash.slice(1));
   if (sec && sec.matches("section,[data-stab] *")) setTimeout(() => sec.scrollIntoView({ block: "start" }), 0);

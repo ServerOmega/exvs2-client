@@ -15,6 +15,11 @@ namespace Exvs2.CardServer.Core.Migration;
 /// Import is copy-only and idempotent: a card that already exists (same uid) is skipped, and result rows keep their
 /// idempotency keys, so importing the same bundle twice, or importing a card that was already played here, never
 /// double-counts anything.
+/// [2026-12-07] A card line also carries what lives beside the card: its leaderboard key (so a moved card keeps its
+/// board row instead of starting a new one), its CPU triad data, its class progress, the old-server extra data an
+/// import kept, and its access-code sign-in hashes. The hashes are keyed per database, so they are only copied when
+/// the bundle came from a database with the same key (a backup restored on the same PC); elsewhere the index fills on
+/// the card's next sign-in. All of these are optional: older bundles still import, and older builds ignore them.
 /// </summary>
 public static class CardExchange
 {
@@ -27,13 +32,22 @@ public static class CardExchange
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public sealed record Header(string Format, int Version, DateTimeOffset ExportedAt, string SourceServer, int Cards);
+    public sealed record Header(string Format, int Version, DateTimeOffset ExportedAt, string SourceServer, int Cards, string? AccessKeyId = null);
 
     public sealed record ResultLine(string Kind, string IdemKey, long PlayedAt, int? Mode, bool? Win, string Matchmaker, bool Applied, string Payload, long ReceivedAt);
 
     public sealed record CardLine(
         string Uid, string Key, uint PilotId, string Name, string Origin, long CreatedAt, long UpdatedAt, long? LastPlayedAt, long Revision,
-        string Profile, string User, string LoadCard, uint? SelectedRoomId, long? SelectedRoomAt, List<ResultLine> Results);
+        string Profile, string User, string LoadCard, uint? SelectedRoomId, long? SelectedRoomAt, List<ResultLine> Results,
+        BoardKeyLine? BoardKey = null, PlayDataLine? PlayData = null, string? ClassProgress = null, LegacyLine? Legacy = null,
+        string? AccessHash = null, List<string>? LinkedAccessHashes = null);
+
+    /// <summary>The card's kept leaderboard key (card_board_keys).</summary>
+    public sealed record BoardKeyLine(string Key, string Source, long CreatedAt, int? Hidden);
+    /// <summary>CPU triad partner and course data (card_play_data).</summary>
+    public sealed record PlayDataLine(string Triad, long UpdatedAt);
+    /// <summary>The old-server data an earlier import kept with the card (legacy_cards).</summary>
+    public sealed record LegacyLine(long SourceServerId, long SourceCardId, long SourcePilotId, long ImportedAt, string Extra);
 
     /// <param name="includeUid">[2026-12-05] Only cards whose uid this returns true for (a player's card backup); null = every card.</param>
     public static int Export(CardStore store, string sourceServer, TextWriter w, TimeProvider? time = null, Func<string, bool>? includeUid = null)
@@ -51,7 +65,7 @@ public static class CardExchange
             using var ur = cmd.ExecuteReader();
             while (ur.Read()) if (includeUid(ur.GetString(0))) count++;
         }
-        w.WriteLine(JsonSerializer.Serialize(new Header(Format, Version, now, sourceServer, count), Json));
+        w.WriteLine(JsonSerializer.Serialize(new Header(Format, Version, now, sourceServer, count, store.AccessIfPresent()?.KeyId), Json));
         using var cards = c.CreateCommand();
         cards.CommandText = "SELECT card_id, card_uid, card_key, pilot_id, name, origin, created_at, updated_at, last_played_at, revision, profile, user_data, load_card, selected_room_id, selected_room_at FROM cards ORDER BY card_id";
         using var r = cards.ExecuteReader();
@@ -73,7 +87,17 @@ public static class CardExchange
             var line = new CardLine(r.GetString(1), Convert.ToBase64String((byte[])r[2]), (uint)r.GetInt64(3), r.GetString(4), r.GetString(5),
                 r.GetInt64(6), r.GetInt64(7), r.IsDBNull(8) ? null : r.GetInt64(8), r.GetInt64(9),
                 Convert.ToBase64String((byte[])r[10]), Convert.ToBase64String((byte[])r[11]), Convert.ToBase64String((byte[])r[12]),
-                r.IsDBNull(13) ? null : (uint)r.GetInt64(13), r.IsDBNull(14) ? null : r.GetInt64(14), results);
+                r.IsDBNull(13) ? null : (uint)r.GetInt64(13), r.IsDBNull(14) ? null : r.GetInt64(14), results)
+            {
+                BoardKey = One(c, "SELECT board_key, source, created_at, board_hidden FROM card_board_keys WHERE card_id=$c", id,
+                    x => new BoardKeyLine(x.GetString(0), x.GetString(1), x.GetInt64(2), x.IsDBNull(3) ? null : x.GetInt32(3))),
+                PlayData = One(c, "SELECT triad, updated_at FROM card_play_data WHERE card_id=$c", id, x => new PlayDataLine(x.GetString(0), x.GetInt64(1))),
+                ClassProgress = One(c, "SELECT value FROM meta WHERE key=$k", ClassProgression.MetaKey(id), x => x.GetString(0)),
+                Legacy = One(c, "SELECT source_server_id, source_card_id, source_pilot_id, imported_at, extra FROM legacy_cards WHERE card_id=$c", id,
+                    x => new LegacyLine(x.GetInt64(0), x.GetInt64(1), x.GetInt64(2), x.GetInt64(3), x.GetString(4))),
+                AccessHash = One(c, "SELECT access_hash FROM card_access WHERE card_id=$c", id, x => x.GetString(0)),
+                LinkedAccessHashes = Many(c, "SELECT access_hash FROM card_access_linked WHERE card_id=$c ORDER BY access_hash", id),
+            };
             w.WriteLine(JsonSerializer.Serialize(line, Json));
             written++;
         }
@@ -93,6 +117,8 @@ public static class CardExchange
         if (header.Version > Version) throw new InvalidDataException($"The bundle is version {header.Version}; this build reads up to {Version}.");
 
         int cards = 0, imported = 0, skipped = 0, conflicts = 0, invalid = 0, results = 0;
+        // access hashes only mean something under the same key (see the class summary)
+        bool sameAccessKey = header.AccessKeyId is { Length: > 0 } kid && store.AccessIfPresent()?.KeyId == kid;
         var problems = new List<string>();
         using var c = store.Database.Open();
         using var tx = c.BeginTransaction();
@@ -159,11 +185,76 @@ public static class CardExchange
                 cmd.Parameters.AddWithValue("$r", res.ReceivedAt);
                 cmd.ExecuteNonQuery();
             }
+            ImportSideData(c, tx, id, cl, sameAccessKey, problems, lineNo);
         }
         if (dryRun) tx.Dispose(); else { tx.Commit(); Cards.CardStore.Changed(c); }
         var report = new ImportReport(cards, imported, skipped, conflicts, invalid, results, dryRun);
         report.Problems.AddRange(problems.Take(100));
         return report;
+    }
+
+    private static void ImportSideData(SqliteConnection c, SqliteTransaction tx, long id, CardLine cl, bool sameAccessKey, List<string> problems, int lineNo)
+    {
+        if (cl.BoardKey is { } bk)
+        {
+            if (!CardStore.IsBoardKey(bk.Key)) problems.Add($"line {lineNo}: its leaderboard key is not valid; the card uses its own");
+            else if (CardStore.SetBoardKey(c, tx, id, bk.Key, bk.Source ?? "", DateTimeOffset.FromUnixTimeSeconds(bk.CreatedAt)) && bk.Hidden is { } h)
+                CardStore.SetBoardHidden(c, tx, id, h != 0);
+        }
+        if (cl.PlayData is { Triad.Length: > 0 } pd)
+            Exec(c, tx, "INSERT OR IGNORE INTO card_play_data(card_id, triad, updated_at) VALUES($c, $a, $b)", id, pd.Triad, pd.UpdatedAt);
+        if (cl.ClassProgress is { Length: > 0 } cp)
+        {
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT OR IGNORE INTO meta(key, value) VALUES($k, $v)";
+            cmd.Parameters.AddWithValue("$k", ClassProgression.MetaKey(id));
+            cmd.Parameters.AddWithValue("$v", cp);
+            cmd.ExecuteNonQuery();
+        }
+        if (cl.Legacy is { } lg)
+        {
+            // the old card may already be tied to another card here (imported twice by two routes): keep that one
+            if (Exec(c, tx, "INSERT OR IGNORE INTO legacy_cards(card_id, source_server_id, source_card_id, source_pilot_id, imported_at, extra) VALUES($c, $a, $b, $d, $e, $f)",
+                    id, lg.SourceServerId, lg.SourceCardId, lg.SourcePilotId, lg.ImportedAt, lg.Extra ?? "{}") == 0)
+                problems.Add($"line {lineNo}: its old-server data is already kept with another card here; not copied");
+        }
+        if (!sameAccessKey) return;
+        if (IsAccessHash(cl.AccessHash)) CardStore.SetAccessHash(c, tx, id, cl.AccessHash!);
+        foreach (var lh in cl.LinkedAccessHashes ?? new()) if (IsAccessHash(lh)) CardStore.AddLinkedAccessHash(c, tx, id, lh);
+    }
+
+    private static bool IsAccessHash(string? h) => h is { Length: 64 } && h.All(ch => ch is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    private static int Exec(SqliteConnection c, SqliteTransaction tx, string sql, long cardId, params object[] values)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = sql;
+        cmd.Parameters.AddWithValue("$c", cardId);
+        string[] names = { "$a", "$b", "$d", "$e", "$f" };
+        for (int i = 0; i < values.Length; i++) cmd.Parameters.AddWithValue(names[i], values[i]);
+        return cmd.ExecuteNonQuery();
+    }
+
+    private static T? One<T>(SqliteConnection c, string sql, object arg, Func<SqliteDataReader, T> read) where T : class
+    {
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.Parameters.AddWithValue(sql.Contains("$k") ? "$k" : "$c", arg);
+        using var r = cmd.ExecuteReader();
+        return r.Read() ? read(r) : null;
+    }
+
+    private static List<string>? Many(SqliteConnection c, string sql, long cardId)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.Parameters.AddWithValue("$c", cardId);
+        using var r = cmd.ExecuteReader();
+        var list = new List<string>();
+        while (r.Read()) list.Add(r.GetString(0));
+        return list.Count == 0 ? null : list;
     }
 
     private static bool Exists(SqliteConnection c, SqliteTransaction tx, string column, object value)

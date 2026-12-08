@@ -288,3 +288,22 @@ button.srvsum-tile.pick.on { border-color: var(--accent); box-shadow: inset 0 0 
 .plplate { position: relative; display: inline-block; height: 28px; aspect-ratio: 224 / 76; vertical-align: middle; margin-right: 6px; }
 .plplate-img { display: block; height: 100%; width: auto; }
 .plplate b { position: absolute; right: 9%; bottom: 8%; font: 700 .8rem/1 var(--font-head, inherit); color: #fff; text-shadow: 0 0 2px #000, 0 0 3px #000; }
+
+/* [2026-12-08] Custom rooms page: Open rooms tab (today's public rooms on every saved server). VS Mobile dark blue / teal,
+   no shine or tilt. On phones each room is a stacked card with its labels. */
+.tabcount { display: inline-block; min-width: 1.3em; margin-left: 4px; padding: 0 5px; border-radius: 9px; font-size: .75rem; line-height: 1.4; background: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--accent); }
+.openempty { text-align: center; padding: 22px 8px; }
+.openrooms .pill { white-space: nowrap; }
+.roomlock { width: 12px; height: 12px; vertical-align: -2px; }
+tr.openroom-off td { opacity: .7; }
+tr.openroom-off td.openroom-act { opacity: 1; }
+@media (max-width: 700px) {
+  .openrooms thead { display: none; }
+  .openrooms, .openrooms tbody, .openrooms tr, .openrooms td { display: block; }
+  .openrooms tr { border: 1px solid var(--line, #1d4a5c); border-radius: 8px; margin: 8px 0; padding: 6px 10px; }
+  .openrooms td { border: 0; padding: 3px 0; }
+  .openrooms td[data-label]::before { content: attr(data-label) ": "; color: var(--muted, #9ab0b6); font-size: .85em; }
+  .openrooms td.openroom-name { font-weight: 700; font-size: 1.05rem; }
+  .openrooms td.openroom-name::before { content: ""; }
+  .openrooms td.openroom-act button { width: 100%; }
+}
