@@ -229,6 +229,16 @@ public sealed class PlayersPageRedesignTests
     }
 
     [Fact]
+    public void Heading_and_tab_title_say_Players_and_Servers_but_the_nav_stays_short()
+    {
+        var html = Encoding.UTF8.GetString(ClientWeb.Asset("players.html")!);
+        Assert.Contains("<title>Players and Servers · EXVS2 Client</title>", html);
+        Assert.Contains("<h1>Players and Servers</h1>", html);
+        var app = Encoding.UTF8.GetString(ClientWeb.Asset("app.js")!);
+        Assert.Contains("[\"/players\", \"Players\", false, \"playersrv\"]", app);
+    }
+
+    [Fact]
     public void Nav_icon_for_the_combined_page_is_our_own_svg()
     {
         var skins = Encoding.UTF8.GetString(ClientWeb.Asset("skins.js")!);
