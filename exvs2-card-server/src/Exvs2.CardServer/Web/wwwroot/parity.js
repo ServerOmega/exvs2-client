@@ -306,16 +306,23 @@ pages.players = async () => {
 
   // your current room: who you're matched with (blue), who disconnected (red), and the hook's cab-to-cab ping
   let roomSeats = [];
+  // [2026-12-08] the seats of a room that is still being formed (a cab here is on the versus screen). The player-list
+  // highlight is drawn only for these; outside room forming no player is highlighted.
+  let formingSeats = [];
   const loadRoom = async () => {
     try {
       const r = await api("/api/room/current");
       const live = (r.rooms || []).filter(x => x.state === "live");
-      roomSeats = live.flatMap(x => (x.seats || []).filter(s => !s.you && !s.cpu && !s.hidden && s.name));
-    } catch { roomSeats = []; }
+      const others = x => (x.seats || []).filter(s => !s.you && !s.cpu && !s.hidden && s.name);
+      roomSeats = live.flatMap(others);
+      formingSeats = live.filter(x => x.forming === true).flatMap(others);
+    } catch { roomSeats = []; formingSeats = []; }
   };
   const seatOf = p => roomSeats.find(s => (s.profileKey && p.profileKey && s.profileKey === p.profileKey))
     || roomSeats.find(s => !s.profileKey && s.name === p.name);
-  const p2p = s => s && s.pingMs > 0 && s.pingSource !== "server" ? s.pingMs : null;
+  const formingSeatOf = p => formingSeats.find(s => (s.profileKey && p.profileKey && s.profileKey === p.profileKey))
+    || formingSeats.find(s => !s.profileKey && s.name === p.name);
+    const p2p = s => s && s.pingMs > 0 && s.pingSource !== "server" ? s.pingMs : null;
 
   const joinRoom = (room, serverId) => async e => {
     if (!status.signedInCard) { banner("Sign in with your card on My card to join a room.", "warn"); return; }
@@ -393,11 +400,15 @@ pages.players = async () => {
     if ([...sel.options].some(o => o.value === want)) sel.value = want;
     else sel.value = "";
   };
+  const rowHighlight = seat => seat ? (seat.dropped ? "pl-dropped-row" : "pl-matched-row") : "";
+  const rowTitle = seat => seat ? (seat.dropped ? "Disconnected from your room" : "In your room, getting ready to battle") : null;
   const playerRow = (p, labels, serverLabel, serverId, showSrv = serverLabel != null) => {
     const seat = seatOf(p);
-    // [2026-12-08] the whole row is outlined and tinted: blue = in your room getting ready, red = disconnected
-    return el("tr", { class: seat ? (seat.dropped ? "pl-dropped-row" : "pl-matched-row") : "", title: seat ? (seat.dropped ? "Disconnected from your room" : "In your room, getting ready to battle") : null },
-      nameCell(p, seat), statusCell(p, serverId, serverLabel),
+    const forming = formingSeatOf(p);
+    // [2026-12-08] the whole row is outlined and tinted only while the room is being formed (blue = in your room getting
+    // ready, red = disconnected); once the battle starts, and whenever you aren't forming a room, nothing is highlighted
+    return el("tr", { class: rowHighlight(forming), title: rowTitle(forming) },
+      nameCell(p, forming), statusCell(p, serverId, serverLabel),
       el("td", { text: plModeText(p) }),
       connCell(p, seat), ...flair(p, labels), ver(p.clientVersion), ver(p.gameVersion),
       showSrv && serverLabel != null ? el("td", { text: serverLabel }) : null);
@@ -450,7 +461,7 @@ pages.players = async () => {
     paintRemote("On the matchmaking server · all servers", msg || (truncated ? "Showing the first players only." : ""), out, true,
       anyOnline ? "Nobody on these servers right now." : "—");
   };
-  const hereRow = (p, labels, seat = seatOf(p)) => el("tr", { class: seat ? (seat.dropped ? "pl-dropped-row" : "pl-matched-row") : "", title: seat ? (seat.dropped ? "Disconnected from your room" : "In your room, getting ready to battle") : null },
+  const hereRow = (p, labels, seat = formingSeatOf(p)) => el("tr", { class: rowHighlight(seat), title: rowTitle(seat) },
     el("td", { text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null }),
     el("td", { text: p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state) }),
     el("td", {}, badges(p)), ...flair(p, labels), ver(p.clientVersion), ver(p.gameVersion));

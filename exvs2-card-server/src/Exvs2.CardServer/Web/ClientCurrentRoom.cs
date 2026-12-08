@@ -694,6 +694,13 @@ public static class ClientCurrentRoom
 
     private static string Suit(FlairLabels.Labels l, uint id) => SuitNames.Label(l.Suits, id);
 
+    /// <summary>[2026-12-08 player list] See <see cref="HookLiveStats.IsFormingRoom"/>. Never throws.</summary>
+    internal static bool FormingRoom(ClientRuntime rt, RoomSnap snap, DateTimeOffset now)
+    {
+        try { return HookLiveStats.IsFormingRoom(snap.RoomId, rt.Games.List(), snap.Seats.Select(x => x.Sk), now); }
+        catch (Exception) { return false; }
+    }
+
     /// <summary>A seat's key for <see cref="GameTeams"/>: its pilot key, or "cpu:" and its place in the room (by reference).</summary>
     private static string SeatId(IReadOnlyList<RoomSeat> seats, RoomSeat s)
     {
@@ -855,6 +862,9 @@ public static class ClientCurrentRoom
                 ageSeconds = Math.Round((watch.Now() - first).TotalSeconds),
                 // [2026-12-06 desync warning] a cab here says its match fell out of sync (needs a hook that writes "sync")
                 desync = live && HookLiveStats.Desynced(hookNet.Values),
+                // [2026-12-08 player list] true only while a cab here is on the versus screen (game phase 2 or 3): the room is
+                // being formed. The Players page highlights the room's players only then.
+                forming = live && FormingRoom(rt, snap, watch.Now()),
                 cards = cards.Select(x => PlayerListClient.CleanName(x.Card!.Name) ?? "Card"),
                 seats,
                 summary = sum is null ? null : SummaryJson(sum, labels),
