@@ -77,6 +77,98 @@ public class HookOptionsWebTests
     }
 
     [Fact]
+    public async Task Input_delay_options_are_listed_in_advanced_and_shared_netcode_ones_follow_the_netcode_lock()
+    {
+        await using var c = await Start();
+        var v = await c.Get("api/op/hook-options");
+        var cat = v["catalog"]!.AsArray();
+        foreach (var k in new[] { "MinInputDelay", "EarlyInputSend", "EarlySendDelayCredit" })
+        {
+            var o = cat.Single(x => x!["key"]!.GetValue<string>() == k)!;
+            Assert.Equal("advanced", o["group"]!.GetValue<string>());
+            Assert.False(string.IsNullOrWhiteSpace(o["label"]!.GetValue<string>()));
+            Assert.False(string.IsNullOrWhiteSpace(o["note"]!.GetValue<string>()));
+        }
+        var min = cat.Single(x => x!["key"]!.GetValue<string>() == "MinInputDelay")!;
+        Assert.Equal("choice", min["kind"]!.GetValue<string>());
+        Assert.Equal(new[] { "2", "3", "4" }, min["options"]!.AsArray().Select(x => x!.GetValue<string>()));
+        Assert.Equal("2", min["default"]!.GetValue<string>());
+        // MinInputDelay and EarlyInputSend are shared netcode: read-only while netcode is locked
+        Assert.True(min["locked"]!.GetValue<bool>());
+        Assert.Contains("unlock", min["lockedNote"]!.GetValue<string>());
+        Assert.True(cat.Single(x => x!["key"]!.GetValue<string>() == "EarlyInputSend")!["locked"]!.GetValue<bool>());
+        // the credit is not shared netcode: a player can switch it
+        var credit = cat.Single(x => x!["key"]!.GetValue<string>() == "EarlySendDelayCredit")!;
+        Assert.False(credit["locked"]!.GetValue<bool>());
+        Assert.Equal("EarlyInputSend", credit["parent"]!.GetValue<string>());
+        // debug and held timing keys stay out
+        foreach (var k in new[] { "LatencyProbe", "LateFrameStart", "LateFrameStartMarginMs", "Trace" })
+            Assert.DoesNotContain(cat, x => x!["key"]!.GetValue<string>() == k);
+
+        c.Rt.Hooks.LockNetcode = false;
+        var u = await c.Get("api/op/hook-options");
+        Assert.False(u["catalog"]!.AsArray().Single(x => x!["key"]!.GetValue<string>() == "MinInputDelay")!["locked"]!.GetValue<bool>());
+        Assert.True(u["catalog"]!.AsArray().Single(x => x!["key"]!.GetValue<string>() == "DynamicInputDelay")!["locked"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task Saving_the_credit_changes_only_that_key_keeps_crlf_without_bom_and_keeps_per_cab_values()
+    {
+        await using var c = await Start();
+        var a = ParityFixtures.GameFolder(c.Dir, "CAB1");
+        var b = ParityFixtures.GameFolder(c.Dir, "CAB2");
+        await c.Post("api/op/games/add", new { path = a, name = "CAB1" });
+        await c.Post("api/op/games/add", new { path = b, name = "CAB2" });
+        var baseIni = HookDllSettings.DefaultIni().Replace("\r\nEarlySendDelayCredit=1\r\n", "\r\nEarlySendDelayCredit=0\r\n");
+        // cab 1 and cab 2 differ on a per-cab option (Official LM: work with one cab)
+        var iniB = baseIni.Replace("\r\nLmSingleCab=1\r\n", "\r\nLmSingleCab=0\r\n");
+        var iniA = baseIni;
+        Assert.NotEqual(iniA, iniB);
+        Assert.Contains("\r\nEarlySendDelayCredit=0\r\n", baseIni);
+        File.WriteAllText(Path.Combine(a, HookDllSettings.IniName), iniA, new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(b, HookDllSettings.IniName), iniB, new UTF8Encoding(false));
+
+        var r = await c.Post("api/op/hook-options", new { key = "EarlySendDelayCredit", value = "1" });
+        Assert.True(r["ok"]!.GetValue<bool>());
+        foreach (var (folder, before) in new[] { (a, iniA), (b, iniB) })
+        {
+            var bytes = File.ReadAllBytes(Path.Combine(folder, HookDllSettings.IniName));
+            Assert.False(bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF);
+            var after = Encoding.UTF8.GetString(bytes);
+            Assert.DoesNotContain("\n", after.Replace("\r\n", ""));
+            var diff = before.Split("\r\n").Zip(after.Split("\r\n")).Where(p => p.First != p.Second).ToList();
+            Assert.Single(diff);
+            Assert.Equal("EarlySendDelayCredit=0", diff[0].First);
+            Assert.Equal("EarlySendDelayCredit=1", diff[0].Second);
+        }
+        Assert.Contains("\r\nLmSingleCab=1\r\n", File.ReadAllText(Path.Combine(a, HookDllSettings.IniName)));
+        Assert.Contains("\r\nLmSingleCab=0\r\n", File.ReadAllText(Path.Combine(b, HookDllSettings.IniName)));
+
+        // minimum input delay: 2-4 only, and refused while netcode is locked
+        var locked = await c.PostRaw("api/op/hook-options", new { key = "MinInputDelay", value = "3" });
+        Assert.Equal(HttpStatusCode.BadRequest, locked.StatusCode);
+        c.Rt.Hooks.LockNetcode = false;
+        Assert.Throws<GameFolderException>(() => HookDllSettings.Normalize("MinInputDelay", "1"));
+        Assert.Throws<GameFolderException>(() => HookDllSettings.Normalize("MinInputDelay", "5"));
+        var ok = await c.Post("api/op/hook-options", new { key = "MinInputDelay", value = "3" });
+        Assert.True(ok["ok"]!.GetValue<bool>());
+        Assert.Contains("\r\nMinInputDelay=3\r\n", File.ReadAllText(Path.Combine(a, HookDllSettings.IniName)));
+
+        // an older ini saved with LF line endings and a BOM comes back as CRLF without BOM
+        var lf = iniB.Replace("\r\n", "\n");
+        File.WriteAllBytes(Path.Combine(b, HookDllSettings.IniName), new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes(lf)).ToArray());
+        var r2 = await c.Post("api/op/hook-options", new { key = "EarlySendDelayCredit", value = "0" });
+        Assert.True(r2["ok"]!.GetValue<bool>());
+        var b2 = File.ReadAllBytes(Path.Combine(b, HookDllSettings.IniName));
+        Assert.False(b2.Length >= 3 && b2[0] == 0xEF && b2[1] == 0xBB && b2[2] == 0xBF);
+        var t2 = Encoding.UTF8.GetString(b2);
+        Assert.Contains("\r\n", t2);
+        Assert.DoesNotContain("\n", t2.Replace("\r\n", ""));
+        Assert.Contains("\r\nEarlySendDelayCredit=0\r\n", t2);
+        Assert.Contains("\r\nLmSingleCab=0\r\n", t2);
+    }
+
+    [Fact]
     public void Setup_and_settings_share_the_hook_options_component()
     {
         var setup = Encoding.UTF8.GetString(ClientWeb.Asset("setup.html")!);
@@ -95,6 +187,8 @@ public class HookOptionsWebTests
         Assert.Contains("id === \"hook\"", tabs);
         Assert.Contains("/api/op/hook-options", js);
         Assert.Contains("window.mountHookOptions", js);
+        Assert.Contains("el(\"details\", { class: \"hookgrp hookadv\"", js);   // [2026-12-08] Advanced starts collapsed
+        Assert.Contains("advOpen", js);
         Assert.Contains("mountHookOptions?.(\"#s-hookopts\"", app);
         Assert.Contains("mountHookOptions?.(\"#hookopts\"", app);
         var css = Encoding.UTF8.GetString(ClientWeb.Asset("app.css")!);

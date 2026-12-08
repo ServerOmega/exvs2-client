@@ -95,6 +95,8 @@ public class ReleaseNext20261208Tests : IDisposable
     }
 
     static readonly string[] TimingKeys = { "LatencyProbe", "LatencyProbeSummarySec", "LateFrameStart", "LateFrameStartMarginMs", "EarlySendDelayCredit" };
+    // [2026-12-08] EarlySendDelayCredit is offered in Settings > Hook > Advanced now; the rest stay hidden.
+    static readonly string[] HiddenTimingKeys = { "LatencyProbe", "LatencyProbeSummarySec", "LateFrameStart", "LateFrameStartMarginMs" };
 
     [Fact]
     public void The_template_lists_the_new_timing_keys_with_crlf_and_no_bom()
@@ -132,12 +134,13 @@ public class ReleaseNext20261208Tests : IDisposable
     [Fact]
     public void Held_timing_keys_are_not_offered_and_accept_only_their_off_values()
     {
-        foreach (var k in TimingKeys)
+        foreach (var k in TimingKeys) Assert.True(HookDllSettings.IsKnownKey(k));
+        foreach (var k in HiddenTimingKeys)
         {
-            Assert.True(HookDllSettings.IsKnownKey(k));
             Assert.True(HookPlayerOptions.IsExcluded(k));
             Assert.False(HookPlayerOptions.IsPlayerFacing(k));
         }
+        Assert.True(HookPlayerOptions.IsPlayerFacing("EarlySendDelayCredit"));
         Assert.Empty(HookPlayerOptions.UnclassifiedKeys());
         Assert.Equal("0", HookDllSettings.Normalize("LateFrameStart", "0"));
         Assert.Equal("0", HookDllSettings.Normalize("EarlySendDelayCredit", "0"));

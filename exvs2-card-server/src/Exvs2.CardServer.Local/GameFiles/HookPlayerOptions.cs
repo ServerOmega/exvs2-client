@@ -120,6 +120,17 @@ public static class HookPlayerOptions
             "Input-delay changes apply during battle, not in menus. Part of the shared netcode profile.", "onoff", "1", Locked: true, LockedNote: LockedNote),
         new("LivePing", "advanced", "Live ping",
             "Measures live ping to peers during a match (for the log, overlay and Current room). Part of the shared netcode profile.", "onoff", "1", Locked: true, LockedNote: LockedNote),
+
+        // [2026-12-08] Input delay options (online tested with all three on). MinInputDelay and EarlyInputSend are part of the
+        // shared netcode profile, so the UI shows them read-only until an operator unlocks netcode settings.
+        new("MinInputDelay", "advanced", "Minimum input delay (frames)",
+            "The lowest input delay an online match can use: 2, 3 or 4 frames. 4 is the arcade setting; a lower number feels more responsive on a good connection. Part of the shared netcode profile.",
+            "choice", "2", Options: new[] { "2", "3", "4" }, OptionLabels: new[] { "2 frames", "3 frames", "4 frames (arcade)" }),
+        new("EarlyInputSend", "advanced", "Send inputs a little earlier",
+            "Sends each input in the same frame instead of the next, which saves 1 frame of network lag. Part of the shared netcode profile.", "onoff", "1"),
+        new("EarlySendDelayCredit", "advanced", "Early send: allow 1 frame less delay",
+            "While Send inputs a little earlier is on and working in a match, the input delay can drop 1 frame lower than it otherwise would. It goes back up at once if early send stops working. On by default.",
+            "onoff", "1", Parent: "EarlyInputSend"),
     };
 
     /// <summary>The options the player UI lists. The scaler (window size, 3D render scale) is left out until it is finished.</summary>
@@ -138,18 +149,20 @@ public static class HookPlayerOptions
         // [2026-12-06] loading timings log (diagnostic; set in the cab ini by hand)
         "LoadHitchLog",
         // [2026-12-08] input timing log (diagnostic) and the held timing keys; set in the cab ini by hand
-        "LatencyProbe", "LatencyProbeSummarySec", "LateFrameStart", "LateFrameStartMarginMs", "EarlySendDelayCredit",
+        "LatencyProbe", "LatencyProbeSummarySec", "LateFrameStart", "LateFrameStartMarginMs",
         // [2026-12-07] on for every cab; set in the cab ini by hand (not a player switch)
         "NoNightMixMatch",
         // [0.1.0-pre.7] exact reciprocal math: part of the locked netcode profile, on for every cab (not a player switch)
         "ExactMath",
         // [0.1.0-pre.4] set by the "Tap my card automatically" toggle on Home and Cards in cabs (one place to change it)
         "ClientCardAutoTap",
+        // [2026-12-08] per cab, in that cab's Graphics tab (not in Hook settings, which writes every cab)
+        "VsyncOff",
         "PingStartDelay", "StartDelayFromPing", "LivePingOrdinal",
-        "MaxInputDelay", "MinInputDelay", "StallTrigger", "FramePacer", "TimeSync", "TimeSyncTarget", "TimeSyncMaxUs",
+        "MaxInputDelay", "StallTrigger", "FramePacer", "TimeSync", "TimeSyncTarget", "TimeSyncMaxUs",
         "SmartDelay", "SmartDelayMargin", "SmartDelayJitter", "SmartDelayConfirmMs", "SmartDelaySpacingMs", "SmartDelayLower", "SmartDelayLowerMs",
         "AgreedStartDelay", "AgreedStartDelayMargin", "AgreedStartDelayPct",
-        "InputRedundancy", "InputRedundancyFill", "FillOverdueMs", "JitterAwareDelay", "JitterDelayPct", "JitterHoldMs", "JitterLowerStepMs", "JitterRaiseBurst", "EarlyInputSend",
+        "InputRedundancy", "InputRedundancyFill", "FillOverdueMs", "JitterAwareDelay", "JitterDelayPct", "JitterHoldMs", "JitterLowerStepMs", "JitterRaiseBurst",
         "PingProfiles", "PingProfileSuggest", "PingProfileLowMaxMs", "PingProfileMidMaxMs", "PingProfilePct",
     };
 

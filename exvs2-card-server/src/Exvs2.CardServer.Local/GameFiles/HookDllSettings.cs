@@ -191,6 +191,8 @@ public sealed class HookDllSettings
         ("PingProfileHigh.AgreedStartDelayMargin", "High profile: agreed start delay margin", "AgreedStartDelayMargin (0-3) while a match uses the High profile. Blank uses the main setting. Built-in default is 2.", "2", "int"),
         // Hook 1.3.5-nnm1 (older hooks ignore this key). On by default.
         ("NoNightMixMatch", "No night-time Mix Match for an unverified card", "A card without VS. Mobile data never gets Mix Match, at night too (the game opens it 00:00-06:59 for such cards); a verified card is unaffected. On by default; needs hook 1.3.5-nnm1.", "1", "onoff"),
+        // [2026-12-08] Hook vso1 (older hooks ignore this key). Shown in each cab's Graphics tab, not in Hook settings.
+        ("VsyncOff", "Vsync off (lower input lag, may show tearing)", "1 = show each frame as soon as it is drawn, without waiting for the display refresh, which lowers input lag but can show a tear line. 0 = wait for vsync. Off by default.", "0", "onoff"),
     };
 
     /// <summary>
@@ -317,7 +319,7 @@ public sealed class HookDllSettings
         ["PingOverlayOpacity"] = (0, 100),
         ["PingOverlayGoodMs"] = (1, 999),
         ["PingOverlayWarnMs"] = (1, 999),
-        ["MinInputDelay"] = (0, 16),
+        ["MinInputDelay"] = (2, 4),   // [2026-12-08] the hook accepts 2-4 only; any other value quietly stays at the arcade floor of 4
         ["JitterDelayPct"] = (50, 100),
         ["JitterHoldMs"] = (0, 120000),
         ["JitterLowerStepMs"] = (0, 60000),
@@ -787,7 +789,7 @@ public sealed class HookDllSettings
         if (before is not null) ApplyTesterDefaults(doc);   // same rule for the spike hold: the player's own value written below wins
         doc.Set(Section, key, value);
         DropRetiredKeys(doc);
-        var after = doc.ToBytes();
+        var after = CrlfNoBom(doc.ToBytes());   // [2026-12-08] a saved hook ini is always CRLF without BOM
         if (before is not null)
         {
             if (before.AsSpan().SequenceEqual(after)) return $"{key} was already {value}.";
@@ -810,6 +812,16 @@ public sealed class HookDllSettings
             throw new GameFolderException(CabFileIo.LockedMessage(IniName));
         }
         return $"{key} is {value} in {IniName}" + (before is null ? " (created)" : " (backed up first)") + ". The cab reads it when it starts.";
+    }
+
+    /// <summary>[2026-12-08] Hook ini bytes as CRLF without BOM. Line content is unchanged; only a UTF-8 BOM and bare LF
+    /// line endings (an ini saved by a Linux editor) are fixed.</summary>
+    public static byte[] CrlfNoBom(byte[] bytes)
+    {
+        var start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+        var text = Encoding.UTF8.GetString(bytes, start, bytes.Length - start);
+        text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\r", "\n", StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal);
+        return Encoding.UTF8.GetBytes(text);
     }
 
     /// <summary>One result per cab folder when a hook key is written to every cab at once.</summary>

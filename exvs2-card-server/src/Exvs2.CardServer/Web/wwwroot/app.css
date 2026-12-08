@@ -774,6 +774,11 @@ details.adv{margin:10px 0 0}details.adv>summary{cursor:pointer;color:var(--muted
 .hookgrp{margin:14px 0 0;padding:12px 0 0;border-top:1px solid var(--line)}
 .hookgrp:first-child{border-top:0;padding-top:0;margin-top:0}
 .hookgrp h3{margin:0 0 4px;font-size:1.05rem}
+details.hookadv>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px}
+details.hookadv>summary::-webkit-details-marker{display:none}
+details.hookadv>summary::before{content:"\25B8";color:var(--accent,currentColor);display:inline-block;width:1em}
+details.hookadv[open]>summary::before{content:"\25BE"}
+details.hookadv>summary .hookadv-title{font-size:1.05rem;font-weight:650}
 label.hookopt{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:flex-start;justify-content:space-between;gap:12px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0;background:var(--panel)}
 .hookopt-text{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
 .hookopt-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}

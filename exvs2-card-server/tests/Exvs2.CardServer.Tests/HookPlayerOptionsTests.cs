@@ -41,7 +41,7 @@ public class HookPlayerOptionsTests
     public void Debug_keys_are_excluded_from_the_player_ui()
     {
         foreach (var k in new[] { "Trace", "PadLog", "RenderLog", "NameProbe", "CardTrace", "NameRestore", "ExceptionDumpFull",
-                     "PracticeNetTrace", "PingProfiles", "SmartDelay", "EarlyInputSend" })
+                     "PracticeNetTrace", "PingProfiles", "SmartDelay" })
             Assert.True(HookPlayerOptions.IsExcluded(k), k);
         Assert.False(HookPlayerOptions.IsPlayerFacing("Trace"));
         Assert.False(HookPlayerOptions.IsPlayerFacing("PadLog"));

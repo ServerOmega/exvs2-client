@@ -12,10 +12,13 @@ public static class HookOptionsWeb
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    public const string NetcodeSharedNote = "Same for every player, so it can't be changed here. An operator can unlock netcode settings under Advanced for testing.";
+
     public sealed record FolderState(string Name, bool Running, bool IniPresent);
     public sealed record ValueState(string Key, string Value, bool Mixed);
     public sealed record CatalogOption(string Key, string Group, string Label, string Note, string Kind, string Default,
-        IReadOnlyList<string>? Options, IReadOnlyList<string>? OptionLabels, bool Locked, string? LockedNote, string? Parent);
+        IReadOnlyList<string>? Options, IReadOnlyList<string>? OptionLabels, bool Locked, string? LockedNote, string? Parent,
+        bool Netcode = false);
     public sealed record CatalogGroup(string Id, string Title, string Note);
     public sealed record View(
         IReadOnlyList<CatalogGroup> Groups,
@@ -59,6 +62,7 @@ public static class HookOptionsWeb
                 perKey[opt.Key].Add(val);
             }
         }
+        var netcodeLocked = rt.Hooks.LockNetcode;
         var values = HookPlayerOptions.All.Select(opt =>
         {
             var def = HookPlayerOptions.EffectiveDefault(opt.Key, opt.Default);
@@ -75,9 +79,16 @@ public static class HookOptionsWeb
                 : (folders.Count == 1 ? "Changes go into this cab's xinput-hook.ini (backed up first)." : $"Changes go into every cab's xinput-hook.ini ({folders.Count} cabs, each backed up first).");
         return new View(
             HookPlayerOptions.Groups.Select(g => new CatalogGroup(g.Id, g.Title, g.Note)).ToList(),
-            HookPlayerOptions.All.Select(o => new CatalogOption(o.Key, o.Group, o.Label, o.Note, o.Kind,
-                HookPlayerOptions.EffectiveDefault(o.Key, o.Default), o.Options, o.OptionLabels, o.Locked, o.LockedNote, o.Parent)).ToList(),
-            values, folders, anyRunning, rt.Hooks.LockNetcode, summary);
+            HookPlayerOptions.All.Select(o =>
+            {
+                var shared = HookDllSettings.NetcodeProfile.ContainsKey(o.Key);
+                var locked = o.Locked || (shared && netcodeLocked);
+                var note = o.LockedNote ?? (locked ? NetcodeSharedNote : null);
+                return new CatalogOption(o.Key, o.Group, o.Label, o.Note, o.Kind,
+                    HookPlayerOptions.EffectiveDefault(o.Key, o.Default), o.Options, o.OptionLabels, locked, note, o.Parent,
+                    shared);
+            }).ToList(),
+            values, folders, anyRunning, netcodeLocked, summary);
     }
 
     public static object Apply(ClientRuntime rt, string key, string value)
