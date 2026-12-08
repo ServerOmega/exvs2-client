@@ -139,7 +139,7 @@ public class CardPicsTests
         Assert.Contains("badgeBox(), subTitle(1)", js);
         // cost icons beside suits: suit picker and favorite suits
         Assert.Contains("costIcon(r.Cost, 44)", js);
-        Assert.Contains("costIcon(suitCost(f.suitId), 48)", js);
+        Assert.Contains("costIcon(suitCost(f.suitId), 48, String(suitCost(f.suitId)))", js);
         // mastery: favorite suits and pilot costumes
         Assert.Contains("masteryChip(f.suitId)", js);
         Assert.Contains("masteryChip(idOf(r))", js);
