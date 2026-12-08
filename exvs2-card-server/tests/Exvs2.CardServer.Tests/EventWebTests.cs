@@ -19,6 +19,8 @@ public sealed class EventWebTests
 
         var st = await c.Get("api/op/event");
         Assert.True(st["enabled"]!.GetValue<bool>());
+        Assert.Equal("fixed", st["mode"]!.GetValue<string>());
+        Assert.Equal("oneOnOneAllCost", st["fixedRule"]!.GetValue<string>());
         Assert.Equal(7, st["rules"]!.AsArray().Count);
 
         using var game = new HttpClient { BaseAddress = new Uri(c.Rt.WebUrl + "/") };
@@ -29,7 +31,7 @@ public sealed class EventWebTests
             using var r = await game.PostAsync("", content);
             return Response.Parser.ParseFrom(await r.Content.ReadAsByteArrayAsync()).LoadGameData;
         }
-        Assert.NotNull((await Gd()).FesSetting);
+        Assert.Equal(10u, (await Gd()).FesSetting.RuleType);
 
         var saved = await c.Post("api/op/event", new { enabled = true, mode = "fixed", fixedRule = "oneOnOneAllCost", timerSeconds = 180 });
         Assert.Equal("fixed", saved["mode"]!.GetValue<string>());

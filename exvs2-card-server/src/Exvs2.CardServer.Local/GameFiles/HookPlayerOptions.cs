@@ -137,6 +137,10 @@ public static class HookPlayerOptions
         "ExceptionDumpFull", "PracticeNetTrace", "SelfSerial", "Enabled",
         // [2026-12-06] loading timings log (diagnostic; set in the cab ini by hand)
         "LoadHitchLog",
+        // [2026-12-07] on for every cab; set in the cab ini by hand (not a player switch)
+        "NoNightMixMatch",
+        // [0.1.0-pre.7] exact reciprocal math: part of the locked netcode profile, on for every cab (not a player switch)
+        "ExactMath",
         // [0.1.0-pre.4] set by the "Tap my card automatically" toggle on Home and Cards in cabs (one place to change it)
         "ClientCardAutoTap",
         "PingStartDelay", "StartDelayFromPing", "LivePingOrdinal",

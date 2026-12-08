@@ -18,9 +18,10 @@ public sealed record MatchmakerStatus(MatchState State, string Message, int? Onl
 public sealed class MatchmakerProbe
 {
     private readonly HttpClient _http;
-    public MatchmakerProbe(HttpMessageHandler? handler = null)
+    public MatchmakerProbe(HttpMessageHandler? handler = null, TimeSpan? timeout = null)
     {
-        _http = new HttpClient(handler ?? Core.Matchmaking.MmHttp.Signed(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false }, 64 * 1024)) { Timeout = TimeSpan.FromSeconds(3), MaxResponseContentBufferSize = 64 * 1024 };
+        var limit = timeout ?? TimeSpan.FromSeconds(3);
+        _http = new HttpClient(handler ?? Core.Matchmaking.MmHttp.Signed(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false }, 64 * 1024)) { Timeout = limit, MaxResponseContentBufferSize = 64 * 1024 };
         _http.DefaultRequestHeaders.UserAgent.TryParseAdd(Core.BuildInfo.UserAgent);
     }
 

@@ -83,6 +83,7 @@ public sealed class LiveMatchmaking : IRoomRegistry, IRoomManager, IFriendsRegis
     public Task<RoomOutcome> Leave(string code, uint pilotId, CancellationToken ct) => Manager?.Leave(code, pilotId, ct) ?? Task.FromResult(RoomOutcome.RegistryDown);
     public Task<RoomOutcome> Close(string code, uint pilotId, CancellationToken ct) => Manager?.Close(code, pilotId, ct) ?? Task.FromResult(RoomOutcome.RegistryDown);
     public Task<RoomOutcome> Lookup(string code, CancellationToken ct) => Manager?.Lookup(code, ct) ?? Task.FromResult(RoomOutcome.RegistryDown);
+    public Task<RoomOutcome> JoinPublic(long roomId, uint pilotId, string name, CancellationToken ct) => Manager?.JoinPublic(roomId, pilotId, name, ct) ?? Task.FromResult(RoomOutcome.RegistryDown);
 
     // [2026-11-19] friends and block lists (matchmaker /tag/friends); none configured = down
     private IFriendsRegistry? FriendsReg => Current as IFriendsRegistry;

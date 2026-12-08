@@ -555,8 +555,9 @@ window.exvs2MarkProfileLinks = markProfileLinks;
 // [2026-11-22] Game folders, Controls, Hook settings, Updates and Log are Settings sub-tabs (/settings/<tab>); Cabs stays.
 // [2026-12-01] Home: what the old Client window showed (lights, Play, LM, cabs, log); the operator's start page.
 // [2026-12-04] Status was retired; its cards now live on Home. Old / and /index URLs redirect there.
+// [2026-12-08] Servers is the Server tab of Players now (one page, one nav item; /servers redirects there).
 const TOP_NAV = [
-  ["/home", "Home", true, "home"], ["/room", "Current room", false, "room"], ["/servers", "Servers", true, "servers"], ["/players", "Players", false, "players"],
+  ["/home", "Home", true, "home"], ["/room", "Current room", false, "room"], ["/players", "Players", false, "playersrv"],
   ["/cabs", "Cabs", true, "cabs"], ["/settings", "Settings", true, "settings"],
 ];
 // [2026-11-23] Looks: the sidebar shows a short line under each page name (and an icon; see skins.js).
@@ -566,7 +567,7 @@ const SIDE_NAV = [
   ["/rooms", "Custom rooms", false, "rooms", "Private lobbies"], ["/replays", "Replays", false, "replays", "Saved battles"],
   ["/leaderboards", "Leaderboards", false, "lb", "Rankings"], ["/stats", "Stats", false, "stats", "Win rates & suits"],
 ];
-const NAV_ALIAS = { "/event": "/settings", "/setup": "/settings", "/index": "/home", "/": "/home", "/games": "/settings",
+const NAV_ALIAS = { "/servers": "/players", "/event": "/settings", "/setup": "/settings", "/index": "/home", "/": "/home", "/games": "/settings",
   "/binds": "/settings", "/patches": "/settings", "/updates": "/settings", "/logs": "/settings" };
 function navHere() {
   const path = NAV_ALIAS[location.pathname] || (/^\/(setup|settings)\//.test(location.pathname || "") ? "/settings" : location.pathname);
@@ -854,8 +855,11 @@ async function loadStatus(fresh) {
   else document.getElementById("tables-import")?.remove();
   if (status.operatorAccess && status.hookTest) showHookTestWarning(status.hookTest);
   else document.getElementById("hook-test-warn")?.remove();
+  showIntegrityBanner(status.operatorAccess ? status.integrity : null);
   if (status.hookRequired && status.hookRequired.message) showHookRequiredWarning(status.hookRequired.message);
   else document.getElementById("hook-required-warn")?.remove();
+  if (status.operatorAccess) showHttpsFallbackAsk(status.httpsFallbackAsk);
+  else document.getElementById("https-fallback-ask")?.remove();
   if (status.operatorAccess) { showLanHint(status.lanHint); showLmHealth(status.lmHealth); }
   else document.getElementById("lan-hint")?.remove();
   ensurePlayButton();
@@ -999,7 +1003,7 @@ function renderHookStale(st) {
   go.addEventListener("click", () => busy(go, async () => {
     if (n.fix === "updates") { location.href = "/updates.html"; return; }
     const r = await api("/api/op/hook/update-now", {});
-    banner(r.message || "Hook updated.");
+    banner(r.message || "Online play files updated.");
     await loadStatus();
   }));
   b.replaceChildren(el("div", { class: "uprow" }, el("span", { text: n.message }), el("div", { class: "upacts" }, go)));
@@ -1024,7 +1028,7 @@ function outOfDateDialog(c) {
       up.addEventListener("click", async () => {
         if (c.fix === "updates") { done(false); location.href = "/updates.html"; return; }
         up.disabled = true; setText(up, "Updating…");
-        try { const r = await api("/api/op/hook/update-now", {}); banner(r.message || "Hook updated."); done(true); }
+        try { const r = await api("/api/op/hook/update-now", {}); banner(r.message || "Online play files updated."); done(true); }
         catch (e) { setText(msg, e.message); up.remove(); }
       });
       acts.append(up);
@@ -1071,6 +1075,100 @@ function renderUpdateUi(st) {
 
 
 // [2026-12-03] Matchmaker refused this Client's hook (RequireApprovedHook). Show the server's message as-is.
+// [2026-12-06 integrity gate] One big red banner across the very top, one plain line per cab file that fails the check (game exe, hook
+// file, bngrw.dll). It is drawn from the Client's own answer on every status and on its own 5 s poll. Dismiss hides the lines it shows
+// right now; the Client keeps that in memory only, and shows a line again at the next fresh check that still finds the file bad (the cab
+// booting, Play or any start of that cab, a Client restart) or at once for any other problem. The cab row and Play keep their warnings.
+// [2026-12-07] Wrap each SHA-256 in <code> so the player can select and copy the full hash.
+function integrityHashText(text) {
+  const frag = document.createDocumentFragment();
+  const src = String(text || "");
+  const re = /([0-9A-Fa-f]{64})/g;
+  let last = 0, m;
+  while ((m = re.exec(src))) {
+    if (m.index > last) frag.append(document.createTextNode(src.slice(last, m.index)));
+    frag.append(el("code", { class: "cab-hash", text: m[1].toUpperCase(), title: m[1].toUpperCase() }));
+    last = m.index + m[1].length;
+  }
+  if (last < src.length) frag.append(document.createTextNode(src.slice(last)));
+  return frag;
+}
+function integrityCopyHash(btn, text) {
+  const label = () => tx("common.copy", "Copy");
+  const done = () => { const prev = btn.textContent; setText(btn, tx("app.copied", "Copied.").replace(/\.$/, "")); setTimeout(() => setText(btn, prev || label()), 1200); };
+  try { navigator.clipboard.writeText(text).then(done).catch(() => { try { banner(tx("integrity.select_hash", "Select the hash and copy it."), "warn"); } catch { } }); }
+  catch { try { banner(tx("integrity.select_hash", "Select the hash and copy it."), "warn"); } catch { } }
+}
+function integrityHashBit(label, value) {
+  const isHash = /^[0-9A-F]{64}$/i.test(value);
+  const hex = isHash ? value.toUpperCase() : value;
+  const code = el("code", { class: "cab-hash", text: hex, title: isHash ? hex : "" });
+  if (!isHash) return el("span", {}, label ? label + " " : "", code);
+  const btn = el("button", { type: "button", class: "ghost cab-hash-copy", text: tx("common.copy", "Copy"), title: tx("integrity.copy_sha256", "Copy this SHA-256"), onclick: ev => { ev.preventDefault(); ev.stopPropagation(); integrityCopyHash(ev.currentTarget, hex); } });
+  return el("span", { class: "cab-hash-bit" }, label ? label + " " : "", code, " ", btn);
+}
+// [2026-12-07] Under a failing cab row (Home and Cabs): relative file, found SHA-256, approved SHA-256(s). Always visible.
+function fillIntegrityHashes(box, hashes) {
+  if (!box) return;
+  const list = Array.isArray(hashes) ? hashes.filter(h => h && (h.text || h.found || h.file || (h.approved || []).length)) : [];
+  if (!list.length) { box.hidden = true; box.replaceChildren(); return; }
+  const heading = el("div", { class: "cab-hashes-title", text: tx("integrity.file_hashes", "File hashes") });
+  const rows = list.map(h => {
+    const approved = Array.isArray(h.approved) ? h.approved : [];
+    const found = h.found || tx("integrity.not_found", "Not found");
+    const isHash = /^[0-9A-F]{64}$/i.test(found);
+    const foundBit = isHash ? integrityHashBit(tx("integrity.found", "Found"), found.toUpperCase()) : el("span", { text: found });
+    const parts = [foundBit];
+    approved.forEach((a, i) => parts.push(el("span", { text: i === 0 ? " · " + tx("integrity.approved", "Approved") + " " : ", " }), integrityHashBit("", a)));
+    return el("div", { class: "cab-hash-line" }, (h.file || h.label || "File") + ": ", ...parts);
+  });
+  box.replaceChildren(heading, ...rows);
+  box.hidden = false;
+}
+function showIntegrityBanner(view) {
+  const items = (view && view.items) || ((view && view.lines) || []).map(text => ({ key: "", text }));
+  let box = document.getElementById("integrity-banner");
+  if (!items.length) { box?.remove(); return; }
+  const sig = items.map(i => i.key + "\t" + i.text + "\t" + (i.approvedLine || "")).join("\n");
+  if (!box) {
+    box = el("section", { id: "integrity-banner", class: "integrity-banner", role: "alert", "data-nodirty": "" });
+    document.body.insertBefore(box, document.body.firstChild);
+  } else if (box.parentNode !== document.body || document.body.firstChild !== box) {
+    document.body.insertBefore(box, document.body.firstChild);
+  }
+  const want = items.length + items.filter(i => i.approvedLine).length;
+  if (box.dataset.sig === sig && box.querySelectorAll("p").length === want) return;
+  box.dataset.sig = sig;
+  const dismiss = el("button", { type: "button", class: "integrity-dismiss", text: "Dismiss", title: "Hide this warning for now. It comes back if the file is still wrong the next time it is checked." });
+  dismiss.addEventListener("click", async () => {
+    const keys = items.map(i => i.key).filter(Boolean);
+    dismiss.disabled = true;
+    try { showIntegrityBanner(await api("/api/op/integrity/dismiss", { keys })); }
+    catch { dismiss.disabled = false; }
+  });
+  const nodes = [];
+  for (const i of items) {
+    const main = el("p");
+    main.append(integrityHashText(i.text));
+    nodes.push(main);
+    if (i.approvedLine) {
+      const sub = el("p", { class: "integrity-approved" });
+      sub.append(integrityHashText(i.approvedLine));
+      nodes.push(sub);
+    }
+  }
+  box.replaceChildren(el("div", { class: "integrity-lines" }, ...nodes), dismiss);
+}
+let integrityTimer = 0;
+function integrityLoop() {
+  if (integrityTimer || !status?.operatorAccess) return;
+  integrityTimer = 1;
+  window.pollVisible(async () => {
+    if (!status?.operatorAccess) return;
+    try { showIntegrityBanner(await api("/api/op/integrity")); } catch { }
+  }, 5000);
+}
+
 function showHookRequiredWarning(message) {
   const text = (message || "").trim();
   if (!text) { document.getElementById("hook-required-warn")?.remove(); return; }
@@ -1081,6 +1179,43 @@ function showHookRequiredWarning(message) {
     (bannerEl?.parentElement || document.querySelector("main") || document.body).insertBefore(box, bannerEl ? bannerEl.nextSibling : null);
   }
   box.replaceChildren(el("p", { text }));
+}
+// Auto HTTPS stayed down: ask before using plain HTTP. Stays until the player chooses; a poll keeps it in view on every page.
+function showHttpsFallbackAsk(ask) {
+  const id = "https-fallback-ask";
+  if (!ask || !ask.id || !ask.message) { document.getElementById(id)?.remove(); return; }
+  let box = document.getElementById(id);
+  if (!box) {
+    box = el("section", { id, class: "banner warn", role: "alertdialog", "aria-live": "polite" });
+    const bannerEl = document.getElementById("banner");
+    (bannerEl?.parentElement || document.querySelector("main") || document.body).insertBefore(box, bannerEl ? bannerEl.nextSibling : null);
+  }
+  const msg = String(ask.message);
+  const sig = ask.id + "\n" + msg;
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const go = el("button", { type: "button", text: tx("extra.connect_anyway", "Connect anyway") });
+  const later = el("button", { type: "button", class: "ghost", text: tx("extra.not_now", "Not now") });
+  const answer = anyway => busy(anyway ? go : later, async () => {
+    const r = await api("/api/op/servers/" + encodeURIComponent(ask.id) + "/https-fallback", { anyway: anyway ? "true" : "false" });
+    if (status) status.httpsFallbackAsk = r.httpsFallbackAsk || null;
+    showHttpsFallbackAsk(r.httpsFallbackAsk);
+    if (r.httpsNote) banner(r.httpsNote, anyway ? "warn" : "");
+  });
+  go.addEventListener("click", () => answer(true));
+  later.addEventListener("click", () => answer(false));
+  box.replaceChildren(el("p", { text: msg }), el("div", { class: "row" }, go, later));
+}
+function watchHttpsFallbackAsk() {
+  if (watchHttpsFallbackAsk.on) return;
+  watchHttpsFallbackAsk.on = true;
+  pollVisible(async () => {
+    try {
+      const s = await api("/api/status");
+      if (status) status.httpsFallbackAsk = s.httpsFallbackAsk || null;
+      if (s.operatorAccess) showHttpsFallbackAsk(s.httpsFallbackAsk);
+    } catch { }
+  }, 5000);
 }
 
 function showHookTestWarning(msg) {
@@ -1288,6 +1423,10 @@ function updatePlayButton(s) {
   b.dataset.mode = stop ? "stop" : "play";
   b.classList.toggle("danger", stop);
   b.title = stop ? "Stop the running cabs (the card server and LM keep running)" : "Start the cabs ticked \"with Play\" (card server and LM first)";
+  // [2026-12-06 integrity gate] a cab with a modified file: Play still starts it for local play, and says online play is off for it
+  const bad = s.play && s.play.integrity;
+  b.classList.toggle("integrity-bad", !!bad);
+  if (bad) b.title += " — " + bad;
 }
 
 // [2026-11-19] The picker is a window of the Client program, so it can open behind the browser. After a few seconds with no
@@ -1601,8 +1740,18 @@ function importPanel({ setup = false, onDone = null } = {}) {
     if (ready && !ready.ok) return banner("Not now: " + (ready.reason || "see “When you can import”."), "warn");
     const r = await api("/api/op/import", { ...req(), apply: true }); draw(r); invalidate();
     banner(`Imported ${r.import} card(s)` + (r.overwrite ? `, overwrote ${r.overwrite}` : "") + "." +
-      (r.freshCards ? " Your progress was imported onto a new card on this Client, so it won't clash with anyone else online." : ""));
+      (r.freshCards ? " Your progress was imported onto a new card on this Client, so it won't clash with anyone else online. Your usual access code still signs you in to it." +
+        (r.swappedCabs?.length ? " A closed cab with your old card file now uses it." : " To use it in a cab, press Swap on Cabs.") : ""));
     await undoDraw(); if (onDone) onDone(r);
+  }));
+  // [2026-12-06] "Link my old access codes": cards imported by an earlier build learn their old access code again
+  $("#implink")?.addEventListener("click", e => busy(e.target, async () => {
+    const r = await api("/api/op/import/link", req());
+    const parts = [r.linked ? `Linked ${r.linked} old access code(s).` : r.unmatched ? "Nothing was linked: those old cards don't match the imported ones." : r.notImported ? "None of those cards were imported on this Client, so there is nothing to link." : "Nothing new to link: your old access codes already work."];
+    if (r.linked && r.unmatched) parts.push(`${r.unmatched} card(s) couldn't be matched.`);
+    if (r.swapped?.length) parts.push("A closed cab with your old card file now uses it.");
+    if (r.open) parts.push("A cab with your old card file is open. Close it and press this again to give it the card.");
+    banner(parts.join(" "), r.linked || !r.unmatched ? "" : "warn");
   }));
   $("#impundo").addEventListener("click", e => busy(e.target, async () => {
     const u = await undoDraw(); if (!u.available) return;
@@ -1640,7 +1789,10 @@ function hubStateText(lm) {
 
 // [2026-11-24] Shared player-counter tiles (Players page + Status). Updates in place so counts can tween;
 // first paint snaps. Data comes from GET /api/op/servers/summary.
-window.exvs2MountPlayerCounts = function (host) {
+// [2026-12-08] opt.onPick(filter): the tiles become buttons that turn on the matching Players filter (Players page).
+// In custom rooms / At the main menu come from newer matchmakers only: a dash when no server reports them.
+const COUNT_FILTER = { online: "all", inMix: "mix", inClass: "classes", classPartner: "class-team", inCustom: "rooms", atMenu: "menu" };
+window.exvs2MountPlayerCounts = function (host, opt = {}) {
   if (!host) return { refresh: async () => {}, stop() {} };
   if (host.dataset.countsMounted === "1") return { refresh: async () => { try { await api("/api/op/servers/summary"); } catch { } }, stop() {} };
   host.dataset.countsMounted = "1";
@@ -1649,6 +1801,8 @@ window.exvs2MountPlayerCounts = function (host) {
     ["inMix", "Matchmaking in Mix", ""],
     ["inClass", "Matchmaking in Class", ""],
     ["classPartner", "Searching for a partner in Class", ""],
+    ["inCustom", "In custom rooms", ""],
+    ["atMenu", "At the main menu", ""],
     ["searching", "Searching (all modes)", "muted"],
     ["inMatch", "In a match", "muted"],
   ];
@@ -1659,8 +1813,13 @@ window.exvs2MountPlayerCounts = function (host) {
     if (host.dataset.ready === "1") return;
     host.dataset.ready = "1";
     host.replaceChildren(
-      ...tiles.map(([key, label, cls]) => el("div", { class: "srvsum-tile" + (cls ? " " + cls : ""), "data-sum": key },
-        el("b", { "data-mo-count": "srvsum-" + label, text: "—" }), el("span", { text: label }))),
+      ...tiles.map(([key, label, cls]) => {
+        const pick = opt.onPick && COUNT_FILTER[key];
+        const kids = [el("b", { "data-mo-count": "srvsum-" + label, text: "—" }), el("span", { text: label })];
+        return pick
+          ? el("button", { type: "button", class: "srvsum-tile pick" + (cls ? " " + cls : ""), "data-sum": key, "data-filter": pick, title: "Show only these players", onclick: () => opt.onPick(pick) }, ...kids)
+          : el("div", { class: "srvsum-tile" + (cls ? " " + cls : ""), "data-sum": key }, ...kids);
+      }),
       el("span", { class: "muted srvsum-note", "data-sum-note": "", text: "" }));
   };
   const paint = (j) => {
@@ -1669,7 +1828,7 @@ window.exvs2MountPlayerCounts = function (host) {
       const b = host.querySelector(`[data-sum="${key}"] b`);
       if (!b) continue;
       // classPartner is omitted by older matchmakers (and when no player list was returned): show a dash, not 0.
-      if (key === "classPartner") b.textContent = j && j[key] != null ? String(j[key]) : "—";
+      if (key === "classPartner" || key === "inCustom" || key === "atMenu") b.textContent = j && j[key] != null ? String(j[key]) : "—";
       else b.textContent = String(j && j[key] != null ? j[key] : 0);
     }
     const n = host.querySelector("[data-sum-note]");
@@ -1685,6 +1844,25 @@ window.exvs2MountPlayerCounts = function (host) {
   refresh();
   timer = pollVisible(() => refresh(), 15000);
   return { refresh, stop };
+};
+
+// [2026-12-07] Home: one plain line per mode that has searchers, e.g. "3 of 4 players searching Mix Match", so waiting in
+// practice doesn't look broken. Lines come from GET /api/op/servers/summary (searchLines). Nothing is shown (and no error)
+// when the counts are unknown, the matchmaker is older, or this page isn't the operator's.
+window.exvs2MountSearchLine = function (host) {
+  if (!host || host.dataset.searchMounted === "1") return;
+  host.dataset.searchMounted = "1";
+  const paint = (j) => {
+    const lines = j && Array.isArray(j.searchLines) ? j.searchLines.filter((x) => typeof x === "string" && x) : [];
+    host.hidden = lines.length === 0;
+    const key = lines.join("\n");
+    if (host.dataset.key === key) return;   // unchanged: leave the page (and screen readers) alone
+    host.dataset.key = key;
+    host.replaceChildren(...lines.map((t) => el("li", { text: t })));
+  };
+  const refresh = async () => { try { paint(await api("/api/op/servers/summary")); } catch { paint(null); } };
+  refresh();
+  pollVisible(refresh, 10000);
 };
 
 const pages = {};
@@ -1855,8 +2033,8 @@ function showLmHealth(report) {
   actions.replaceChildren(...btns);
 }
 
-// [2026-12-03] Setup step 1 (Pick your game folder): picking a folder IS the setup. It adds the cab (and its _P2.._Pn
-// siblings when they're found), writes its seat and addresses, installs the hook and starts the built-in stand-in LM,
+// [2026-12-03] Setup step 1 (Pick your game folder): picking a folder IS the setup. It adds the primary cab
+// (sibling _P2.._Pn folders are listed but stay unticked), writes its seat and addresses, installs the hook and starts the built-in stand-in LM,
 // all with the Quick start planner: backups first, at most one Windows prompt (firewall / address), nothing to type.
 // Official, Lite, Custom and Relay LMs are in Settings only. The address plan stays under Details.
 // [2026-12-06 EXV-90] One found cab folder: a checkbox, its name and path, then what it already has (cab IP, LM IP and its
@@ -1928,7 +2106,7 @@ function mountQuickStart() {
   const box = $("#qs-folders");
   if (!box) return;
   const msg = $("#qs-detect-msg"), preview = $("#qs-preview"), out = $("#qs-msg"), health = $("#qs-health"), ready = $("#qs-ready");
-  const pathInp = $("#qs-path"), fwRow = $("#qs-fw-row"), fw = $("#qs-fw"), apply = $("#qs-apply");
+  const pathInp = $("#qs-path"), fwRow = $("#qs-fw-row"), fw = $("#qs-fw"), dhcpRow = $("#qs-dhcp-row"), dhcp = $("#qs-dhcp"), apply = $("#qs-apply");
   const hint = $("#qs-mode-hint");
   let folders = [], listed = [];
   let lastPlan = null;
@@ -1984,16 +2162,23 @@ function mountQuickStart() {
   }
   function renderFolders() {
     const todo = folders;
-    if (apply) apply.hidden = !todo.length;
+    const n = todo.filter(f => f.ticked !== false).length;
+    if (apply) {
+      apply.hidden = !todo.length;
+      if (!n) apply.disabled = true;
+      apply.textContent = n > 1 ? "Set up these game folders" : "Set up this game folder";
+    }
     if (!todo.length) {
       box.replaceChildren(el("p", { class: "muted", text: "No game folder found yet. Press Browse for the game folder and pick the folder with the game in it." }));
       if (msg) msg.textContent = "No game folder found in the usual places on this PC.";
       return;
     }
-    if (msg) msg.textContent = todo.length === 1
-      ? (isListed(todo[0].path) ? "This game folder is already set up. Press Set up this game folder again to change the mode or rewrite its addresses." : "Found your game folder. Press Set up this game folder.")
-      : `Found ${todo.length} game folders. Untick any you don't want, then press Set up these game folders.`;
-    if (apply) apply.textContent = todo.filter(f => f.ticked !== false).length > 1 ? "Set up these game folders" : "Set up this game folder";
+    // Detected folders start unticked; the player ticks the ones they want. Browse / Add this path still start ticked.
+    if (msg) msg.textContent = n === 0
+      ? "Tick at least one game folder."
+      : (todo.length === 1
+        ? (isListed(todo[0].path) ? "This game folder is already set up. Press Set up this game folder again to change the mode or rewrite its addresses." : "Found your game folder. Press Set up this game folder.")
+        : `Found ${todo.length} game folders. Tick the ones you want, then press Set up these game folders.`);
     const rows = todo.map(f => detectedFolderRow(f, () => { renderFolders(); refreshPreview(); }));
     // [2026-12-06 EXV-90] Folders a previous Client test build had: one click keeps just those.
     const prev = todo.filter(f => f.previous && !isListed(f.path)).length;
@@ -2018,17 +2203,19 @@ function mountQuickStart() {
     if (!ticked().length) {
       if (preview) { preview.hidden = true; preview.replaceChildren(); }
       if (fwRow) fwRow.hidden = true;
+      if (dhcpRow) dhcpRow.hidden = true;
       const adm = $("#qs-admin");
       if (adm) { adm.hidden = true; adm.textContent = ""; }
       if (apply) apply.disabled = true;
       return null;
     }
     let p;
-    try { p = await api("/api/op/lm/quick/preview", { paths: ticked(), mode: mode(), applyFirewall: !!fw?.checked }); }
+    try { p = await api("/api/op/lm/quick/preview", { paths: ticked(), mode: mode(), applyFirewall: !!fw?.checked, confirmDhcp: !!dhcp?.checked }); }
     catch (e) { say(e.message || String(e), "bad"); return null; }
     lastPlan = p;
     showAuto(p);
     if (fwRow) fwRow.hidden = !p.firewallLikelyBlocked;
+    if (dhcpRow) dhcpRow.hidden = !p.dhcpConvertNeeded;
     if (hint) {
       hint.textContent = p.mode === "singleip" || p.mode === "thispconly"
         ? (p.lmIp ? `The cab and the LM use ${p.lmIp}.` : "The cab and the LM use this PC's network address.")
@@ -2049,7 +2236,10 @@ function mountQuickStart() {
     // a problem (for example a running cab) is one plain line where the player looks
     if ((p.problems || []).length) say(p.problems[0], "bad"); else if (out?.classList.contains("bad")) say("");
     const adm = $("#qs-admin");
-    if (adm) { adm.textContent = p.adminWarning || ""; adm.hidden = !p.adminWarning; }
+    if (adm) {
+      const warn = (p.adminWarningKey && window.t) ? window.t(p.adminWarningKey) : (p.adminWarning || "");
+      adm.textContent = warn; adm.hidden = !warn;
+    }
     if (apply) apply.disabled = !p.canApply;
     return p;
   }
@@ -2059,14 +2249,14 @@ function mountQuickStart() {
     health.hidden = report.ready || !bad.length;
     health.replaceChildren(el("h3", { text: "Health check" }), el("ul", { class: "plain" }, ...bad.map(healthItem)));
   }
-  // The one action: set up every ticked folder. Returns true when there was nothing to do or it worked.
+  // The one action: set up every ticked folder. Returns true when it worked; false if nothing is ticked or it can't be applied.
   async function run() {
-    if (!ticked().length) return true;
+    if (!ticked().length) { say("Tick at least one game folder."); return false; }
     const p = await refreshPreview();
     if (!p || !p.canApply) { if (!out?.textContent) say((p && p.problems && p.problems[0]) || "That folder can't be set up yet.", "bad"); return false; }
     say(p.adminWarning ? "Setting up… Windows may ask once for permission." : "Setting up…");
     let r;
-    try { r = await api("/api/op/lm/quick/apply", { paths: ticked(), mode: mode(), applyFirewall: !!fw?.checked }); }
+    try { r = await api("/api/op/lm/quick/apply", { paths: ticked(), mode: mode(), applyFirewall: !!fw?.checked, confirmDhcp: !!dhcp?.checked }); }
     catch (e) { say(e.message || String(e), "bad"); return false; }
     await drawReady();
     renderFolders();
@@ -2088,6 +2278,7 @@ function mountQuickStart() {
   pathInp?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#qs-addpath")?.click(); } });
   $$("input[name=qs-mode]").forEach(r => r.addEventListener("change", () => { modeTouched = true; return refreshPreview(); }));
   fw?.addEventListener("change", refreshPreview);
+  dhcp?.addEventListener("change", refreshPreview);
   apply?.addEventListener("click", ev => busy(ev.target, run));
   window.exvs2QuickStart = { pending: () => ticked().length > 0, run, count: () => listed.length, refresh: async () => { await drawReady(); renderFolders(); } };
   return (async () => {
@@ -2095,7 +2286,7 @@ function mountQuickStart() {
     showCurrent();
     try {
       const d = await api("/api/op/lm/quick/detect");
-      folders = (d.folders || []).map(f => ({ ...f, ticked: true }));
+      folders = (d.folders || []).map(f => ({ ...f, ticked: false }));
       renderFolders();
       await refreshPreview();
     } catch (e) {
@@ -3392,13 +3583,17 @@ function hashTabs(barId, attr, alias, def, onShow) {
   return () => cur;
 }
 
+// [2026-12-08] The page tabs of Players (one page with the old Server browser): Players (default), Server, Match preferences,
+// Master list. Old hashes still open the right tab (#here and #server pick a Players sub-tab).
+const PLAYERS_TAB_ALIAS = { player: "players", pl: "players", here: "players", server: "players", list: "players",
+  servers: "servers", browser: "servers", "server-browser": "servers",
+  connection: "connection", conn: "connection", prefs: "connection", preferences: "connection", "match-preferences": "connection",
+  master: "master", "master-list": "master", masterlist: "master", ml: "master" };
+window.exvs2PlayersTabs = onShow => hashTabs("srvtabs", "srvtab", PLAYERS_TAB_ALIAS, "players", onShow);
+// [2026-12-08] The Server browser, now drawn inside the Players page's Server / Match preferences / Master list tabs.
 pages.servers = async () => {
   if (!status.operatorAccess) return banner("Operator only.", "warn");
-  // [2026-11-24] Old /servers#players links go to the top-nav Players page (counters and the listed-server picker live there).
-  const srvHash = (location.hash || "").replace(/^#/, "").toLowerCase();
-  if (srvHash === "players" || srvHash === "player" || srvHash === "pl") { location.replace("/players"); return; }
-  // [2026-11-24] Tabs: Servers, Match preferences, Master list.
-  hashTabs("srvtabs", "srvtab", { connection: "connection", conn: "connection", prefs: "connection", preferences: "connection", "match-preferences": "connection", master: "master", "master-list": "master", masterlist: "master", ml: "master" }, "servers");
+  if (!$("#srvrows")) return;
   const connHost = $("#srvconn-body");
   if (connHost) {
     if (!status.signedInCard) connHost.replaceChildren(el("p", { class: "muted", text: "Sign in with your card to edit Connection settings. Only the card's owner can change them." }), el("p", {}, el("a", { href: "/card", text: "Go to My card" })));
@@ -4353,7 +4548,13 @@ pages.card = async () => {
   });
   const drawPicks = async () => {
     const host = $("#card-picks"); if (!host) return;
-    if (!drawPicks._timer) drawPicks._timer = setInterval(() => { if (!document.hidden && $("#card-picks")) drawPicks().catch(() => { }); }, 3000);
+    if (!drawPicks._timer) drawPicks._timer = setInterval(() => {
+      if (document.hidden) return;
+      const live = $("#card-picks");
+      if (!live) { clearInterval(drawPicks._timer); drawPicks._timer = 0; return; }
+      if (live.contains(document.activeElement)) return;
+      drawPicks().catch(() => { });
+    }, 3000);
     let choices = { cabs: [], saved: [] }, haveChoices = false;
     try { choices = await api("/api/card/choices"); haveChoices = true; } catch { }
     const recents = loadRecents(haveChoices ? choices : null);
@@ -4431,7 +4632,7 @@ pages.card = async () => {
       if (!confirm("Forget " + title + " from this sign-in list? The card itself stays on this Client; only this remembered sign-in is removed. Cab files are not changed.")) return;
       busy(null, async () => {
         dropRecent(c);
-        if (c.saved && haveChoices) await api("/api/card/forget", { masked: c.saved.masked, label: c.saved.label });
+        if (haveChoices && (c.saved || c.masked)) await api("/api/card/forget", { masked: (c.saved && c.saved.masked) || c.masked, label: (c.saved && c.saved.label) || c.name || "" });
         await drawPicks();
       });
     };
@@ -4468,7 +4669,7 @@ pages.card = async () => {
     const shownList = drawPicks._showRemoved ? list : list.filter(c => !c.fromRemovedCab);
     if (list.length) {
       const TOP = 5;
-      let all = false, q = "";
+      let all = !!drawPicks._showAll, q = drawPicks._filter || "";
       const box = el("div", { class: "pick-list" });
       const more = el("button", { type: "button", class: "ghost pick-more" });
       const search = shownList.length > TOP || list.length > TOP ? el("input", { type: "search", class: "pick-search", placeholder: "Filter cards", "aria-label": "Filter cards", autocomplete: "off" }) : null;
@@ -4480,8 +4681,11 @@ pages.card = async () => {
         more.hidden = q !== "" || shownList.length <= TOP;
         more.textContent = all ? "Show fewer" : `Show all (${shownList.length})`;
       };
-      more.addEventListener("click", () => { all = !all; draw(); });
-      if (search) search.addEventListener("input", () => { q = search.value.trim().toLowerCase(); draw(); });
+      more.addEventListener("click", () => { all = !all; drawPicks._showAll = all; draw(); });
+      if (search) {
+        search.value = q;
+        search.addEventListener("input", () => { q = search.value.trim().toLowerCase(); drawPicks._filter = q; draw(); });
+      }
       draw();
       kids.push(el("h3", { text: "Your cards" }), search, box, more);
       if (removedN) {
@@ -4649,7 +4853,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     })();
   }
   notifyLoop();
+  integrityLoop();
   roomAutoOpenLoop();
+  if (status?.operatorAccess) watchHttpsFallbackAsk();
   try { await (pages[document.body.dataset.page] || (() => { }))(); } catch (e) { banner(e.message, "bad"); }
   if (["index", "home", "cabs"].includes(document.body.dataset.page) && status?.operatorAccess) lmIpBanner().catch(() => { });
   if (["index", "cabs", "games"].includes(document.body.dataset.page) && status?.operatorAccess) noCardWatch();

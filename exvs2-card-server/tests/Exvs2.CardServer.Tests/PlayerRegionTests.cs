@@ -152,7 +152,7 @@ public sealed class PlayerRegionTests : IDisposable
     }
 
     [Fact]
-    public async Task Hidden_player_sends_no_region()
+    public async Task Presence_still_sends_region_now_that_hide_is_gone()
     {
         var (c, mm) = await ParityWebTests.Start();
         await using var _ = c;
@@ -161,11 +161,11 @@ public sealed class PlayerRegionTests : IDisposable
         await ParityWebTests.CardIn(c, card);
         Assert.True((await c.PostRaw("api/card/login", new { accessCode = card.AccessCode, chipId = card.ChipId })).IsSuccessStatusCode);
         await c.Post("api/card/region", new { region = "KR" });
-        await c.Post("api/card/playerlist", new { hidden = true });
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostRaw("api/card/playerlist", new { hidden = true })).StatusCode);
         await c.Rt.Parity.SendAsync(c.Rt.Parity.Here.Active(), CancellationToken.None);
         var last = JsonNode.Parse(mm.Snapshot().Last(x => x.Path == "/tag/presence").Body)!;
-        Assert.True(last["hidden"]!.GetValue<bool>());
-        Assert.Equal("", last["region"]!.GetValue<string>());
+        Assert.False(last["hidden"]!.GetValue<bool>());
+        Assert.Equal("KR", last["region"]!.GetValue<string>());
     }
 
     [Fact]

@@ -60,7 +60,7 @@ public static class ClientUpdateView
     }
 
     public const string NetcodeMismatchMessage =
-        "Your cabs use different delay settings. Give every cab the same settings, or lock them again under Advanced.";
+        "Your cabs use different netcode settings. Give every cab the same settings, or lock them again under Advanced.";
 
     static string DefaultMessage(Exvs2.CardServer.Local.Parity.HookCompatReply v) => v.UpdateRequired
         ? "This matchmaking server prefers the newest EXVS2 hook. Updating the hook helps you get matched. Nothing is blocked."

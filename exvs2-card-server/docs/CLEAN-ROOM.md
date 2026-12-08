@@ -196,7 +196,7 @@ If you think a commit already in the repository copied unlicensed material, or l
 
 - **Spec first:** [spec/PARITY.md](spec/PARITY.md), in our own words.
 - **Sources used:** the licensed matchmaker doc `ONLINE_MATCHMAKING.md` ("Public player list": `/players`,
-  `/tag/presence`, badges, hide switch). The field names of the presence request body were confirmed by reading the
+  `/tag/presence`, badges). The field names of the presence request body were confirmed by reading the
   request DTO of the matchmaker repo's own 2026-11-18 player-list addition; no code was copied. Our GPL-3.0
   `exvs2-launcher` was consulted for the cab and game-LM exe names only. Wired/Wi-Fi and Stable/Unstable come from our
   own stand-in library (`ConnectionKind`, `LinkQuality`), used as a library. The replay container layout comes from

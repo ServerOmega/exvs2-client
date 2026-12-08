@@ -350,7 +350,7 @@ public sealed class ServerBrowserDedupeTests : IDisposable
             foreach (Match m in Regex.Matches(js, @"\b(?:tx|window\.t|t)\(\s*""([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"""))
                 if (!en.ContainsKey(m.Groups[1].Value)) missing.Add($"{name}: {m.Groups[1].Value}");
         }
-        foreach (var page in new[] { "index", "servers", "card", "players", "games", "cabs", "replays", "binds", "patches", "updates", "settings", "logs", "setup", "event", "history", "stats", "friends", "rooms", "room", "leaderboard", "home" })
+        foreach (var page in new[] { "index", "card", "players", "games", "cabs", "replays", "binds", "patches", "updates", "settings", "logs", "setup", "event", "history", "stats", "friends", "rooms", "room", "leaderboard", "home" })
         {
             var html = Js(page + ".html");
             foreach (Match m in Regex.Matches(html, "data-i18n=\"([^\"]+)\"")) if (!en.ContainsKey(m.Groups[1].Value)) missing.Add($"{page}.html: {m.Groups[1].Value}");
@@ -389,7 +389,7 @@ public sealed class ServerBrowserDedupeTests : IDisposable
     [Fact]
     public void Plain_http_is_one_checkbox_in_edit_settings_and_setup_and_no_buttons()
     {
-        var servers = Js("servers.html");
+        var servers = Js("players.html");
         var settings = Js("settings.html");
         var setup = Js("setup.html");
         Assert.Contains("id=\"e-plainhttp\"", servers);

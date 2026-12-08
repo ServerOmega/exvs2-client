@@ -383,12 +383,12 @@ public sealed class MmSignatureTests : IDisposable
     {
         MmTrust.SetMode(MmSigMode.Pin);
         var httpsMm = new FakeMm();
-        using var https = new HttpClient(httpsMm) { BaseAddress = new Uri("https://mm.test:28443/") };
+        using var https = new HttpClient(new MmSignatureHandler(httpsMm)) { BaseAddress = new Uri("https://mm.test:28443/") };
         Assert.Equal("{\"ok\":true}", await https.GetStringAsync("match/servers"));
         Assert.Equal(MmTrust.IdOf(httpsMm.Spki), MmTrust.Pins["https://mm.test:28443"].ServerId);
 
         var httpMm = new FakeMm { Key = httpsMm.Key };
-        using var http = new HttpClient(httpMm) { BaseAddress = new Uri("http://mm.test:28090/") };
+        using var http = new HttpClient(new MmSignatureHandler(httpMm)) { BaseAddress = new Uri("http://mm.test:28090/") };
         Assert.Equal("{\"ok\":true}", await http.GetStringAsync("match/servers"));
         Assert.Equal(MmTrust.IdOf(httpsMm.Spki), MmTrust.Pins["http://mm.test:28090"].ServerId);
 
@@ -414,11 +414,11 @@ public sealed class MmSignatureTests : IDisposable
     {
         MmTrust.SetMode(MmSigMode.Pin);
         var httpsMm = new FakeMm();
-        using var https = new HttpClient(httpsMm) { BaseAddress = new Uri("https://mm.test:28443/") };
+        using var https = new HttpClient(new MmSignatureHandler(httpsMm)) { BaseAddress = new Uri("https://mm.test:28443/") };
         Assert.Equal("{\"ok\":true}", await https.GetStringAsync("match/servers"));
 
         var httpMm = new FakeMm { Key = httpsMm.Key, Sign = false };
-        using var http = new HttpClient(httpMm) { BaseAddress = new Uri("http://mm.test:28090/") };
+        using var http = new HttpClient(new MmSignatureHandler(httpMm)) { BaseAddress = new Uri("http://mm.test:28090/") };
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() => http.GetStringAsync("match/servers"));
         Assert.Contains("refused", ex.Message);
     }
@@ -531,6 +531,7 @@ public sealed class ClientHardening20261127Tests
         var add = await c.Post("api/op/servers/add", new { matchUrl = "http://203.0.113.9:28090", label = "Pub" });
         var id = add["id"]!.GetValue<string>();
         Assert.Equal("https://203.0.113.9:28443/match", (await c.Get("api/op/settings"))["httpsUpgradeUrl"]!.GetValue<string>());
+        c.Rt.HttpsFirstProbe = (_, _, _) => Task.FromResult(true);   // the manual switch checks that HTTPS answers first
         var sw = await c.Post($"api/op/servers/{id}/use-https", new { });
         Assert.True(sw["ok"]!.GetValue<bool>());
         Assert.Equal("https://203.0.113.9:28443/match", sw["matchUrl"]!.GetValue<string>());
@@ -629,9 +630,10 @@ public sealed class ClientHardening20261127Tests
         clock = clock.AddSeconds(30);
         cabs.OfficialHookRequiredFor = _ => true;
         r = await cabs.StartAsync(new[] { "HookCab" }, _ => Task.CompletedTask, TimeSpan.Zero);
-        Assert.False(r.Single().Started);
-        Assert.StartsWith(HookTrust.OnlineLaunchUnofficialPrefix, r.Single().Message);
-        Assert.Equal(0, started);
+        // [2026-12-06 integrity gate] an unapproved hook no longer stops the start: the cab plays locally and the card server gives it no online matchmaker
+        Assert.True(r.Single().Started, r.Single().Message);
+        Assert.StartsWith(HookTrust.WarnOfflineUnofficialPrefix, r.Single().Message);
+        Assert.Equal(1, started);
 
         // no DLL at all: Check() is still fine (nothing to approve); Evaluate warns offline and blocks online
         File.Delete(Path.Combine(folder, ExeFingerprints.HookDllName));
@@ -648,9 +650,9 @@ public sealed class ClientHardening20261127Tests
         started = 0;
         clock = clock.AddSeconds(30);
         r = await cabs.StartAsync(new[] { "HookCab" }, _ => Task.CompletedTask, TimeSpan.Zero);
-        Assert.False(r.Single().Started);
-        Assert.Equal(HookTrust.OnlineLaunchMissing, r.Single().Message);
-        Assert.Equal(0, started);
+        Assert.True(r.Single().Started, r.Single().Message);
+        Assert.StartsWith(HookTrust.WarnOfflineMissing, r.Single().Message);
+        Assert.Equal(1, started);
     }
 
     [Fact]

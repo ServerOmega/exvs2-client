@@ -62,6 +62,19 @@ public sealed class HookTrust(string dataDir, Func<string?>? shippedDll = null)
         return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
     }
 
+    /// <summary>
+    /// [2026-12-07] <see cref="HashOf"/> for reports that repeat every few seconds (presence, the hook fingerprints and netcode keys sent to
+    /// matchmakers): the same lowercase SHA-256, but read again only when the file's size or write time changes (the shared
+    /// <see cref="CachedFileHash"/> memo that the exe, bngrw.dll and lmgrw.dll already use). Never for a launch or integrity decision,
+    /// which keep reading the file.
+    /// </summary>
+    public static string? CachedHashOf(string path)
+    {
+        var p = CachedFileHash.Probe(path);
+        if (p is null) return null;
+        return p.Value.TooBig ? HashOf(path) : p.Value.Sha;
+    }
+
     public IReadOnlyList<string> Approved()
     {
         lock (_gate)
@@ -137,6 +150,25 @@ public sealed class HookTrust(string dataDir, Func<string?>? shippedDll = null)
         try { if (shippedDll?.Invoke() is { } s && HashOf(s) is { } h && h.Equals(sha, StringComparison.OrdinalIgnoreCase)) return true; }
         catch (IOException) { }
         return false;
+    }
+
+    /// <summary>Every official hook SHA-256 this Client would accept for online play: the built-in allow list, the signed
+    /// allowed-hooks list (except revoked builds), and the hook shipped with this Client. Operator-approved local hashes and
+    /// test-hook overrides are not included. Uppercase hex.</summary>
+    public IReadOnlyList<string> OfficialHashes()
+    {
+        var raw = new List<string>();
+        void Add(string? sha)
+        {
+            if (!string.IsNullOrWhiteSpace(sha) && Official(sha)) raw.Add(sha);
+        }
+        foreach (var s in ExeFingerprints.KnownHookDllSha256) Add(s);
+        if (Allowed is { } allowed)
+            foreach (var h in allowed.Hooks)
+                if (!h.Revoked) Add(h.Sha256);
+        try { if (shippedDll?.Invoke() is { } p && HashOf(p) is { } h) Add(h); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return IntegrityHashCompare.HexList(raw);
     }
 
     public static string ShortSha(string sha) => sha.Length >= 16 ? sha[..16] : sha;

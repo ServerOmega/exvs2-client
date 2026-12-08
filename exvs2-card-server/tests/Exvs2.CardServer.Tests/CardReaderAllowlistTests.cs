@@ -174,24 +174,25 @@ public class CardReaderAllowlistTests : IDisposable
     {
         var odd = Cab("L1", RandomNumberGenerator.GetBytes(20));
         var started = new List<string>();
+        // [2026-12-06 integrity gate] an unsupported bngrw.dll never stops the start any more: the cab plays locally and the card server gives it no online matchmaker
         var online = await Start(odd, true, started);
-        Assert.False(online.Single().Started);
-        Assert.Equal(CardReaderTrust.LaunchUnsupported, online.Single().Message);
-        Assert.Empty(started);
+        Assert.True(online.Single().Started);
+        Assert.StartsWith(CardReaderTrust.WarnOfflineUnsupported, online.Single().Message);
+        Assert.Single(started);
 
         var odd2 = Cab("L2", RandomNumberGenerator.GetBytes(20));
         var offline = await Start(odd2, false, started);
         Assert.True(offline.Single().Started);
         Assert.StartsWith(CardReaderTrust.WarnOfflineUnsupported, offline.Single().Message);
-        Assert.Single(started);
+        Assert.Equal(2, started.Count);
 
         var none = Cab("L3");
         var missingOnline = await Start(none, true, new List<string>());
-        Assert.False(missingOnline.Single().Started);
-        Assert.Equal(CardReaderTrust.LaunchMissing, missingOnline.Single().Message);
+        Assert.True(missingOnline.Single().Started);
+        Assert.StartsWith("Started for local play only. Bngrw.dll is missing.", missingOnline.Single().Message);
         var missingOffline = await Start(Cab("L4"), false, new List<string>());
         Assert.True(missingOffline.Single().Started);
-        Assert.StartsWith("Started.", missingOffline.Single().Message);
+        Assert.StartsWith("Started for local play only. Bngrw.dll is missing.", missingOffline.Single().Message);   // (the fixture exe is a local test exe, which only warns)
     }
 
     [Fact]
@@ -230,7 +231,7 @@ public class CardReaderAllowlistTests : IDisposable
         Assert.Equal(CardReaderTrust.OnlineMissing, c.Rt.HookBlocksOnline());          // the hook was installed by the Client; bngrw.dll isn't there
         Assert.Equal(CardReaderTrust.OnlineMissing, c.Rt.HookOnlineWarning);           // the banner line
         Assert.Equal(CardReaderTrust.OnlineMissing, c.Rt.Parity.ReaderLine(entry));
-        Assert.Equal(CardReaderTrust.OnlineMissing, c.Rt.Parity.CardLine(entry, running: false));
+        Assert.Equal("Bngrw.dll is missing. Online play is off for this cab. Use Local Match.", c.Rt.Parity.CardLine(entry, running: false));   // the red row line
 
         File.WriteAllBytes(Path.Combine(dir, "bngrw.dll"), RandomNumberGenerator.GetBytes(33));
         Assert.Equal(CardReaderTrust.OnlineUnsupported, c.Rt.HookBlocksOnline());
@@ -263,7 +264,7 @@ public class CardReaderAllowlistTests : IDisposable
     }
 
     [Fact]
-    public async Task Presence_leaves_cardDllKey_out_when_there_is_no_bngrw_so_a_matchmaker_reads_it_as_unknown_not_a_refusal()
+    public async Task A_card_in_a_cab_with_no_bngrw_sends_no_presence_at_all_because_that_cab_is_cut_off_from_online_play()
     {
         var (c, mm) = await ParityWebTests.Start();
         await using var _ = c;
@@ -272,11 +273,12 @@ public class CardReaderAllowlistTests : IDisposable
         File.Copy(c.Rt.Hooks.ShippedDll, Path.Combine(dir, ExeFingerprints.HookDllName), true);
         c.Rt.Games.Add(dir, "CAB1");
         await ParityWebTests.CardIn(c, FakeCard.Make(44));
-        var n0 = mm.Snapshot().Count(x => x.Path == "/tag/presence");
         await c.Rt.Parity.SendAsync(c.Rt.Parity.Here.Active(), CancellationToken.None);
-        await ParityWebTests.Until(() => mm.Snapshot().Count(x => x.Path == "/tag/presence") > n0);
-        var body = mm.Snapshot().Where(x => x.Path == "/tag/presence").Select(x => JsonNode.Parse(x.Body)!).Last(b => b["name"] is not null);
-        Assert.True(body["cardDllKey"] is null || string.IsNullOrEmpty(body["cardDllKey"]!.GetValue<string>()));
-        Assert.NotNull(body["hookKey"]);                                               // the hook fingerprint still goes out
+        await Task.Delay(300);
+        var named = mm.Snapshot().Where(x => x.Path == "/tag/presence").Select(x => JsonNode.Parse(x.Body)!).Where(b => b["name"] is not null).ToList();
+        Assert.Empty(named);                                                           // nothing about this card goes to a matchmaker
+        File.WriteAllBytes(Path.Combine(dir, "bngrw.dll"), ParityFixtures.ReaderFixtureBytes);   // a supported one: presence flows again
+        await c.Rt.Parity.SendAsync(c.Rt.Parity.Here.Active(), CancellationToken.None);
+        await ParityWebTests.Until(() => mm.Snapshot().Where(x => x.Path == "/tag/presence").Any(x => JsonNode.Parse(x.Body)!["name"] is not null));
     }
 }

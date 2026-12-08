@@ -298,11 +298,11 @@ public sealed class ConnFilterWebTests
         // presence bodies never carry adapter names, MACs or addresses
         foreach (var call in mm.Snapshot().Where(x => x.Path == "/tag/presence"))
             Assert.Equal(new[] { "badgeId", "classId", "clientVersion", "connection", "connFilter", "favMsId", "gameVersion", "grade", "hidden", "matchesDone", "minBars", "name", "netcodeProfile", "noWiden", "pilotId", "portMap", "probeSession", "profile", "quality", "region", "regionFilter", "shareProfile", "strictWired" },
-                JsonNode.Parse(call.Body)!.AsObject().Select(kv => kv.Key).Where(k => !k.StartsWith("hook") && !k.StartsWith("netProto") && k is not "cardDllKey" and not "lmDllKey").Order());
+                JsonNode.Parse(call.Body)!.AsObject().Select(kv => kv.Key).Where(k => !k.StartsWith("hook") && !k.StartsWith("netProto") && k is not "cardDllKey" and not "lmDllKey" and not "exeKey" and not "exeOk" and not "netActive").Order());
     }
 
     [Fact]
-    public async Task PlayerListOff_ButFilterSet_SendsHiddenPresence()
+    public async Task PlayerListOff_StillSendsVisiblePresence()
     {
         var (c, mm) = await ParityWebTests.Start();
         await using var _ = c;
@@ -310,15 +310,10 @@ public sealed class ConnFilterWebTests
         await c.Post("api/op/parity", new { playerList = false });
         var card = FakeCard.Make(62);
         await ParityWebTests.CardIn(c, card);
-        await Task.Delay(200);
-        Assert.DoesNotContain(mm.Snapshot(), x => x.Path == "/tag/presence");   // filter "anyone": nothing sent, as before
-        Assert.True((await c.PostRaw("api/card/login", new { accessCode = card.AccessCode, chipId = card.ChipId })).IsSuccessStatusCode);
-        await c.Post("api/card/connfilter", new { filter = "wired-or-unknown" });
         await ParityWebTests.Until(() => mm.Snapshot().Any(x => x.Path == "/tag/presence"));
         var body = JsonNode.Parse(mm.Snapshot().First(x => x.Path == "/tag/presence").Body)!;
-        Assert.True(body["hidden"]!.GetValue<bool>());                             // never listed
-        Assert.Equal("wired-only", body["connFilter"]!.GetValue<string>());   // an old value is sent as Wired first
-        Assert.Equal(0u, body["favMsId"]!.GetValue<uint>());
+        Assert.False(body["hidden"]!.GetValue<bool>());
+        Assert.NotEqual(0u, body["classId"]!.GetValue<uint>());
     }
 
     [Fact]

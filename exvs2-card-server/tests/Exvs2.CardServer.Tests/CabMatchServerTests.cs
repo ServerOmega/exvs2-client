@@ -74,6 +74,9 @@ public class CabMatchServerTests
         Assert.DoesNotContain("fake-secret-tw", games.ToJsonString());
 
         var game = c.Rt.Server!.Context.Game;
+        // [2026-12-06 netcode active] these cabs booted with a working hook (its live file says the netcode is on)
+        c.Rt.Parity.NetGate.ReadLive = (_, now) => new Exvs2.CardServer.Local.GameFiles.HookLiveSnap(now, -1, null, null, null, null,
+            Array.Empty<Exvs2.CardServer.Local.GameFiles.HookLivePeer>(), null, new Exvs2.CardServer.Local.GameFiles.HookLiveStatus(true, 1, 1, 9, 0, 1, 7, 1, 1));
         var cab = new FakeCab();
         async Task<string> MatchUri(IPAddress ip)
         {

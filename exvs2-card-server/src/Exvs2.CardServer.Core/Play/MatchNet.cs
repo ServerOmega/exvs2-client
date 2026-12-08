@@ -166,6 +166,10 @@ public static class MatchNet
 
     /// <summary>The game's DelaySrcFlag as a word. Flag 0 is "fixed" in the result payload even when hook 1.2.2+ has
     /// raised the delay; the visible post-match label comes from <see cref="WithHookDelay"/> / <c>DelayLabel</c>.</summary>
+    /// <summary>[2026-12-06 netcode active] Delay source and label for a cab with no hook stats (its netcode wasn't running), shown
+    /// instead of the game's flag 0 ("fixed").</summary>
+    public const string HookOffSource = "hook off", HookOffLabel = "Hook off";
+
     public static string DelaySourceName(uint flag) => flag switch { 0 => "fixed", 1 => "dynamic", _ => "flag " + flag.ToString(CultureInfo.InvariantCulture) };
 
     public static string ModeName(int mode, bool shuffle) => mode switch
@@ -279,7 +283,10 @@ public static class MatchNet
             string name = x.Cpu ? "CPU" : !string.IsNullOrEmpty(local) ? local! : hidden ? "Hidden player" : !string.IsNullOrEmpty(seat?.Name) ? seat!.Name! :
                 x.You ? "You" : x.Team == "yours" ? "Teammate" : "Opponent " + (++opp).ToString(CultureInfo.InvariantCulture);
             var touching = links.Where(l => l.From == x.Key || l.To == x.Key).ToList();
-            var net = rep?.Net is { } n ? new PlayerNet(n.InputDelay, n.StartDelay, DelaySourceName(n.DelaySource), n.Stalls, n.StallFrames, DelayLabel: n.InputDelay.ToString(CultureInfo.InvariantCulture) + "f")
+            // [2026-12-06 netcode active] the game's flag 0 alone (no hook overlay, which WithHookDelay adds for cabs with stats) reads "Hook off", not "fixed"
+            var net = rep?.Net is { } n ? (n.DelaySource == 0
+                    ? new PlayerNet(n.InputDelay, n.StartDelay, HookOffSource, n.Stalls, n.StallFrames, DelayLabel: HookOffLabel)
+                    : new PlayerNet(n.InputDelay, n.StartDelay, DelaySourceName(n.DelaySource), n.Stalls, n.StallFrames, DelayLabel: n.InputDelay.ToString(CultureInfo.InvariantCulture) + "f"))
                 : sh is not null ? MatchShare.NetOf(sh) : null;
             var battle = sh is not null && MatchShare.BattleOf(sh) is { } sb
                 ? (BattleOf(x.Pilot, x.Cpu, x.Team, viewer, all, null) is { ShotDownByHere: { } byHere } seen ? sb with { ShotDownByHere = byHere } : sb)

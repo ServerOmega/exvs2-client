@@ -39,7 +39,13 @@ public static class CachedFileHash
             Memo[path] = big;
             return (big.Sha, big.Found, big.TooBig);
         }
-        var bytes = File.ReadAllBytes(path);
+        byte[] bytes;
+        // [2026-12-07] shared read (like HookTrust.HashOf always did): a game that has the DLL loaded, or an updater writing next to it, must not make the hash fail
+        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            bytes = new byte[fs.Length];
+            fs.ReadExactly(bytes);
+        }
         var sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         bool? found = lookFor is null ? null : bytes.AsSpan().IndexOf(lookFor) >= 0;
         Memo[path] = new(len, stamp, sha, found, false);

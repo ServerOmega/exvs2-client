@@ -829,3 +829,23 @@ label.hookopt{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:flex-
   #cv-addpanel{max-width:none}
 }
 .oodlg{width:min(520px,94vw)}.oodlg p{margin:0 0 12px}
+
+/* [2026-12-06 integrity gate] big red banner across the top; a plain Dismiss button, no motion, no shine */
+.integrity-banner{position:sticky;top:0;z-index:60;background:#b3202a;color:#fff;border-bottom:3px solid #ff8a8a;padding:12px 28px;display:flex;align-items:flex-start;gap:16px}
+.integrity-banner .integrity-lines{flex:1 1 auto;min-width:0}
+.integrity-banner .integrity-dismiss{flex:0 0 auto;background:#7d141b;color:#fff;border:2px solid #ff8a8a;border-radius:6px;padding:6px 16px;font:700 15px/1.3 "M PLUS 1p",system-ui,sans-serif;cursor:pointer}
+.integrity-banner .integrity-dismiss:hover{background:#5e0f15}
+.integrity-banner .integrity-dismiss:disabled{opacity:.6;cursor:default}
+.integrity-banner p{margin:2px 0;font:700 17px/1.4 "M PLUS 1p",system-ui,sans-serif;overflow-wrap:anywhere;user-select:text}
+.integrity-banner p.integrity-approved{font:600 14px/1.45 "M PLUS 1p",system-ui,sans-serif;opacity:.95;margin:0 0 8px}
+.integrity-banner .cab-hash{color:#fff;font-size:13px;user-select:all;background:rgba(0,0,0,.2);padding:0 3px;border-radius:3px}
+html.embed .integrity-banner{display:none}
+.cabcard.integrity-bad{color:#ff8a8a;font-weight:700}
+/* [2026-12-07] SHA-256 of a file that failed the check, under that cab's row on Home and Cabs. No shine or tilt. */
+.cab-hashes{margin-top:6px;font:400 12px/1.45 "M PLUS 1p",system-ui,sans-serif;color:var(--muted,#9ab4c4)}
+.cab-hashes-title{color:var(--accent,#2db7e5);font-weight:600}
+.cab-hash-line{margin:4px 0 0;color:var(--ink,#d8e6f0);overflow-wrap:anywhere;white-space:normal;user-select:text}
+.cab-hash{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--ink,#d8e6f0);user-select:all}
+.cab-hash-bit{white-space:normal}
+.cab-hashes .cab-hash-copy{display:inline-block;margin:0 0 0 4px;padding:1px 8px;font:600 11px/1.3 "M PLUS 1p",system-ui,sans-serif;vertical-align:middle}
+.top button.play.integrity-bad{outline:2px solid #ff8a8a;outline-offset:-2px}

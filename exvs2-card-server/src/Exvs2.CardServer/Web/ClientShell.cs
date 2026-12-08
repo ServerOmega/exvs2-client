@@ -18,6 +18,11 @@ namespace Exvs2.CardServer.Web;
 /// </summary>
 public static class ClientShell
 {
+    private static bool SafeIntegrityBad(ClientRuntime rt, GameFolderEntry g)
+    {
+        try { return rt.Parity.IntegrityLine(g) is not null; } catch (Exception) { return false; }
+    }
+
     private static string? SafeCardLine(ClientRuntime rt, GameFolderEntry g, bool running)
     {
         try { return rt.Parity.CardLine(g, running); } catch (Exception) { return null; }
@@ -172,6 +177,9 @@ public static class ClientShell
         IReadOnlyList<GameFolderEntry> games;
         try { games = rt.Games.List(); } catch (Exception) { games = Array.Empty<GameFolderEntry>(); }
         var running = games.Count > 0 ? SafeRunning() : new();
+        // [2026-12-07] SHA-256 found vs approved for each failing file, also shown under the Home cab row
+        var hashesById = new Dictionary<string, IReadOnlyList<IntegrityHashLine>>(StringComparer.OrdinalIgnoreCase);
+        try { foreach (var c in rt.Parity.IntegrityView().Cabs) hashesById[c.Id] = c.Hashes; } catch (Exception) { }
         foreach (var g in games)
         {
             SeatCheck? k = null; string? err = null;
@@ -192,6 +200,10 @@ public static class ClientShell
                 settings = "/cabs?cab=" + Uri.EscapeDataString(g.Id),
                 // [2026-12-05] one plain line about this cab's card (refusal, a card the game can't read, or none read yet)
                 cardLine = SafeCardLine(rt, g, on),
+                // [2026-12-06 integrity gate] true when that line is the red "online play is off" one
+                cardLineBad = SafeIntegrityBad(rt, g),
+                // [2026-12-07] SHA-256 found vs approved, for each failing file of this cab (shown under the row)
+                integrityHashes = hashesById.TryGetValue(g.Id, out var hashes) ? hashes : Array.Empty<IntegrityHashLine>(),
                 // [2026-12-06] swap/restore a supported bngrw.dll already on this PC (null when neither applies)
                 cardReader = ClientCardReader.ViewOf(rt, g, on),
                 hookCard = rt.Games.HookCard.On(g.Id),

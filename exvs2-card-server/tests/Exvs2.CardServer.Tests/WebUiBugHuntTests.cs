@@ -235,23 +235,24 @@ public class WebUiBugHuntTests
     }
 
     [Fact]
-    public void Player_list_defaults_to_shown_and_only_an_explicit_hide_turns_it_off()
+    public void Player_list_hide_switch_is_gone_and_a_leftover_file_is_retired()
     {
         var dir = Directory.CreateTempSubdirectory("plhide").FullName;
         try
         {
+            File.WriteAllText(Path.Combine(dir, "playerlist-hidden.json"), "[12345]");
             var store = new Exvs2.CardServer.Local.Parity.PlayerHideStore(dir);
-            Assert.False(store.IsHidden(12345));          // no file at all: shown
-            store.Set(12345, true);
-            Assert.True(store.IsHidden(12345));           // an explicit off stays off
-            Assert.False(store.IsHidden(67890));          // other cards keep the default
-            store.Set(12345, false);
             Assert.False(store.IsHidden(12345));
+            Assert.False(store.IsHidden(67890));
+            store.Set(12345, true);
+            Assert.False(store.IsHidden(12345));
+            Assert.False(File.Exists(Path.Combine(dir, "playerlist-hidden.json")));
+            Assert.True(store.BackupPath is { } bak && File.Exists(bak));
         }
         finally { Directory.Delete(dir, true); }
         var js = Asset("parity.js");
-        Assert.Contains("id: \"plshow\", checked: true", js);
-        Assert.Contains("document.addEventListener(\"exvs2:editor\"", js);
+        Assert.DoesNotContain("id: \"plshow\"", js);
+        Assert.DoesNotContain("/api/card/playerlist", js);
     }
 
     [Theory]
@@ -286,6 +287,23 @@ public class WebUiBugHuntTests
         Assert.Contains("whenCard(c.created) || \"Unknown\"", app);
         Assert.Contains("whenCard(c.lastUsed) || \"Never\"", app);
         Assert.Contains("pick-dates muted", app);
+    }
+
+    [Fact]
+    public void Sign_in_show_all_stays_open_across_the_list_refresh()
+    {
+        var app = Asset("app.js");
+        var draw = app[app.IndexOf("const drawPicks = async", StringComparison.Ordinal)..];
+        draw = draw[..draw.IndexOf("\n  const signOut", StringComparison.Ordinal)];
+        // the 3-second refresh used to rebuild the list with all = false, which collapsed Show all
+        Assert.DoesNotContain("let all = false", draw);
+        Assert.Contains("let all = !!drawPicks._showAll, q = drawPicks._filter || \"\"", draw);
+        Assert.Contains("drawPicks._showAll = all", draw);
+        Assert.Contains("drawPicks._filter = q", draw);
+        Assert.Contains("search.value = q", draw);
+        // leaving My card stops the refresh so a later visit starts collapsed
+        Assert.Contains("clearInterval(drawPicks._timer)", draw);
+        Assert.Contains("if (!live) { clearInterval(drawPicks._timer); drawPicks._timer = 0; return; }", draw);
     }
 
     [Fact]
@@ -477,7 +495,7 @@ public sealed class WebUiBatchNov22Tests
     [Fact]
     public void Servers_page_has_tabs_totals_and_strict_wired()
     {
-        var html = Www("servers.html"); var app = Www("app.js"); var card = Www("cardedit.js");
+        var html = Www("players.html"); var app = Www("app.js"); var card = Www("cardedit.js");
         Assert.Contains("id=\"srvtabs\"", html); Assert.Contains("data-srvtab=\"connection\"", html); Assert.Contains("data-srvtab=\"master\"", html);
         Assert.Contains("Matchmaking in Mix", app); Assert.Contains("Matchmaking in Class", app); Assert.Contains("Searching for a partner in Class", app);
         Assert.Contains("wired-strict", card); Assert.Contains("strictWired", card);

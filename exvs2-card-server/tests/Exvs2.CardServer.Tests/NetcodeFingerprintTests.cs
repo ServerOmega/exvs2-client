@@ -54,6 +54,14 @@ public sealed class NetcodeFingerprintTests : IDisposable
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "MaxInputDelay", lockedCap + 3))));          // a cab still on a higher cap
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "MaxInputDelay", lockedCap - 1))));
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "PingProfileHigh.SmartDelayMargin", lockedHighMargin + 1))));
+        // the start delay agreement and the over-154 ms profile settings are part of the shared profile
+        Assert.Equal("1", HookDllSettings.NetcodeProfile["AgreedStartDelay"]);
+        Assert.Equal(10, int.Parse(HookDllSettings.NetcodeProfile["PingProfileHigh.MaxInputDelay"]));
+        Assert.Equal(9, lockedCap);
+        Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "AgreedStartDelay", 0))));                   // a pre.5 cab (agreement off)
+        Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "PingProfileHigh.MaxInputDelay", 9))));      // High cap 9
+        Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "PingProfileHigh.SmartDelayMargin", 0))));   // High margin 0
+        Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "PingProfileMid.MaxInputDelay", 10))));      // Mid stays at 9
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Locked().Replace("FramePacer=1\r\n", "FramePacer=0\r\n"))));
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Locked().Replace("Enabled=1\r\n", "Enabled=0\r\n"))));
         // no ini: the DLL runs its built-in defaults, which are not the shared profile
@@ -132,7 +140,7 @@ public sealed class NetcodeFingerprintTests : IDisposable
     {
         var (c, mm) = await ParityWebTests.Start();
         await using var _ = c;
-        var dir = ParityFixtures.GameFolder(c.Dir, "CAB1");
+        var dir = ParityFixtures.GameFolderOnline(c.Dir, "CAB1");
         File.AppendAllText(Path.Combine(dir, "config.ini"), "IpAddress=127.0.0.1\r\n");
         File.Copy(c.Rt.Hooks.ShippedDll, Path.Combine(dir, ExeFingerprints.HookDllName), true);
         File.WriteAllText(Path.Combine(dir, HookDllSettings.IniName), Locked());
@@ -170,7 +178,7 @@ public sealed class NetcodeFingerprintTests : IDisposable
     [Fact]
     public void The_mismatch_banner_is_one_plain_line()
     {
-        Assert.Equal("Your cabs use different delay settings. Give every cab the same settings, or lock them again under Advanced.", ClientUpdateView.NetcodeMismatchMessage);
+        Assert.Equal("Your cabs use different netcode settings. Give every cab the same settings, or lock them again under Advanced.", ClientUpdateView.NetcodeMismatchMessage);
         Assert.DoesNotContain("\n", ClientUpdateView.NetcodeMismatchMessage);
     }
 
@@ -187,4 +195,71 @@ public sealed class NetcodeFingerprintTests : IDisposable
         }
         finally { HookReport.CurrentProfile = null; }
     }
+
+    [Fact]
+    public void ExactMath_is_in_the_locked_profile_and_changes_the_fingerprint()
+    {
+        // [0.1.0-pre.7] it ships on and locked, so every cab agrees by default
+        Assert.Equal("1", HookDllSettings.NetcodeProfile["ExactMath"]);
+        Assert.Contains("ExactMath=1\r\n", Locked());
+        Assert.Contains("ExactMath=1\r\n", HookDllSettings.DefaultIni());
+
+        // a cab that turns the floating-point fix off no longer matches an on cab
+        var off = NetcodeFingerprint.Of(Ini(Locked().Replace("ExactMath=1\r\n", "ExactMath=0\r\n")));
+        Assert.NotEqual(NetcodeFingerprint.Shared, off);
+
+        // it is an on/off key: a spelling the DLL reads the same way is the same fingerprint
+        var onSpelled = NetcodeFingerprint.Of(Ini(Locked().Replace("ExactMath=1\r\n", "ExactMath = on\r\n")));
+        Assert.Equal(NetcodeFingerprint.Shared, onSpelled);
+        var offSpelled = NetcodeFingerprint.Of(Ini(Locked().Replace("ExactMath=1\r\n", "ExactMath=false\r\n")));
+        Assert.Equal(off, offSpelled);
+
+        // an ini without the line means the shipped hook's default, which is on
+        var noLine = NetcodeFingerprint.Of(Ini(Locked().Replace("ExactMath=1\r\n", "")));
+        Assert.Equal(NetcodeFingerprint.Shared, noLine);
+    }
+
+    [Fact]
+    public void An_older_hook_counts_as_ExactMath_off_whatever_its_ini_says()
+    {
+        var shared = NetcodeFingerprint.Shared;
+        var off = NetcodeFingerprint.Of(Ini(Locked().Replace("ExactMath=1\r\n", "ExactMath=0\r\n")));
+        // hooks built before ExactMath never run it, so an ini that says 1 still counts as off and never matches an on cab
+        foreach (var old in ExeFingerprints.HooksWithoutExactMath)
+        {
+            Assert.Equal(off, NetcodeFingerprint.Of(Ini(Locked()), old));
+            Assert.Equal(off, NetcodeFingerprint.Of(Ini(Locked()), old.ToUpperInvariant()));
+        }
+        Assert.Contains(ExeFingerprints.Hook135Sha256, ExeFingerprints.HooksWithoutExactMath);
+        Assert.Contains(ExeFingerprints.Hook131Sha256, ExeFingerprints.HooksWithoutExactMath);
+        Assert.Equal(6, ExeFingerprints.HooksWithoutExactMath.Count);
+
+        // 1.3.5-nnm1 has ExactMath but keeps it off without a line: it follows its ini, and no line means off
+        var nnm1 = ExeFingerprints.HookNnm1Sha256;
+        Assert.Equal(shared, NetcodeFingerprint.Of(Ini(Locked()), nnm1));
+        Assert.Equal(off, NetcodeFingerprint.Of(Ini(Locked().Replace("ExactMath=1\r\n", "")), nnm1));
+        // with no ini at all every key is at its built-in default; for 1.3.5-nnm1 that includes ExactMath off
+        Assert.Equal(NetcodeFingerprint.Of(Ini("[" + HookDllSettings.Section + "]\r\nExactMath=0\r\n")), NetcodeFingerprint.Of(null, nnm1));
+        Assert.NotEqual(NetcodeFingerprint.Of(null, nnm1), NetcodeFingerprint.Of(null, ExeFingerprints.CurrentHookDllSha256));
+
+        // the shipped hook (and any hook not listed) reads its ini, and no line means the new default (on)
+        Assert.Equal(shared, NetcodeFingerprint.Of(Ini(Locked()), ExeFingerprints.CurrentHookDllSha256));
+        Assert.Equal(shared, NetcodeFingerprint.Of(Ini(Locked().Replace("ExactMath=1\r\n", "")), ExeFingerprints.CurrentHookDllSha256));
+        Assert.Equal(off, NetcodeFingerprint.Of(Ini(Locked().Replace("ExactMath=1\r\n", "ExactMath=0\r\n")), ExeFingerprints.CurrentHookDllSha256));
+        Assert.DoesNotContain(ExeFingerprints.CurrentHookDllSha256, ExeFingerprints.HooksWithoutExactMath);
+        Assert.DoesNotContain(ExeFingerprints.CurrentHookDllSha256, ExeFingerprints.HooksWithExactMathOffByDefault);
+    }
+
+    [Fact]
+    public void A_folder_with_an_older_official_hook_reports_ExactMath_off()
+    {
+        var dir = Path.Combine(_root, "old-hook-cab");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, HookDllSettings.IniName), Locked());
+        var off = NetcodeFingerprint.Of(Ini(Locked().Replace("ExactMath=1\r\n", "ExactMath=0\r\n")));
+        Assert.Equal(off, NetcodeFingerprint.OfFolder(dir, ExeFingerprints.Hook135Sha256));
+        Assert.Equal(NetcodeFingerprint.Shared, NetcodeFingerprint.OfFolder(dir, ExeFingerprints.CurrentHookDllSha256));
+        Assert.Equal(NetcodeFingerprint.Shared, NetcodeFingerprint.OfFolder(dir));
+    }
+
 }

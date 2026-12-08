@@ -12,7 +12,8 @@ namespace Exvs2.CardServer.Web;
 /// <summary>Launcher-parity settings (data/client-parity.json), kept apart from client.json.</summary>
 public sealed class ParitySettings
 {
-    /// <summary>Show the player list and report cards to the matchmaker's list. On by default.</summary>
+    /// <summary>Show the player list on this Client's Players page. On by default. Presence is always sent
+    /// while a card is in, so this no longer hides anyone from the matchmaker's list.</summary>
     public bool PlayerList { get; set; } = true;
     public int CabDelaySeconds { get; set; } = 3;
     public bool ExternalLm { get; set; }
@@ -34,8 +35,8 @@ public sealed class ParitySettings
 }
 
 /// <summary>
-/// Launcher parity for the Client (docs/spec/PARITY.md): cab launching, the player list (+ owner-only hide switch and
-/// matchmaker presence), read-only replays. Separate from ClientRuntime/ClientWeb so other branches merge cleanly.
+/// Launcher parity for the Client (docs/spec/PARITY.md): cab launching, the player list and
+/// matchmaker presence, read-only replays. Separate from ClientRuntime/ClientWeb so other branches merge cleanly.
 /// </summary>
 public sealed class ClientParity : IAsyncDisposable
 {
@@ -49,6 +50,8 @@ public sealed class ClientParity : IAsyncDisposable
     public ParitySettings Settings { get; }
     public PlayerHideStore Hidden { get; }
     public LocalPlayers Here { get; } = new();
+    /// <summary>[2026-12-08 presence] What each card's cab last did (menu / practice / offline), sent with presence.</summary>
+    public CardActivityLog Activity { get; } = new();
     /// <summary>[2026-11-19] Seat map: the last card loaded from each cab address (in memory only; addresses never leave
     /// this process).</summary>
     public System.Collections.Concurrent.ConcurrentDictionary<string, (long CardId, DateTimeOffset At)> CabCards { get; } = new();
@@ -64,9 +67,36 @@ public sealed class ClientParity : IAsyncDisposable
         try { tags = GameFolderService.PcbTags(g.Path); } catch (Exception) { }
         var refusal = tags.Select(t => CardWatch.Refusal(t, running)).FirstOrDefault(x => x is not null);
         var line = CardReaderCheck.RowLine(refusal, CardReaderCheck.Inspect(g.Path), tags.Any(t => CardWatch.NoCardSeen(t, running)));
-        // [2026-12-06] a bngrw.dll that isn't supported: say so on the row while this cab would go online (a refusal still comes first)
-        if (refusal is null && ReaderLine(g) is { } unsupported) return unsupported;
+        // [2026-12-06 integrity gate] a game exe, hook DLL or bngrw.dll that fails the check: online play is off for this cab, whether or not a server is picked
+        if (IntegrityLine(g) is { } off) return off;
+        // [2026-12-06 netcode active] a running cab whose netcode didn't turn on (or is still being checked) can't queue online
+        if (refusal is null && running && NetLine(g) is { } net) return net;
         return line;
+    }
+
+    /// <summary>[2026-12-06 integrity gate] The cab row's red line (and Play's) when its game exe, hook DLL or bngrw.dll fails; else null. Read only.</summary>
+    public string? IntegrityLine(GameFolderEntry g)
+    {
+        try { return Integrity.Check(g).RowLine; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return null; }
+    }
+
+    /// <summary>[2026-12-06 integrity gate] The red banner: one plain line per failing file per cab, and the same per cab for its row. Read only.</summary>
+    public IntegrityView IntegrityView()
+    {
+        try
+        {
+            var p = Integrity.Problems();
+            // Lines/Items = what the red banner still shows (dismissed ones left out); AllLines and Cabs = every failing file, which the cab
+            // row and the Play button keep showing whatever was dismissed. Banner lines name the file and its SHA-256.
+            var items = Integrity.VisibleItems(p);
+            try { Integrity.NoteChanges(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { }
+            return new IntegrityView(items.Select(i => i.Text).ToList(),
+                p.Select(x => new IntegrityCab(x.Folder.Id, x.Cab, x.Verdict.BannerLines(x.Cab, withHashes: true), x.Verdict.RowLine ?? "",
+                    x.Verdict.HashLines.Select(h => new IntegrityHashLine(h.PartLabel, h.FoundLabel, h.Approved, h.Text, h.File)).ToList())).ToList(),
+                items, p.SelectMany(x => x.Verdict.BannerLines(x.Cab, withHashes: true)).ToList());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return new IntegrityView(Array.Empty<string>(), Array.Empty<IntegrityCab>(), Array.Empty<IntegrityItem>(), Array.Empty<string>()); }
     }
 
     /// <summary>[2026-12-06] One plain line when this cab would go online but its bngrw.dll isn't a supported one (or is missing); else null. Read only.</summary>
@@ -78,6 +108,31 @@ public sealed class ClientParity : IAsyncDisposable
             if (!Match.FolderGoesOnline(g.Id)) return null;
             var ev = Cabs.CardReaders.Evaluate(g.Path, requireSupported: true, forLaunch: false);
             return ev.Kind == CardReaderTrust.Kind.Block ? ev.Message : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return null; }
+    }
+
+    /// <summary>[2026-12-06 game exe allowlist] One plain line when this cab would go online but its game exe isn't the original; else null. Read only.</summary>
+    public string? ExeLine(GameFolderEntry g)
+    {
+        try
+        {
+            if (!File.Exists(GameExeTrust.CabPath(g.Path))) return null;
+            if (!Match.FolderGoesOnline(g.Id)) return null;
+            var ev = Cabs.GameExes.Evaluate(g.Path, requireOfficial: true, forLaunch: false);
+            return ev.Kind == GameExeTrust.Kind.Block ? ev.Message : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return null; }
+    }
+
+    /// <summary>[2026-12-06 netcode active] One plain line when this running cab would go online but can't (netcode off, or still being
+    /// checked right after it came up); else null. Read only.</summary>
+    public string? NetLine(GameFolderEntry g)
+    {
+        try
+        {
+            if (!Match.FolderGoesOnline(g.Id)) return null;
+            return NetGate.RowLine(g);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return null; }
     }
@@ -98,6 +153,8 @@ public sealed class ClientParity : IAsyncDisposable
                 if (CardReaderCheck.Line(CardReaderCheck.Inspect(g.Path)) is { } line) _rt.Log.Warn("cabs", $"{_rt.CabName(g.Id)}: {line}");
                 var reader = Cabs.CardReaders.Evaluate(g.Path, requireSupported: false, forLaunch: false);
                 if (reader.Kind == CardReaderTrust.Kind.Warn && reader.Message is { } rw) _rt.Log.Warn("cabs", $"{_rt.CabName(g.Id)}: {rw}");
+                var exeAdvice = Cabs.GameExes.Evaluate(g.Path, requireOfficial: false, forLaunch: false);
+                if (exeAdvice.Kind == GameExeTrust.Kind.Warn && exeAdvice.Message is { } ew) _rt.Log.Warn("cabs", $"{_rt.CabName(g.Id)}: {ew}");
                 if (StalePort(g)) _rt.Log.Warn("cabs", $"{_rt.CabName(g.Id)}: {CabMatchBook.StalePortLine}");
             }
             catch (GameFolderException) { }
@@ -108,6 +165,11 @@ public sealed class ClientParity : IAsyncDisposable
     /// <summary>[2026-11-28] Linux: Steam / Proton / Wine builds and gamemoderun / gamescope found on this PC (cached, Refresh rescans).</summary>
     public LinuxRunnerCache Runners { get; internal set; } = new();
     public CabMatchBook Match { get; }
+    /// <summary>[2026-12-06 netcode active] Per-cab online check (game exe + netcode on), used at RegisterPcb, on the cab row and in presence.</summary>
+    public CabNetGate NetGate { get; }
+    /// <summary>[2026-12-06 integrity gate] Per cab: game exe + hook DLL + bngrw.dll. A cab that fails gets no online matchmaker from this
+    /// card server, whether or not a server is picked; the red banner, the cab row, Play and presence all read it.</summary>
+    public CabIntegrityGate Integrity { get; }
     /// <summary>Logs a cab or game LM crash / unexpected exit as an error (Local/Parity/CabWatch.cs).</summary>
     public CabWatch Watch { get; }
     /// <summary>[2026-12-04] Ends a cab or official LM process whose window has closed but the process is still running.</summary>
@@ -187,6 +249,15 @@ public sealed class ClientParity : IAsyncDisposable
         Match = new CabMatchBook(rt, this);
         Cabs.Installer ??= rt.Hooks;
         Cabs.OfficialHookRequiredFor ??= name => Match.FolderGoesOnline(name);
+        Cabs.OfficialLmExePath ??= () => rt.OfficialLmExeToCheck();
+        // [2026-12-06 netcode active] per cab: game exe + the hook's own netcode report decide whether it may queue online
+        NetGate = new CabNetGate(() => rt.Games.List(), () => Cabs.GameExes,
+            g => { try { return !string.IsNullOrWhiteSpace(rt.Games.State(g.Id).Running); } catch (GameFolderException) { return false; } },
+            ip => Match.FolderOfIp(ip), id => rt.CabName(id), warn: m => rt.Log.Warn("cabs", m), info: m => rt.Log.Info("cabs", m));
+        Integrity = new CabIntegrityGate(() => rt.Games.List(), new CabIntegrity(Cabs.GameExes, Cabs.Hooks, Cabs.CardReaders),
+            g => { try { return !string.IsNullOrWhiteSpace(rt.Games.State(g.Id).Running); } catch (GameFolderException) { return false; } },
+            ip => Match.FolderOfIp(ip), id => rt.CabName(id), warn: m => rt.Log.Warn("cabs", m), info: m => rt.Log.Info("cabs", m));
+        Cabs.OnCabStart = g => Integrity.Reshow(g);   // Play / any launch of a cab is a fresh check for its dismissed banner lines
         Link.Changed += () =>
         {
             // adapter changed (cable pulled, Wi-Fi joined, VPN up): re-detect and tell the matchmaker now
@@ -204,7 +275,7 @@ public sealed class ClientParity : IAsyncDisposable
     {
         var ids = CardsInFolder(folder);
         try { CabSessions.EndForFolder(_rt, folder); } catch (Exception ex) when (ex is not OperationCanceledException) { _rt.Log.Warn("cards", "Couldn't end the closed cab's card session: " + ex.GetType().Name); }
-        foreach (var id in ids) Here.Drop(id);
+        foreach (var id in ids) { Here.Drop(id); Activity.Forget(id); }
         if (ids.Count > 0 && _rt.Server?.Context is { } leaveCtx)
             _ = Task.Run(() => LeaveCardsAsync(ids, leaveCtx, _cts.Token));
         try
@@ -281,8 +352,9 @@ public sealed class ClientParity : IAsyncDisposable
         }
     }
 
-    /// <summary>Presence goes out when the player list is on, or when a card here has a connection filter.</summary>
-    public bool Sending(IEnumerable<long> ids) => Settings.PlayerList || Filters.AnyStrict(ids);
+    /// <summary>Presence always goes out while a card is in, so every online Client is visible and reports
+    /// hook and netcode data. The operator player-list setting only controls this Client's Players page.</summary>
+    public bool Sending(IEnumerable<long> ids) => true;
 
     /// <summary>Called each time the card server (re)starts.</summary>
     public void Attach(ServerContext ctx)
@@ -291,6 +363,7 @@ public sealed class ClientParity : IAsyncDisposable
         CabSessions.EndStale(_rt, ctx);
         Match.NoteBoundPorts();
         Match.MigrateClosed();
+        ctx.Game.CardActivity += (id, kind) => Activity.Note(id, kind);   // [2026-12-08 presence]
         ctx.Game.CardSeen += id =>
         {
             Here.Seen(id);
@@ -312,6 +385,11 @@ public sealed class ClientParity : IAsyncDisposable
                 StunHost = mm.StunHost, StunPort = mm.StunPort, SendMatchingTag = mm.SendMatchingTag, TimeoutMs = mm.TimeoutMs,
             };
         };
+        // [2026-12-06 netcode active] a cab whose game exe isn't the original or whose netcode didn't turn on gets no matchmaker this boot
+        ctx.Game.CabOnlineGate = (pcb, ip) => NetGate.AllowQueue(pcb, ip);
+        // [2026-12-06 integrity gate] every cab boot, with or without a server picked: a cab whose game exe, hook DLL or bngrw.dll fails gets no matchmaker
+        ctx.Game.CabIntegrityBoot = (pcb, ip) => Integrity.AllowBoot(pcb, ip);
+        ctx.Game.CabIntegrityBlocked = pcb => Integrity.BlockedForPcb(pcb);
         ctx.Game.CardEvent += (pcb, kind) => CardWatch.Note(pcb, kind);
         ctx.Game.CabinetRegistered += ip =>
         {
@@ -574,8 +652,21 @@ public sealed class ClientParity : IAsyncDisposable
         return string.IsNullOrWhiteSpace(row.Label) ? "this server" : row.Label;
     }
 
+    /// <summary>[2026-12-06 integrity gate] True when this card is in a cab whose game exe, hook DLL or bngrw.dll fails: nothing about it goes to a matchmaker.</summary>
+    internal bool CardInBlockedCab(long cardId)
+    {
+        try
+        {
+            foreach (var g in _rt.Games.List())
+                if (Integrity.Check(g).Blocks && CardsInFolder(g.Path).Contains(cardId)) return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { }
+        return false;
+    }
+
     internal (string Url, string Secret)? PresenceTarget(long cardId)
     {
+        if (CardInBlockedCab(cardId)) return null;
         var url = _rt.Config.Config.Matchmaking.MatchUrl;
         var secret = ConfigLoader.TagSecret(_rt.Config);
         if (_routeByCard.TryGetValue(cardId, out var route))
@@ -608,6 +699,7 @@ public sealed class ClientParity : IAsyncDisposable
         try { hookShas = Local.GameFiles.HookPolicy.OfficialFingerprints(Cabs.Hooks, _rt.Games.List().Select(g => g.Path)); } catch (Exception) { }
         var hookByCard = HookKeyByCard();
         var dllByCard = DllKeysByCard();
+        var netByCard = NetByCard();
         foreach (var id in ids)
         {
             // [2026-11-20 split cabs] a card at a routed cab reports to that cab's server with its own secret
@@ -618,10 +710,9 @@ public sealed class ClientParity : IAsyncDisposable
             if (c is null || c.PilotId == 0) continue;
             if (!connByUrl.TryGetValue(url, out var conn)) connByUrl[url] = conn = Connection(url);
             q ??= Quality(); game ??= GameVersion();
-            // [2026-11-20] player list off but a connection filter set: report as hidden (never listed)
-            var hidden = Hidden.IsHidden(id) || !Settings.PlayerList;
-            // [2026-11-19] flair (favorite suit, badge, class/grade); none at all for a hidden player
-            var fl = hidden ? CardFlair.None : CardFlair.From(c);
+            // Everyone shows on the player list. hidden stays in the body as false so older matchmakers still list this card.
+            const bool hidden = false;
+            var fl = CardFlair.From(c);
             var prefs = Filters.Prefs(id);
             var (ok, reply, tagRefused) = await Remote.SendWithReplyAsync(url, secret, new PresenceReport(c.PilotId, PlayerListClient.CleanName(c.Name) ?? "", hidden, conn, q, fl.ClassId,
                     ClientVersion: Core.BuildInfo.ClientVersion, GameVersion: game, Grade: fl.Grade, FavMsId: fl.FavMsId, BadgeId: fl.BadgeId,
@@ -638,6 +729,12 @@ public sealed class ClientParity : IAsyncDisposable
                         CardDllKey = dllByCard.TryGetValue(id, out var dk) ? dk.CardDll : null,
                         LmDllKey = dllByCard.TryGetValue(id, out dk) ? dk.LmDll : null,
                         NetcodeProfile = netcodeByCard.TryGetValue(id, out var nk) ? nk : clientProfile.Conflict ? null : clientProfile.Wire,
+                        // [2026-12-06 netcode active] this card's cab: game exe hash and verdict, and whether its netcode is on
+                        ExeKey = netByCard.TryGetValue(id, out var nb) ? nb.ExeKey : null,
+                        ExeOk = netByCard.TryGetValue(id, out nb) ? nb.ExeOk : null,
+                        NetActive = netByCard.TryGetValue(id, out nb) ? nb.NetActive : null,
+                        // [2026-12-08 presence] main menu / practice / offline, for the player list status
+                        Activity = Activity.Of(id).Word, ActivityAgeSeconds = Activity.Of(id).AgeSeconds,
                     }, ct);
             if (tagRefused) _rt.TagKeys.NoteTagRefused(url);
             if (!ok) continue;
@@ -663,6 +760,29 @@ public sealed class ClientParity : IAsyncDisposable
             foreach (var g in _rt.Games.List())
                 if (Local.GameFiles.HookPolicy.NetcodeOfFolder(Cabs.Hooks, g.Path) is { } fp)
                     foreach (var id in CardsInFolder(g.Path)) map[id] = fp;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { }
+        return map;
+    }
+
+    /// <summary>[2026-12-06 netcode active] Per cab: the game exe hash and verdict, and whether its netcode is on (null = not known).</summary>
+    internal readonly record struct CabNetKeys(string? ExeKey, bool? ExeOk, bool? NetActive);
+
+    /// <summary>[2026-12-06 netcode active] Card id → its cab's <see cref="CabNetKeys"/>. Never throws; hashes and flags only.</summary>
+    internal Dictionary<long, CabNetKeys> NetByCard()
+    {
+        var map = new Dictionary<long, CabNetKeys>();
+        try
+        {
+            foreach (var g in _rt.Games.List())
+            {
+                string? exe = null;
+                try { exe = GameExeTrust.HashOf(GameExeTrust.CabPath(g.Path))?.ToLowerInvariant(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                var c = NetGate.Check(g);
+                if (exe is null && c.ExeOk is null && c.NetActive is null) continue;
+                foreach (var id in CardsInFolder(g.Path)) map[id] = new(exe, c.ExeOk, c.NetActive);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { }
         return map;
@@ -694,7 +814,7 @@ public sealed class ClientParity : IAsyncDisposable
                 string? hook = null, card = null, lm = null;
                 try
                 {
-                    hook = Local.GameFiles.HookTrust.HashOf(Path.Combine(g.Path, Local.GameFiles.ExeFingerprints.HookDllName));
+                    hook = Local.GameFiles.HookTrust.CachedHashOf(Path.Combine(g.Path, Local.GameFiles.ExeFingerprints.HookDllName));
                     if (hook is not null && !(Cabs.Hooks.Official(hook) || Cabs.Hooks.DevOverride(hook))) hook = null;
                     else if (hook is not null) hook = hook.ToLowerInvariant();
                 }
@@ -740,7 +860,7 @@ public sealed class ClientParity : IAsyncDisposable
         catch (Exception ex) when (ex is IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { return null; }
     }
 
-    /// <summary>The public rows for cards in at this Client's cabs. Hidden players are left out entirely.
+    /// <summary>The public rows for cards in at this Client's cabs.
     /// [2026-11-21 player region] Each row carries the player's own or Auto-detected region, never the server's;
     /// Via is the server's region when it differs (e.g. "via TWN"). "" for None or when Auto has no detection yet.</summary>
     public IReadOnlyList<PlayerRow> HereRows(string? serverRegion = null)
@@ -752,7 +872,6 @@ public sealed class ClientParity : IAsyncDisposable
         string? conn = null, q = null, game = null;
         foreach (var id in Here.Active())
         {
-            if (Hidden.IsHidden(id)) continue;
             var c = ctx.Cards.FindById(id);
             if (c is null) continue;
             conn ??= Connection(); q ??= Quality(); game ??= GameVersion();
@@ -763,7 +882,7 @@ public sealed class ClientParity : IAsyncDisposable
             var region = ShownRegion(id);
             rows.Add(new PlayerRow(PlayerListClient.CleanName(c.Name), "card_in", null, Shown(srv, conn), q, fl.ClassId, Core.BuildInfo.ClientVersion, game,
                 fl.Grade, fl.FavMsId, fl.BadgeId, srv?.Bars ?? 0, region, PlayerListClient.ViaOf(region, serverRegion))
-                { ProfileKey = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null });
+                { ProfileKey = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null, Activity = Activity.Of(id).Word });
         }
         return rows.Select((r, i) => rtts[i] is int ms ? r with { RttMs = ms } : r).ToList();
     }
@@ -1143,7 +1262,6 @@ public sealed class ClientParity : IAsyncDisposable
     public sealed class ProfileBody { public string? Name { get; set; } public LinuxRunner? Linux { get; set; } public bool EnvEdited { get; set; } }
     public sealed class PreviewBody { public string? Name { get; set; } public LinuxRunner? Linux { get; set; } public LinuxGlobal? Global { get; set; } }
     public sealed class ParityEdit { public bool? PlayerList { get; set; } public int? CabDelaySeconds { get; set; } public string? GameVersion { get; set; } public bool? RoomAutoOpen { get; set; } }
-    public sealed class HideBody { public bool Hidden { get; set; } }
     public sealed class ConnFilterBody { public string? Filter { get; set; } public int? MinBars { get; set; } public bool? NoWiden { get; set; } public bool? SameRegion { get; set; } public bool? StrictWired { get; set; } }
     public sealed class RegionBody { public string? Region { get; set; } }
     public sealed class SeatBody { public string? Name { get; set; } public int? Seat { get; set; } public bool Save { get; set; } public string? With { get; set; } }
@@ -1187,31 +1305,21 @@ public sealed class ClientParity : IAsyncDisposable
             // [2026-11-19] labels: the operator's own names for suit / badge numbers (data/playerlist-labels.json)
             // [2026-11-21 player region] each card's own pick or Auto-detected region; Via is the server when it differs
             var here = p.HereRows(remote.Region);
-            return Ok(new { enabled = true, here, server = new { label = rt.Config.Config.Matchmaking.Label, version = rt.Matchmaker.Last.Version, remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region },
+            // [2026-12-08 presence] id: which saved server this is (the page joins its public rooms through it); publicRooms: today's public rooms there
+            var activeId = rt.Servers.FindByUrl(rt.Config.Config.Matchmaking.MatchUrl)?.Id;
+            return Ok(new { enabled = true, here, server = new { id = activeId, label = rt.Config.Config.Matchmaking.Label, version = rt.Matchmaker.Last.Version, remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms },
                 labels = FlairLabels.Load(rt.Config.DataDir) });
         });
 
         // [2026-11-19] Servers page, right column: one listed server's players, from that server's own GET /players
         // (same public fields and filtering as /api/players; no tag secret is sent for a read).
+        bool activeOf(string id) => string.Equals(rt.Servers.FindByUrl(rt.Config.Config.Matchmaking.MatchUrl)?.Id, id, StringComparison.Ordinal);
         app.MapGet("/api/op/servers/{id}/players", async (HttpContext h, string id) =>
         {
             Op(h);
             var e = rt.Servers.Get(id);
             var remote = await p.Remote.FetchAsync(e.MatchUrl, h.RequestAborted);
-            return Ok(new { id = e.Id, label = e.Label, remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, labels = FlairLabels.Load(rt.Config.DataDir) });
-        });
-
-        // ---- the hide switch: the signed-in card owner only (the operator has no route that changes it) ----
-        app.MapGet("/api/card/playerlist", (HttpContext h) => Ok(new { hidden = p.Hidden.IsHidden(Me(h).CardId), listOn = p.Settings.PlayerList }));
-        app.MapPost("/api/card/playerlist", async (HttpContext h) =>
-        {
-            Write(h);
-            var me = Me(h);
-            var b = await Body<HideBody>(h);
-            p.Hidden.Set(me.CardId, b.Hidden);
-            rt.Log.Info("players", b.Hidden ? "A player hid themselves from the player list." : "A player shows on the player list again.");
-            if (p.Settings.PlayerList && p.Here.Active().Contains(me.CardId)) _ = Task.Run(() => p.SendAsync(new[] { me.CardId }, p._cts.Token));
-            return Ok(new { hidden = b.Hidden });
+            return Ok(new { id = e.Id, label = e.Label, active = activeOf(e.Id), remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, labels = FlairLabels.Load(rt.Config.DataDir) });
         });
 
         // ---- [2026-11-20] connection filter: the signed-in card owner only (the operator has no route that changes it) ----
@@ -1333,6 +1441,10 @@ public sealed class ClientParity : IAsyncDisposable
                 matchSplitWarning = p.Match.SplitWarning(),
                 // [2026-12-05] one plain line per cab about its card (refusal, a card the game can't read, or none read yet)
                 cardLines = CardLines(),
+                // [2026-12-06 integrity gate] cab ids whose row line is the red "online play is off" one
+                cardLinesBad = p.IntegrityView().Cabs.Select(c => c.Id).ToList(),
+                // [2026-12-07] SHA-256 found vs approved, for each failing file of each cab (shown in that cab's details)
+                integrityHashes = p.IntegrityView().Cabs.ToDictionary(c => c.Id, c => c.Hashes),
                 // [2026-12-06] swap/restore a supported bngrw.dll already on this PC
                 cardReaders = ClientCardReader.Views(rt),
                 // [2026-12-05] cabs whose Server= is on this PC but on a port the Client doesn't open: the row shows a line and a Fix button
@@ -1628,3 +1740,15 @@ public sealed class ClientParity : IAsyncDisposable
         });
     }
 }
+
+/// <summary>[2026-12-06 integrity gate] What the web UI draws: banner lines and the failing cabs.</summary>
+public sealed record IntegrityView(IReadOnlyList<string> Lines, IReadOnlyList<IntegrityCab> Cabs, IReadOnlyList<IntegrityItem> Items, IReadOnlyList<string> AllLines);
+
+/// <summary>One red banner line and the key the page sends back to dismiss it.</summary>
+public sealed record IntegrityItem(string Key, string Text, string? ApprovedLine = null);
+
+/// <summary>One failing cab: its id, name, its banner lines and its row line.</summary>
+public sealed record IntegrityCab(string Id, string Name, IReadOnlyList<string> Lines, string Row, IReadOnlyList<IntegrityHashLine> Hashes);
+
+/// <summary>[2026-12-07] One failing file's SHA-256 next to the approved allow-list hashes, for the cab's details and the Client log.</summary>
+public sealed record IntegrityHashLine(string Label, string Found, IReadOnlyList<string> Approved, string Text, string File);

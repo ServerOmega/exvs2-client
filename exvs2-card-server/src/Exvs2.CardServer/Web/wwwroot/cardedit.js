@@ -366,7 +366,7 @@
     const load = async () => {
       const s = await api("/api/card/profile-share");
       box.checked = !!s.share; view.dataset.key = s.key || "";
-      note.textContent = s.hiddenFromList || !s.listOn ? "You're hidden from the player list, so the matchmaker gets no profile from you while that's so." : "";
+      note.textContent = "";
     };
     load().catch(e => { note.textContent = "Couldn't read your profile setting: " + e.message; });
     box.addEventListener("change", () => busy(box, async () => {

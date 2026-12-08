@@ -12,7 +12,7 @@ namespace Exvs2.CardServer.Web;
 /// <summary>Web UI routes on the game listener (docs/spec/WEBUI.md). Pages are embedded files; the API is JSON under /api.</summary>
 public static class ClientWeb
 {
-    private static readonly string[] Pages = { "index", "home", "setup", "settings", "servers", "games", "patches", "updates", "card", "logs", "anim-preview" };
+    private static readonly string[] Pages = { "index", "home", "setup", "settings", "games", "patches", "updates", "card", "logs", "anim-preview" };
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
 
     /// <summary>[2026-11-22] Settings sub-tabs (deep links are /settings/&lt;tab&gt; or /settings#&lt;tab&gt;).</summary>
@@ -150,6 +150,13 @@ public static class ClientWeb
                 {
                     if (!rt.Settings.SetupComplete && WebSecurity.Loopback(h)) { h.Response.Redirect("/setup" + q); return; }
                     h.Response.Redirect("/home" + q);
+                    return;
+                }
+                // [2026-12-08] The Server browser is the Server tab of Players. The browser keeps an old link's #hash
+                // (#master, #connection) across the redirect; ?from=servers opens the Server tab when there is none.
+                if (path.Equals("/servers", StringComparison.OrdinalIgnoreCase) || path.Equals("/servers/", StringComparison.OrdinalIgnoreCase))
+                {
+                    h.Response.Redirect("/players?from=servers");
                     return;
                 }
                 if (path.Equals("/patches", StringComparison.OrdinalIgnoreCase)
@@ -296,17 +303,32 @@ public static class ClientWeb
                 folderPicker = op && WebSecurity.Loopback(h) && rt.FolderPicker is not null,
                 oldServerPicker = op && WebSecurity.Loopback(h) && rt.OldServerPicker is not null,
                 pathPicker = op && WebSecurity.Loopback(h) && rt.PathPicker is not null,
-                play = op ? new { state = rt.Parity.PlayState(), folders = rt.Games.List().Count } : null,
+                play = op ? new { state = rt.Parity.PlayState(), folders = rt.Games.List().Count, integrity = rt.Parity.IntegrityView().AllLines.FirstOrDefault() } : null,
                 lanHint = op ? ClientLanHint.View(rt) : null,
                 lmHealth = op ? ClientLmQuickStart.HealthDto(ClientLmQuickStart.Health(rt)) : null,
                 hookTest = op ? rt.HookTestWarning : null,
+                // [2026-12-06 integrity gate] one red banner line per cab file that fails the check (empty = none)
+                integrity = op ? rt.Parity.IntegrityView() : null,
                 pilotClaim = op && rt.LastPilotClaim is { } pc ? new { at = pc.At, holder = pc.Holder, message = pc.Message } : null,
+                // Auto HTTPS stayed down: ask before using plain HTTP. No address, IP or location; a saved name is ok.
+                httpsFallbackAsk = op && rt.HttpsFallbackAsk is { } ask ? new { id = ask.Id, label = ask.Label, message = ask.Message, connectAnyway = HttpsFirst.ConnectAnyway, notNow = HttpsFirst.NotNow } : null,
             };
         }
 
         // ---- operator ----
         app.MapPost("/api/op/login", async (HttpContext h) => { Write(h); var b = await Body<Dictionary<string, string>>(h); sec.LoginOperator(h, b.GetValueOrDefault("password")); return Ok(new { ok = true }); });
         app.MapPost("/api/logout", (HttpContext h) => { Write(h); sec.Logout(h); return Ok(new { ok = true }); });
+
+        // [2026-12-06 integrity gate] light poll for the red banner (every page asks every few seconds)
+        app.MapGet("/api/op/integrity", (HttpContext h) => { Op(h); return Ok(rt.Parity.IntegrityView()); });
+        // [2026-12-06] "Dismiss" on the red banner: hides those lines (UI state in this process only); the next fresh check brings them back
+        app.MapPost("/api/op/integrity/dismiss", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<Dictionary<string, List<string>>>(h);
+            rt.Parity.Integrity.Dismiss(b.GetValueOrDefault("keys"));
+            return Ok(rt.Parity.IntegrityView());
+        });
 
         app.MapGet("/api/op/settings", (HttpContext h) =>
         {
@@ -613,15 +635,19 @@ public static class ClientWeb
             if (hit is not null) return Ok(hit);
             var rows = rt.Servers.List();
             var checks = await Task.WhenAll(rows.Select(e => browserProbe.CheckAsync(e.MatchUrl, h.RequestAborted)));
-            var lists = new IReadOnlyList<Exvs2.CardServer.Local.Parity.PlayerRow>?[rows.Count];
+            var lists = new Exvs2.CardServer.Local.Parity.RemotePlayers?[rows.Count];
             await Task.WhenAll(rows.Select(async (e, i) =>
             {
                 if (checks[i].State != Exvs2.CardServer.Local.Net.MatchState.Online) return;
-                try { lists[i] = (await rt.Parity.Remote.FetchAsync(e.MatchUrl, h.RequestAborted)).Players; }
+                try { var r = await rt.Parity.Remote.FetchAsync(e.MatchUrl, h.RequestAborted); lists[i] = r; }
                 catch { lists[i] = null; }
             }));
-            var tot = ServerBrowserSummary.From(rows.Select((e, i) => (checks[i], (IReadOnlyList<Exvs2.CardServer.Local.Parity.PlayerRow>?)lists[i])));
-            var body = new { online = tot.Online, inMix = tot.InMix, inClass = tot.InClass, classPartner = tot.ClassPartner, searching = tot.Searching, inMatch = tot.InMatch, answered = tot.Answered, updatedAt = DateTimeOffset.UtcNow };
+            var tot = ServerBrowserSummary.From(rows.Select((e, i) => (checks[i], lists[i]?.Players, lists[i]?.InCustom, lists[i]?.AtMenu)));
+            // [2026-12-07] today's event is the 1-on-1 rule: its line is listed even when nobody is in it yet
+            var ev = rt.Config.Config.Event;
+            var oneOnOneToday = ev.Enabled && Exvs2.CardServer.Core.Game.EventSchedule.Today(ev, DateTimeOffset.UtcNow, Exvs2.CardServer.Core.Game.EventSchedule.Zone(rt.Config.Config.TimeZone)).Name == "oneOnOneAllCost";
+            var body = new { online = tot.Online, inMix = tot.InMix, inClass = tot.InClass, classPartner = tot.ClassPartner, searching = tot.Searching, inMatch = tot.InMatch, answered = tot.Answered,
+                inOneOnOne = tot.InOneOnOne, inCustom = tot.InCustom, atMenu = tot.AtMenu, searchLines = ServerBrowserSummary.SearchingLines(tot, oneOnOneToday), updatedAt = DateTimeOffset.UtcNow };
             lock (summaryGate) summaryCache = (DateTimeOffset.UtcNow, body);
             return Ok(body);
         });
@@ -639,9 +665,12 @@ public static class ClientWeb
             return Ok(new { upgradeUrl = upgrade, state = st.State.ToString().ToLowerInvariant(), message = st.Message, version = st.Version, online });
         });
         // [2026-11-27 plan §9.8] Switch a saved server (including the active one) to its usual HTTPS address.
-        app.MapPost("/api/op/servers/{id}/use-https", (HttpContext h, string id) =>
+        app.MapPost("/api/op/servers/{id}/use-https", async (HttpContext h, string id) =>
         {
             Op(h); Write(h);
+            // "Always HTTPS" never falls back, so switch only to an address that answers now (valid certificate); otherwise the server would be cut off
+            if (ClientRuntime.HttpsUpgradeUrl(rt.Servers.Get(id).MatchUrl) is { } offer && !await rt.ProbeHttpsFirstAsync(offer, false, h.RequestAborted))
+                throw new ApiException(400, "https_unreachable", HttpsFirst.HttpsDidntAnswer);
             var https = rt.SwitchServerToHttps(id);
             return Ok(new { ok = true, matchUrl = https, httpsMode = HttpsFirst.ModeHttps, pending = rt.PendingMatchSwitch is not null });
         });
@@ -652,6 +681,17 @@ public static class ClientWeb
             await rt.SetHttpsModeAsync(id, b.GetValueOrDefault("mode") ?? b.GetValueOrDefault("httpsMode"), h.RequestAborted);
             var e = rt.Servers.Get(id);
             return Ok(new { ok = true, matchUrl = e.MatchUrl, httpsMode = HttpsFirst.NormalizeMode(e.HttpsMode), httpsNote = rt.HttpsNote, pending = rt.PendingMatchSwitch is not null });
+        });
+        // Auto mode: the player's answer to "Connect without encryption?" after HTTPS stayed down.
+        app.MapPost("/api/op/servers/{id}/https-fallback", async (HttpContext h, string id) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<Dictionary<string, string>>(h);
+            var raw = b.GetValueOrDefault("anyway") ?? b.GetValueOrDefault("accept") ?? "";
+            var anyway = raw.Equals("true", StringComparison.OrdinalIgnoreCase) || raw.Equals("anyway", StringComparison.OrdinalIgnoreCase);
+            rt.AnswerHttpsFallback(id, anyway);
+            var e = rt.Servers.Get(id);
+            return Ok(new { ok = true, matchUrl = e.MatchUrl, httpsMode = HttpsFirst.NormalizeMode(e.HttpsMode), httpsNote = rt.HttpsNote, pending = rt.PendingMatchSwitch is not null, httpsFallbackAsk = rt.HttpsFallbackAsk is { } ask ? new { id = ask.Id, label = ask.Label, message = ask.Message } : null });
         });
         app.MapPost("/api/op/servers/add", async (HttpContext h) =>
         {
@@ -1142,13 +1182,14 @@ public static class ClientWeb
         // Operator-only bulk action. Reads only a private copy of the old database; never an operator card-edit path.
         // [2026-12-02 item 3] every card from an old server lands on a NEW card id on this Client (kept in the saved-card
         // list for Cabs › Swap), so the old id's public row is never taken over or duplicated.
-        OldDbImport Importer()
+        OldDbImport Importer(List<(string OldAccess, string Uid)>? links = null)
         {
             var saved = new CardSwapper(rt.Config.DataDir, () => rt.Games.List(), new CabRunningCheck(), c => ClientMultiCab.OnServer(ctx, c), store: rt.Games.CabCards);
             return new(ctx.Cards, ctx.BackupDir, (level, text) => { if (level == "warn") rt.Log.Warn("import", text); else rt.Log.Info("import", text); })
             {
                 Fresh = rt.ImportKeepsCardIdsForTests ? null : new OldDbImport.FreshCards((a, c) => saved.Taken(new CardIdentity(a, c)), (label, a, c) => saved.AddMinted(label + " (imported)", new CardIdentity(a, c)),
-                    rt.Config.Config.Cards.PilotIdMin, rt.Config.Config.Cards.PilotIdMax),
+                    rt.Config.Config.Cards.PilotIdMin, rt.Config.Config.Cards.PilotIdMax,
+                    links is null ? null : (access, uid) => { lock (links) links.Add((access, uid)); }),
             };
         }
         static OldDbImport.Request Req(ImportBody b) => new() { Path = b.Path, ServerId = b.ServerId, OldConfig = b.OldConfig, Overwrite = b.Overwrite };
@@ -1187,8 +1228,35 @@ public static class ClientWeb
             });
             if (rt.ImportBlocked() is { } why) throw new ApiException(409, "busy", $"Not now: {why} Cards must not change during an import.");
             rt.Importing = true;
-            try { return I(() => Importer().Import(Req(b), setup)); }
+            try
+            {
+                return I(() =>
+                {
+                    var links = new List<(string OldAccess, string Uid)>();
+                    var sum = Importer(links).Import(Req(b), setup);
+                    // [2026-12-06] a closed cab that still holds an imported card's old card file gets the imported card
+                    if (links.Count > 0) sum.SwappedCabs = ImportedCardLinks.AutoSwap(rt, ctx, links).Swapped;
+                    return sum;
+                });
+            }
             finally { rt.Importing = false; }
+        }
+        // [2026-12-06] "Link again": cards an earlier build already imported on a new identity learn their old access code
+        // (same old server data, read only), and closed cabs holding that old card file get the imported card.
+        IResult LinkAgain(ImportBody b)
+        {
+            var path = string.IsNullOrWhiteSpace(b.Path) ? rt.Settings.OldServerFolder : b.Path;
+            if (string.IsNullOrWhiteSpace(path)) throw new ApiException(400, "import", "Pick the old card server's folder first.");
+            if (rt.Importing) throw new ApiException(409, "busy", "Not now: an import is running.");
+            b.Path = path;
+            RememberOldServer(path);
+            return I(() =>
+            {
+                var links = new List<(string OldAccess, string Uid)>();
+                var sum = Importer(links).Link(Req(b));
+                var swap = links.Count > 0 ? ImportedCardLinks.AutoSwap(rt, ctx, links) : new ImportedCardLinks.Outcome(new(), 0, 0);
+                return new { ok = true, linked = sum.LinkedOldCodes, notImported = sum.LinkNotImported, unmatched = sum.LinkUnmatched, swapped = swap.Swapped, open = swap.Open, kept = swap.Kept };
+            });
         }
         IEnumerable<(string Cab, string? AccessCode)> CabCardCodes()
         {
@@ -1210,6 +1278,7 @@ public static class ClientWeb
         });
         app.MapPost("/api/op/import/preview", async (HttpContext h) => { Op(h); Write(h); var b = await Body<ImportBody>(h); b.Apply = false; return RunImport(h, b); });
         app.MapPost("/api/op/import", async (HttpContext h) => { Op(h); Write(h); var b = await Body<ImportBody>(h); return RunImport(h, b); });
+        app.MapPost("/api/op/import/link", async (HttpContext h) => { Op(h); Write(h); var b = await Body<ImportBody>(h); return LinkAgain(b); });
         app.MapGet("/api/op/import/undo", (HttpContext h) =>
         {
             Op(h);
@@ -1286,6 +1355,8 @@ public static class ClientWeb
                 if (pin?.Length > CardPins.MaxLength) throw new ApiException(400, "card", "That PIN is too long.");
                 sec.LoginOwnerByAccessCode(h, access, code => ctx.Cards.FindByAccessCode(code), pin);
             }
+            // A forgotten sign-in is only hidden from the list; signing in again puts it back.
+            try { rt.Games.Vault.ShowOnSignIn(access, chip); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { }
             return Ok(new { ok = true });
         });
         var owner = new CardOwnerService(ctx.Cards, ctx.Rooms, TimeProvider.System);

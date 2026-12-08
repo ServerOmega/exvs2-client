@@ -31,12 +31,19 @@
 
 ```json
 "event": {
-  "enabled": true, "mode": "weekly", "fixedRule": "attackScoreBattle",
+  "enabled": true, "mode": "fixed", "fixedRule": "oneOnOneAllCost",
   "monday": "dualSelect", "tuesday": "scoreBattle", "wednesday": "attackScoreBattle", "thursday": "attackBoost",
   "friday": "oneOnOneAllCost", "saturday": "exMugenShooting", "sunday": "unlimitedExBurst",
-  "timerSeconds": 210, "burstXross": true, "matchingBorder": 0
+  "timerSeconds": 210, "burstXross": true, "matchingBorder": 0, "eventDefaultsVersion": 1
 }
 ```
+
+New installs and configs without an `event` section default to **1 on 1 (all costs)** all day, seven days a week.
+This lets two players test together without waiting for four players. Existing installs that still have the old
+untouched default (weekly rotation, every-day rule Attack Score Battle, and the default weekday schedule, timer
+and flags) are switched to that same daily 1 on 1 once. A marker (`eventDefaultsVersion`) is saved so this never
+runs again. Custom event settings are kept. A player who later chooses the weekly rotation is not switched back.
+Set `mode` to `weekly` to use the weekday rotation shown above.
 
 | Rule name | `rule_type` | Suits blocked during the event |
 |---|---|---|

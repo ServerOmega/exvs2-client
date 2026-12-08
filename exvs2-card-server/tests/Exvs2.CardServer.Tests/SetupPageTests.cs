@@ -34,7 +34,7 @@ public class SetupPageTests
         try
         {
             File.WriteAllText(Path.Combine(dir, "harness.js"), Harness);
-            foreach (var page in new[] { "setup.html", "index.html", "settings.html", "card.html", "games.html", "cabs.html", "servers.html", "patches.html", "binds.html", "event.html", "stats.html", "updates.html", "logs.html", "replays.html", "players.html", "rooms.html", "room.html" })
+            foreach (var page in new[] { "setup.html", "index.html", "settings.html", "card.html", "games.html", "cabs.html", "patches.html", "binds.html", "event.html", "stats.html", "updates.html", "logs.html", "replays.html", "players.html", "rooms.html", "room.html" })
             {
                 var html = Exvs2.CardServer.Web.ClientWeb.Asset(page); if (html is null) continue;
                 var srcs = Regex.Matches(Encoding.UTF8.GetString(html), "<script src=\"/([a-z]+\\.js)").Select(m => m.Groups[1].Value).ToList();
@@ -241,7 +241,7 @@ public class SetupPageTests
         var css = Asset("app.css");
         Assert.Matches(new Regex(@"label\.inline\{display:flex;flex-direction:row;"), css);
         Assert.Contains("label.inline input,.row label.inline input{width:7rem;flex:0 0 auto", css);
-        Assert.DoesNotContain(" style=\"", Asset("servers.html"));   // inline styles are blocked by the page's CSP
+        Assert.DoesNotContain(" style=\"", Asset("players.html"));   // inline styles are blocked by the page's CSP
     }
 
     [Fact]
@@ -286,13 +286,13 @@ public class SetupPageTests
     {
         var setup = Asset("setup.html");
         Assert.Contains("<label class=\"inline grow\">Server name <input autocomplete=\"off\" id=\"s-label\" maxlength=\"40\" placeholder=\"e.g. Server A\">", setup);
-        var servers = Asset("servers.html");
+        var servers = Asset("players.html");
         Assert.Contains("<label class=\"inline grow\">Server name <input autocomplete=\"off\" id=\"a-label\"", servers);
         Assert.Contains("<label class=\"inline grow\">Server name <input autocomplete=\"off\" id=\"e-label\"", servers);
         Assert.Contains("label.inline.grow{flex:1 1 260px}", Asset("app.css"));
         Assert.DoesNotMatch(new Regex("id=\"s-label\"[^>]*value="), setup);
         Assert.Contains("$(\"#s-label\").value = /^local$/i.test(", Asset("app.js"));   // config default isn't shown as a name
-        foreach (var page in new[] { "setup.html", "settings.html", "servers.html" })
+        foreach (var page in new[] { "setup.html", "settings.html", "players.html" })
             foreach (Match m in Regex.Matches(Asset(page), "<input [^>]*>"))
             {
                 var t = m.Value;
@@ -337,7 +337,7 @@ public class SetupPageTests
         Assert.DoesNotContain("5. Online features", setup);
         Assert.DoesNotContain("data-step=\"lm\"", setup);   // [2026-12-03] LM is set up with the game folder; other LMs are in Settings
         Assert.Contains("href=\"/settings#lmsec\"", setup);
-        var servers = Asset("servers.html");
+        var servers = Asset("players.html");
         Assert.Contains("This Client gets its own key from each server by itself; an invite-only server asks for an invite code from its operator.", servers);
         Assert.Contains("A server that hands out no keys still takes a private key from its operator.", servers);
         Assert.Contains("Keys are saved write-only and never shown.", servers);
@@ -349,7 +349,7 @@ public class SetupPageTests
         var settings = Asset("settings.html");
         Assert.Contains("use this Client's own key for the server, which it gets by itself.", settings);
         Assert.Contains("a server that hands out no keys takes a private key there.", settings);
-        Assert.Contains("href=\"/servers\">Change server, invite code or private key", settings);
+        Assert.Contains("href=\"/players#servers\">Change server, invite code or private key", settings);
         var js = Asset("app.js");
         foreach (var w in new[] { "Connected (own key)", "Needs invite code", "Rejected, re-register", "Needs a private key" }) Assert.Contains(w, js);
     }
@@ -368,6 +368,8 @@ public class SetupPageTests
         Assert.Matches(new Regex(@"label\.inline\{display:flex;flex-direction:row;"), css);
         Assert.Contains("id=\"hublmpick\"", settings);
         Assert.Contains("Load LMs from hub", settings);
+        Assert.Contains("id=\"hublmpartnerhint\"", settings);
+        Assert.Contains("Route Battle partners need to be on the same home network.", settings);
     }
 
     // [2026-11-23] Choosing a server or "Join its hub" fills hub prefs but must not switch LM mode off Local LM.
@@ -414,7 +416,8 @@ public class SetupPageTests
         Assert.Contains("<p class=\"banner warn\" id=\"qs-admin\"", html);
         Assert.True(html.IndexOf("id=\"qs-admin\"", StringComparison.Ordinal) < html.IndexOf("id=\"qs-apply\"", StringComparison.Ordinal));
         Assert.Contains("p.adminWarning", js);
-        Assert.Contains("adm.textContent = p.adminWarning || \"\"", js);
+        Assert.Contains("p.adminWarningKey", js);
+        Assert.Contains("window.t(p.adminWarningKey)", js);
         Assert.Contains("Setting up… Windows may ask once for permission.", js);
         Assert.DoesNotContain("confirm(lines", js);   // [2026-12-03] no extra confirm: the folder pick is the go-ahead
         Assert.DoesNotContain("Windows or your system may show one or more administrator prompts.", js);

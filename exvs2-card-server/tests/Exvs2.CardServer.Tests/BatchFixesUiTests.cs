@@ -45,7 +45,7 @@ public class BatchFixesUiTests
     [Fact]
     public void Master_list_has_its_own_tab_on_Servers()
     {
-        var html = Asset("servers.html");
+        var html = Asset("players.html");
         var js = Asset("masterlist.js");
         Assert.Contains("id=\"mlsec\" data-srvtab=\"master\" hidden", html);
         Assert.DoesNotContain("id=\"mltoggle\"", html);
@@ -93,7 +93,7 @@ public class BatchFixesUiTests
     [Fact]
     public void Servers_page_can_cancel_a_pending_switch()
     {
-        var html = Asset("servers.html");
+        var html = Asset("players.html");
         var js = Asset("app.js");
         Assert.Contains("id=\"srvcancel\"", html);
         Assert.Contains("Cancel, stay on the current server", html);
@@ -160,7 +160,7 @@ public class BatchFixesUiTests
     [Fact]
     public void Connection_settings_are_on_the_card_editor_and_shared_with_Servers()
     {
-        var servers = Asset("servers.html");
+        var servers = Asset("players.html");
         var edit = Asset("cardedit.js");
         Assert.Contains("id=\"srvconn\"", servers);
         Assert.Contains("id=\"srvconn-body\"", servers);

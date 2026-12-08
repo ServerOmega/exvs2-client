@@ -59,6 +59,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     /// <summary>[2026-12-02 item 3] Test seam only (internal; nothing in the Client sets it): older tests use an old-server
     /// import as a fixture and sign in with the fixture's codes. Real imports always put each card on a new card id.</summary>
     internal bool ImportKeepsCardIdsForTests { get; set; }
+    /// <summary>[2026-12-06] Which cabs count as running when an import hands an imported card to a cab (tests replace it).</summary>
+    internal Exvs2.CardServer.Local.GameFiles.ICabRunningCheck CabRunning { get; set; } = new Exvs2.CardServer.Local.GameFiles.CabRunningCheck();
     /// <summary>[2026-12-02 auto network] Watch for network changes (on by default). Tests turn it off so a test never reacts to this machine's real network.</summary>
     internal bool WatchNetwork { get; set; } = true;
     /// <summary>
@@ -70,6 +72,16 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     /// <summary>One-line note from the last Auto HTTPS re-check (upgrade or HTTP fallback). Empty when nothing changed.</summary>
     public string? HttpsNote { get; internal set; }
 
+    /// <summary>The pending "Connect without encryption?" prompt, if Auto HTTPS stayed down and HTTP still answers.</summary>
+    public HttpsFallbackPrompt? HttpsFallbackAsk { get; private set; }
+
+    /// <summary>How long "Not now" hides the prompt. Tests may shorten this.</summary>
+    internal TimeSpan HttpsFallbackAskCooldown { get; set; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>Clock for the prompt cooldown. Tests replace this.</summary>
+    internal Func<DateTimeOffset> HttpsClock { get; set; } = () => DateTimeOffset.UtcNow;
+
+    private readonly Dictionary<string, DateTimeOffset> _httpsFallbackLater = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _nextHttpsFailCheck = DateTimeOffset.MinValue;
     private DateTimeOffset _nextHttpsRecheck = DateTimeOffset.UtcNow.AddMinutes(5);
     private int _httpsStartupChecks;
@@ -1240,7 +1252,18 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         var trust = Parity.Cabs.Hooks;
         var folderList = folders.ToList();
         // the hook comes first (the Client can install it); then the card reader (the Client never ships one; a swap is only when the player asks)
-        var why = HookPolicy.BlocksOnline(Hooks, trust, folderList) ?? CardReaderPolicy.BlocksOnline(Parity.Cabs.CardReaders, folderList);
+        // the game exe is last: the Client never ships or replaces one, so it only says what to restore
+        // [2026-12-06 integrity gate] the card server cuts each failing cab off by itself (CabIntegrityGate), so one bad cab no longer stops
+        // the good ones from going online: this blocks only when every game folder fails (or the official LM exe is modified). The hook install
+        // attempt inside HookPolicy.BlocksOnline still runs, so a missing hook is repaired first.
+        var hookWhy = HookPolicy.BlocksOnline(Hooks, trust, folderList);
+        string? why;
+        if (!folderList.Any(f => CabIntegrity.Judged(f.Path))) why = hookWhy ?? GameExePolicy.LmBlocksOnline(Parity.Cabs.GameExes, OfficialLmExeToCheck());
+        else if (Parity.Integrity.AllBlocked())
+            why = hookWhy ?? CardReaderPolicy.BlocksOnline(Parity.Cabs.CardReaders, folderList)
+                ?? GameExePolicy.BlocksOnline(Parity.Cabs.GameExes, folderList, OfficialLmExeToCheck())
+                ?? Parity.Integrity.BannerLines().FirstOrDefault();
+        else why = GameExePolicy.LmBlocksOnline(Parity.Cabs.GameExes, OfficialLmExeToCheck());
         HookOnlineWarning = string.IsNullOrWhiteSpace(Config.Config.Matchmaking.MatchUrl) ? why : why;
         // Keep the banner when already online and still blocked; clear it when not going online and nothing is blocked.
         if (string.IsNullOrWhiteSpace(Config.Config.Matchmaking.MatchUrl) && why is null) HookOnlineWarning = null;
@@ -1286,12 +1309,40 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (Parity.Cabs.Hooks.OverrideActiveNow())
             Log.Warn("hook", HookTrust.OverrideActive);
         LogCardReaders();
+        LogGameExes();
         if (!string.IsNullOrWhiteSpace(Config.Config.Matchmaking.MatchUrl) && HookBlocksOnline() is { } why)
-            Log.Warn("hook", why + (why.StartsWith("Online play is off:", StringComparison.Ordinal)
-                ? " The Client stays on this server; cabs will not start for online play until a supported bngrw.dll is in place."
-                : " The Client stays on this server; cabs will not start for online play until the official hook is installed."));
+            Log.Warn("hook", why + " The Client stays on this server; a cab with a file that fails the check gets no online matchmaker until it is fixed. Local play still works.");
         else
             HookOnlineWarning = null;
+    }
+
+    /// <summary>[2026-12-06 game exe allowlist] The official LM exe the Client would start, or null when the LM isn't in Official mode
+    /// (the stand-in, Lite and Custom start no game exe, so none is judged).</summary>
+    public string? OfficialLmExeToCheck()
+    {
+        try { return Lm.Settings.Mode == Exvs2.CardServer.Local.Lm.LmMode.Official ? Lm.ResolveOfficialExe() : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return null; }
+    }
+
+    /// <summary>[2026-12-06 game exe allowlist] Logs each game folder whose game exe isn't the original (hash prefix only). Read only; never throws.</summary>
+    void LogGameExes()
+    {
+        try
+        {
+            foreach (var g in Games.List())
+            {
+                if (!Directory.Exists(g.Path) || !File.Exists(GameExeTrust.CabPath(g.Path))) continue;
+                var ev = Parity.Cabs.GameExes.Evaluate(g.Path, requireOfficial: true, forLaunch: false);
+                if (ev.Kind != GameExeTrust.Kind.Ok) Log.Warn("cabs", GameExePolicy.LogLine(g.Name, GameExeTrust.CabFileName, ev));
+            }
+            if (OfficialLmExeToCheck() is { } lm && File.Exists(lm))
+            {
+                var ev = Parity.Cabs.GameExes.EvaluateLm(lm, requireOfficial: true, forLaunch: false);
+                if (ev.Kind != GameExeTrust.Kind.Ok) Log.Warn("cabs", GameExePolicy.LogLine("LM", GameExeTrust.LmFileName, ev));
+            }
+            if (Parity.Cabs.GameExes.OverrideActiveNow()) Log.Warn("cabs", "A test game exe override is active (data/" + GameExeTrust.OverrideFileName + ").");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { }
     }
 
     /// <summary>[2026-12-06] Logs each game folder whose bngrw.dll isn't a supported one (hash prefix only). Read only; never throws.</summary>
@@ -1910,9 +1961,12 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
 
     /// <summary>[2026-11-27 plan §9.8] Why saving a private key for this server needs the user's OK: it's plain HTTP to an
     /// internet address, so the key would travel unencrypted. Null for https://, loopback and LAN addresses.</summary>
+    /// <summary>One plain line, no host or address in it (the page already names the server).</summary>
+    public const string PlainHttpRiskText = "This server uses plain HTTP, so your private key would cross the internet unencrypted. Use its HTTPS address if it has one.";
+
     public static string? PlainHttpRisk(string? matchUrl) =>
         Uri.TryCreate(matchUrl?.Trim(), UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttp && Core.Matchmaking.PublicAddress.IsPublicHost(u.Host)
-            ? $"{u.Host} uses plain HTTP, so the private key would cross the internet unencrypted. Use the server's https:// address if it has one."
+            ? PlainHttpRiskText
             : null;
 
     /// <summary>[2026-11-27 plan §9.8] The usual HTTPS address for a public matchmaker still on plain HTTP port
@@ -1945,14 +1999,27 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     }
 
     /// <summary>Probe a saved address (master list or matchmaker) with the hook or the built-in HTTPS-first probe.</summary>
-    public Task<bool> ProbeHttpsFirstAsync(string url, bool master, CancellationToken ct = default) =>
+    public Task<bool> ProbeHttpsFirstAsync(string url, bool master, CancellationToken ct = default, TimeSpan? timeout = null) =>
         HttpsFirstProbe is { } f ? f(url, master, ct)
         : master ? HttpsFirst.ProbeMasterAsync(url, handler: null, ct)
-        : HttpsFirst.ProbeMatchAsync(url, handler: null, ct);
+        : HttpsFirst.ProbeMatchAsync(url, handler: null, ct, timeout);
 
     /// <summary>
-    /// Re-check saved Auto-mode servers: prefer HTTPS when it answers with a valid certificate, else HTTP with a
-    /// one-line note. Manual HTTPS/HTTP overrides are left alone. <paramref name="onlyId"/> limits the check to one row
+    /// Probe used while reconciling Auto servers. A saved HTTPS address gets a second, longer try so one slow
+    /// 3-second miss is not enough to show the fallback prompt.
+    /// </summary>
+    private async Task<bool> ProbeAutoHttpsAsync(string url, CancellationToken ct)
+    {
+        if (await ProbeHttpsFirstAsync(url, false, ct).ConfigureAwait(false)) return true;
+        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
+        if (HttpsFirstProbe is { } f) return await f(url, false, ct).ConfigureAwait(false);
+        return await HttpsFirst.ProbeMatchAsync(url, handler: null, ct, timeout: HttpsFirst.RetryTimeout).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Re-check saved Auto-mode servers: prefer HTTPS when it answers with a valid certificate. Once a row is
+    /// already on HTTPS, Auto never drops to HTTP by itself; the player is asked first if HTTP still answers.
+    /// Manual HTTPS/HTTP overrides are left alone. <paramref name="onlyId"/> limits the check to one row
     /// (the failing active server, or a mode change to Auto).
     /// </summary>
     public async Task<string?> RefreshAutoHttpsAsync(CancellationToken ct = default, string? onlyId = null, bool onlyPlainHttp = false)
@@ -1966,21 +2033,100 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             .Where(e => HttpsFirst.NormalizeMode(e.HttpsMode) == HttpsFirst.ModeAuto)
             .Where(e => !onlyPlainHttp || HttpsFirst.MatchCandidate(ClientRuntime.NormalizeMatchUrl(e.MatchUrl)) is not null)
             .ToArray();
-        // probe every server at once (3 s each at most), then apply the answers one by one
-        var answers = await Task.WhenAll(rows.Select(e => HttpsFirst.ReconcileMatchAsync(e.MatchUrl, e.HttpsMode, (u, c) => ProbeHttpsFirstAsync(u, false, c), ct))).ConfigureAwait(false);
+        // probe every server at once (3 s each at most, 3+5 s for a saved HTTPS row), then apply the answers one by one
+        var answers = await Task.WhenAll(rows.Select(e => HttpsFirst.ReconcileMatchAsync(e.MatchUrl, e.HttpsMode, (u, c) => ProbeAutoHttpsAsync(u, c), ct))).ConfigureAwait(false);
+        var activeId = Servers.FindByUrl(SelectedMatchUrl())?.Id;
+        string? askId = null;
         for (var i = 0; i < rows.Length; i++)
         {
             var e = rows[i];
             var (url, n) = answers[i];
+            if (n != HttpsFirst.NeedsFallbackAsk && HttpsFirst.SameUrl(url, e.MatchUrl)
+                && e.MatchUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                ClearHttpsFallback(e.Id);
+            if (n == HttpsFirst.NeedsFallbackAsk)
+            {
+                if (await ShouldOfferHttpsFallbackAsync(e, ct).ConfigureAwait(false))
+                    if (askId is null || e.Id == activeId) askId = e.Id;
+                continue;
+            }
             if (string.IsNullOrEmpty(url) || HttpsFirst.SameUrl(url, e.MatchUrl)) continue;
             if (Servers.FindByUrl(url) is { } other && other.Id != e.Id) continue;
             ApplySavedMatchUrl(e.Id, url, httpsMode: null);
             switched++;
             if (n is not null) note = n;
         }
+        if (askId is not null) SetHttpsFallbackAsk(Servers.Get(askId));
+        else if (HttpsFallbackAsk is { } have && rows.Any(e => e.Id == have.Id))
+            ClearHttpsFallbackAskOnly();
         if (switched > 1) note = HttpsFirst.SomeSwitchedHttps;
         if (note is not null) HttpsNote = note;
         return note;
+    }
+
+    private async Task<bool> ShouldOfferHttpsFallbackAsync(ServerBook.Entry e, CancellationToken ct)
+    {
+        if (_httpsFallbackLater.TryGetValue(e.Id, out var until) && until > HttpsClock()) return false;
+        var http = HttpsFirst.HttpCandidate(e.MatchUrl);
+        if (http is null) return false;
+        return await ProbeHttpsFirstAsync(http, false, ct).ConfigureAwait(false);
+    }
+
+    private void SetHttpsFallbackAsk(ServerBook.Entry e)
+    {
+        var next = new HttpsFallbackPrompt(e.Id, HttpsFirst.LooksLikeAddress(e.Label) ? null : ClientRuntime.GivenLabel(e.Label), HttpsFirst.FallbackAskText(e.Label));
+        if (HttpsFallbackAsk is { } have && have.Id == next.Id && have.Message == next.Message && have.Label == next.Label) return;
+        HttpsFallbackAsk = next;
+        Log.Warn("settings", "HTTPS didn't answer; waiting for you to choose whether to use HTTP.");
+        NotifyChanged();
+    }
+
+    private void ClearHttpsFallback(string id)
+    {
+        _httpsFallbackLater.Remove(id);
+        if (HttpsFallbackAsk?.Id != id) return;
+        HttpsFallbackAsk = null;
+        NotifyChanged();
+    }
+
+    private void ClearHttpsFallbackAskOnly()
+    {
+        if (HttpsFallbackAsk is null) return;
+        HttpsFallbackAsk = null;
+        NotifyChanged();
+    }
+
+    /// <summary>
+    /// The player's answer to the fallback prompt. <paramref name="anyway"/> true ("Connect anyway") switches that
+    /// Auto server to HTTP until HTTPS answers again. False ("Not now") keeps HTTPS and retries, and hides the
+    /// prompt for a short time.
+    /// </summary>
+    public void AnswerHttpsFallback(string id, bool anyway)
+    {
+        var e = Servers.Get(id);
+        if (!anyway)
+        {
+            _httpsFallbackLater[id] = HttpsClock() + HttpsFallbackAskCooldown;
+            if (HttpsFallbackAsk?.Id == id) { HttpsFallbackAsk = null; NotifyChanged(); }
+            Log.Info("settings", "Kept the HTTPS address. The Client will try it again.");
+            return;
+        }
+        if (HttpsFirst.NormalizeMode(e.HttpsMode) != HttpsFirst.ModeAuto)
+            throw new ApiException(400, "https_mode", "Only an automatic server can switch to HTTP from this prompt.");
+        var http = HttpsFirst.HttpCandidate(e.MatchUrl);
+        if (http is null)
+        {
+            if (HttpsFallbackAsk?.Id == id) { HttpsFallbackAsk = null; NotifyChanged(); }
+            return;
+        }
+        if (Servers.FindByUrl(http) is { } other && other.Id != e.Id)
+            throw new ApiException(409, "duplicate", "Another server in the list already uses that address.");
+        if (HttpsFallbackAsk?.Id == id) HttpsFallbackAsk = null;
+        _httpsFallbackLater.Remove(id);
+        if (!HttpsFirst.SameUrl(http, e.MatchUrl))
+            ApplySavedMatchUrl(id, http, httpsMode: null);
+        HttpsNote = HttpsFirst.UsingHttpUntilHttps;
+        NotifyChanged();
     }
 
     /// <summary>

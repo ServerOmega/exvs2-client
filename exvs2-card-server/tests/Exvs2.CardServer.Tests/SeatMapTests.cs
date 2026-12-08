@@ -168,6 +168,8 @@ public class SeatMapTests
         Assert.Contains("id=\"seatcab\"", Text("cabs.html"));
         Assert.Contains("Load LMs from hub", Text("settings.html"));
         Assert.Contains("id=\"hublmpick\"", Text("settings.html"));
+        Assert.Contains("id=\"hublmpartnerhint\"", Text("settings.html"));
+        Assert.Contains("Route Battle partners need to be on the same home network.", Text("settings.html"));
         // [2026-12-03] the hub LM picker is in Settings › LM only; Setup starts the stand-in LM by itself
         Assert.DoesNotContain("id=\"s-hublm\"", Text("setup.html"));
         Assert.Contains("/api/op/lm/hub-lms", Text("app.js"));
@@ -185,6 +187,19 @@ public class SeatMapTests
         Assert.Contains("box-shadow: inset 0 0 0 1px var(--c)", css);
         Assert.DoesNotContain(".seat.s-yours { --c: var(--seat-yours); border-width: 2px; }", css);
         Assert.Contains(".seat.picked { border: 1px solid var(--seat-yours);", css);
+    }
+
+    [Fact]
+    public void Hub_lm_picker_says_route_battle_partners_need_the_same_home_network()
+    {
+        string Text(string n) => System.Text.Encoding.UTF8.GetString(ClientWeb.Asset(n)!);
+        var settings = Text("settings.html");
+        var picker = settings.IndexOf("id=\"hublmpick\"", StringComparison.Ordinal);
+        var hint = settings.IndexOf("id=\"hublmpartnerhint\"", StringComparison.Ordinal);
+        Assert.True(picker >= 0 && hint > picker, "the hint sits under the hub LM picker in Settings › LM");
+        Assert.Contains("class=\"relayonly\"", settings[..picker]);
+        Assert.Contains("Route Battle partners need to be on the same home network.", settings);
+        Assert.DoesNotContain("id=\"hublmpartnerhint\"", Text("setup.html"));
     }
 
     [Fact]

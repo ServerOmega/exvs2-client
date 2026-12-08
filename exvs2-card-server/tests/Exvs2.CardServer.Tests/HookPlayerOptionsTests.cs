@@ -157,14 +157,20 @@ public class HookPlayerOptionsTests
         Assert.Contains("\r\nVariableRateCatchUp=0\r\n", text);
         Assert.Contains("\r\nDipMode=0\r\n", text);
         Assert.Contains("\r\nAllowOnlineSkipM2=0\r\n", text);
-        Assert.Contains("\r\nSkipMethod=0\r\n", text);
+        Assert.Contains("\r\nSkipMethod=2\r\n", text);
+        Assert.Contains("\r\nSkipStages=none\r\n", text);
+        Assert.Contains("\r\nLogicCatchUpEffectBegin=3\r\n", text);
+        Assert.Contains($"\r\n{HookDllSettings.ParticleSafeDefaultsMarker}=1\r\n", text);
+        Assert.DoesNotContain("SkipStages=23", text);
         Assert.Contains("\r\nDesyncLog=1\r\n", text);
         Assert.Contains("\r\nDesyncEveryFrame=0\r\n", text);
-        Assert.Contains("\r\nLogicCatchUp=1\r\n", text);
-        Assert.Contains("\r\nLogicCatchUpOnline=1\r\n", text);
+        Assert.Contains("\r\nLogicCatchUp=0\r\n", text);   // [0.1.0-pre.8] off until a hook fix for white flashes lands
+        Assert.Contains("\r\nLogicCatchUpOnline=0\r\n", text);
         Assert.Contains("\r\nLogicCatchUpProbe=0\r\n", text);
+        Assert.Contains($"\r\n{HookDllSettings.LogicCatchUpOffMarker}=1\r\n", text);
         Assert.DoesNotContain("HalfRateDraw=0", text);
-        Assert.DoesNotContain("LogicCatchUp=0", text);
+        Assert.DoesNotContain("LogicCatchUp=1", text);
+        Assert.DoesNotContain("Leave at 2", text);
         Assert.DoesNotContain("DesyncLog=0", text);
         Assert.False(text.StartsWith('\uFEFF'));
         Assert.DoesNotContain("'", text);

@@ -665,7 +665,9 @@ public static class ClientCurrentRoom
             { reported = (int)vn.InputDelay; stalls = (int)vn.Stalls; stallFrames = (int)vn.StallFrames; }
             var live = rt.Parity.Room.Delays.ForFolder(roomId, f.Path);
             var d = HookDelayStats.ForMatch(f.Path, reported, stalls, stallFrames, live, keyDelay);
-            byPk[pk] = HookDelayStats.Overlay(d);
+            bool? netActive = null;
+            try { netActive = rt.Parity.NetGate.Check(f).NetActive; } catch (Exception) { }
+            byPk[pk] = HookDelayStats.Overlay(d, netActive);
         }
         return byPk;
     }

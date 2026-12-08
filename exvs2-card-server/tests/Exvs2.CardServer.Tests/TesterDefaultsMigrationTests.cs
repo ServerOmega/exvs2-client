@@ -35,7 +35,9 @@ public class TesterDefaultsMigrationTests
         Assert.Contains($"\r\n{Marker}=1\r\n", ini);
         Assert.DoesNotContain(HookDllSettings.NetcodeProfile.Keys, k => k.StartsWith("Jitter") && k != "JitterAwareDelay" && k != "JitterDelayPct");
         var ft = HookDllSettings.DefaultFrametimingIni();
-        foreach (var k in new[] { "LogicCatchUp", "LogicCatchUpOnline", "DesyncLog" }) Assert.Contains($"\r\n{k}=1\r\n", ft);
+        Assert.Contains("\r\nDesyncLog=1\r\n", ft);
+        // [0.1.0-pre.8] logic catch-up is off by default until a hook fix for white flashes lands
+        foreach (var k in new[] { "LogicCatchUp", "LogicCatchUpOnline" }) Assert.Contains($"\r\n{k}=0\r\n", ft);
     }
 
     [Fact]
@@ -60,13 +62,12 @@ public class TesterDefaultsMigrationTests
         Assert.False(HasBom(bytes));
         var ft = Encoding.ASCII.GetString(bytes);
         Assert.DoesNotContain("\n", ft.Replace("\r\n", ""));
-        Assert.Contains("\r\nLogicCatchUp=1\r\n", ft);
-        Assert.Contains("\r\nLogicCatchUpOnline=1\r\n", ft);
+        Assert.Contains("\r\nLogicCatchUp=0\r\n", ft);   // [0.1.0-pre.8] catch-up off
+        Assert.Contains("\r\nLogicCatchUpOnline=0\r\n", ft);
         Assert.Contains("\r\nDesyncLog=1\r\n", ft);
         Assert.Contains("\r\nDesyncEveryFrame=0\r\n", ft);   // other keys and comments stay
         Assert.Contains("; mine\r\n", ft);
         Assert.Contains("\r\nHalfRateDraw=1\r\n", ft);
-        Assert.DoesNotContain("LogicCatchUp=0", ft);
         Assert.Single(Directory.GetFiles(cab, HookDllSettings.IniName + HookDllSettings.BackupTag + "*"));
         var backup = Assert.Single(Directory.GetFiles(cab, HookDllSettings.FrametimingIniName + HookDllSettings.BackupTag + "*"));
         Assert.Contains("LogicCatchUp=0", File.ReadAllText(backup));
@@ -124,7 +125,7 @@ public class TesterDefaultsMigrationTests
         var hook = File.ReadAllText(Hook(cab));
         Assert.Contains("\r\nJitterHoldMs=0\r\n", hook);
         Assert.Contains($"\r\n{Marker}=1\r\n", hook);
-        Assert.Contains("\r\nLogicCatchUp=1\r\n", File.ReadAllText(Ft(cab)));
+        Assert.Contains("\r\nLogicCatchUp=0\r\n", File.ReadAllText(Ft(cab)));
         s.EnsureIniKeys(cab);
         Assert.Contains("\r\nJitterHoldMs=0\r\n", File.ReadAllText(Hook(cab)));
 
@@ -142,8 +143,8 @@ public class TesterDefaultsMigrationTests
         var s = Settings();
         s.EnsureIniKeys(cab);
         Assert.False(File.Exists(Ft(cab)));
-        Assert.True(s.EnsureFrametimingIni(cab));   // the normal path writes it with the tester defaults
-        Assert.Contains("\r\nLogicCatchUp=1\r\n", File.ReadAllText(Ft(cab)));
+        Assert.True(s.EnsureFrametimingIni(cab));   // the normal path writes the template (logic catch-up off since 0.1.0-pre.8)
+        Assert.Contains("\r\nLogicCatchUp=0\r\n", File.ReadAllText(Ft(cab)));
 
         var fresh = Tmp();
         File.WriteAllText(Ft(fresh), OldFt, Encoding.ASCII);
@@ -160,7 +161,8 @@ public class TesterDefaultsMigrationTests
         File.WriteAllText(Ft(cab), "[frametiming]\r\nEnabled=1\r\n", Encoding.ASCII);
         Settings().EnsureIniKeys(cab);
         var ft = File.ReadAllText(Ft(cab));
-        foreach (var k in new[] { "LogicCatchUp", "LogicCatchUpOnline", "DesyncLog" }) Assert.Contains($"\r\n{k}=1\r\n", ft);
+        Assert.Contains("\r\nDesyncLog=1\r\n", ft);
+        foreach (var k in new[] { "LogicCatchUp", "LogicCatchUpOnline" }) Assert.Contains($"\r\n{k}=0\r\n", ft);   // [0.1.0-pre.8]
         Assert.DoesNotContain("'", ft);
         Assert.DoesNotContain("LogicCatchUpMaxBurst", ft);
         Assert.DoesNotContain("LogicCatchUpSkipVisual", ft);

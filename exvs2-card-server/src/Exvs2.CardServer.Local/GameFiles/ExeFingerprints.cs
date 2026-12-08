@@ -38,10 +38,21 @@ public static class ExeFingerprints
 
     /// <summary>[2026-11-19] Our XINPUT9_1_0.dll hook (in-memory patches; the exe on disk stays original). Hash only.</summary>
     public const string HookDllName = "XINPUT9_1_0.dll";
-    /// <summary>[0.1.0-pre.5] The hook this Client ships: 1.3.5 (release build). It is 1.3.4 with spike hold (a raised input delay is
-    /// held after a late input) plus the sharper in-game ping overlay with its new defaults, the optional "No fullscreen flash at
-    /// launch" fix and an optional loading-timings log. A newer one comes through the signed allowed-hooks list or a newer Client.</summary>
-    public const string CurrentHookDllSha256 = "d8dde2547bc41a09c7aac7e3265f04809c342c9f4bf702097bc5d8382d7c1536";
+    /// <summary>[0.1.0-pre.8] The hook this Client ships: 1.3.7 (1.3.7-dly3-lmalt1-lsc1-smo1-cc4). It is 1.3.6 with the game-start crash fixed
+    /// (the game reported 0xc0000142 when the ExactMath code was installed). A newer one comes through the signed allowed-hooks list or a newer Client.</summary>
+    public const string CurrentHookDllSha256 = "86ddbecea069e5e019e8730792631413c14f7c2db8350533be3e47eabf5f545a";
+    /// <summary>[0.1.0-pre.7] Hook 1.3.6 (shipped in 0.1.0-pre.7): 1.3.5-nnm1 with ExactMath on by default. It crashes at game start
+    /// (0xc0000142). Still official so a cab that has it can be updated; Play replaces it with the bundled hook when the cab is closed.</summary>
+    public const string Hook136Sha256 = "a205a729d2cfe77606aef955139923c4c38b057206732f3c630f799cec735502";
+    /// <summary>[0.1.0-pre.6] Hook 1.3.5-nnm1 (shipped in 0.1.0-pre.6). It has ExactMath, but off unless its ini turns it on. Still official so a
+    /// cab that has it can play online; Play replaces it with the bundled hook when the cab is closed.</summary>
+    public const string HookNnm1Sha256 = "a9b8e7e357a4b082bc90263936d76c589e5786a2730dfb1b7124f8b8ee6479bd";
+    /// <summary>[2026-12-07] The asd2 hook from test builds before 0.1.0-pre.6 (1.3.5-nnm1 without NoNightMixMatch). Still official so a cab that has it
+    /// can play online; Play replaces it with the bundled hook when the cab is closed.</summary>
+    public const string HookAsd2TestSha256 = "3b13110e22bf9dcc535cada399c974fe860a1b585ab4d039eeeaa4e8e6546444";
+    /// <summary>[0.1.0-pre.5] Hook 1.3.5 (release build, shipped in 0.1.0-pre.5). Still official so a cab that has it can play online;
+    /// Play replaces it with the bundled hook when the cab is closed.</summary>
+    public const string Hook135Sha256 = "d8dde2547bc41a09c7aac7e3265f04809c342c9f4bf702097bc5d8382d7c1536";
     /// <summary>[2026-12-06] Hook 1.3.4 with spike hold (test builds before 0.1.0-pre.5). Still official so a cab that has it can play
     /// online; Play replaces it with the bundled hook when the cab is closed.</summary>
     public const string Hook134Hold1Sha256 = "630cac06b2ca68316e5d98987b0a51a46dc5d0aec330fdc6be0e603ba02871ac";
@@ -57,7 +68,12 @@ public static class ExeFingerprints
     /// <summary>[0.1.0-pre.4] Hook 1.3.1, shipped in 0.1.0-pre.3. Still official so a cab that still has it (for example one that was
     /// running when the Client updated) can play online. Play still replaces it with the bundled hook when the cab is closed.</summary>
     public const string Hook131Sha256 = "c4a4e0a47937a9251cce35cf0d0f852f4890711b3adf755c6392605317c1a641";
-    public static readonly IReadOnlyList<string> KnownHookDllSha256 = new[] { CurrentHookDllSha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
+    public static readonly IReadOnlyList<string> KnownHookDllSha256 = new[] { CurrentHookDllSha256, Hook136Sha256, HookNnm1Sha256, HookAsd2TestSha256, Hook135Sha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
+    /// <summary>[0.1.0-pre.7] Official hooks built before ExactMath existed: they always run the CPU's approximate reciprocal math, whatever
+    /// their ini says, so their cabs count as ExactMath off in the netcode fingerprint and never share a match with a cab that has it on.</summary>
+    public static readonly IReadOnlyList<string> HooksWithoutExactMath = new[] { Hook135Sha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
+    /// <summary>[0.1.0-pre.7] Official hooks that have ExactMath but keep it off when their ini has no ExactMath line (1.3.5-nnm1 and the asd2 test hook).</summary>
+    public static readonly IReadOnlyList<string> HooksWithExactMathOffByDefault = new[] { HookNnm1Sha256, HookAsd2TestSha256 };
     /// <summary>[2026-12-04] Older official hook builds. No longer trusted online; Play still replaces them with the
     /// bundled hook and calls that an update (not a foreign DLL).</summary>
     public static readonly IReadOnlyList<string> RetiredHookDllSha256 = new[] { "8ddf93a2ba154aa036f1f21400c312bc77962f8498a666d0586258434abe2700", "8da80c2b7f6f1ea63280ef354c80e93cb4aa340f9db76efc81d54fed5469b650", "9adad7d07644a65453a01d6ffed4c3a0f8e6b1217873e27d222d7d2b331e9e7c", HookDll110Sha256 };
@@ -79,6 +95,16 @@ public static class ExeFingerprints
     /// test only) or a later Client build. Bandai Namco's own BanaPassRW library is deliberately not listed.</summary>
     public const string CardDllCommunityLoaderSha256 = "3a73c79115f288de544093d5f9bb77e972f4764e9d3e7688099b443e6675428f";
     public static readonly IReadOnlyList<string> KnownCardDllSha256 = new[] { CardDllCommunityLoaderSha256 };
+
+    /// <summary>[2026-12-06 game exe allowlist] SHA-256 of the unmodified game exes this Client accepts for online play (game 13.30,
+    /// GIB1). Hash only: no bytes, no addresses. <c>vsac29_Release.exe</c> is the cab; <c>vsac29_Release_LM.exe</c> is the official LM,
+    /// the same build with two bytes different. Both were read-only hashes of the operator's own untouched copies (the same cab exe on
+    /// every box copy, the LM exe on all four cabs). More builds join through <c>data/dev-exe-override.json</c> (local test only) or a
+    /// later Client build. This is the file on disk: the hook patches the running game in memory and never changes it.</summary>
+    public const string CabExeOfficialSha256 = "e4509672c9e61d91c7c3cc6f3390197264dcce40e39a9bb67f1b7f32676ed91c";
+    public const string LmExeOfficialSha256 = "228266db6d1f3bf9f97b0156fdfa5daa3783e1d11b445f7962689e1cfc843524";
+    public static readonly IReadOnlyList<string> KnownCabExeSha256 = new[] { CabExeOfficialSha256 };
+    public static readonly IReadOnlyList<string> KnownLmExeSha256 = new[] { LmExeOfficialSha256 };
 
     public static KnownExe? Find(IEnumerable<KnownExe> list, string target, string sha, long size) =>
         list.FirstOrDefault(k => k.Sha256.Equals(sha, StringComparison.OrdinalIgnoreCase) && k.Size == size

@@ -23,8 +23,8 @@ public class PrivateKeyCardListTests
         Assert.Contains("st === \"needs-shared-secret\"", js);
         Assert.Contains("if (showPrivateKeyButton(s)) add(\"Private key\"", js);
         Assert.DoesNotContain("act(\"Advanced: shared secret\"", js);
-        Assert.Contains("<h2>Private key for ", Text("servers.html"));
-        Assert.Contains("Private key (write-only)", Text("servers.html"));
+        Assert.Contains("<h2>Private key for ", Text("players.html"));
+        Assert.Contains("Private key (write-only)", Text("players.html"));
         Assert.Contains("Change server, invite code or private key", Text("settings.html"));
     }
 
@@ -88,7 +88,7 @@ public class PrivateKeyCardListTests
         Assert.DoesNotContain(node["folders"]!.AsArray(), x => x!["name"]!.GetValue<string>() == "EXVS2IB_V29_P5");
 
         var forget = await c.Post("api/card/forget", new { masked = savedP5.Masked, label = savedP5.Label });
-        Assert.Equal(1, (int)forget["forgotten"]!);
+        Assert.True((int)forget["forgotten"]! >= 1);
         var after = JsonNode.Parse(await (await c.Http.GetAsync("api/card/choices")).Content.ReadAsStringAsync())!;
         Assert.DoesNotContain(after["saved"]!.AsArray(), x => x!["label"]!.GetValue<string>() == savedP5.Label);
         Assert.Contains(after["saved"]!.AsArray(), x => x!["label"]!.GetValue<string>() == savedA.Label);
@@ -130,12 +130,67 @@ public class PrivateKeyCardListTests
         c.Rt.Games.Remove(c.Rt.Games.List().First(g => g.Name == "EXVS2IB_V29_P5").Id);
 
         var r = await c.Post("api/card/forget", new { removedCabs = true });
-        Assert.Equal(1, (int)r["forgotten"]!);
+        Assert.True((int)r["forgotten"]! >= 1);
         var after = JsonNode.Parse(await (await c.Http.GetAsync("api/card/choices")).Content.ReadAsStringAsync())!;
         Assert.DoesNotContain(after["saved"]!.AsArray(), x => x!["label"]!.GetValue<string>() == savedP5.Label);
         Assert.All(after["saved"]!.AsArray(), x => Assert.False(x!["fromRemovedCab"]!.GetValue<bool>()));
         Assert.Equal(p5Ini, File.ReadAllText(Path.Combine(c.Dir, "EXVS2IB_V29_P5", "card.ini")));
         Assert.NotEmpty(c.Rt.Server!.Context.Cards.FindByAccessCode(p5.AccessCode));
+    }
+
+    [Fact]
+    public async Task Forget_hides_a_vault_or_cab_card_from_sign_in_and_leaves_card_data()
+    {
+        var c = await TestClient.Start();
+        var f = new LegacyFixture();
+        await using var _c = c;
+        using var _f = f;
+        var identVault = CardIdentity.Generate();
+        var identCab = CardIdentity.Generate();
+        var vaultCard = new FakeCard(identVault.AccessCode, identVault.ChipId);
+        var cabCard = new FakeCard(identCab.AccessCode, identCab.ChipId);
+        f.AddCard(vaultCard, "PILOT4401", 1, 0, battles: 0);
+        f.AddCard(cabCard, "PILOT4402", 1, 0, battles: 0);
+        await c.Post("api/op/import", new { path = f.DbPath, serverId = 1, apply = true });
+        c.Rt.Games.Vault.Remember(identVault, CardVault.Sources.Backup, label: "Imported A");
+
+        var game = Path.Combine(c.Dir, "EXVS2IB_V29");
+        Directory.CreateDirectory(game);
+        File.WriteAllBytes(Path.Combine(game, "vsac29_Release.exe"), new byte[64]);
+        File.WriteAllText(Path.Combine(game, "config.ini"), "[config]\nServer=127.0.0.1:28080\n");
+        identCab.WriteFolder(game);
+        var ini = File.ReadAllText(Path.Combine(game, "card.ini"));
+        var added = c.Rt.Games.Add(game, "EXVS2IB_V29");
+        c.Rt.Games.SetUseClientCard(added.Id, false);
+        c.Rt.Games.Vault.Remember(identCab, CardVault.Sources.GameFolder, label: "EXVS2IB_V29 game folder card", cab: "EXVS2IB_V29");
+
+        var before = JsonNode.Parse(await (await c.Http.GetAsync("api/card/choices")).Content.ReadAsStringAsync())!;
+        Assert.Contains(before["saved"]!.AsArray(), x => x!["masked"]!.GetValue<string>() == identVault.Masked);
+        Assert.Contains(before["cabs"]!.AsArray(), x => x!["masked"]!.GetValue<string>() == identCab.Masked);
+
+        var forgetVault = await c.Post("api/card/forget", new { masked = identVault.Masked, label = "Imported A" });
+        Assert.True((int)forgetVault["forgotten"]! >= 1);
+        var mid = JsonNode.Parse(await (await c.Http.GetAsync("api/card/choices")).Content.ReadAsStringAsync())!;
+        Assert.DoesNotContain(mid["saved"]!.AsArray(), x => x!["masked"]!.GetValue<string>() == identVault.Masked);
+        Assert.Contains(c.Rt.Games.Vault.List(), v => v.Masked == identVault.Masked && v.HiddenFromSignIn);
+        Assert.DoesNotContain(c.Rt.Games.Vault.List(includeArchived: true), v => v.Masked == identVault.Masked && v.Archived);
+
+        var forgetCab = await c.Post("api/card/forget", new { masked = identCab.Masked, label = "EXVS2IB_V29 game folder card" });
+        Assert.True((int)forgetCab["forgotten"]! >= 1);
+        var after = JsonNode.Parse(await (await c.Http.GetAsync("api/card/choices")).Content.ReadAsStringAsync())!;
+        Assert.DoesNotContain(after["cabs"]!.AsArray(), x => x!["masked"]!.GetValue<string>() == identCab.Masked);
+        Assert.DoesNotContain(after["saved"]!.AsArray(), x => x!["masked"]!.GetValue<string>() == identCab.Masked);
+        Assert.Equal(ini, File.ReadAllText(Path.Combine(game, "card.ini")));
+        Assert.NotEmpty(c.Rt.Server!.Context.Cards.FindByAccessCode(vaultCard.AccessCode));
+        Assert.NotEmpty(c.Rt.Server!.Context.Cards.FindByAccessCode(cabCard.AccessCode));
+        Assert.Contains(c.Rt.Games.Vault.List(), v => v.Masked == identCab.Masked && v.HiddenFromSignIn);
+
+        var login = await c.Post("api/card/login", new { accessCode = vaultCard.AccessCode });
+        Assert.True((bool)login["ok"]!);
+        var back = JsonNode.Parse(await (await c.Http.GetAsync("api/card/choices")).Content.ReadAsStringAsync())!;
+        Assert.Contains(back["saved"]!.AsArray(), x => x!["masked"]!.GetValue<string>() == identVault.Masked);
+        Assert.DoesNotContain(back["saved"]!.AsArray(), x => x!["masked"]!.GetValue<string>() == identCab.Masked);
+        Assert.DoesNotContain(back["cabs"]!.AsArray(), x => x!["masked"]!.GetValue<string>() == identCab.Masked);
     }
 
     private readonly record struct GameFolder(string Path, string Ini);

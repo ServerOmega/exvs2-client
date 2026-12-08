@@ -46,6 +46,11 @@ public sealed class CabLauncher
     public HookTrust Hooks { get; }
     /// <summary>[2026-12-06] bngrw.dll allowlist check before each cab starts (read only; never installs or replaces the file).</summary>
     public CardReaderTrust CardReaders { get; }
+    /// <summary>[2026-12-06 game exe allowlist] game exe check before each cab starts (read only; never replaces or restores the exe).</summary>
+    public GameExeTrust GameExes { get; }
+    /// <summary>The official LM exe the Client would start (only in Official LM mode), or null. A modified one stops an online start
+    /// like a modified cab exe does. Set by the Client.</summary>
+    public Func<string?>? OfficialLmExePath { get; set; }
     /// <summary>When set, the shipped hook is installed or updated (existing DLL renamed) before the official-hook check, unless that cab is already running.</summary>
     public HookDllSettings? Installer { get; set; }
     /// <summary>[2026-12-05] The card handoff value for this cab's environment (see <see cref="CardHandoff"/>), or null to
@@ -65,6 +70,7 @@ public sealed class CabLauncher
         _shim = reuseShim ?? (() => ReuseShim.Locate(new[] { AppContext.BaseDirectory, Path.GetDirectoryName(Environment.ProcessPath) ?? "" }, dataDir));
         Hooks = hooks ?? new HookTrust(dataDir);
         CardReaders = new CardReaderTrust(dataDir);
+        GameExes = new GameExeTrust(dataDir);
         _games = games;
         _running = running ?? new ExactExeRunningCheck();
         _file = Path.Combine(dataDir, "cab-launch.json");
@@ -254,6 +260,9 @@ public sealed class CabLauncher
     /// <summary>[2026-11-27 arrange cabs] Raised after a start pass that started at least one cab (auto-arrange listens).</summary>
     public event Action<IReadOnlyList<CabLaunchReceipt>>? Launched;
 
+    /// <summary>[2026-12-06] Called for each cab a start pass is about to launch (the red banner uses it to show a dismissed problem again).</summary>
+    public Action<GameFolderEntry>? OnCabStart { get; set; }
+
     /// <summary>True while StartAsync is launching cabs (the updater waits for it).</summary>
     public bool Starting => _gate.CurrentCount == 0;
 
@@ -383,6 +392,7 @@ public sealed class CabLauncher
             var dupes = chosen.GroupBy(g => Norm(g.Path)).FirstOrDefault(x => x.Count() > 1);
             if (dupes is not null) throw new GameFolderException("Two entries point at the same folder; each cab needs its own game folder.");
 
+            foreach (var g in chosen) { try { OnCabStart?.Invoke(g); } catch (Exception) { } }
             // Start order: card server (this process) → LM/relay → cabs.
             await ready(ct);
             receipts = new List<CabLaunchReceipt>();
@@ -400,13 +410,19 @@ public sealed class CabLauncher
                     { receipts.Add(new(g.Name, false, "Not started: " + ex.Message)); continue; }
                 }
                 var requireOfficial = OfficialHookRequiredFor?.Invoke(g.Name) == true || OfficialHookRequiredFor?.Invoke(g.Id) == true;
-                var hook = Hooks.Evaluate(g.Path, requireOfficial, forLaunch: true);
-                if (hook.Kind == HookTrust.Kind.Block) { receipts.Add(new(g.Name, false, hook.Message ?? HookTrust.OnlineLaunchMissing)); continue; }
+                // [2026-12-06 integrity gate] the game exe, hook DLL and bngrw.dll never stop a cab from starting: a cab that fails the check
+                // plays local matches only, because the card server gives it no online matchmaker (CabIntegrityGate). Play says so.
+                var hook = Hooks.Evaluate(g.Path, requireOfficial: false, forLaunch: true);
                 var hookWarn = hook.Kind == HookTrust.Kind.Warn ? hook.Message : null;
-                // [2026-12-06 card reader allowlist] same rule as the hook: online needs a supported bngrw.dll, offline starts with a warning
-                var reader = CardReaders.Evaluate(g.Path, requireOfficial, forLaunch: true);
-                if (reader.Kind == CardReaderTrust.Kind.Block) { receipts.Add(new(g.Name, false, reader.Message ?? CardReaderTrust.LaunchUnsupported)); continue; }
+                var reader = CardReaders.Evaluate(g.Path, requireSupported: false, forLaunch: true);
                 if (reader.Kind == CardReaderTrust.Kind.Warn && hookWarn is null) hookWarn = reader.Message;
+                var gameExe = GameExes.Evaluate(g.Path, requireOfficial: false, forLaunch: true);
+                if (gameExe.Kind == GameExeTrust.Kind.Warn && hookWarn is null) hookWarn = gameExe.Message;
+                var verdict = new CabIntegrity(GameExes, Hooks, CardReaders).Evaluate(g.Path);
+                if (!verdict.Ok && (hookWarn is null || hookWarn == CardReaderTrust.WarnTestOverride || hookWarn == GameExeTrust.WarnTestOverride)) hookWarn = "Started for local play only. " + verdict.RowLine;   // the three warnings above name the file and its hash; this covers a missing or unreadable one
+                if (requireOfficial && OfficialLmExePath?.Invoke() is { Length: > 0 } lmExe && File.Exists(lmExe)
+                    && GameExes.EvaluateLm(lmExe, requireOfficial: true, forLaunch: true) is { Kind: GameExeTrust.Kind.Block } lmEv)
+                { receipts.Add(new(g.Name, false, lmEv.Message ?? GameExeTrust.LaunchLmModified)); continue; }
                 if (!first && between > TimeSpan.Zero) await _delay(between, ct);
                 await ready(ct);
                 if (_running.Running(exe) is not null || Recent(exe)) { receipts.Add(new(g.Name, false, "Not started: already running or starting.")); continue; }

@@ -13,7 +13,7 @@ public class CardPageUiTests
     public void My_card_is_one_full_width_player_settings_editor()
     {
         // [2026-11-22] Profile, Friends and Teams and Recent results are gone (Friends and Match history have their own
-        // nav entries); Player settings is the full-width focus. The player list switch and old Triad move into its tabs.
+        // nav entries); Player settings is the full-width focus. Region and the old Triad move into its tabs.
         var html = Asset("card.html");
         var css = Asset("cardedit.css");
         Assert.DoesNotContain("href=\"/friends\">Friends and Teams", html);
@@ -28,7 +28,6 @@ public class CardPageUiTests
         var js = Asset("social.js");
         Assert.Contains("page === \"card\"", js);
         Assert.Contains("location.replace(\"/friends\"", js);
-        Assert.Contains("$(\"#plcard-host\")", Asset("parity.js"));
         var ce = Asset("cardedit.js");
         Assert.Contains("document.getElementById(\"plcard-host\")", ce);
         Assert.Contains("\"Region\", \"Profile\", \"Connection\", \"Triad\"", ce);

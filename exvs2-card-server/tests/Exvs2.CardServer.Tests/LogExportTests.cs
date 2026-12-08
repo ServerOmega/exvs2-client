@@ -350,9 +350,26 @@ public class LogExportTests : IDisposable
     public void HookIdentity_labels_official_and_custom_builds()
     {
         ClientLogExport.HookIdentity(ExeFingerprints.CurrentHookDllSha256, null, null, out var label, out var kind);
+        Assert.Equal("1.3.7", label);
+        Assert.Equal("official", kind);
+        Assert.Equal("1.3.7", ClientLogExport.OfficialHookVersion);
+
+        // [0.1.0-pre.8] the pre.7 hook 1.3.6 is still official and keeps its public version, even while the Client hook folder still holds it
+        ClientLogExport.HookIdentity(ExeFingerprints.Hook136Sha256, null, null, out label, out kind);
+        Assert.Equal("1.3.6", label);
+        Assert.Equal("official", kind);
+        ClientLogExport.HookIdentity(ExeFingerprints.Hook136Sha256, null, ExeFingerprints.Hook136Sha256, out label, out kind);
+        Assert.Equal("1.3.6", label);
+
+        // [0.1.0-pre.7] the pre.6 hook 1.3.5-nnm1 is still official and keeps its public version
+        ClientLogExport.HookIdentity(ExeFingerprints.HookNnm1Sha256, null, null, out label, out kind);
+        Assert.Equal("1.3.5-nnm1", label);
+        Assert.Equal("official", kind);
+
+        // [0.1.0-pre.6] the 1.3.5 release hook is still official and keeps its public version
+        ClientLogExport.HookIdentity(ExeFingerprints.Hook135Sha256, null, null, out label, out kind);
         Assert.Equal("1.3.5", label);
         Assert.Equal("official", kind);
-        Assert.Equal("1.3.5", ClientLogExport.OfficialHookVersion);
 
         // 1.3.4 with and without spike hold are still official and keep their own public version
         ClientLogExport.HookIdentity(ExeFingerprints.Hook134Sha256, null, null, out label, out kind);
@@ -378,7 +395,7 @@ public class LogExportTests : IDisposable
         Assert.Equal("official", kind);
 
         ClientLogExport.HookIdentity("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", null, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", out label, out kind);
-        Assert.Equal("1.3.5", label);
+        Assert.Equal("1.3.7", label);
         Assert.Equal("official", kind);
 
         ClientLogExport.HookIdentity("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", null, null, out label, out kind);

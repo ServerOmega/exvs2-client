@@ -36,7 +36,16 @@ public sealed record HookLiveNet(bool Pacer, bool TimeSync, bool SmartDelay, int
 }
 
 public sealed record HookLiveSnap(DateTimeOffset At, int Phase, int? Delay, int? Stalls, int? MaxRtt, string? Serial, IReadOnlyList<HookLivePeer> Peers,
-    HookLiveNet? Net = null);
+    HookLiveNet? Net = null, HookLiveStatus? Status = null);
+
+/// <summary>
+/// [2026-12-06 netcode active] The hook's <c>"hs"</c> block (<c>"hv":1</c>; other versions are ignored): how this cab's netcode came
+/// up at boot. <see cref="Active"/> is the hook's own verdict (<c>"nc"</c>). Flags are 1 / 0 / -1 (not run); counts only, never an
+/// address or byte. <see cref="OnDisk"/> = patch sites that were already changed in the exe on disk (0 = original bytes).
+/// Hooks before feat/netcode-active don't write it (null).
+/// </summary>
+public sealed record HookLiveStatus(bool Active, int DynamicDelay, int PatchCheck, int Patched, int OnDisk, int DetourCheck, int Detours,
+    int DelayPoll, int Build);
 
 /// <summary>
 /// [2026-11-22 netcode panel] Live netcode numbers for one seat of the current room, from this Client's hook files.
@@ -91,7 +100,22 @@ public static class HookLiveStats
                 Int(p["jit"]) is int j and >= 0 and <= 5000 ? j : null, Loss(Float(p["il"])),
                 Count(p["rsc"]), Count(p["cp"]), Count(p["grs"]), Int(p["grms"]) is int g and >= 0 and <= 10000 ? g : null));
         }
-        return new HookLiveSnap(ts, phase, Int(o["delay"]), Int(o["stalls"]), LivePing.ClampMs(Int(o["maxRtt"])), serial, peers, ParseNet(o["net"] as JsonObject));
+        return new HookLiveSnap(ts, phase, Int(o["delay"]), Int(o["stalls"]), LivePing.ClampMs(Int(o["maxRtt"])), serial, peers, ParseNet(o["net"] as JsonObject),
+            ParseStatus(o["hs"] as JsonObject));
+    }
+
+    /// <summary>[2026-12-06 netcode active] The <c>"hs"</c> block; null when absent or of an unknown version. A missing or odd
+    /// flag reads as -1 (not run), so it can never make a cab look active.</summary>
+    internal static HookLiveStatus? ParseStatus(JsonObject? h)
+    {
+        if (h is null || Int(h["hv"]) is not 1) return null;
+        static int Flag(JsonNode? x) => Int(x) switch { 1 => 1, 0 => 0, _ => -1 };
+        static int Num(JsonNode? x) => Int(x) is int v and >= 0 and <= 999 ? v : 0;
+        var st = new HookLiveStatus(false, Flag(h["dyn"]), Flag(h["pk"]), Num(h["pkn"]), Num(h["od"]), Flag(h["plan"]), Num(h["det"]),
+            Flag(h["poll"]), Flag(h["bld"]));
+        // the hook's verdict, and only when the parts agree (an "nc":1 with a failed part is not trusted)
+        var parts = st.DynamicDelay == 1 && st.PatchCheck == 1 && st.DetourCheck == 1 && st.Detours > 0 && st.DelayPoll == 1 && st.Build != 0;
+        return st with { Active = Int(h["nc"]) is 1 && parts };
     }
 
     /// <summary>The 1.3.0-dev2 "net" block; null when absent or of an unknown version. Out-of-range numbers become null.</summary>

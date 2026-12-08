@@ -32,6 +32,24 @@ public static class ClientBinds
         void Write(HttpContext h) { if (!WebSecurity.SameOrigin(h)) throw new ApiException(403, "cross_site", "Blocked: the request didn't come from this web UI."); }
         T G<T>(Func<T> f) { try { return f(); } catch (GameFolderException ex) { throw new ApiException(400, "game_folder", ex.Message); } }
 
+        // [2026-12-07 identical pads] The page names the pad it picked (PadKey). The device path is looked up here and never leaves
+        // this program: identical pads get Path= (and no Name); any other pad clears an old Path line so it can't keep picking the
+        // previous pad. A path sent by the page itself is ignored.
+        BindsEdit ResolvePads(BindsEdit edit)
+        {
+            List<PadDevice>? pads = null;
+            foreach (var se in (edit.Sections ?? new()).Values)
+            {
+                se.Path = null;
+                if (string.IsNullOrWhiteSpace(se.PadKey) || se.PadKey == "kb") continue;
+                pads ??= rt.Pads.List().ToList();
+                var p = pads.FirstOrDefault(x => x.Key == se.PadKey || x.StateKeys.Contains(se.PadKey));
+                if (p is null) continue;
+                se.Path = PadLogic.UsesPath(p) ? p.RawPath : "";
+            }
+            return edit;
+        }
+
         app.MapGet("/binds", (HttpContext h) =>
         {
             if (!rt.Settings.SetupComplete && WebSecurity.Loopback(h)) return Results.Redirect("/setup");
@@ -71,7 +89,7 @@ public static class ClientBinds
                 try { return binds.State(f.Name); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return null; }
             }).Where(f => f is not null).ToList();
             var uses = folders.SelectMany(f => f!.Sections.Where(s => s.Kind == BindKind.Controller)
-                .Select(s => new PadLogic.SectionUse(f!.Name, s.Section, s.Label, string.Equals(s.Enabled, "true", StringComparison.OrdinalIgnoreCase), s.Mode, s.DeviceId))).ToList();
+                .Select(s => new PadLogic.SectionUse(f!.Name, s.Section, s.Label, string.Equals(s.Enabled, "true", StringComparison.OrdinalIgnoreCase), s.Mode, s.DeviceId, s.Path))).ToList();
             return Ok(new
             {
                 listRev = rt.PadWatch.Check(),
@@ -80,16 +98,18 @@ public static class ClientBinds
                 pads = pads.Select(p =>
                 {
                     var a = PadLogic.Assign(p);
+                    var usePath = PadLogic.UsesPath(p);
                     // A pad with both an XInput slot and a DirectInput number (Xbox-style) is one row with a mode choice.
                     var modes = new[] { p.XSlot is not null ? "xinput" : null, p.DiId is not null ? "directinput" : null }.OfType<string>()
-                        .Select(api => { var m = PadLogic.Assign(p, api); return new { api, mode = m.Mode, deviceId = m.DeviceId, name = m.Name }; });
-                    return new { p.Key, p.Name, p.Api, p.Index, vidPid = p.VidPid, p.Buttons, p.Axes, p.HasPov, xinputSlot = p.XSlot, directInputId = p.DiId, keys = p.StateKeys, assign = new { mode = a.Mode, deviceId = a.DeviceId, name = a.Name }, modes };
+                        .Select(api => { var m = PadLogic.Assign(p, api); return new { api, mode = m.Mode, deviceId = m.DeviceId, name = m.Name, usePath }; });
+                    // The device path itself never goes to the page: only whether this pad is picked by it (usePath).
+                    return new { p.Key, p.Name, label = p.Label, twin = p.HasTwin, usePath, p.Api, p.Index, vidPid = p.VidPid, p.Buttons, p.Axes, p.HasPov, xinputSlot = p.XSlot, directInputId = p.DiId, keys = p.StateKeys, assign = new { mode = a.Mode, deviceId = a.DeviceId, name = a.Name, usePath }, modes };
                 }),
                 sections = uses.Select(u =>
                 {
-                    var m = PadLogic.Match(pads, u.Mode, u.DeviceId);
+                    var m = PadLogic.Match(pads, u.Mode, u.DeviceId, u.Path);
                     var st = folders.First(f => f!.Name == u.Folder)!.Sections.First(s => s.Section == u.Section && s.Kind == BindKind.Controller);
-                    return new { folder = u.Folder, id = st.Id, u.Label, u.Enabled, mode = PadLogic.ModeLabel(u.Mode), deviceId = u.DeviceId, matched = m?.Key, advice = PadLogic.Advice(pads, u.Mode, u.DeviceId, st.DeviceName, u.Enabled) };
+                    return new { folder = u.Folder, id = st.Id, u.Label, u.Enabled, mode = PadLogic.ModeLabel(u.Mode), deviceId = u.DeviceId, matched = m?.Key, hasPath = !string.IsNullOrWhiteSpace(u.Path), advice = PadLogic.Advice(pads, u.Mode, u.DeviceId, st.DeviceName, u.Enabled, u.Path) };
                 }),
                 conflicts = PadLogic.Conflicts(uses),
             });
@@ -111,7 +131,7 @@ public static class ClientBinds
             }
             return Ok(new { ok = false, message = "Nothing pressed in 8 seconds." });
         });
-        app.MapPost("/api/op/binds/preview", async (HttpContext h) => { Op(h); Write(h); var b = await Body<PreviewBody>(h); return G(() => Ok(binds.Preview(b.Name ?? "", b.Edit ?? new BindsEdit()))); });
+        app.MapPost("/api/op/binds/preview", async (HttpContext h) => { Op(h); Write(h); var b = await Body<PreviewBody>(h); return G(() => Ok(binds.Preview(b.Name ?? "", ResolvePads(b.Edit ?? new BindsEdit())))); });
         app.MapPost("/api/op/binds/apply", async (HttpContext h) => { Op(h); Write(h); var b = await Body<Dictionary<string, string>>(h); return G(() => Ok(binds.Apply(b.GetValueOrDefault("id") ?? ""))); });
         // [2026-11-20 item 16] Save and restart this cab: closes the cab only when it's idle, saves this edit (previewed again
         // after it closed, so the files it may write on exit are respected), then starts it again.
@@ -120,7 +140,7 @@ public static class ClientBinds
             Op(h); Write(h);
             var b = await Body<PreviewBody>(h);
             var name = b.Name ?? "";
-            var edit = b.Edit ?? new BindsEdit();
+            var edit = ResolvePads(b.Edit ?? new BindsEdit());
             G(() => rt.Games.Find(name));
             var r = await rt.SeatChange.SaveAndRestartAsync(name, "save controls", () =>
             {

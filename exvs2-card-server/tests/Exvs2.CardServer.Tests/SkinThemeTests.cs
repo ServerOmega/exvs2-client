@@ -14,7 +14,7 @@ namespace Exvs2.CardServer.Tests;
 public class SkinThemeTests
 {
     static string Text(string f) => Encoding.UTF8.GetString(ClientWeb.Asset(f)!);
-    static readonly string[] Pages = { "index", "servers", "card", "players", "games", "cabs", "replays", "binds", "patches", "updates", "settings", "logs", "setup", "event", "history", "stats", "friends", "rooms", "room", "leaderboard" };
+    static readonly string[] Pages = { "index", "card", "players", "games", "cabs", "replays", "binds", "patches", "updates", "settings", "logs", "setup", "event", "history", "stats", "friends", "rooms", "room", "leaderboard" };
 
     [Fact]
     public void Every_page_loads_skins_css_right_after_app_css_and_theme_js_before_both()
@@ -90,7 +90,7 @@ public class SkinThemeTests
         foreach (var sub in new[] { "Pilot profile & card", "Recent battles", "Friends & requests", "Fixed partners", "Private lobbies", "Saved battles", "Rankings", "Win rates & suits" })
             Assert.Contains($"\"{sub}\"]", app);
         var skins = Text("skins.js");
-        foreach (var icon in new[] { "status", "room", "servers", "players", "cabs", "settings", "card", "history", "friends", "teams", "rooms", "replays", "lb", "stats" })
+        foreach (var icon in new[] { "status", "room", "servers", "players", "playersrv", "cabs", "settings", "card", "history", "friends", "teams", "rooms", "replays", "lb", "stats" })
             Assert.Matches(new Regex(@"\n    " + icon + @": """), skins);
         var css = Text("app.css");
         Assert.Contains(".sidenav a span small{display:block;", css);
