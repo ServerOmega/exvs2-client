@@ -4859,5 +4859,12 @@
   "linkcard.button": "Link my old access codes",
   "linkcard.import_note": "Your usual access code still signs you in to the imported card, and a closed cab that still has your old card file gets it automatically.",
   "linkcard.pick_folder_first": "Pick the old card server's folder first.",
-  "extra.netcode_mismatch": "Your cabs use different netcode settings. Give every cab the same settings, or lock them again under Advanced."
+  "extra.netcode_mismatch": "Your cabs use different netcode settings. Give every cab the same settings, or lock them again under Advanced.",
+  "replays.watch": "Watch",
+  "replays.stop_watching": "Stop watching",
+  "replays.watching_a_replay": "Watching a replay.",
+  "replays.watch_ready": "Ready to watch. Start one cab with Play, then in the game open Replay → Local and pick the replay.",
+  "replays.watch_title": "Watch this replay in the game. Close any running cab first.",
+  "replays.stop_watching_title": "Stop offering this replay. The built-in LM goes back to normal.",
+  "replays.watch_stopped": "Stopped watching. The built-in LM is back to normal."
 }

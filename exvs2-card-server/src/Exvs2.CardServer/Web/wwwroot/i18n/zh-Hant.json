@@ -4859,5 +4859,12 @@
   "linkcard.button": "關聯我的舊存取碼",
   "linkcard.import_note": "你平常用的存取碼仍可登入匯入的卡，仍保留舊卡片檔案的已關閉機台會自動換上它。",
   "linkcard.pick_folder_first": "請先選擇舊卡片伺服器的資料夾。",
-  "extra.netcode_mismatch": "各機台的網路同步設定不同。請讓每台機台使用相同設定，或在進階中重新鎖定。"
+  "extra.netcode_mismatch": "各機台的網路同步設定不同。請讓每台機台使用相同設定，或在進階中重新鎖定。",
+  "replays.watch": "觀看",
+  "replays.stop_watching": "停止觀看",
+  "replays.watching_a_replay": "正在觀看重播。",
+  "replays.watch_ready": "已準備好觀看。用 Play 啟動一台機台，然後在遊戲中開啟 Replay → Local 並選擇該重播。",
+  "replays.watch_title": "在遊戲中觀看此重播。請先關閉正在執行的機台。",
+  "replays.stop_watching_title": "停止提供此重播。內建 LM 會恢復正常。",
+  "replays.watch_stopped": "已停止觀看。內建 LM 已恢復正常。"
 }

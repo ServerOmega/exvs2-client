@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Watch-only LM (`replay-watch`, EXV-51, research prototype).** A Play-button path for the Client:
+  start a stripped local LM that answers discovery and boot, offers one chosen replay (ULG 24 role 2,
+  same layout as the official LM's post-upload offer) and, if the cab asks, sends it in ULG 26 chunks
+  (inferred; a cab opening the replay viewer has not been captured). `WatchStore` writes a
+  `29/replay_store` that lists only that file. No hub or matchmaking. Does not skip the game's Replay
+  menu. Merged onto the Client's pinned stand-in (6c4f3ec).
+
 - **Names no longer go blank after a loss in free play that never ends (2026-12-05).** When a player loses, or a match
   drops, the cab sends ULG 8 type 5 with a1 = 1 (loss) or 2 (dropped match) and a2 = 0. The official LM spreads id 4 code 10
   with those values and every cab, the sender included, wipes that seat's name block. With the Client's hook patch that
