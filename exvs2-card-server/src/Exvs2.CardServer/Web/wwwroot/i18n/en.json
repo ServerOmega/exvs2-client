@@ -4032,7 +4032,7 @@
   "server.you_have_made_too_many": "You have made too many rooms today.",
   "server.you_re_not_in_that": "You're not in that room (it may have closed).",
   "server.you_re_not_in_that_3312": "You're not in that room.",
-  "servers.a_master_server_lists_matchmaking": "A master server lists matchmaking servers whose operators chose to join it. Enter its address to browse them here and add any of them to your list. Add more than one (one per line) and the lists are merged, so the list still works when one is down. Leave it empty to turn this off.",
+  "servers.a_master_server_lists_matchmaking": "A master server lists matchmaking servers whose operators chose to join it. Enter its address and the servers it lists show up on the Server tab by themselves, and stay up to date. Nothing is switched for you: you pick the server to use. Add more than one (one per line) and the lists are merged, so the list still works when one is down. Leave it empty to turn this off.",
   "servers.add_a_server": "Add a server",
   "servers.add_a_server_to_see_its": "Add a server to see its players.",
   "servers.add_server": "Add server",

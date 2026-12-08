@@ -1374,6 +1374,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EXVS2_TAG_SECRET")))
             throw new ApiException(409, "env_secret", "EXVS2_TAG_SECRET is set for this program, so per-server secrets can't be used. Remove it and start again.");
         var e = Servers.Get(id);
+        Servers.MarkKept(id);   // [2026-12-08] picking a server makes it the player's own: a master dropping it later never hides it
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EXVS2_TAG_SECRET")) && !Servers.HasSecret(id))
         {
             try { await TagKeys.EnsureAsync(id, ct: ct); }

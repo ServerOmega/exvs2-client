@@ -585,7 +585,21 @@ public static class ClientWeb
         app.MapGet("/api/op/logs", (HttpContext h, long? after) => { Op(h); return Ok(rt.Log.Since(after ?? 0)); });
 
         // [2026-11-19] optional master list source for the server browser (off until an address is set)
-        ClientMasterList.Map(app, rt, new ClientMasterList(rt.Config.DataDir), Op, Write, Body<Dictionary<string, string>>);
+        var masterList = new ClientMasterList(rt.Config.DataDir);
+        // [2026-12-08] servers on a master the player added list themselves (and follow it); with no master saved this does nothing
+        var autoList = new MasterAutoList(rt, masterList);
+        ClientMasterList.Map(app, rt, masterList, Op, Write, Body<Dictionary<string, string>>, autoList);
+        app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(async () =>
+        {
+            try
+            {
+                var stop = app.Lifetime.ApplicationStopping;
+                await Task.Delay(TimeSpan.FromSeconds(10), stop);
+                using var tick = new PeriodicTimer(TimeSpan.FromMinutes(2));
+                do { await autoList.RunAsync(stop, force: true); } while (await tick.WaitForNextTickAsync(stop));
+            }
+            catch (OperationCanceledException) { }
+        }));
 
         // ---- server browser: switch the active matchmaking server, save a tag secret per server (write-only) ----
         var browserProbe = new Exvs2.CardServer.Local.Net.MatchmakerProbe();
@@ -594,6 +608,8 @@ public static class ClientWeb
             Op(h);
             var activeUrl = rt.Config.Config.Matchmaking.MatchUrl;
             var pendingUrl = rt.PendingMatchSwitch is null ? null : rt.SelectedMatchUrl();
+            // [2026-12-08] pick up servers the player's master lists now (at most one pass per 30 s; a slow master never holds the page more than 4 s)
+            try { await Task.WhenAny(autoList.RunAsync(app.Lifetime.ApplicationStopping), Task.Delay(TimeSpan.FromSeconds(4), h.RequestAborted)); } catch (OperationCanceledException) { }
             var rows = rt.Servers.List();
             var checksTask = Task.WhenAll(rows.Select(e => browserProbe.CheckAsync(e.MatchUrl, h.RequestAborted)));
             var modesTask = Task.WhenAll(rows.Select(e => rt.TagKeys.KeyModeAsync(e.Id, h.RequestAborted)));
@@ -608,7 +624,7 @@ public static class ClientWeb
                 idAliases = rt.Servers.IdAliases(),
                 servers = rows.Select((e, i) => new
                 {
-                    e.Id, e.Label, e.Region, e.MatchUrl, httpsUpgradeUrl = ClientRuntime.HttpsUpgradeUrl(e.MatchUrl),
+                    e.Id, e.Label, e.Region, e.MatchUrl, fromMaster = e.AutoListed, httpsUpgradeUrl = ClientRuntime.HttpsUpgradeUrl(e.MatchUrl),
                     httpsMode = HttpsFirst.NormalizeMode(e.HttpsMode),
                     active = activeUrl.Length > 0 && ServerBook.Key(e.MatchUrl) == ServerBook.Key(activeUrl),
                     pending = pendingUrl is { Length: > 0 } && ServerBook.Key(e.MatchUrl) == ServerBook.Key(pendingUrl),
@@ -724,6 +740,8 @@ public static class ClientWeb
             await rt.TagKeys.EnsureAsync(id, b.GetValueOrDefault("invite"), force: b.GetValueOrDefault("force") == "true", ct: h.RequestAborted);
             return Ok(new { ok = true, tagKey = KeyView(rt, id) });
         });
+        // [2026-12-08] a favorite star is the player's choice: keep that row even if its master stops listing it
+        app.MapPost("/api/op/servers/{id}/keep", (HttpContext h, string id) => { Op(h); Write(h); rt.Servers.Get(id); rt.Servers.MarkKept(id); return Ok(new { ok = true }); });
         app.MapPost("/api/op/servers/{id}/use", async (HttpContext h, string id) => { Op(h); Write(h); await rt.UseServerAsync(id, h.RequestAborted); return Ok(new { ok = true, pending = rt.PendingMatchSwitch is not null }); });
         app.MapPost("/api/op/servers/switch-now", (HttpContext h) => { Op(h); Write(h); var done = rt.ApplyPendingSwitchNow(); if (done) rt.Log.Warn("client", "Pending matchmaking switch applied now by the operator."); return Ok(new { ok = done }); });
         app.MapPost("/api/op/servers/switch-cancel", (HttpContext h) => { Op(h); Write(h); var stay = rt.LiveMatchLabel(); var done = rt.CancelPendingSwitch(); return Ok(new { ok = done, label = stay }); });

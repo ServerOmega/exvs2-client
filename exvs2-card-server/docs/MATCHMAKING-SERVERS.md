@@ -35,6 +35,16 @@ Each saved matchmaking server has its own MatchUrl and its own tag secret. The s
 - This server hands cabinets the configured URL and uses the configured secret, as the existing licensed matchmaker already expects.
 - Private host addresses and real secrets are never examples in this repository. Labels such as "Server A", "EU", or "third-party test" are fine in docs and in stored metadata.
 
+## Servers listed by a master server
+
+If the operator adds a master server (Players and Servers, Master list tab), the servers it lists appear on the Server tab by themselves and follow the list as it refreshes. Nothing is built in: with no master added, nothing is listed and nothing changes.
+
+- Listing only. It never switches the active server, never asks a server for a key and never sends card data. A server asks for an invite code when the operator picks it (Use this server), like any other row.
+- One row per server. A server is matched by its master id and by its address, and the plain-HTTP and HTTPS addresses of one server are the same row. HTTPS is preferred when the master advertises it or the server answers on it.
+- The operator's own rows (added by hand, used, favorited, edited, keyed, or used by a cab) are never changed, renamed or removed.
+- A row that only a master listed follows that master (its name, region and address). When every master answers and none lists it any more for ten minutes, the row is hidden, not deleted: it comes back, with the same id and favorite star, if a master lists it again. A master that doesn't answer never hides anything.
+- Removing an auto-listed row keeps it off the list until the operator adds it again.
+
 ## Leaderboards
 
 There are two kinds of board, and they are not mixed.

@@ -3716,7 +3716,7 @@ pages.servers = async () => {
     if (showPrivateKeyButton(s)) add("Private key", () => openSecret(s));
     const remove = add("Remove", e => busy(e.target, async () => {
       if (s.active) return banner("Switch to another server before removing the active one.", "warn");
-      if (!confirm(`Remove ${s.label} and its saved key from the list?`)) return;
+      if (!confirm(s.fromMaster ? `Remove ${s.label} from your list and its saved key? It stays off your list until you add it again.` : `Remove ${s.label} and its saved key from the list?`)) return;
       await api(`/api/op/servers/${s.id}/remove`, {}); await draw();
     }));
     if (s.active) { remove.disabled = true; remove.title = "Switch to another server before removing the active one."; }
@@ -3759,7 +3759,7 @@ pages.servers = async () => {
       const pick = () => { selected = s.id; markSelected(); drawFoot(); };
       const cls = ["srvrow", s.active ? "active" : s.pending ? "pending" : "", isLocked(s) ? "locked" : "", s.id === selected ? "sel" : ""].join(" ");
       const favOn = favs.has(s.id);
-      const favBtn = el("button", { type: "button", class: "srvico" + (favOn ? " fav" : ""), title: favOn ? "Remove from favorites" : "Add to favorites", "aria-label": favOn ? "Remove from favorites" : "Add to favorites", "aria-pressed": favOn ? "true" : "false", text: favOn ? "★" : "☆", onclick: e => { e.stopPropagation(); setFav(s.id, !favsOf().has(s.id)); drawTable(); } });
+      const favBtn = el("button", { type: "button", class: "srvico" + (favOn ? " fav" : ""), title: favOn ? "Remove from favorites" : "Add to favorites", "aria-label": favOn ? "Remove from favorites" : "Add to favorites", "aria-pressed": favOn ? "true" : "false", text: favOn ? "★" : "☆", onclick: e => { e.stopPropagation(); const on = !favsOf().has(s.id); setFav(s.id, on); if (on && s.fromMaster) { s.fromMaster = false; api(`/api/op/servers/${s.id}/keep`, {}).catch(() => {}); } drawTable(); } });
       const lock = isLocked(s) ? el("span", { class: "srvico lock", title: lockLine(s), "aria-label": lockLine(s), text: "🔒" }) : null;
       const kebab = el("button", { type: "button", class: "ghost srvkebab", title: "Server actions", "aria-label": "Server actions", "aria-haspopup": "menu", text: "⋮", onclick: e => openMenu(s, e) });
       const dot = el("i", { class: "srvdot" + (s.state === "online" ? " ok" : s.state === "unreachable" ? " bad" : ""), "aria-hidden": "true" });
@@ -3771,7 +3771,7 @@ pages.servers = async () => {
           onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } } },
         el("td", { class: "srvcol-ico" }, favBtn, lock),
         el("td", { class: "srvname" },
-          el("div", { class: "srvname-line" }, dot, el("b", { text: s.label }), s.active ? el("span", { class: "pill ok", text: " Active " }) : s.pending ? el("span", { class: "pill warn", text: "Switches after the match" }) : null, kebab),
+          el("div", { class: "srvname-line" }, dot, el("b", { text: s.label }), s.active ? el("span", { class: "pill ok", text: " Active " }) : s.pending ? el("span", { class: "pill warn", text: "Switches after the match" }) : null, s.fromMaster ? el("span", { class: "pill", title: "Listed for you by your master list. Use it, favorite it or edit it to keep it.", text: "From master list" }) : null, kebab),
           el("div", { class: "muted srvaddr", title: s.matchUrl, text: s.matchUrl + transportNote(s) }),
           isLocked(s) ? el("div", { class: "oneline", text: lockLine(s) }) : null),
         el("td", {}, region),

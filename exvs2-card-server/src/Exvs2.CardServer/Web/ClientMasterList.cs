@@ -357,7 +357,7 @@ public sealed class ClientMasterList
         catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException or IOException) { return new(false, "Can't read the master server's list.", new(), null); }
     }
 
-    public static void Map(WebApplication app, ClientRuntime rt, ClientMasterList list, Action<HttpContext> op, Action<HttpContext> write, Func<HttpContext, Task<Dictionary<string, string>>> body)
+    public static void Map(WebApplication app, ClientRuntime rt, ClientMasterList list, Action<HttpContext> op, Action<HttpContext> write, Func<HttpContext, Task<Dictionary<string, string>>> body, MasterAutoList? autoList = null)
     {
         // [2026-11-20] servers.html loads this script; without the route the Master list section never drew (404).
         app.MapGet("/masterlist.js", () => ClientWeb.Static(ClientWeb.Asset("masterlist.js"), "text/javascript; charset=utf-8"));
@@ -365,6 +365,8 @@ public sealed class ClientMasterList
         {
             op(h);
             var r = await list.FetchAsync(h.RequestAborted);
+            // [2026-12-08] the list just refreshed: list any new servers on the Servers tab too (no-op with no master)
+            if (autoList is not null) { try { await autoList.RunAsync(h.RequestAborted); } catch (OperationCanceledException) { } }
             var mine = rt.Servers.List().Select(e => ServerBook.Key(e.MatchUrl)).ToHashSet();
             return Results.Json(new
             {
