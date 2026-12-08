@@ -517,7 +517,8 @@ public static class ClientCardEditor
                         {
                             if (i >= p.Tracker.Count) p.Tracker.Add(new LcUser.Types.PlayerSticker.Types.Tracker());
                             var t = p.Tracker[i];
-                            if (t.Type != trs[i].Type || t.TextId != trs[i].TextId) { t.ClearIntgerTrackerValue(); t.ClearFloatTrackerValue(); }
+                            // [2026-12-07 sticker trackers] the numbers are filled live when a cab loads the card, so a changed
+                            // tracker keeps the card's stored values (and its rarity) instead of being wiped
                             t.Type = trs[i].Type; t.TextId = trs[i].TextId;
                         }
                     }
@@ -525,6 +526,7 @@ public static class ClientCardEditor
                     p.StickerBackgroundId = x.Background; p.StickerEffectId = x.Effect; p.PilotImageDispFlag = x.PilotImage;
                     if (x.SubBackground is { } sb) p.SubBackgroundId = sb;
                     if (x.CutinImage is { } ci) p.CutinImageUseFlag = ci;
+                    StickerStatValues.CutIn(p);   // [2026-12-07] cut-in on needs a costume pool (default costume 0)
                     if (x.TrackerTexts is { } tt)
                         for (var i = 0; i < tt.Count; i++)
                         {

@@ -750,6 +750,7 @@ public sealed class GameService
         if (card.User?.CustomizeGroup?.QuickStartFlag != true && resp.LoadCard.MobileUserGroup is { } qmu) qmu.QuickStartInfo = null;
         if (CardDefaults.Normalize(null, null, resp.LoadCard) is { Count: > 0 } filled)
             _log.LogDebug("card data gaps filled for the cab: {Filled}", string.Join(",", filled));
+        StickerReply(card, resp.LoadCard);
         // [2026-12-07 integrity gate] same for a cut-off cab: no mobile_user_group (and with it no mobile_user_id) in the reply; the saved card keeps it
         if (Offline.Value) resp.LoadCard.MobileUserGroup = null;
         CardAct(card.CardId, "card_in");
@@ -757,6 +758,43 @@ public sealed class GameService
         try { CardSeenRoute?.Invoke(card.CardId, Route.Value); } catch { }
         try { CardSeenAt?.Invoke(card.CardId, RemoteAddress.Value); } catch { }
         _log.LogInformation("card loaded card={Card} pilot={Pilot}", card.Uid[..6], card.PilotId);
+    }
+
+    /// <summary>
+    /// [2026-12-07 sticker trackers] Reads a catalog file from the operator's image folder (relative path such as
+    /// "sticker/TrackerTypes.json"), or null when there is none. Set by the Client; null = no catalog (no tracker frame rarity).
+    /// </summary>
+    public Func<string, string?>? CatalogJson { get; set; }
+    private (DateTimeOffset At, StickerStatValues.Catalog? Value)? _catalog;
+
+    private StickerStatValues.Catalog? TrackerCatalog()
+    {
+        if (CatalogJson is not { } read) return null;
+        var now = Now;
+        if (_catalog is { } c && now - c.At < TimeSpan.FromMinutes(1)) return c.Value;
+        StickerStatValues.Catalog? v = null;
+        try { v = StickerStatValues.ParseCatalog(read("sticker/TrackerTypes.json"), read("mastery/MobileSuitFamiliarity.json")); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException) { _log.LogDebug("tracker list not read: {Why}", ex.GetType().Name); }
+        _catalog = (now, v);
+        return v;
+    }
+
+    /// <summary>[2026-12-07 sticker trackers] Live tracker numbers and the cut-in pool, on the reply copy only.</summary>
+    private void StickerReply(CardRecord card, Rsp.LoadCard lc)
+    {
+        if (lc.MobileUserGroup is not { } mu) return;
+        foreach (var st in mu.PlayerSticker) StickerStatValues.CutIn(st);
+        if (!StickerStatValues.NeedsNumbers(lc)) return;
+        try
+        {
+            var n = StickerStatValues.For(card, new Play.CombatStats(_cards.Database));
+            var filled = StickerStatValues.Fill(lc, n, TrackerCatalog());
+            _log.LogDebug("sticker trackers filled for the cab: {Count}", filled);
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException or IOException)
+        {
+            _log.LogWarning("sticker tracker numbers not filled: {Why}", ex.GetType().Name);   // the card still loads
+        }
     }
 
     // ------------------------------------------------------------------ results

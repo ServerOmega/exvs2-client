@@ -65,7 +65,9 @@ public sealed class CombatStats(Database db)
         return (Top(m => m == "class-solo"), Top(m => m == "class-team"), Top(m => m is "free" or "shuffle"));
     }
 
-    public Report ForCard(long cardId, int historyLimit = 50, bool allHistory = false)
+    /// <param name="pvpOnly">[2026-12-07 sticker trackers] Count only versus results (online and local) in the totals and suit
+    /// lines; the history still lists every row. Imported lifetime tables are versus-only and always count.</param>
+    public Report ForCard(long cardId, int historyLimit = 50, bool allHistory = false, bool pvpOnly = false)
     {
         historyLimit = allHistory ? int.MaxValue : Math.Clamp(historyLimit, 1, HistoryLimit);
         using var c = db.Open();
@@ -138,7 +140,7 @@ public sealed class CombatStats(Database db)
                 };
                 if (row is null) continue;
                 history.Add(row);
-                if (kind != "legacy-battle")
+                if (kind != "legacy-battle" && (!pvpOnly || IsVersusKind(kind)))
                 {
                     if (row.Win is { } w) AddMode(row.Mode, w);
                     dmg += row.GivenDamage;
@@ -161,6 +163,9 @@ public sealed class CombatStats(Database db)
         return new Report(totals, modeLines, suitLines, history.Take(historyLimit).ToList(), history.Count);
     }
 
+
+    /// <summary>Versus results: online (vsm-on) and local (vsm).</summary>
+    public static bool IsVersusKind(string kind) => kind is "vsm-on" or "vsm";
 
     private static int ModeOrder(string m) => m switch { "class-solo" => 0, "class-team" => 1, "free" => 2, "fes" => 3, "shuffle" => 4, "offline" => 5, "cpu" => 6, "practice" => 7, "stage" => 8, "tournament" => 9, "training" => 10, _ => 20 };
 
