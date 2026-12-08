@@ -3582,6 +3582,7 @@ function hashTabs(barId, attr, alias, def, onShow) {
   apply(fromHash(), false);
   return () => cur;
 }
+window.exvs2HashTabs = hashTabs;   // [2026-12-08] Custom rooms page tabs
 
 // [2026-12-08] The page tabs of Players (one page with the old Server browser): Players (default), Server, Match preferences,
 // Master list. Old hashes still open the right tab (#here and #server pick a Players sub-tab).
