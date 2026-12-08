@@ -33,9 +33,11 @@ public class TopRankAndFavoriteCountTests
             Interlocked.Increment(ref Calls);
             LastBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
             LastPath = request.RequestUri!.AbsolutePath;
+            if (LastPath.EndsWith("/leaderboard/position", StringComparison.Ordinal) && LastBody is not null) PositionBodies.Add(LastBody);
             return new HttpResponseMessage(status) { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") };
         }
         public string? LastPath;
+        public readonly System.Collections.Concurrent.ConcurrentBag<string> PositionBodies = new();
     }
 
     private static Exvs2.CardServer.Core.Config.ServerConfig WithMatchmaker()
@@ -62,8 +64,9 @@ public class TopRankAndFavoriteCountTests
         Assert.Equal((7u, 2u), (both.TopPointRankSolo, both.TopPointRankTeam));
         var lower = await Pre(404);
         Assert.Equal((0u, 0u), (lower.TopPointRankSolo, lower.TopPointRankTeam));   // not top class: no position shown
-        Assert.Equal("/tag/leaderboard/position", mm.LastPath);
-        Assert.Contains("\"key\"", mm.LastBody);
+        // other matchmaker calls (room lookups) share the handler, so look for the position call itself
+        Assert.NotEmpty(mm.PositionBodies);
+        Assert.All(mm.PositionBodies, b => Assert.Contains("\"key\"", b));
         // the saved card is not changed
         var saved = s.Ctx.Cards.FindByPilot(p401)!.Profile;
         Assert.Equal((0u, 0u), (saved.TopPointRankSolo, saved.TopPointRankTeam));
