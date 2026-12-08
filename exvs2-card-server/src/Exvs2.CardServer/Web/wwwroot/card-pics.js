@@ -41,8 +41,10 @@
   function masteryRowForUses(uses, rows) {
     const n = Number(uses);
     if (!Array.isArray(rows) || rows.length === 0 || !Number.isFinite(n) || n < 0) return null;
-    const list = rows.filter(r => r && Number.isFinite(Number(r.MinimumPoint)))
-      .filter(r => !(Number(r.Id) === rows.length - 1 && Number(r.MinimumPoint) > 6000));
+    // The list's last entry is a filler row past MASTER (★0 at 10000 in the imported list): stop at MASTER.
+    const all = rows.filter(r => r && Number.isFinite(Number(r.MinimumPoint)));
+    const master = all.findIndex(r => Number(r.Level) === 99 || String(r.Description || "").toUpperCase() === "MASTER");
+    const list = master >= 0 ? all.slice(0, master + 1) : all;
     let best = null;
     for (const r of list) if (Number(r.MinimumPoint) <= n && (best === null || Number(r.MinimumPoint) > Number(best.MinimumPoint))) best = r;
     return best;

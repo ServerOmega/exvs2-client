@@ -56,7 +56,7 @@ public class CardPicsTests
         say('mastery23', P.paths.mastery(23));
         const rows = [
           { Id: 0, MinimumPoint: 0 }, { Id: 1, MinimumPoint: 1 }, { Id: 2, MinimumPoint: 10 }, { Id: 3, MinimumPoint: 50 },
-          { Id: 20, MinimumPoint: 5000 }, { Id: 21, MinimumPoint: 6000 }, { Id: 22, MinimumPoint: 10000 }];
+          { Id: 20, MinimumPoint: 5000 }, { Id: 21, MinimumPoint: 6000, Level: 99, Description: "MASTER" }, { Id: 22, MinimumPoint: 10000, Level: 0, Description: "★0" }];
         for (const u of [0, 1, 9, 10, 49, 50, 4999, 5000, 5999, 6000, 20000]) say('uses' + u, P.masteryIdForUses(u, rows));
         say('norows', P.masteryIdForUses(5, []));
         // fallback chain for a badge: first path, then the second, then a text tile
