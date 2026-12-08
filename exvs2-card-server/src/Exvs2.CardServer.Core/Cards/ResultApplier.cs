@@ -292,7 +292,9 @@ public static class ResultApplier
             n = new Response.Types.PreLoadCard.Types.MobileUserGroup.Types.GuestNavGroup { GuestNavId = id, NewCostumeFlag = false, GuestNavRemains = CardDefaults.NavigatorRemains };
             card.User.GuestNavs.Add(n);
         }
-        if (familiarity > n.GuestNavFamiliarity) n.GuestNavFamiliarity = familiarity;
+        // [2026-12-07 navigators] guest_nav_familiarity is what this play earned, added to the navigator like the previous card
+        // server did (SaveNaviCommand: familiarity += increment). A resent result is not applied twice (the result ledger).
+        n.GuestNavFamiliarity = (uint)Math.Min(uint.MaxValue, (ulong)n.GuestNavFamiliarity + familiarity);
     }
 
     internal static void AddBadge(CardRecord card, int points)
