@@ -207,6 +207,13 @@ if ((document.body?.dataset.page === "home" || document.body?.dataset.page === "
   drawMap(); pollVisible(drawMap, 5000);
 }
 
+// [2026-12-08 cross-match] A player's private room on a server that isn't linked to the one in use can't be joined from here
+// (the code join goes through your own server). Only a known "not-linked" counts; linked, yours and unknown (older master, no
+// master, lookup failed) stay clickable. plCrossRel: saved server id -> "active" | "linked" | "not-linked" | "unknown".
+// plNotLinked:begin
+const plNotLinked = (rel, serverId) => !!serverId && !!rel && rel[serverId] === "not-linked";
+// plNotLinked:end
+
 // [2026-12-08] Players page, one page with the old Server browser: tabs Players (default), Server, Match preferences, Master list.
 // Players has two sub-tabs: "On the matchmaking server" (default) and "At this Client" (#here). Filter chips and the counter
 // boxes pick which players show. A player in a public custom room gets a Join link; private rooms are never clickable.
@@ -319,7 +326,7 @@ pages.players = async () => {
   };
   const plLock = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("class", "roomlock"); s.setAttribute("aria-hidden", "true");
     s.innerHTML = '<rect x="3" y="7" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/>'; return s; };
-  const statusCell = (p, serverId) => {
+  const statusCell = (p, serverId, serverLabel = null) => {
     const td = el("td", { class: "plstate" });
     const base = p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state);
     if (p.room) {
@@ -340,6 +347,13 @@ pages.players = async () => {
           const full = pr.limit && pr.members >= pr.limit;
           const label = `Private: ${pr.name || "Room"}` + (pr.limit ? ` (${pr.members || 0}/${pr.limit})` : "");
           if (full || pr.open === false) td.append(" ", el("span", { class: "pill roompriv", title: full ? "This private room is full." : "This private room isn't open right now." }, plLock(), " " + label + (full ? " · full" : " · closed")));
+          else if (plNotLinked(plCrossRel, serverId)) {
+            // [2026-12-08 cross-match] same pill and one-line note as an unlinked private row on the Open rooms tab; not clickable
+            const where = listed.find(x => x.id === serverId)?.label || serverLabel || "that server";
+            td.append(" ", el("span", { class: "pill roompriv plprivunlinked" }, plLock(), " " + label), " ",
+              el("span", { class: "pill warn", text: "Not linked" }),
+              el("div", { class: "muted xmroomnote", text: `Not linked to your server. Switch to ${where} to join.` }));
+          }
           else td.append(" ", el("button", { type: "button", class: "linkbtn pljoin plprivjoin", title: "Private room: type its code to join",
             onclick: () => window.exvs2PrivateRoomPrompt({ roomId: pr.id, name: pr.name }) }, plLock(), " " + label + " · Join"));
         }
@@ -368,6 +382,7 @@ pages.players = async () => {
   };
 
   let listed = [];
+  let plCrossRel = {};
   const fillPlayerPicker = () => {
     const sel = $("#plserver"); if (!sel) return;
     const cur = sel.value;
@@ -378,14 +393,14 @@ pages.players = async () => {
     if ([...sel.options].some(o => o.value === want)) sel.value = want;
     else sel.value = "";
   };
-  const playerRow = (p, labels, serverLabel, serverId) => {
+  const playerRow = (p, labels, serverLabel, serverId, showSrv = serverLabel != null) => {
     const seat = seatOf(p);
     // [2026-12-08] the whole row is outlined and tinted: blue = in your room getting ready, red = disconnected
     return el("tr", { class: seat ? (seat.dropped ? "pl-dropped-row" : "pl-matched-row") : "", title: seat ? (seat.dropped ? "Disconnected from your room" : "In your room, getting ready to battle") : null },
-      nameCell(p, seat), statusCell(p, serverId),
+      nameCell(p, seat), statusCell(p, serverId, serverLabel),
       el("td", { text: plModeText(p) }),
       connCell(p, seat), ...flair(p, labels), ver(p.clientVersion), ver(p.gameVersion),
-      serverLabel != null ? el("td", { text: serverLabel }) : null);
+      showSrv && serverLabel != null ? el("td", { text: serverLabel }) : null);
   };
   const ensureLegend = () => {
     if ($("#qlegend-players") || !window.exvs2BarsLegend) return;
@@ -401,7 +416,7 @@ pages.players = async () => {
     ensureLegend();
     const cols = showSrv ? 9 : 8;
     const shown = plRoomFirst(on.size ? rows.filter(x => [...on].some(f => plMatches(x.p, f))) : rows, x => !!seatOf(x.p));
-    $("#remote").replaceChildren(...(shown.length ? shown.map(x => playerRow(x.p, x.labels, showSrv ? x.serverLabel : null, x.serverId))
+    $("#remote").replaceChildren(...(shown.length ? shown.map(x => playerRow(x.p, x.labels, x.serverLabel, x.serverId, showSrv))
       : [emptyRow(cols, rows.length ? "Nobody matches this filter right now." : emptyText)]));
     // [2026-12-08] no exvs2DecorateNames here: it appends a second set of bars and the wired/Wi-Fi icon under each name,
     // and this table already has a Connection column (which stays visible, scrolling sideways, on narrow screens)
@@ -439,9 +454,11 @@ pages.players = async () => {
     el("td", { text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null }),
     el("td", { text: p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state) }),
     el("td", {}, badges(p)), ...flair(p, labels), ver(p.clientVersion), ver(p.gameVersion));
+  // [2026-12-08 cross-match] which saved servers aren't linked to the one in use (light read, no probes)
+  const loadCrossRel = async () => { try { plCrossRel = (await api("/api/op/crossmatch")).servers || {}; } catch { plCrossRel = {}; } };
   const draw = async () => {
     await window.exvs2LoadSuitNames?.();
-    const [r] = await Promise.all([api("/api/players"), loadRoom(), plLoadPlates()]);
+    const [r] = await Promise.all([api("/api/players"), loadRoom(), plLoadPlates(), loadCrossRel()]);
     $("#listoff").hidden = r.enabled;
     $("#here").replaceChildren(...(r.here.length ? plRoomFirst(r.here, p => !!seatOf(p)).map(p => hereRow(p, r.labels))
       : [emptyRow(7, r.enabled ? "No cards in right now." : "Off.")]));
