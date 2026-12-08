@@ -3751,6 +3751,14 @@ pages.servers = async () => {
     });
   };
 
+  // [2026-12-08] Cross-match: the master says which servers match players with each other. Same color = same group. Nothing is shown when the master doesn't say.
+  const xmChip = s => s.crossMatch && s.crossMatch.state === "linked"
+    ? el("span", { class: "xmchip xm" + (Number(s.crossMatch.group) || 0), title: "Servers with this same color match players with each other.", text: "Cross-match" }) : null;
+  const xmLine = s => !s.crossMatch ? null
+    : s.crossMatch.state === "linked" && (s.crossMatch.with || []).length
+      ? el("div", { class: "oneline xmline", text: "Matches with " + s.crossMatch.with.join(", ") })
+      : s.crossMatch.state === "own" ? el("div", { class: "muted xmline", text: "Own players only" }) : null;
+
   const drawTable = () => {
     const q = ($("#srvq")?.value || "").trim().toLowerCase();
     const favs = favsOf();
@@ -3771,8 +3779,9 @@ pages.servers = async () => {
           onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } } },
         el("td", { class: "srvcol-ico" }, favBtn, lock),
         el("td", { class: "srvname" },
-          el("div", { class: "srvname-line" }, dot, el("b", { text: s.label }), s.active ? el("span", { class: "pill ok", text: " Active " }) : s.pending ? el("span", { class: "pill warn", text: "Switches after the match" }) : null, s.fromMaster ? el("span", { class: "pill", title: "Listed for you by your master list. Use it, favorite it or edit it to keep it.", text: "From master list" }) : null, kebab),
+          el("div", { class: "srvname-line" }, dot, el("b", { text: s.label }), s.active ? el("span", { class: "pill ok", text: " Active " }) : s.pending ? el("span", { class: "pill warn", text: "Switches after the match" }) : null, s.fromMaster ? el("span", { class: "pill", title: "Listed for you by your master list. Use it, favorite it or edit it to keep it.", text: "From master list" }) : null, xmChip(s), kebab),
           el("div", { class: "muted srvaddr", title: s.matchUrl, text: s.matchUrl + transportNote(s) }),
+          xmLine(s),
           isLocked(s) ? el("div", { class: "oneline", text: lockLine(s) }) : null),
         el("td", {}, region),
         playersCell(s),

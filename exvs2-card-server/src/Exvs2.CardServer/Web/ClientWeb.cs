@@ -612,6 +612,7 @@ public static class ClientWeb
             // [2026-12-08] pick up servers the player's master lists now (at most one pass per 30 s; a slow master never holds the page more than 4 s)
             try { await Task.WhenAny(autoList.RunAsync(app.Lifetime.ApplicationStopping), Task.Delay(TimeSpan.FromSeconds(4), h.RequestAborted)); } catch (OperationCanceledException) { }
             var rows = rt.Servers.List();
+            var crossMatch = CrossMatchView.Build(masterList.RecentRows(CrossMatchView.MaxAge), rows);   // [2026-12-08] which servers cross-match (the player's own master list)
             var checksTask = Task.WhenAll(rows.Select(e => browserProbe.CheckAsync(e.MatchUrl, h.RequestAborted)));
             var modesTask = Task.WhenAll(rows.Select(e => rt.TagKeys.KeyModeAsync(e.Id, h.RequestAborted)));
             await Task.WhenAll(checksTask, modesTask);
@@ -633,7 +634,21 @@ public static class ClientWeb
                     locked = rt.TagKeys.AccessBlocked(e.Id), lockMessage = rt.TagKeys.AccessBlocked(e.Id) ? ClientTagKeys.InviteNeededMessage : null,
                     state = checks[i].State, online = checks[i].Online, searching = checks[i].Searching, inMatch = checks[i].InMatch,
                     version = checks[i].Version, pingMs = checks[i].PingMs,
+                    crossMatch = crossMatch.TryGetValue(e.Id, out var xm) ? new { state = xm.State, group = xm.Group, with = xm.With } : null,
                 }),
+            });
+        });
+        // [2026-12-08 cross-match links] Light read (no probes, no fetch): how every saved server relates to the one in use, for the Open rooms notice.
+        app.MapGet("/api/op/crossmatch", (HttpContext h) =>
+        {
+            Op(h);
+            var saved = rt.Servers.List();
+            var items = CrossMatchView.Build(masterList.RecentRows(CrossMatchView.MaxAge), saved);
+            var activeUrl = rt.Config.Config.Matchmaking.MatchUrl;
+            return Ok(new
+            {
+                known = items.Count > 0,
+                servers = saved.ToDictionary(e => e.Id, e => CrossMatchView.Relation(items, saved, activeUrl, e.Id)),
             });
         });
         // [2026-11-24] Shared player-counter totals (Players page + Status page). Short cache so both stay in sync

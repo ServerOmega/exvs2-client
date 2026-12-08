@@ -194,3 +194,16 @@ ini can be edited by hand. So the Client also reports what its cabs actually run
 - When two game folders on one Client report different fingerprints, Home shows a one-line notice ("Your cabs use different
   delay settings. ..."), because those cabs would stall against each other.
 - Code: `src/Exvs2.CardServer.Local/GameFiles/NetcodeFingerprint.cs`, `HookPolicy.NetcodeReport`.
+
+## Which servers cross-match (Servers tab)
+
+- A master list row may carry `crossMatch`: `{ "group": "<id>", "with": ["<id>", ...] }`. `with` lists the other listed servers
+  this one cross-matches with, and `group` is the same for every server in one connected group (`""` when linked to nothing).
+  The master only counts a link when both servers confirm it. A row without `crossMatch` (an older master or server) means
+  "unknown": the Client shows nothing for it, never "Own players only".
+- The Servers tab shows a colored "Cross-match" chip (one color per group), "Matches with <names>" and "Own players only".
+  Names are the player's own saved names first, the master's names otherwise. Ids are only valid inside one master's list, so
+  the Client turns them into match addresses right after each fetch; merged lists from several masters then line up.
+- Link info is read from the last good list and is not shown once it is older than ten minutes.
+- `GET /api/op/crossmatch` says, for each saved server, whether it is `active` (the one in use), `linked` to it, `not-linked`
+  or `unknown`. Code: `Web/CrossMatchView.cs`.
