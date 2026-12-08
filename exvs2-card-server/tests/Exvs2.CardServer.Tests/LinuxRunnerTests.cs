@@ -288,7 +288,7 @@ public class LinuxRunnerTests
         {
             var r = await l.StartAsync(new[] { "V29" }, _ => Task.CompletedTask, TimeSpan.Zero);
             Assert.True(r.Single().Started, r.Single().Message);
-            Assert.Equal(GameExeTrust.WarnTestOverride, r.Single().Message);   // the fixture exe counts as a local test exe (see ParityFixtures.BundledHook)
+            Assert.StartsWith(CabLauncher.LocalPlayOnly, r.Single().Message);   // the fixture exe is a local test exe: local play only (integrity gate)
             var psi = started.Single();
             // no linux-launch.json yet: no wrappers, the same command and variables as the build before this one
             Assert.False(File.Exists(Path.Combine(data, "linux-launch.json")));
@@ -319,7 +319,8 @@ public class LinuxRunnerTests
             l.SaveGlobal(new LinuxGlobal { GameMode = true, Gamescope = new GamescopeOptions { Enabled = true, Window = "fullscreen" }, Env = { ["DXVK_ASYNC"] = "1" } });
             var r = (await l.StartAsync(new[] { "V29" }, _ => Task.CompletedTask, TimeSpan.Zero)).Single();
             Assert.True(r.Started);
-            Assert.Equal(GameExeTrust.WarnTestOverride + " " + CabLaunch.GamescopeMissing, r.Message);   // the fixture exe counts as a local test exe (see ParityFixtures.BundledHook)
+            Assert.StartsWith(CabLauncher.LocalPlayOnly, r.Message);   // the fixture exe is a local test exe: local play only (integrity gate)
+            Assert.EndsWith(" " + CabLaunch.GamescopeMissing, r.Message);
             var psi = started.Single();
             Assert.Equal("/usr/bin/gamemoderun", psi.FileName);
             Assert.Equal("/home/me/.steam/steam/compatibilitytools.d/Proton-GE Latest/proton", psi.ArgumentList[0]);
@@ -519,7 +520,7 @@ public class LinuxRunnerTests
             var r = (await l.StartAsync(new[] { "V29" }, _ => Task.CompletedTask, TimeSpan.Zero)).Single();
             Assert.True(r.Started, r.Message);
             Assert.Contains(".exvs2-prefix.broken-", r.Message);
-            Assert.Contains(GameExeTrust.WarnTestOverride, r.Message);   // the fixture exe counts as a local test exe (see ParityFixtures.BundledHook)
+            Assert.Contains(CabLauncher.LocalPlayOnly, r.Message);   // the fixture exe is a local test exe: local play only (integrity gate)
             Assert.True(Directory.Exists(Directory.GetDirectories(folder, ".exvs2-prefix.broken-*").Single()));
             Assert.True(Directory.Exists(Path.Combine(folder, ".exvs2-prefix")));
             Assert.False(Directory.Exists(Path.Combine(folder, ".exvs2-prefix", "pfx", "drive_c")));   // drive mappings may create pfx/dosdevices, but not a fake drive_c

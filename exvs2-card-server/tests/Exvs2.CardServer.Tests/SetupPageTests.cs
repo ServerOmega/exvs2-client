@@ -291,7 +291,7 @@ public class SetupPageTests
         Assert.Contains("<label class=\"inline grow\">Server name <input autocomplete=\"off\" id=\"e-label\"", servers);
         Assert.Contains("label.inline.grow{flex:1 1 260px}", Asset("app.css"));
         Assert.DoesNotMatch(new Regex("id=\"s-label\"[^>]*value="), setup);
-        Assert.Contains("$(\"#s-label\").value = /^local$/i.test(", Asset("app.js"));   // config default isn't shown as a name
+        Assert.DoesNotContain("$(\"#s-label\").value =", Asset("app.js"));   // the setup never pre-fills a server name (a config default isn't shown as a name)
         foreach (var page in new[] { "setup.html", "settings.html", "players.html" })
             foreach (Match m in Regex.Matches(Asset(page), "<input [^>]*>"))
             {
