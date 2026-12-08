@@ -36,7 +36,10 @@ public sealed record HookLiveNet(bool Pacer, bool TimeSync, bool SmartDelay, int
 }
 
 public sealed record HookLiveSnap(DateTimeOffset At, int Phase, int? Delay, int? Stalls, int? MaxRtt, string? Serial, IReadOnlyList<HookLivePeer> Peers,
-    HookLiveNet? Net = null, HookLiveStatus? Status = null);
+    HookLiveNet? Net = null, HookLiveStatus? Status = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore] public int? ProcessId { get; init; }
+}
 
 /// <summary>
 /// [2026-12-06 netcode active] The hook's <c>"hs"</c> block (<c>"hv":1</c>; other versions are ignored): how this cab's netcode came
@@ -101,7 +104,7 @@ public static class HookLiveStats
                 Count(p["rsc"]), Count(p["cp"]), Count(p["grs"]), Int(p["grms"]) is int g and >= 0 and <= 10000 ? g : null));
         }
         return new HookLiveSnap(ts, phase, Int(o["delay"]), Int(o["stalls"]), LivePing.ClampMs(Int(o["maxRtt"])), serial, peers, ParseNet(o["net"] as JsonObject),
-            ParseStatus(o["hs"] as JsonObject));
+            ParseStatus(o["hs"] as JsonObject)) { ProcessId = Int(o["pid"]) is int pid and > 0 ? pid : null };
     }
 
     /// <summary>[2026-12-06 netcode active] The <c>"hs"</c> block; null when absent or of an unknown version. A missing or odd

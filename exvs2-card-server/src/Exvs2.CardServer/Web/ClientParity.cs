@@ -185,6 +185,7 @@ public sealed class ClientParity : IAsyncDisposable
     public CurrentRoomWatch Room { get; }
     /// <summary>[2026-11-23 confirmed leaderboard] Result claims to the matchmakers (ResultClaimQueue.cs).</summary>
     public ResultClaimQueue Claims { get; }
+    internal ClientResearchTelemetry Research { get; }
     /// <summary>[2026-11-23 result-fixes] Leaderboard snapshots after a saved online result.</summary>
     public LeaderboardSnapshotSubmitter Boards { get; }
     private ServerContext? _ctx;
@@ -223,6 +224,7 @@ public sealed class ClientParity : IAsyncDisposable
         Filters = new ConnFilterStore(rt.Config.DataDir);
         Regions = new PlayerRegionStore(rt.Config.DataDir);
         Share = new ProfileShareStore(rt.Config.DataDir);
+        Research = new ClientResearchTelemetry(rt, matchmaker);
         Link = new Local.Net.GameLink();
         Room = new CurrentRoomWatch(rt, this, matchmaker);
         Claims = new ResultClaimQueue(Path.Combine(rt.Config.DataDir, ResultClaimQueue.FileName), SecretForMatchUrl, matchmaker)
@@ -272,6 +274,8 @@ public sealed class ClientParity : IAsyncDisposable
     internal void CabClosed(string folder)
     {
         var ids = CardsInFolder(folder);
+        try { Research.CabClosed(ids); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _rt.Log.Warn("research", "Research state could not be saved when a cab closed."); }
         try { CabSessions.EndForFolder(_rt, folder); } catch (Exception ex) when (ex is not OperationCanceledException) { _rt.Log.Warn("cards", "Couldn't end the closed cab's card session: " + ex.GetType().Name); }
         foreach (var id in ids) Here.Drop(id);
         if (ids.Count > 0 && _rt.Server?.Context is { } leaveCtx)
@@ -406,6 +410,13 @@ public sealed class ClientParity : IAsyncDisposable
         };
         // [2026-11-22 drops] the game says a match failed (a disconnect or a failed load): end the room view and tell the matchmaker
         ctx.Game.FailedBattle += f => Room.FailedBattle(f);
+        ctx.Game.FailedBattle += f =>
+        {
+            try { Research.Failed(f); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _rt.Log.Warn("research", "Research failure state could not be saved."); }
+        };
+        ctx.Game.OnlineMatchStarting += Research.MatchStarting;
+        ctx.Game.OnlineResultCommitted += Research.ResultCommitted;
         // [2026-11-23 confirmed leaderboard] every online result (and every drop) is confirmed to that match's matchmaker
         ctx.Game.ResultClaimed += c => Claims.Enqueue(c);
         ctx.Game.OnlineResultSaved += id =>
@@ -441,7 +452,7 @@ public sealed class ClientParity : IAsyncDisposable
             display: g => ClientCardSwitch.CabDisplayName(_rt, g.Id, g.Name),
             alreadyStopping: name => _rt.SeatChange.StopStatus(name) is { Phase: "closing" or "force-closing" });
         WindowQuit.Start();
-        Room.Start(); Claims.Start(); Boards.Start();
+        Room.Start(); Claims.Start(); Boards.Start(); Research.Start();
     }
 
     private async Task LoopAsync()
@@ -1232,6 +1243,7 @@ public sealed class ClientParity : IAsyncDisposable
         try { Arrange.Dispose(); } catch { }
         try { await Room.DisposeAsync(); } catch { }
         try { await Claims.DisposeAsync(); } catch { }
+        await Research.DisposeAsync();
         try { await Boards.DisposeAsync(); } catch { }
         if (_loop is not null) try { await _loop; } catch (OperationCanceledException) { }
         await _sendGate.WaitAsync();

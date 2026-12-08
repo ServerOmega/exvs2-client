@@ -39,6 +39,8 @@ public sealed class ClientSettings
     public bool ReplayDownloadsForOwners { get; set; }
     /// <summary>[2026-11-19] Accept replay and result-screenshot uploads from cabs (data/uploads). Off by default.</summary>
     public bool CabUploads { get; set; }
+    /// <summary>Allow compact netcode research uploads unless an owner opts out. Independent of room/profile sharing.</summary>
+    public bool ResearchUploads { get; set; } = true;
     /// <summary>[2026-11-25 class-rank] Class promotion and demotion judged by this Client from class match results
     /// (Core/Cards/ClassProgression.cs). Off by default: classes stay as the cabs report them. Overrides cards.classProgression.</summary>
     public bool ClassProgression { get; set; }
@@ -91,7 +93,7 @@ public sealed class ClientSettings
         if (!File.Exists(f)) return new();
         try
         {
-            var s = JsonSerializer.Deserialize<ClientSettings>(File.ReadAllText(f), Json) ?? new();
+            var s = JsonSerializer.Deserialize<ClientSettings>(File.ReadAllText(f), Json) ?? new() { ResearchUploads = false };
             s.SetupProgress = SetupWizard.Migrate(s.SetupProgress);
             var was = s.Update.Channel;
             s.Update.NormalizeChannel();
@@ -103,7 +105,7 @@ public sealed class ClientSettings
             }
             return s;
         }
-        catch (JsonException) { return new(); }
+        catch (JsonException) { return new() { ResearchUploads = false }; }
     }
 
     public void Save(string dataDir)

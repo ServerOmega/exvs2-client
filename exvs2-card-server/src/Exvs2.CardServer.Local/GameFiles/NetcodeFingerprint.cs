@@ -30,14 +30,29 @@ public static class NetcodeFingerprint
     /// ExactMath (<see cref="ExeFingerprints.HooksWithoutExactMath"/>) always counts as ExactMath off, whatever the ini says; a hook that has it
     /// but keeps it off by default (<see cref="ExeFingerprints.HooksWithExactMathOffByDefault"/>) counts as off when the ini has no ExactMath line.
     /// Any other hook (the shipped one, a test build) reads the ini or the Client's default. So a cab never claims exact math it doesn't run.</summary>
-    public static string Of(IniText? doc, string? hookSha) => Compute(k =>
+    public static string Of(IniText? doc, string? hookSha) => Compute(k => EffectiveValue(doc, hookSha, k));
+
+    private static string? EffectiveValue(IniText? doc, string? hookSha, string k)
     {
         var v = doc?.Get(HookDllSettings.Section, k);
         if (k != ExactMathKey || string.IsNullOrEmpty(hookSha)) return v;
         if (ExeFingerprints.HooksWithoutExactMath.Contains(hookSha, StringComparer.OrdinalIgnoreCase)) return "0";
         if (v is null && ExeFingerprints.HooksWithExactMathOffByDefault.Contains(hookSha, StringComparer.OrdinalIgnoreCase)) return "0";
         return v;
-    });
+    }
+
+    /// <summary>Research settings hash v1: the full SHA-256 of the same normalized numeric/boolean netcode allowlist as n1.</summary>
+    public static string? ResearchHash(IniText? doc, string? hookSha)
+    {
+        foreach (var key in Keys)
+        {
+            var value = (EffectiveValue(doc, hookSha, key) ?? BuiltIn(key)).Trim();
+            if (!IsOnOff(key) && value.Length > 0 &&
+                (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) || !double.IsFinite(number)))
+                return null;
+        }
+        return ComputeHash(k => EffectiveValue(doc, hookSha, k));
+    }
 
     /// <summary>The ini key of the exact-math switch (part of the locked netcode profile).</summary>
     public const string ExactMathKey = "ExactMath";
@@ -59,12 +74,14 @@ public static class NetcodeFingerprint
         v is not null && v.Length == Prefix.Length + HexDigits && v.StartsWith(Prefix, StringComparison.Ordinal)
         && v.AsSpan(Prefix.Length).ToString().All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 
-    static string Compute(Func<string, string?> read)
+    static string Compute(Func<string, string?> read) => Prefix + ComputeHash(read)[..HexDigits];
+
+    static string ComputeHash(Func<string, string?> read)
     {
         var sb = new StringBuilder();
         foreach (var k in Keys) sb.Append(k).Append('=').Append(Normalize(k, read(k) ?? BuiltIn(k))).Append('\n');
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
-        return Prefix + Convert.ToHexString(hash).ToLowerInvariant()[..HexDigits];
+        return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
     static string BuiltIn(string key)

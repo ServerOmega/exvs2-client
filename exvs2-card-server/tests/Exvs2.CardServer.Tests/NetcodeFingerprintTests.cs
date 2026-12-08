@@ -28,6 +28,21 @@ public sealed class NetcodeFingerprintTests : IDisposable
     }
 
     [Fact]
+    public void Research_hash_reuses_normalized_netcode_only_and_rejects_non_numeric_metadata()
+    {
+        var ini = Locked();
+        var hash = NetcodeFingerprint.ResearchHash(Ini(ini), null);
+        Assert.NotNull(hash);
+        Assert.Matches("^[0-9a-f]{64}$", hash);
+        Assert.Equal(NetcodeFingerprint.Shared, "n1-" + hash[..16]);
+        var unrelated = ini + "\r\n[private]\r\nCardId=do-not-hash\r\nAddress=192.0.2.1\r\nPath=C:\\private\r\n";
+        Assert.Equal(hash, NetcodeFingerprint.ResearchHash(Ini(unrelated), null));
+        Assert.Equal(hash, NetcodeFingerprint.ResearchHash(Ini(ini.Replace("TimeSyncTarget=1.0", "TimeSyncTarget=1")), null));
+        Assert.Null(NetcodeFingerprint.ResearchHash(Ini(ini.Replace("MaxInputDelay=9", "MaxInputDelay=C:\\private-identity")), null));
+        Assert.NotEqual(hash, NetcodeFingerprint.ResearchHash(Ini(Replace(ini, "MaxInputDelay", 8)), null));
+    }
+
+    [Fact]
     public void A_locked_ini_matches_the_shared_profile_and_spelling_the_dll_reads_the_same_doesnt_change_it()
     {
         Assert.Equal(NetcodeFingerprint.Shared, NetcodeFingerprint.Of(Ini(Locked())));

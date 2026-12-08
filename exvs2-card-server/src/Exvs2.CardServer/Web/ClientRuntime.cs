@@ -1629,6 +1629,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (edit.Teams is bool tm) Settings.Teams = tm;
         if (edit.ReplayDownloadsForOwners is bool rd) Settings.ReplayDownloadsForOwners = rd;
         if (edit.CabUploads is bool cu) Settings.CabUploads = cu;
+        if (edit.ResearchUploads is bool research)
+            await Parity.Research.SetTransportAsync(research);
         if (edit.ClassProgression is bool cp && cp != Settings.ClassProgression) { Settings.ClassProgression = cp; Log.Info("settings", cp ? "Class promotion and demotion turned on." : "Class promotion and demotion turned off."); }
         if (edit.LanWebAccess is bool lan && lan != Settings.LanWebAccess) { Settings.LanWebAccess = lan; Settings.RestartNeeded = true; }
         if (edit.RouterPortMap is bool rpm && rpm != Settings.RouterPortMap)
@@ -2308,6 +2310,7 @@ public sealed class SettingsEdit
     public bool? LanWebAccess { get; set; }
     public bool? RouterPortMap { get; set; }
     public bool? CabUploads { get; set; }
+    public bool? ResearchUploads { get; set; }
     public bool? ClassProgression { get; set; }
     /// <summary>Settings page: the operator confirmed the LM settings preview. A confirmed LM change is refused only while a cab is running; otherwise a running LM is stopped first.</summary>
     public bool? ConfirmLm { get; set; }

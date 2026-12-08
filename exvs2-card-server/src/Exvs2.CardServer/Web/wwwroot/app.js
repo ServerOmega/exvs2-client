@@ -3426,6 +3426,15 @@ pages.settings = async () => {
   if ($("#hubbindip")) $("#hubbindip").value = s.lm.hubBindIp || "";
   const relay = () => syncLmModeClass(document.body, $("#lmmode").value); $("#lmmode").addEventListener("change", relay); relay();
   $("#discord").checked = s.discordPresence; $("#presence").textContent = (s.presence || "Discord status is on.") + " Shown: Idle, cabs running, searching, or in a match, plus the mode and server region. Never IPs, serials, card IDs, room codes or other players' names."; $("#notify").checked = s.notifications; if ($("#openweb")) $("#openweb").checked = s.openWebOnStart !== false; if ($("#webuimode")) { $("#webuimode").value = s.webUiMode === "browser" ? "browser" : "window"; $("#webuimode").disabled = s.webWindow === false; if ($("#webuimodenone")) $("#webuimodenone").hidden = s.webWindow !== false; } if ($("#closetotray")) { $("#closetotray").checked = s.closeToTray !== false; $("#closetotray").disabled = s.webWindow === false; } if ($("#startlmonstart")) $("#startlmonstart").checked = s.startLmOnStart !== false; if ($("#customrooms")) $("#customrooms").checked = s.customRooms !== false; if ($("#friendson")) $("#friendson").checked = s.friends !== false; if ($("#teamson")) $("#teamson").checked = s.teams !== false; if ($("#replayowners")) $("#replayowners").checked = !!s.replayDownloadsForOwners; if ($("#cabuploads")) $("#cabuploads").checked = !!s.cabUploads; if ($("#classprog")) $("#classprog").checked = !!s.classProgression; if ($("#routerportmap")) { $("#routerportmap").checked = s.routerPortMap?.on !== false; $("#routerportmapnow").textContent = s.routerPortMap?.line || ""; } if ($("#lanweb")) { $("#lanweb").checked = !!s.lanWebAccess; $("#lanwebnow").textContent = s.webLoopbackOnly ? "Now: only this PC can open this page and the cab port." : "Now: other devices on your network can open this page and the cab port."; }
+  if ($("#researchuploads")) {
+    const box = $("#researchuploads"), note = $("#researchstatus");
+    try { const r = await api("/api/op/research"); box.checked = r.enabled; box.disabled = false; note.textContent = r.status || ""; }
+    catch (e) { note.textContent = "Couldn't read research settings: " + e.message; }
+    box.addEventListener("change", () => busy(box, async () => {
+      try { const r = await api("/api/op/research", { enabled: box.checked }); box.checked = r.enabled; note.textContent = r.enabled ? "Research sharing is on for future matches." : "Research sharing stopped. Unsent research summaries were removed."; }
+      catch (e) { box.checked = !box.checked; throw e; }
+    }));
+  }
   if ($("#backupotherhooks")) $("#backupotherhooks").checked = s.backupOtherHooks !== false;
   if ($("#backupconfigs")) $("#backupconfigs").checked = s.backupConfigs !== false;
   if ($("#backupkeep")) $("#backupkeep").value = s.backupKeep > 0 ? String(s.backupKeep) : "0";

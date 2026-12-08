@@ -46,6 +46,7 @@ dotnet publish src/Exvs2.CardServer -c Release -r win-x64 --self-contained    # 
 | [docs/spec/IDENTITY.md](docs/spec/IDENTITY.md) | Card key, pilot ids, idempotent results, export/import |
 | [docs/CONFIG.md](docs/CONFIG.md) | cardserver.json, data directory, server.json import, running side by side |
 | [docs/MATCHMAKING-SERVERS.md](docs/MATCHMAKING-SERVERS.md) | Switching any matchmaking server (including third-party ones) without touching card data or resetting the operator's leaderboard |
+| [docs/RESEARCH-TELEMETRY.md](docs/RESEARCH-TELEMETRY.md) | Optional compact delay-netcode research: default-on opt-out controls, privacy, compatibility, metric provenance and bounded uploads |
 
 People should keep using their current card server until this one can replace it. Each milestone has to pass against real cabinets before the next one starts in earnest. A 1.0 release cannot ship until migrated player stats have been verified against the previous server.
 

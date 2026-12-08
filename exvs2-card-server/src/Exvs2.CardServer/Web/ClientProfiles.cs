@@ -110,6 +110,27 @@ public static class ClientProfiles
             rt.Parity.ResendSoon(me.CardId);
             return Results.Json(new { share = b.Share }, Json);
         });
+        app.MapGet("/api/card/research", (HttpContext h) =>
+        {
+            var me = Me(h);
+            return Results.Json(new { enabled = rt.Parity.Research.Preference(me.CardId), transport = rt.Settings.ResearchUploads }, Json);
+        });
+        app.MapPost("/api/card/research", async (HttpContext h) =>
+        {
+            if (!WebSecurity.SameOrigin(h)) throw new ApiException(403, "cross_site", "Blocked: the request didn't come from this web UI.");
+            var me = Me(h);
+            ResearchEdit b;
+            try { b = await JsonSerializer.DeserializeAsync<ResearchEdit>(h.Request.Body, Json, h.RequestAborted) ?? throw new JsonException(); }
+            catch (JsonException) { throw new ApiException(400, "bad_json", "The request body is not valid JSON."); }
+            if (b.Enabled is not bool enabled) throw new ApiException(400, "research", "Choose whether to share research summaries.");
+            await rt.Parity.Research.SetPreferenceAsync(me.CardId, enabled);
+            return Results.Json(new { enabled = rt.Parity.Research.Preference(me.CardId), transport = rt.Settings.ResearchUploads }, Json);
+        });
+    }
+
+    public sealed class ResearchEdit
+    {
+        public bool? Enabled { get; set; }
     }
 
     private static object Reply(PlayerProfile p, string source, bool mine, bool shared, string region, FlairLabels.Labels labels, bool privateToYou)

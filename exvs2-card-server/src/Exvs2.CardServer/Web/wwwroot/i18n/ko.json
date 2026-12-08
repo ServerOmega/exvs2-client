@@ -1,4 +1,8 @@
 {
+  "extra.research_title": "Netcode research",
+  "extra.research_owner": "Share compact netcode research summaries",
+  "extra.research_operator": "Allow compact netcode research uploads from this Client",
+  "extra.research_disclosure": "On by default for future matches; each owner can opt out. Numeric delay, stalls, duration, game RTT/max RTT, incomplete outcomes, available software/config metadata and coarse region/connection go to that match's research-enabled HTTPS matchmaking server (30-day retention; unsent reports expire within 24 hours). Match tokens are pseudonymous, not anonymous. No names, card IDs, serials, IP fields or raw game/hook data are uploaded; the server still sees your connection IP. Off deletes unsent summaries and attempts session withdrawal without changing gameplay or room sharing. Prior exports cannot be recalled.",
   "app.1_bar_slower_or_heavy": "1칸: 느리거나 지터/패킷 손실이 심함.",
   "app.29_testmode_pcb_json_has": "29/testmode_pcb.json에 게임패드(useGamePad) 설정이 없습니다. 먼저 테스트 메뉴에서 켜세요.",
   "app.29_testmode_pcb_json_not": "29/testmode_pcb.json을 찾을 수 없습니다. 게임의 테스트 메뉴에서 만들어집니다.",

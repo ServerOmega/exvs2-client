@@ -38,6 +38,10 @@ public sealed class GameService
     /// <summary>[2026-11-20 status] An online match result was saved for this card (the match is over): presence tells
     /// the matchmaker at once so /status stops counting the cab as in a match.</summary>
     public event Action<long>? OnlineResultSaved;
+    /// <summary>Exact committed online row, including duplicate saves. Local observers only; never serialized.</summary>
+    public event Action<CommittedOnlineResult>? OnlineResultCommitted;
+    /// <summary>The game starts communication checks. Used to freeze local match configuration before a result arrives.</summary>
+    public event Action<OnlineMatchStart>? OnlineMatchStarting;
     /// <summary>[2026-11-19] Same as <see cref="CardSeen"/>, with the cab's address (seat map: which card is on which seat).
     /// The address stays in this process; it is never logged or sent to a page.</summary>
     public event Action<long, System.Net.IPAddress?>? CardSeenAt;
@@ -422,6 +426,12 @@ public sealed class GameService
         if (req.CheckCommunication is not { } c) return;
         try
         {
+            if (c.FoundPlayerFlag)
+                OnlineMatchStarting?.Invoke(new(c.PilotId, Mm.MatchUrl, c.StartDate, c.ApplyId, c.MatchingTryNum));
+        }
+        catch (Exception ex) { _log.LogWarning("Online match observer failed ({ErrorType})", ex.GetType().Name); }
+        try
+        {
             PreBattle.Note(new PreBattleStore.Report(Now, c.PilotId, c.SkillPointMobileSuitId, c.ClassId, c.LevelId,
                 c.Players.Select(p => new PreBattleStore.Peer(p.PilotId, p.PcbSerial ?? "", p.SkillPointMobileSuitId, p.Rtt, p.ClassId, p.LevelId)).ToList()));
         }
@@ -759,7 +769,8 @@ public sealed class GameService
         var card = SessionCard(s.SessionId);
         var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
         string? classNote = null;
-        var outcome = _cards.RecordResult(card.CardId, card.Uid, "vsm-on", Canonical(s), at, (int?)s.Result?.OnlineMatchingMode, s.Result?.WinFlag,
+        var payload = Canonical(s);
+        var outcome = _cards.RecordResult(card.CardId, card.Uid, "vsm-on", payload, at, (int?)s.Result?.OnlineMatchingMode, s.Result?.WinFlag,
             Mm.Label, c =>
             {
                 var applied = ResultApplier.ApplyOnline(c, s, at, s.Result?.OnlineMatchingMode == OnlineMatchingMode.OmmClass ? Progression() : null);
@@ -770,6 +781,14 @@ public sealed class GameService
         _log.LogInformation("result saved kind=vsm-on mode={Mode} card={Card} outcome={Outcome}", s.Result?.OnlineMatchingMode.ToString() ?? "-", card.Uid[..6], outcome.ToString());
         if (outcome == ResultOutcome.Applied && classNote is { } note)
             _log.LogInformation("class change card={Card} {Note}", card.Uid[..6], note);
+        if (OnlineResultCommitted is { } committed)
+            try
+            {
+                if (_cards.ResultMetadataOf(card.Uid, "vsm-on", payload) is { } row && MatchNet.Decode(payload) is { } report)
+                    committed(new CommittedOnlineResult(row.Id, card.CardId, Mm.MatchUrl, row.PlayedAt, row.ReceivedAt, report)
+                    { IsDuplicate = outcome == ResultOutcome.Duplicate });
+            }
+            catch (Exception ex) { _log.LogWarning("Committed result observer failed ({ErrorType})", ex.GetType().Name); }
         try { OnlineResultSaved?.Invoke(card.CardId); } catch { }
         // [2026-11-23 confirmed leaderboard] every save (a retried one too: the claim is idempotent per pilot + room)
         if (s.Result is { RoomId: > 0 } r)
@@ -1033,6 +1052,14 @@ public sealed class GameRequestException(Error error, string message) : Exceptio
 {
     public Error Error { get; } = error;
 }
+
+public sealed record CommittedOnlineResult(long ResultId, long CardId, string? MatchUrl, DateTimeOffset PlayedAt,
+    DateTimeOffset ReceivedAt, MatchNet.Report Report)
+{
+    public bool IsDuplicate { get; init; }
+}
+
+public sealed record OnlineMatchStart(uint PilotId, string? MatchUrl, ulong StartDate, uint ApplyId, uint MatchingTryNum);
 
 /// <summary>[2026-11-22 drops] A failed online match as the game reported it (SaveFailedBattleLogOn): the reporting
 /// card's pilot, the matchmaker room, whether the game blamed this cab, and the pilots it blamed.</summary>

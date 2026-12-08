@@ -360,6 +360,20 @@
   // [2026-11-22 profiles] "Share my profile with other players": on by default. Off = other players (here and through
   // the matchmaker) see only the name, class and region the player list already shows. Saved at once, owner only.
   const tProfile = () => {
+    const research = el("input", { type: "checkbox", disabled: true });
+    const researchNote = el("div", { class: "oe-help" });
+    api("/api/card/research").then(s => {
+      research.checked = s.enabled; research.disabled = false;
+      if (!s.transport) researchNote.textContent = "This Client's operator has stopped research uploads.";
+    })
+      .catch(e => { researchNote.textContent = "Couldn't read your research setting: " + e.message; });
+    research.addEventListener("change", () => busy(research, async () => {
+      try {
+        const s = await api("/api/card/research", { enabled: research.checked });
+        research.checked = s.enabled;
+        researchNote.textContent = s.enabled ? "Research sharing is on for future matches." : "Research sharing stopped. Unsent research summaries were removed.";
+      } catch (e) { research.checked = !research.checked; throw e; }
+    }));
     const box = el("input", { type: "checkbox", id: "pfshare", checked: true });
     const note = el("div", { class: "oe-help" });
     const view = el("button", { type: "button", class: "oe-btn", text: "View my profile", onclick: () => window.exvs2OpenProfile?.({ key: view.dataset.key || "", name: ed?.name || "" }) });
@@ -377,7 +391,11 @@
       el("div", { class: "oe-inner", "data-nodirty": "" }, el("div", { class: "oe-ititle", text: "Sharing" }),
         el("label", { class: "check" }, box, " Share my profile with other players"),
         el("div", { class: "oe-help", text: "On: other players can open your level, class rates, favorite and most-used suits, win rates by mode, title, gauge and recent matches. Off: they see only your name, class and region, like on the player list. Only you can change this, and nobody can edit your card from a profile." }),
-        note, view));
+        note, view),
+      el("div", { class: "oe-inner", "data-nodirty": "" }, el("div", { class: "oe-ititle", "data-i18n": "extra.research_title", text: "Netcode research" }),
+        el("label", { class: "check" }, research, el("span", { "data-i18n": "extra.research_owner", text: "Share compact netcode research summaries" })),
+        el("div", { class: "oe-help", "data-i18n": "extra.research_disclosure", text: "On by default for future matches; each owner can opt out. Numeric delay, stalls, duration, game RTT/max RTT, incomplete outcomes, available software/config metadata and coarse region/connection go to that match's research-enabled HTTPS matchmaking server (30-day retention; unsent reports expire within 24 hours). Match tokens are pseudonymous, not anonymous. No names, card IDs, serials, IP fields or raw game/hook data are uploaded; the server still sees your connection IP. Off deletes unsent summaries and attempts session withdrawal without changing gameplay or room sharing. Prior exports cannot be recalled." }),
+        researchNote));
   };
 
   const tBgm = () => {

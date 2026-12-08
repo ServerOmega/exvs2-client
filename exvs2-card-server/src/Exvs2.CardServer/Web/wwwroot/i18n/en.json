@@ -1,4 +1,8 @@
 {
+  "extra.research_title": "Netcode research",
+  "extra.research_owner": "Share compact netcode research summaries",
+  "extra.research_operator": "Allow compact netcode research uploads from this Client",
+  "extra.research_disclosure": "On by default for future matches; each owner can opt out. Numeric delay, stalls, duration, game RTT/max RTT, incomplete outcomes, available software/config metadata and coarse region/connection go to that match's research-enabled HTTPS matchmaking server (30-day retention; unsent reports expire within 24 hours). Match tokens are pseudonymous, not anonymous. No names, card IDs, serials, IP fields or raw game/hook data are uploaded; the server still sees your connection IP. Off deletes unsent summaries and attempts session withdrawal without changing gameplay or room sharing. Prior exports cannot be recalled.",
   "app.1_bar_slower_or_heavy": "1 bar: slower, or heavy jitter / packet loss.",
   "app.29_testmode_pcb_json_has": "29/testmode_pcb.json has no Gamepad (useGamePad) setting; turn it on in the test menu first.",
   "app.29_testmode_pcb_json_not": "29/testmode_pcb.json not found; it is created by the game's test menu.",

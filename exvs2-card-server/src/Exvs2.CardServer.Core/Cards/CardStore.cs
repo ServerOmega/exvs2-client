@@ -361,6 +361,16 @@ public sealed class CardStore
         return Convert.ToHexString(h.GetHashAndReset()).ToLowerInvariant();
     }
 
+    internal (long Id, DateTimeOffset PlayedAt, DateTimeOffset ReceivedAt)? ResultMetadataOf(string cardUid, string kind, ReadOnlySpan<byte> payload)
+    {
+        using var c = _db.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT result_id, played_at, received_at FROM results WHERE idem_key = $key";
+        cmd.Parameters.AddWithValue("$key", IdempotencyKey(cardUid, kind, payload));
+        using var r = cmd.ExecuteReader();
+        return r.Read() ? (r.GetInt64(0), DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(1)), DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(2))) : null;
+    }
+
     /// <summary>Applies result rows that were only ledgered (applied=0), once, in the same transaction as the card
     /// write. Used when a later build learns how to apply a kind that an earlier build only stored.</summary>
     public int ReplayUnapplied(Func<CardRecord, string, byte[], DateTimeOffset, bool> apply)

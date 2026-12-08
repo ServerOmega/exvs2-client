@@ -142,6 +142,10 @@
 <p class="hint">Saved to cardserver.json and used right away for the next cab that starts. No restart needed.</p>
 </section>
 <section class="card" data-stab="pc"><h2>This PC</h2><label class="check"><input type="checkbox" id="discord"> Show my status in Discord (Rich Presence)</label><p class="hint" id="presence"></p>
+<div data-nodirty><h3 data-i18n="extra.research_title">Netcode research</h3>
+<label class="check"><input type="checkbox" id="researchuploads" disabled> <span data-i18n="extra.research_operator">Allow compact netcode research uploads from this Client</span></label>
+<p class="hint" data-i18n="extra.research_disclosure">On by default for future matches; each owner can opt out. Numeric delay, stalls, duration, game RTT/max RTT, incomplete outcomes, available software/config metadata and coarse region/connection go to that match's research-enabled HTTPS matchmaking server (30-day retention; unsent reports expire within 24 hours). Match tokens are pseudonymous, not anonymous. No names, card IDs, serials, IP fields or raw game/hook data are uploaded; the server still sees your connection IP. Off deletes unsent summaries and attempts session withdrawal without changing gameplay or room sharing. Prior exports cannot be recalled.</p>
+<p class="hint" id="researchstatus" role="status"></p></div>
 <label class="check"><input type="checkbox" id="notify"> Notifications (match found, someone searching)</label><p class="hint" id="notifyhint"></p>
 <label class="check"><input type="checkbox" id="customrooms"> Custom rooms on My card</label><p class="hint">Players make, join and leave custom match rooms from My card. Needs a matchmaker with the custom room registry; turn it off if yours doesn't have one.</p>
 <label class="check"><input type="checkbox" id="replayowners"> Card owners may download replays</label><p class="hint">Off: only the operator can download replay files on Replays.</p>

@@ -353,6 +353,19 @@ public static class ClientWeb
             });
         });
         app.MapPost("/api/op/settings", async (HttpContext h) => { Op(h); Write(h); var e = await Body<SettingsEdit>(h); await rt.ApplySettingsAsync(e, h); return Ok(new { ok = true, restartNeeded = rt.Settings.RestartNeeded }); });
+        app.MapGet("/api/op/research", (HttpContext h) =>
+        {
+            Op(h);
+            return Results.Json(new { enabled = rt.Settings.ResearchUploads, pending = rt.Parity.Research.Pending, status = rt.Parity.Research.Status });
+        });
+        app.MapPost("/api/op/research", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var e = await Body<ClientProfiles.ResearchEdit>(h);
+            if (e.Enabled is null) throw new ApiException(400, "research", "Choose whether to share research summaries.");
+            await rt.ApplySettingsAsync(new SettingsEdit { ResearchUploads = e.Enabled }, h);
+            return Results.Json(new { enabled = rt.Settings.ResearchUploads, pending = rt.Parity.Research.Pending });
+        });
 
         app.MapGet("/api/op/backups", (HttpContext h) =>
         {
