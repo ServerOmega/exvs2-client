@@ -122,6 +122,42 @@ public sealed class ImportRequirementsTests : IDisposable
     }
 
     [Fact]
+    public void Server_Infinite_113_database_is_recognized_and_keeps_every_route_battle_difficulty()
+    {
+        // [2026-12-08] The 1.13 line has its own migration names. Synthetic rows only; read by column name.
+        var root = Temp("m113");
+        var card = FakeCard.Make(7301);
+        var folder = UpstreamFolder(root, "Server-1.13", withHistory: false, ("ROUTEY", card));
+        using (var c = Open(Path.Combine(folder, "ServerInfinite.db")))
+        {
+            Exec(c, "CREATE TABLE \"__EFMigrationsHistory\" (\"MigrationId\" TEXT NOT NULL PRIMARY KEY, \"ProductVersion\" TEXT NOT NULL)");
+            Exec(c, "INSERT INTO \"__EFMigrationsHistory\" VALUES ('20250629092913_InitDatabase','9.0.0'),('20261026034120_AddRouteBattleData','9.0.0')");
+            long id;
+            using (var q = c.CreateCommand()) { q.CommandText = "SELECT Id FROM exvs2ob_card_profile LIMIT 1"; id = (long)q.ExecuteScalar()!; }
+            for (var d = 1; d <= 6; d++)   // more difficulties than the first three
+                Insert(c, "exvs2ob_route_battle_high_score", new() { ["CardId"] = id, ["Difficulty"] = d, ["ClearTime1"] = 100 + d, ["ClearScore1"] = 1000 * d, ["TotalClearScore"] = 5000 * d, ["CreateTime"] = "2026-01-01", ["UpdateTime"] = "2026-01-01" });
+        }
+        var (store, imp) = NewServer(Temp("srv"));
+        var p = imp.Preview(new OldDbImport.Request { Path = folder }, setupMode: false);
+        Assert.Equal("Server-Infinite 1.13 (MMMIYon build)", p.Format);
+        Assert.Equal(0, p.ServerId);
+        Assert.True(p.ParityOk);
+        var r = imp.Import(new OldDbImport.Request { Path = folder }, setupMode: false);
+        Assert.Equal(1, r.Import);
+        var rec = store.FindById(Assert.Single(store.FindByAccessCode(card.AccessCode)))!;
+        var scores = rec.LoadCard.PilotDataGroup.HighScoreInfo.OrderBy(h => h.Difficulty).ToList();
+        Assert.Equal(new uint[] { 1, 2, 3, 4, 5, 6 }, scores.Select(h => h.Difficulty).ToArray());
+        Assert.Equal(6000u, scores[5].ClearScore1);
+        Assert.Equal(30000u, scores[5].TotalClearScore);
+        // importing again adds no card and no second set of scores
+        var again = imp.Import(new OldDbImport.Request { Path = folder }, setupMode: false);
+        Assert.Equal((0, 1), (again.Import, again.AlreadyHere));
+        Assert.Equal(1, store.CardCount());
+        rec = store.FindById(Assert.Single(store.FindByAccessCode(card.AccessCode)))!;
+        Assert.Equal(6, rec.LoadCard.PilotDataGroup.HighScoreInfo.Count);
+    }
+
+    [Fact]
     public void Upstream_folder_without_migration_history_still_imports()
     {
         var root = Temp("up2");

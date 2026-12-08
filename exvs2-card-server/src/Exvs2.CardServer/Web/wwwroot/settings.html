@@ -224,10 +224,10 @@
 <section class="card" data-stab="images" id="imgsrc"><h2>Image source</h2>
 <p class="muted">The card editor, Current room, the post-match summary, Friends and Teams show the game's pictures and names from your old card server's files (its folder, its wwwroot or its images folder). Import a copy into this Client so they keep working if that folder is moved, or leave them in place and point at the folder. Nothing is shipped with the Client.</p>
 <h3>Import pictures</h3>
-<p class="muted">Copy the pictures and name lists from an old card server wwwroot into this Client. Only image files and the name lists are copied; nothing executable. You can import again later to update them, or remove the copy.</p>
+<p class="muted">Copy the pictures and name lists from an old card server (its folder, its wwwroot, a download of its repository or a .zip) into this Client. A server and its separate pictures pack can be imported one after the other. Only image files and the name lists are copied; nothing executable. Pictures you already have are kept and never added twice: importing again adds only the missing ones. You can remove the copy at any time.</p>
 <div class="picimp" id="picimp">
 <div class="row"><input class="picpath" id="picpath" autocomplete="off" spellcheck="false" data-browse="dir" placeholder="e.g. C:\...\Server-Infinite-v1.2.0\wwwroot" aria-label="Old card server wwwroot to import pictures from"><select class="piccands" id="piccands" aria-label="Detected picture folders" hidden></select></div>
-<div class="row"><button type="button" class="picimport" id="picimport">Import</button><button type="button" class="ghost picremove" id="picremove" hidden>Remove imported pictures</button></div>
+<div class="row"><button type="button" class="picimport" id="picimport">Import</button><button type="button" class="ghost piczip" id="piczip">Pick a .zip…</button><button type="button" class="ghost picremove" id="picremove" hidden>Remove imported pictures</button></div>
 <div class="imgprog" id="picprog" hidden><span id="picfill"></span></div>
 <p class="hint picstate" id="picstate"></p>
 </div>

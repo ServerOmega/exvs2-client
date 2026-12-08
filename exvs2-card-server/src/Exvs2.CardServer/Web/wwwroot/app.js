@@ -1480,6 +1480,7 @@ const BROWSE_KINDS = {
   json: { mode: "file", exts: [".json"], title: "Choose server.json" },
   patch: { mode: "file", exts: [], title: "Choose a patch file" },
   any: { mode: "any", title: "Choose a file or folder" },
+  zip: { mode: "file", exts: [".zip"], title: "Choose a server or pictures .zip" },
   bngrw: { mode: "file", exts: [".dll"], title: "Choose a supported bngrw.dll" },
   dll: { mode: "file", exts: [".dll"], title: "Choose a supported bngrw.dll" },
 };
@@ -3102,18 +3103,19 @@ function picCatLabel(k) {
   return ({ mobile_suits: "mobile suits", pilots: "pilots", gauges: "gauges", titles: "titles", navis: "navis", customize: "customize previews", data: "name lists", other: "other" })[k] || k;
 }
 function importSummary(r) {
+  const added = r.picturesAdded || 0, had = r.picturesSkipped || 0;
   const n = (r.copied || 0) + (r.updated || 0) + (r.unchanged || 0);
   const from = r.source || r.importedFrom;
-  let s = n ? `Imported ${n} picture file${n === 1 ? "" : "s"}` : (r.removed ? "Imported pictures removed." : "No pictures imported yet.");
-  if (n && from) s += " from " + from;
+  let s = n ? `Pictures: ${added} added, ${had} already here and kept` : (r.removed ? "Imported pictures removed." : "No pictures imported yet.");
+  if (n && from) s += " (from " + from + ")";
   if (n && r.importedAt) s += " on " + new Date(r.importedAt).toLocaleString();
   if (n) s += ".";
   const cats = Object.entries(r.categories || {}).filter(([, c]) => c).map(([k, c]) => c + " " + picCatLabel(k)).join(", ");
-  if (cats) s += " " + cats + ".";
+  if (cats) s += " In this Client: " + cats + ".";
+  const lists = (r.copied || 0) - added;
   const bits = [];
-  if (r.copied) bits.push(r.copied + " new");
-  if (r.updated) bits.push(r.updated + " updated");
-  if (r.unchanged) bits.push(r.unchanged + " already current");
+  if (lists > 0) bits.push(lists + " name list" + (lists === 1 ? "" : "s") + " added");
+  if (r.updated) bits.push(r.updated + " name list" + (r.updated === 1 ? "" : "s") + " updated");
   if (bits.length) s += " " + bits.join(", ") + ".";
   if (r.skipped) s += " " + r.skipped + " skipped" + (r.skipReasons && r.skipReasons.length ? " (" + r.skipReasons.slice(0, 3).join("; ") + ")" : "") + ".";
   if (r.error) s += " " + r.error;
@@ -3122,7 +3124,8 @@ function importSummary(r) {
 // [2026-11-21] Shared Import pictures widget (Settings and Setup): path, detected folders, progress, summary, remove.
 function mountImageImport(host, { onDone } = {}) {
   if (!host) return;
-  const path = $(".picpath", host), cands = $(".piccands", host), go = $(".picimport", host), rm = $(".picremove", host);
+  const path = $(".picpath", host), cands = $(".piccands", host), go = $(".picimport", host), rm = $(".picremove", host), zipBtn = $(".piczip", host);
+  zipBtn?.addEventListener("click", e => { e.preventDefault(); busy(zipBtn, () => browsePath(path, "zip")); });
   const bar = $(".imgprog", host), fill = $("span", bar) || bar, state = $(".picstate", host);
   const setBar = (on, pct) => { if (!bar) return; bar.hidden = !on; if (fill && fill !== bar) fill.style.width = Math.max(0, Math.min(100, pct || 0)) + "%"; };
   const show = r => {
@@ -3159,12 +3162,11 @@ function mountImageImport(host, { onDone } = {}) {
     try {
       const r = await api("/api/op/images/import/preview", { folder });
       if (gen !== previewGen) return;
-      const n = r.copied || 0;
-      const cats = Object.entries(r.categories || {}).filter(([, c]) => c).map(([k, c]) => c + " " + picCatLabel(k)).join(", ");
+      const add = r.picturesAdded || 0, had = r.picturesSkipped || 0, lists = Math.max(0, (r.copied || 0) - add) + (r.updated || 0);
       state.className = "hint picstate";
-      state.textContent = n
-        ? `Found ${n} picture file${n === 1 ? "" : "s"}${cats ? " (" + cats + ")" : ""}. Press Import to copy them. The old folder is not changed.`
-        : "No pictures found in that folder.";
+      state.textContent = (add || had || lists)
+        ? `Found ${add + had} picture${add + had === 1 ? "" : "s"}: ${add} to add, ${had} already here (kept, never added twice)${lists ? `, plus ${lists} name list${lists === 1 ? "" : "s"} to add or refresh` : ""}. Press Import to copy the missing ones. The source is not changed.`
+        : "No pictures found there.";
     } catch (e) {
       if (gen !== previewGen) return;
       state.className = "hint picstate bad";
@@ -3183,7 +3185,7 @@ function mountImageImport(host, { onDone } = {}) {
   cands?.addEventListener("change", () => { if (cands.value && path) { path.value = cands.value; previewFolder(); } });
   go?.addEventListener("click", e => busy(e.target, async () => {
     const folder = (path?.value || "").trim();
-    if (!folder) { if (state) { state.className = "hint picstate bad"; state.textContent = "Pick the old Server Infinite folder, its wwwroot, or its images folder."; } return; }
+    if (!folder) { if (state) { state.className = "hint picstate bad"; state.textContent = "Pick the old Server Infinite folder, its wwwroot, its images folder, or a .zip."; } return; }
     setBar(true, 0);
     if (state) { state.className = "hint picstate"; state.textContent = "Importing…"; }
     await api("/api/op/images/import", { folder });

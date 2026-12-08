@@ -111,13 +111,21 @@ public class CardImageImportTests
             Assert.Equal(5, second.Unchanged);
             Assert.Equal(0, second.Skipped);
 
-            // a changed source file is updated
+            // [2026-12-08] a picture that is already here is never replaced, even when the source copy changed ...
             File.WriteAllBytes(Path.Combine(Www(root), "images", "mobile_suits", "1.webp"), SuitB);
             File.SetLastWriteTimeUtc(Path.Combine(Www(root), "images", "mobile_suits", "1.webp"), DateTime.UtcNow.AddMinutes(1));
             var third = CardImageImport.Run(c.Rt, Www(root));
-            Assert.Equal(1, third.Updated);
-            Assert.Equal(4, third.Unchanged);
-            Assert.Equal(SuitB, File.ReadAllBytes(Path.Combine(dest, "images", "mobile_suits", "1.webp")));
+            Assert.Equal(0, third.Updated);
+            Assert.Equal(5, third.Unchanged);
+            Assert.Equal(0, third.PicturesAdded);
+            Assert.Equal(3, third.PicturesSkipped);
+            Assert.Equal(SuitA, File.ReadAllBytes(Path.Combine(dest, "images", "mobile_suits", "1.webp")));
+            // ... but a changed name list is refreshed
+            File.WriteAllText(Path.Combine(Www(root), "data", "titles", "Titles.json"), "[{\"Id\":1,\"Value\":\"Ace\"},{\"Id\":2,\"Value\":\"Star\"}]");
+            var fourth = CardImageImport.Run(c.Rt, Www(root));
+            Assert.Equal(1, fourth.Updated);
+            Assert.Equal(4, fourth.Unchanged);
+            Assert.Contains("Star", File.ReadAllText(Path.Combine(dest, "data", "titles", "Titles.json")));
         }
         finally { Directory.Delete(root, true); }
     }
