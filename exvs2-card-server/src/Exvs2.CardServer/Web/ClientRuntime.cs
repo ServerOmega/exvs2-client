@@ -1306,6 +1306,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         {
             Log.Warn("hook", "Couldn't install or check the bundled hook: " + ex.Message);
         }
+        foreach (var note in Hooks.DefaultsMigrationNotes) Log.Info("hook", note);   // [2026-12-08] one plain line per cab moved once to the new hook defaults
         if (Parity.Cabs.Hooks.OverrideActiveNow())
             Log.Warn("hook", HookTrust.OverrideActive);
         LogCardReaders();

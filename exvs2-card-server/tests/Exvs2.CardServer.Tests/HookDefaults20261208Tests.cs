@@ -5,7 +5,7 @@ namespace Exvs2.CardServer.Tests;
 
 /// <summary>[2026-12-08] New defaults: NoFullscreenFlash=1, ClearRentalOnTestReset=1 and TeamUpLanRedirect=1 (on),
 /// PairKeepContinuePair=0 (off). New inis and missing keys get the new defaults; a value already in a cab's
-/// xinput-hook.ini (an explicit 0 or 1) is kept as it is. No one-time move rewrites existing values.</summary>
+/// xinput-hook.ini is switched once by the one-time move, and the player's own changes after that move stay.</summary>
 public class HookDefaults20261208Tests
 {
     private sealed class Run : ICabRunningCheck { public string? RunningIn(string folder) => null; }
@@ -50,7 +50,7 @@ public class HookDefaults20261208Tests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void Missing_key_is_added_at_the_new_default_and_an_explicit_value_is_kept(string key, string def, string explicitValue)
+    public void Missing_key_is_added_at_the_new_default_and_a_value_present_before_the_one_time_move_is_switched_once(string key, string def, string explicitValue)
     {
         var s = new HookDllSettings(new Run(), Tmp());
 
@@ -60,14 +60,20 @@ public class HookDefaults20261208Tests
         var added = File.ReadAllText(Path.Combine(missing, HookDllSettings.IniName));
         Assert.Contains($"\r\n{key}={def}\r\n", added);
 
-        var kept = Tmp();
-        File.WriteAllText(Path.Combine(kept, HookDllSettings.IniName), $"[hook]\r\nEnabled=1\r\n{key}={explicitValue}\r\n");
-        s.EnsureIniKeys(kept);
-        s.EnsureIniKeys(kept);   // a second upkeep pass changes nothing either
-        s.SetValue(kept, "CleanQuit", "1");   // writing another setting leaves it alone
-        var text = File.ReadAllText(Path.Combine(kept, HookDllSettings.IniName));
+        // [2026-12-08] existing players are switched to the new defaults once on update
+        var old = Tmp();
+        File.WriteAllText(Path.Combine(old, HookDllSettings.IniName), $"[hook]\r\nEnabled=1\r\n{key}={explicitValue}\r\n");
+        s.EnsureIniKeys(old);
+        var moved = File.ReadAllText(Path.Combine(old, HookDllSettings.IniName));
+        Assert.Contains($"\r\n{key}={def}\r\n", moved);
+        Assert.Contains($"\r\n{HookDllSettings.Defaults20261208Marker}=1\r\n", moved);
+
+        // after the move, the player's own value stays
+        s.SetValue(old, key, explicitValue);
+        s.EnsureIniKeys(old);
+        s.SetValue(old, "CleanQuit", "1");
+        var text = File.ReadAllText(Path.Combine(old, HookDllSettings.IniName));
         Assert.Contains($"\r\n{key}={explicitValue}\r\n", text);
-        Assert.DoesNotContain($"\r\n{key}={def}\r\n", text);
-        Assert.Equal(explicitValue, s.Read(kept).Settings.Single(x => x.Key == key).Value);
+        Assert.Equal(explicitValue, s.Read(old).Settings.Single(x => x.Key == key).Value);
     }
 }

@@ -325,6 +325,77 @@ public sealed class HookDllSettings
         ["LmDiscoveryAltPort"] = (0, 65535),
     };
 
+    /// <summary>[2026-12-08] Marker the Client writes into a cab's xinput-hook.ini once it has switched that cab to the
+    /// 2026-12-08 hook defaults (NoFullscreenFlash, ClearRentalOnTestReset and TeamUpLanRedirect on, PairKeepContinuePair off).
+    /// The hook ignores it. With the marker present, the player's own later choices for these keys are left alone.</summary>
+    public const string Defaults20261208Marker = "ClientHookDefaults20261208";
+    const string Defaults20261208MarkerNote = "Set by the EXVS2 Client after it switched this cab once to the new defaults (NoFullscreenFlash, ClearRentalOnTestReset and TeamUpLanRedirect on, PairKeepContinuePair off). Changing them again stays as you set it.";
+
+    /// <summary>The 2026-12-08 defaults: key and the value the one-time move writes.</summary>
+    public static readonly (string Key, string Value)[] Defaults20261208 =
+    {
+        ("NoFullscreenFlash", "1"),
+        ("ClearRentalOnTestReset", "1"),
+        ("TeamUpLanRedirect", "1"),
+        ("PairKeepContinuePair", "0"),
+    };
+
+    /// <summary>
+    /// [2026-12-08] One-time move of an existing xinput-hook.ini to the 2026-12-08 defaults: an ini without
+    /// <see cref="Defaults20261208Marker"/> gets the four keys set to their new defaults (a missing key is added with its
+    /// comment), then the marker, so this never runs again for that ini. NoFullscreenFlash=2 ("On, without resize events")
+    /// is already on and is kept. Every other line stays as it is. <paramref name="changes"/> lists what changed
+    /// ("Key old -> new", or "Key added=new"). True when the document changed.
+    /// </summary>
+    public static bool ApplyDefaults20261208(IniText doc, out List<string> changes)
+    {
+        changes = new List<string>();
+        if (doc.Get(Section, Defaults20261208Marker) is not null) return false;
+        foreach (var (key, value) in Defaults20261208)
+        {
+            var have = doc.Get(Section, key);
+            if (have is null)
+            {
+                doc.AddMissing(Section, key, value, Extra.Single(k => k.Key == key).Note);
+                changes.Add($"{key} added={value}");
+                continue;
+            }
+            var cur = have.Trim();
+            if (string.Equals(cur, value, StringComparison.Ordinal)) continue;
+            // NoFullscreenFlash: 1 and 2 are both on; only 0 (or off) is moved to 1
+            if (key == "NoFullscreenFlash" && Truthy(cur)) continue;
+            if (doc.Set(Section, key, value)) changes.Add($"{key} {(cur.Length == 0 ? "(blank)" : cur)} -> {value}");
+        }
+        doc.AddMissing(Section, Defaults20261208Marker, "1", Defaults20261208MarkerNote);
+        return true;
+    }
+
+    /// <summary>
+    /// [2026-12-08] Runs <see cref="ApplyDefaults20261208"/> on one cab folder's xinput-hook.ini, after a backup. A cab that is
+    /// running is skipped and nothing is marked, so it is moved the next time the Client checks it while it is closed. A missing
+    /// ini is left alone (a new one is written from <see cref="DefaultIni"/>, which already has the new defaults and the marker).
+    /// Returns one plain log line when the move ran for this folder; otherwise null.
+    /// </summary>
+    public string? MigrateDefaults20261208(string folder)
+    {
+        folder = Path.GetFullPath(folder);
+        var path = Path.Combine(folder, IniName);
+        if (!File.Exists(path)) return null;
+        if (Busy(folder) is not null) return null;
+        var doc = IniText.Parse(File.ReadAllBytes(path));
+        if (!ApplyDefaults20261208(doc, out var changes)) return null;
+        if (Busy(folder) is not null) return null;   // started while we read: leave it for the next chance
+        Catalog?.Snapshot(folder, path, force: false, move: false, note: "Before the 2026-12-08 hook defaults");
+        File.Copy(path, BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
+        var tmp = path + ".tmp-defaults";
+        File.WriteAllBytes(tmp, doc.ToBytes());
+        File.Move(tmp, path, true);
+        var name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        return changes.Count == 0
+            ? $"{name}: hook settings were already at the new defaults; marked as done so they are not changed again."
+            : $"{name}: switched hook settings to the new defaults once ({string.Join(", ", changes)}).";
+    }
+
     /// <summary>Hook ini keys of the old separate overlay window. The hook no longer reads them; the Client removes them (with their
     /// comment line) from a cab's xinput-hook.ini the next time it writes that file.</summary>
     public static readonly string[] RetiredKeys = { "Overlay", "OverlayShow", "OverlayKey", "OverlayPos" };
@@ -542,6 +613,10 @@ public sealed class HookDllSettings
     /// <summary>Optional catalog of timestamped hook and config copies under exvs2-backups/. When set, an existing different hook is moved there (never deleted) before a new one is written.</summary>
     public FolderBackups? Catalog { get; set; }
 
+    /// <summary>[2026-12-08] One plain line per cab that <see cref="AutoInstallAll"/> moved to the 2026-12-08 hook defaults
+    /// (the Client logs them). Cleared at the start of each AutoInstallAll.</summary>
+    public List<string> DefaultsMigrationNotes { get; } = new();
+
     /// <summary>[2026-12-02 item 15] True (default): the <see cref="NetcodeProfile"/> keys are written on install and can't be
     /// changed. False only when the operator ticks Advanced › Unlock netcode settings.</summary>
     public bool LockNetcode { get; set; } = true;
@@ -635,6 +710,7 @@ public sealed class HookDllSettings
         var before = CabFileIo.ReadShared(ini);
         var doc = before is null ? IniText.Parse(Encoding.ASCII.GetBytes(DefaultIni(lockNetcode: LockNetcode))) : IniText.Parse(before);
         ApplyPingOverlayDefaultOn(doc);   // before the player's own value, so turning the overlay off here stays off
+        ApplyDefaults20261208(doc, out _);   // [2026-12-08] same rule: the one-time move first, then the player's own value below wins
         var firstTesterMove = before is not null && doc.Get(Section, TesterDefaultsMarker) is null;
         if (before is not null) ApplyTesterDefaults(doc);   // same rule for the spike hold: the player's own value written below wins
         doc.Set(Section, key, value);
@@ -780,6 +856,7 @@ public sealed class HookDllSettings
         foreach (var k in Extra)
             changed |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, k.Default), k.Note);
         changed |= ApplyPingOverlayDefaultOn(doc);
+        changed |= ApplyDefaults20261208(doc, out _);   // [2026-12-08] one-time move; callers reach here only for a closed cab
         if (LockNetcode)
             foreach (var (k, v) in NetcodeProfile)
                 if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) changed |= doc.Set(Section, k, v);
@@ -813,11 +890,14 @@ public sealed class HookDllSettings
     public IReadOnlyList<(string Folder, AutoResult? Result, string? Skip)> AutoInstallAll(IEnumerable<string> folders, HookTrust? trust = null)
     {
         var list = new List<(string, AutoResult?, string?)>();
+        DefaultsMigrationNotes.Clear();
         foreach (var raw in folders)
         {
             if (string.IsNullOrWhiteSpace(raw)) continue;
             var folder = Path.GetFullPath(raw);
             if (!Directory.Exists(folder)) continue;
+            try { if (MigrateDefaults20261208(folder) is { } moved) DefaultsMigrationNotes.Add(moved); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             if (!HasShipped) { list.Add((folder, null, "This Client has no bundled hook DLL.")); continue; }
             list.Add((folder, AutoInstall(folder, trust: trust), null));
         }
@@ -1017,6 +1097,8 @@ public sealed class HookDllSettings
         sb.Append($"{PingOverlayDefaultMarker}=1\r\n");
         sb.Append($"; {TesterDefaultsMarker}: {TesterDefaultsMarkerNote}\r\n");
         sb.Append($"{TesterDefaultsMarker}=1\r\n");
+        sb.Append($"; {Defaults20261208Marker}: {Defaults20261208MarkerNote}\r\n");
+        sb.Append($"{Defaults20261208Marker}=1\r\n");
         return sb.ToString();
     }
 }
