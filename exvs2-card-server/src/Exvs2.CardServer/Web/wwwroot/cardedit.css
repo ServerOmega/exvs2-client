@@ -297,3 +297,6 @@ body[data-page=card] .card-level .cardpic-playerLevel{max-height:34px;width:auto
 .cardpic-mastery img.cardpic-mastery{max-height:32px;width:auto}
 .cardpic-badgerow{display:flex;align-items:center;gap:12px}
 .cardpic-badge{max-height:64px;width:auto}
+.cardpic-badgepoints{display:flex;align-items:baseline;gap:8px;margin:6px 0 2px}
+.cardpic-routerecords{margin-top:10px}
+.cardpic-routerecords .tbl td,.cardpic-routerecords .tbl th{text-align:center;white-space:nowrap}

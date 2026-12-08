@@ -13,6 +13,14 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 - **Import pictures from a .zip, and from a server and its pictures pack:** the Import pictures box now takes a folder or a .zip: a server's release zip, its separate pictures pack zip, or a download of its repository. Import them one after the other. Only pictures and name lists are copied; the server's programs are ignored. Pictures are stored on your PC only and never shipped with the Client.
 - **No duplicate pictures:** a picture you already have is kept and never replaced or added twice. Importing again only adds the missing ones, and the result shows how many pictures were added and how many were already here. Name lists are still refreshed when they differ.
 - **Server-Infinite 1.13 card databases** are recognized by the card import (shown as "Server-Infinite 1.13 (MMMIYon build)"), and every Route Battle difficulty row in them is kept.
+- **Badge points and Route Battle records on My card:** the Titles page shows your badge (your VS. Route Battle rank), its points, and your best Route Battle score and clear time for each difficulty.
+- **Tag team partner details for the game:** when your partner's card is on this Client, the game now gets their level, badge, team class and grade with the team.
+
+### Changed
+
+- **Badges are kept the way the game reports them:** the badge the game gives you after a play (Route Battle included) is now saved, so a Route Battle rank up or down sticks. Badge points can go below zero after losses, as the game counts them.
+- **Badges can't be picked in the card editor:** a badge is earned in play, like on other Server-Infinite servers.
+- **Route Battle continue:** when a route ends without a save point (lost or given up), there is no longer a stale "continue" left on the card.
 
 ## [0.1.0-pre.8] - 2026-12-07
 

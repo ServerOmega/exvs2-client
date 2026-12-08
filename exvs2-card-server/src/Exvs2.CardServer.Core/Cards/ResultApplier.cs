@@ -71,8 +71,9 @@ public static class ResultApplier
                 break;
         }
         AddLevel(p, r.LevelId, r.PlayerLevelId, r.LevelExp);
-        if (r.BadgeId != 0) card.User.BadgeId = r.BadgeId;
+        // [2026-12-08 ranks-badges] points first, then the badge the game reports (it decides rank up / down itself)
         AddBadge(card, r.ObtainedBadgePoint);
+        ReportedBadge(card, r.BadgeId);
         UsedSuit(card, r.MstMobileSuitId);
         Navi(card, r.GuestNavId, r.GuestNavFamiliarity);
         Played(card, playedAt);
@@ -151,8 +152,9 @@ public static class ResultApplier
         return true;
     }
 
-    /// <summary>Route / stage battle. Best clear time is the lowest non-zero; best score is the highest. Continue
-    /// data is replaced when the result carries save_data_info, and cleared on a final-stage clear.</summary>
+    /// <summary>Route / stage battle. Best clear time is the lowest non-zero; best score is the highest, kept per
+    /// difficulty (any difficulty the game sends). Continue data is replaced when the result carries save_data_info, and
+    /// cleared on a final-stage clear or when the result has none.</summary>
     public static bool ApplyStage(CardRecord card, Request.Types.SaveStageResult save, DateTimeOffset playedAt)
     {
         var r = save.Result;
@@ -175,7 +177,9 @@ public static class ResultApplier
         if (r.HasTotalClearTime) info.TotalClearTime = BestTime(info.TotalClearTime, r.TotalClearTime);
         if (r.HasTotalClearScore && r.TotalClearScore > info.TotalClearScore) info.TotalClearScore = r.TotalClearScore;
         var mu = card.LoadCard.MobileUserGroup ??= new Response.Types.LoadCard.Types.MobileUserGroup();
-        if (r.HasFinalStageClearFlag && r.FinalStageClearFlag) mu.SaveDataInfo = null;
+        // [2026-12-08 ranks-badges] like Server-Infinite 1.13.3 (SaveStageResultCommandHandler): a stage result without
+        // save_data_info means the route ended (finished or given up), so there is nothing to continue
+        if ((r.HasFinalStageClearFlag && r.FinalStageClearFlag) || r.SaveDataInfo is null) mu.SaveDataInfo = null;
         else if (r.SaveDataInfo is { } sdi)
         {
             var ctn = new Response.Types.LoadCard.Types.MobileUserGroup.Types.SaveDataInfo
@@ -260,11 +264,32 @@ public static class ResultApplier
         if (familiarity > n.GuestNavFamiliarity) n.GuestNavFamiliarity = familiarity;
     }
 
+    /// <summary>
+    /// [2026-12-08 ranks-badges] Badge points (VS. Route Battle rank, PreLoadCard badge_exp, a signed number). The game
+    /// sends obtained_badge_point (SaveVscResult / SaveVsmOnResult) as a signed change that is negative after a loss, and
+    /// reads badge_exp back the same way, so the total may go below zero; it is only kept inside the int range. Matches
+    /// the Server-Infinite 1.13.3 card server (SaveBadgeCommand), whose shipped settings never reset the points.
+    /// </summary>
     internal static void AddBadge(CardRecord card, int points)
     {
         if (points == 0 || card.User is not { } u) return;
-        u.BadgeExp = (int)Math.Clamp((long)u.BadgeExp + points, 0, int.MaxValue);
+        u.BadgeExp = (int)Math.Clamp((long)u.BadgeExp + points, int.MinValue, int.MaxValue);
     }
+
+    /// <summary>
+    /// [2026-12-08 ranks-badges] The badge the game reports after a play (SaveVsmOnResult badge_id, and
+    /// SaveUserPlayResearchData badge_id after every play, Route Battle included). The game decides rank up and down
+    /// itself; the server only keeps what it reports, the way Server-Infinite 1.13.3 does. False when nothing changed.
+    /// </summary>
+    public static bool ReportedBadge(CardRecord card, uint badgeId)
+    {
+        if (card.User is not { } u || u.BadgeId == badgeId || badgeId > MaxBadgeId) return false;
+        u.BadgeId = badgeId;
+        return true;
+    }
+
+    /// <summary>Highest badge number kept (the game's badge pictures run 0..53; this leaves room for later ones).</summary>
+    public const uint MaxBadgeId = 65_535;
 
     private static void Count(Response.Types.PreLoadCard.Types.LoadPlayer p, bool win, bool total)
     {

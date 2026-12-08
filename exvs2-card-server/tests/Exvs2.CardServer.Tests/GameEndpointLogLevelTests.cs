@@ -12,7 +12,6 @@ public class GameEndpointLogLevelTests
     [Theory]
     [InlineData(MethodType.MthdSaveBattleLogOn)]
     [InlineData(MethodType.MthdSaveBattleLog)]
-    [InlineData(MethodType.MthdSaveUserPlayResearchData)]
     [InlineData(MethodType.MthdSaveMedal)]
     public void Stub_answers_are_logged_at_information(MethodType type)
     {
