@@ -27,6 +27,12 @@ public sealed class MatchmakerProbe
 
     public MatchmakerStatus Last { get; private set; } = new(MatchState.NotSet, MatchmakingCarryover.NoDefaultServer, null, null, null);
 
+    /// <summary>
+    /// The exception that ended the last <see cref="CheckAsync"/> (null when the server sent an HTTP reply, or no
+    /// address is set). Lets callers tell a TLS or certificate failure from a refused, reset or timed-out connection.
+    /// </summary>
+    public Exception? LastError { get; private set; }
+
     public static string? StatusUrl(string? matchUrl)
     {
         if (string.IsNullOrWhiteSpace(matchUrl) || !Uri.TryCreate(matchUrl.Trim(), UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) return null;
@@ -38,6 +44,7 @@ public sealed class MatchmakerProbe
     public async Task<MatchmakerStatus> CheckAsync(string? matchUrl, CancellationToken ct = default)
     {
         var url = StatusUrl(matchUrl);
+        LastError = null;
         if (url is null) return Last = new(MatchState.NotSet, MatchmakingCarryover.NoDefaultServer, null, null, DateTimeOffset.Now);
         try
         {
@@ -56,8 +63,9 @@ public sealed class MatchmakerProbe
             var version = j?["version"] is JsonValue vv && vv.TryGetValue<string>(out var vs) ? Core.BuildInfo.CleanVersion(vs) : null;
             return Last = new(MatchState.Online, "Matchmaking server is online.", Num("online"), Num("searching"), DateTimeOffset.Now, Num("inMatch"), version, pingMs, Num("searchingClassPartner"));
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or IOException or System.Net.Sockets.SocketException)
         {
+            LastError = ex;
             return Last = new(MatchState.Unreachable, "Matchmaking server isn't answering.", null, null, DateTimeOffset.Now);
         }
     }

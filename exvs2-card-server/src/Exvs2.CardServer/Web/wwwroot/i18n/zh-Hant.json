@@ -2175,6 +2175,7 @@
   "extra.https_didnt_answer_use": "HTTPS 沒有回應。\n\n仍要使用 {0} 嗎？",
   "extra.connect_anyway": "仍要使用",
   "extra.not_now": "現在不要",
+  "extra.reconnecting": "正在重新連線",
   "extra.https_is_responding_switch": "HTTPS 有回應{0}。要切換到 {1} 嗎？",
   "extra.https_is_responding_use": "HTTPS 有回應{0}。要使用 {1} 嗎？",
   "extra.hub_token_for_preview": "請輸入該中繼站的權杖以列出其LM（已儲存的權杖只用於已儲存的中繼站）。",

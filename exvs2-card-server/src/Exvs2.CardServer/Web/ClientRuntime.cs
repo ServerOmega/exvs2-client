@@ -82,7 +82,20 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     internal Func<DateTimeOffset> HttpsClock { get; set; } = () => DateTimeOffset.UtcNow;
 
     private readonly Dictionary<string, DateTimeOffset> _httpsFallbackLater = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, HttpsHealth> _httpsHealth = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Real TLS failures in a row before the prompt, when HTTPS has not answered for this server recently.</summary>
+    internal const int TlsFailuresBeforeAsk = 1;
+    /// <summary>Real TLS failures in a row before the prompt, when HTTPS answered for this server recently.</summary>
+    internal const int TlsFailuresBeforeAskAfterRecentHttps = 3;
+    /// <summary>"Recently" for the HTTPS answer that raises the TLS failures needed before the prompt.</summary>
+    internal static readonly TimeSpan RecentHttpsWindow = TimeSpan.FromMinutes(30);
+    /// <summary>One plain line while a saved HTTPS server is not answering and the Client keeps retrying it.</summary>
+    public const string ReconnectingText = "Reconnecting";
+    /// <summary>"Reconnecting" while the active saved HTTPS server is not answering and no prompt is shown; null otherwise.</summary>
+    public string? HttpsReconnecting { get; private set; }
     private DateTimeOffset _nextHttpsFailCheck = DateTimeOffset.MinValue;
+    private TimeSpan _httpsFailBackoff = TimeSpan.Zero;
     private DateTimeOffset _nextHttpsRecheck = DateTimeOffset.UtcNow.AddMinutes(5);
     private int _httpsStartupChecks;
     /// <summary>
@@ -90,6 +103,11 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     /// master list base URL and false for a matchmaker URL. Null (production) uses the built-in probe.
     /// </summary>
     public Func<string, bool, CancellationToken, Task<bool>>? HttpsFirstProbe { get; set; }
+    /// <summary>
+    /// Tests replace the HTTPS-first probe with one that also says why HTTPS did not answer (TLS failure or a passing
+    /// problem). Takes precedence over <see cref="HttpsFirstProbe"/>, whose failures count as passing problems.
+    /// </summary>
+    public Func<string, bool, CancellationToken, Task<HttpsProbeOutcome>>? HttpsFirstOutcomeProbe { get; set; }
     public Exvs2.CardServer.Local.Update.Updater? Updater { get; private set; }
     /// <summary>[2026-12-02] Signed allowed-hooks list (update feed and matchmaker); consulted by <see cref="HookTrust.Official"/>.</summary>
     public Exvs2.CardServer.Local.Update.AllowedHooksStore AllowedHooks { get; private set; } = null!;
@@ -2036,16 +2054,29 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         : master ? HttpsFirst.ProbeMasterAsync(url, handler: null, ct)
         : HttpsFirst.ProbeMatchAsync(url, handler: null, ct, timeout);
 
+    /// <summary>Probe a saved address and say why it did not answer (TLS or certificate failure, or a passing problem).</summary>
+    private async Task<HttpsProbeOutcome> ProbeOutcomeAsync(string url, bool master, CancellationToken ct, TimeSpan? timeout = null)
+    {
+        if (HttpsFirstOutcomeProbe is { } d) return await d(url, master, ct).ConfigureAwait(false);
+        if (HttpsFirstProbe is { } f) return await f(url, master, ct).ConfigureAwait(false) ? HttpsProbeOutcome.Ok : HttpsProbeOutcome.Transient;
+        return master
+            ? await HttpsFirst.ProbeMasterOutcomeAsync(url, handler: null, ct).ConfigureAwait(false)
+            : await HttpsFirst.ProbeMatchOutcomeAsync(url, handler: null, ct, timeout).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Probe used while reconciling Auto servers. A saved HTTPS address gets a second, longer try so one slow
-    /// 3-second miss is not enough to show the fallback prompt.
+    /// 3-second miss is not enough to count. The check is a TLS failure only if both tries were.
     /// </summary>
-    private async Task<bool> ProbeAutoHttpsAsync(string url, CancellationToken ct)
+    private async Task<HttpsProbeOutcome> ProbeAutoHttpsOutcomeAsync(string url, CancellationToken ct)
     {
-        if (await ProbeHttpsFirstAsync(url, false, ct).ConfigureAwait(false)) return true;
-        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
-        if (HttpsFirstProbe is { } f) return await f(url, false, ct).ConfigureAwait(false);
-        return await HttpsFirst.ProbeMatchAsync(url, handler: null, ct, timeout: HttpsFirst.RetryTimeout).ConfigureAwait(false);
+        var first = await ProbeOutcomeAsync(url, false, ct).ConfigureAwait(false);
+        if (first == HttpsProbeOutcome.Ok) return first;
+        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return first;
+        HttpsProbeOutcome second;
+        if (HttpsFirstOutcomeProbe is not null || HttpsFirstProbe is not null) second = await ProbeOutcomeAsync(url, false, ct).ConfigureAwait(false);
+        else second = await HttpsFirst.ProbeMatchOutcomeAsync(url, handler: null, ct, timeout: HttpsFirst.RetryTimeout).ConfigureAwait(false);
+        return HttpsFailure.Combine(first, second);
     }
 
     /// <summary>
@@ -2066,20 +2097,34 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             .Where(e => !onlyPlainHttp || HttpsFirst.MatchCandidate(ClientRuntime.NormalizeMatchUrl(e.MatchUrl)) is not null)
             .ToArray();
         // probe every server at once (3 s each at most, 3+5 s for a saved HTTPS row), then apply the answers one by one
-        var answers = await Task.WhenAll(rows.Select(e => HttpsFirst.ReconcileMatchAsync(e.MatchUrl, e.HttpsMode, (u, c) => ProbeAutoHttpsAsync(u, c), ct))).ConfigureAwait(false);
+        var httpsOutcomes = new HttpsProbeOutcome?[rows.Length];
+        var answers = await Task.WhenAll(rows.Select((e, i) => HttpsFirst.ReconcileMatchAsync(e.MatchUrl, e.HttpsMode, async (u, c) =>
+        {
+            var o = await ProbeAutoHttpsOutcomeAsync(u, c).ConfigureAwait(false);
+            if (HttpsFirst.IsHttps(u)) httpsOutcomes[i] = httpsOutcomes[i] is { } had ? HttpsFailure.Combine(had, o) : o;
+            return o == HttpsProbeOutcome.Ok;
+        }, ct))).ConfigureAwait(false);
         var activeId = Servers.FindByUrl(SelectedMatchUrl())?.Id;
         string? askId = null;
+        var reconnecting = false;
         for (var i = 0; i < rows.Length; i++)
         {
             var e = rows[i];
             var (url, n) = answers[i];
             if (n != HttpsFirst.NeedsFallbackAsk && HttpsFirst.SameUrl(url, e.MatchUrl)
                 && e.MatchUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
                 ClearHttpsFallback(e.Id);
+                NoteHttpsAnswered(e.Id);
+            }
+            // an upgrade from plain HTTP to HTTPS also means HTTPS answered for this server
+            else if (httpsOutcomes[i] == HttpsProbeOutcome.Ok)
+                NoteHttpsAnswered(e.Id);
             if (n == HttpsFirst.NeedsFallbackAsk)
             {
-                if (await ShouldOfferHttpsFallbackAsync(e, ct).ConfigureAwait(false))
-                    if (askId is null || e.Id == activeId) askId = e.Id;
+                var offer = await NoteHttpsFailedAsync(e, httpsOutcomes[i] ?? HttpsProbeOutcome.Transient, ct).ConfigureAwait(false);
+                if (offer && (askId is null || e.Id == activeId)) askId = e.Id;
+                if (!offer) reconnecting = true;
                 continue;
             }
             if (string.IsNullOrEmpty(url) || HttpsFirst.SameUrl(url, e.MatchUrl)) continue;
@@ -2091,17 +2136,59 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (askId is not null) SetHttpsFallbackAsk(Servers.Get(askId));
         else if (HttpsFallbackAsk is { } have && rows.Any(e => e.Id == have.Id))
             ClearHttpsFallbackAskOnly();
+        // the periodic check of plain-HTTP rows only never says anything about the saved HTTPS servers
+        if (!onlyPlainHttp || reconnecting) SetHttpsReconnecting(reconnecting && askId is null);
         if (switched > 1) note = HttpsFirst.SomeSwitchedHttps;
         if (note is not null) HttpsNote = note;
         return note;
     }
 
-    private async Task<bool> ShouldOfferHttpsFallbackAsync(ServerBook.Entry e, CancellationToken ct)
+    /// <summary>
+    /// A saved Auto HTTPS server did not answer on HTTPS. The "Connect without encryption?" prompt is offered only
+    /// after real TLS or certificate failures: <see cref="TlsFailuresBeforeAsk"/> checks in a row, or
+    /// <see cref="TlsFailuresBeforeAskAfterRecentHttps"/> when HTTPS answered for this server in the last
+    /// <see cref="RecentHttpsWindow"/>. A passing problem (refused, reset, timeout, DNS, 502/503/504) never offers it.
+    /// </summary>
+    private async Task<bool> NoteHttpsFailedAsync(ServerBook.Entry e, HttpsProbeOutcome outcome, CancellationToken ct)
     {
+        var h = _httpsHealth.TryGetValue(e.Id, out var have) ? have : new HttpsHealth();
+        _httpsHealth[e.Id] = h;
+        if (outcome != HttpsProbeOutcome.TlsFailure)
+        {
+            h.TlsFailures = 0;
+            return false;
+        }
+        h.TlsFailures++;
+        var recent = h.LastOk is { } ok && HttpsClock() - ok <= RecentHttpsWindow;
+        var need = recent ? TlsFailuresBeforeAskAfterRecentHttps : TlsFailuresBeforeAsk;
+        if (h.TlsFailures < need) return false;
         if (_httpsFallbackLater.TryGetValue(e.Id, out var until) && until > HttpsClock()) return false;
         var http = HttpsFirst.HttpCandidate(e.MatchUrl);
         if (http is null) return false;
-        return await ProbeHttpsFirstAsync(http, false, ct).ConfigureAwait(false);
+        // offering plain HTTP only makes sense if it answers at all; a TLS failure cannot happen on http://
+        return await ProbeOutcomeAsync(http, false, ct).ConfigureAwait(false) == HttpsProbeOutcome.Ok;
+    }
+
+    private void NoteHttpsAnswered(string id)
+    {
+        var h = _httpsHealth.TryGetValue(id, out var have) ? have : new HttpsHealth();
+        _httpsHealth[id] = h;
+        h.LastOk = HttpsClock();
+        h.TlsFailures = 0;
+    }
+
+    private void SetHttpsReconnecting(bool on)
+    {
+        var next = on ? ReconnectingText : null;
+        if (HttpsReconnecting == next) return;
+        HttpsReconnecting = next;
+        NotifyChanged();
+    }
+
+    private sealed class HttpsHealth
+    {
+        public DateTimeOffset? LastOk;
+        public int TlsFailures;
     }
 
     private void SetHttpsFallbackAsk(ServerBook.Entry e)
@@ -2247,11 +2334,13 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             if (!HttpsFirst.SameUrl(was, SelectedMatchUrl()))
                 await Matchmaker.CheckAsync(Config.Config.Matchmaking.MatchUrl, ct).ConfigureAwait(false);
         }
-        if (Matchmaker.Last.State != MatchState.Unreachable) return;
+        if (Matchmaker.Last.State != MatchState.Unreachable) { _httpsFailBackoff = TimeSpan.Zero; return; }
         if (DateTimeOffset.UtcNow < _nextHttpsFailCheck) return;
         var active = Servers.FindByUrl(SelectedMatchUrl());
         if (active is null || HttpsFirst.NormalizeMode(active.HttpsMode) != HttpsFirst.ModeAuto) return;
-        _nextHttpsFailCheck = DateTimeOffset.UtcNow.AddSeconds(60);
+        // retry with backoff while it keeps not answering: 10 s, 20 s, 40 s, then every 60 s
+        _httpsFailBackoff = _httpsFailBackoff == TimeSpan.Zero ? TimeSpan.FromSeconds(10) : TimeSpan.FromTicks(Math.Min(_httpsFailBackoff.Ticks * 2, TimeSpan.FromSeconds(60).Ticks));
+        _nextHttpsFailCheck = DateTimeOffset.UtcNow + _httpsFailBackoff;
         var url = SelectedMatchUrl();
         await RefreshAutoHttpsAsync(ct, active.Id).ConfigureAwait(false);
         if (!HttpsFirst.SameUrl(url, SelectedMatchUrl()))

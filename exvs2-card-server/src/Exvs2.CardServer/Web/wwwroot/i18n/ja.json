@@ -2175,6 +2175,7 @@
   "extra.https_didnt_answer_use": "HTTPSが応答しませんでした。\n\nそれでも {0} を使いますか？",
   "extra.connect_anyway": "それでも使う",
   "extra.not_now": "今はしない",
+  "extra.reconnecting": "再接続しています",
   "extra.https_is_responding_switch": "HTTPSが応答しています{0}。{1} に切り替えますか？",
   "extra.https_is_responding_use": "HTTPSが応答しています{0}。{1} を使いますか？",
   "extra.hub_token_for_preview": "そのハブのLM一覧を表示するには、そのハブのトークンを入力してください（保存済みのトークンは保存済みのハブでのみ使われます）。",

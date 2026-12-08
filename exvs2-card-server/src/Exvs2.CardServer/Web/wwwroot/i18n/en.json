@@ -2175,6 +2175,7 @@
   "extra.https_didnt_answer_use": "HTTPS didn't answer.\n\nUse {0} anyway?",
   "extra.connect_anyway": "Connect anyway",
   "extra.not_now": "Not now",
+  "extra.reconnecting": "Reconnecting",
   "extra.https_is_responding_switch": "HTTPS is responding{0}. Switch to {1}?",
   "extra.https_is_responding_use": "HTTPS is responding{0}. Use {1}?",
   "extra.hub_token_for_preview": "Enter that hub's token to list its LMs (the saved token is only used with the saved hub).",

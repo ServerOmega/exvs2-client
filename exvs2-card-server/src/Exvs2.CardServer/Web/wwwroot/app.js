@@ -1050,6 +1050,8 @@ async function loadStatus(fresh) {
   else document.getElementById("hook-required-warn")?.remove();
   if (status.operatorAccess) showHttpsFallbackAsk(status.httpsFallbackAsk);
   else document.getElementById("https-fallback-ask")?.remove();
+  if (status.operatorAccess) showHttpsReconnecting(status.httpsReconnecting);
+  else document.getElementById("https-reconnecting")?.remove();
   if (status.operatorAccess) { showLanHint(status.lanHint); showLmHealth(status.lmHealth); }
   else document.getElementById("lan-hint")?.remove();
   ensurePlayButton();
@@ -1396,6 +1398,16 @@ function showHttpsFallbackAsk(ask) {
   later.addEventListener("click", () => answer(false));
   box.replaceChildren(el("p", { text: msg }), el("div", { class: "row" }, go, later));
 }
+// A saved HTTPS server is not answering for a passing reason (restart, timeout, reset): one plain line, no choice to make.
+function showHttpsReconnecting(text) {
+  const id = "https-reconnecting";
+  if (!text || document.getElementById("https-fallback-ask")) { document.getElementById(id)?.remove(); return; }
+  if (document.getElementById(id)) return;
+  const box = el("section", { id, class: "banner", role: "status", "aria-live": "polite" });
+  const bannerEl = document.getElementById("banner");
+  (bannerEl?.parentElement || document.querySelector("main") || document.body).insertBefore(box, bannerEl ? bannerEl.nextSibling : null);
+  box.replaceChildren(el("p", { text: tx("extra.reconnecting", String(text)) }));
+}
 function watchHttpsFallbackAsk() {
   if (watchHttpsFallbackAsk.on) return;
   watchHttpsFallbackAsk.on = true;
@@ -1404,6 +1416,7 @@ function watchHttpsFallbackAsk() {
       const s = await api("/api/status");
       if (status) status.httpsFallbackAsk = s.httpsFallbackAsk || null;
       if (s.operatorAccess) showHttpsFallbackAsk(s.httpsFallbackAsk);
+      if (s.operatorAccess) showHttpsReconnecting(s.httpsReconnecting);
     } catch { }
   }, 5000);
 }

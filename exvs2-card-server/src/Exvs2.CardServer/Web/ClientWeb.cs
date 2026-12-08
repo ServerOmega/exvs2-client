@@ -312,6 +312,8 @@ public static class ClientWeb
                 integrity = op ? rt.Parity.IntegrityView() : null,
                 pilotClaim = op && rt.LastPilotClaim is { } pc ? new { at = pc.At, holder = pc.Holder, message = pc.Message } : null,
                 // Auto HTTPS stayed down: ask before using plain HTTP. No address, IP or location; a saved name is ok.
+                // one plain line while the active saved HTTPS server is not answering and the Client keeps retrying it
+                httpsReconnecting = op ? rt.HttpsReconnecting : null,
                 httpsFallbackAsk = op && rt.HttpsFallbackAsk is { } ask ? new { id = ask.Id, label = ask.Label, message = ask.Message, connectAnyway = HttpsFirst.ConnectAnyway, notNow = HttpsFirst.NotNow } : null,
             };
         }

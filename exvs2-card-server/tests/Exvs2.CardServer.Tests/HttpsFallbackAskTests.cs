@@ -12,6 +12,10 @@ public sealed class HttpsFallbackAskTests
     private static Func<string, bool, CancellationToken, Task<bool>> Answers(params string[] ok) =>
         (url, _, _) => Task.FromResult(ok.Contains(url, StringComparer.OrdinalIgnoreCase));
 
+    private static Func<string, bool, CancellationToken, Task<HttpsProbeOutcome>> TlsFailsHttpsAnswersHttp(params string[] httpOk) =>
+        (url, _, _) => Task.FromResult(url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? HttpsProbeOutcome.TlsFailure
+            : httpOk.Contains(url, StringComparer.OrdinalIgnoreCase) ? HttpsProbeOutcome.Ok : HttpsProbeOutcome.Transient);
+
     private static Func<string, bool, CancellationToken, Task<bool>> FailHttpsThenAnswer(string https, params string[] alsoOk)
     {
         var seen = 0;
@@ -43,7 +47,8 @@ public sealed class HttpsFallbackAskTests
         await using var c = await TestClient.Start();
         var e = c.Rt.Servers.Add("https://203.0.113.9:28443/match", "Pub");
         c.Rt.PreferHttpsOnAdd = true;
-        c.Rt.HttpsFirstProbe = Answers("http://203.0.113.9:28090/match");
+        // [2026-12-08] only a real TLS or certificate failure on HTTPS can lead to the prompt
+        c.Rt.HttpsFirstOutcomeProbe = TlsFailsHttpsAnswersHttp("http://203.0.113.9:28090/match");
         Assert.Null(await c.Rt.RefreshAutoHttpsAsync());
         Assert.Equal("https://203.0.113.9:28443/match", c.Rt.Servers.Get(e.Id).MatchUrl);
         Assert.Equal(HttpsFirst.ModeAuto, c.Rt.Servers.Get(e.Id).HttpsMode);
@@ -88,7 +93,7 @@ public sealed class HttpsFallbackAskTests
         await using var c = await TestClient.Start();
         var e = c.Rt.Servers.Add("https://203.0.113.9:28443/match", "Pub");
         c.Rt.PreferHttpsOnAdd = true;
-        c.Rt.HttpsFirstProbe = Answers("http://203.0.113.9:28090/match");
+        c.Rt.HttpsFirstOutcomeProbe = TlsFailsHttpsAnswersHttp("http://203.0.113.9:28090/match");
         await c.Rt.RefreshAutoHttpsAsync();
         var r = await c.Post($"api/op/servers/{e.Id}/https-fallback", new { anyway = "true" });
         Assert.True(r["ok"]!.GetValue<bool>());
@@ -100,6 +105,7 @@ public sealed class HttpsFallbackAskTests
         Assert.Equal(HttpsFirst.ModeAuto, c.Rt.Servers.Get(e.Id).HttpsMode);
         Assert.Null(c.Rt.HttpsFallbackAsk);
 
+        c.Rt.HttpsFirstOutcomeProbe = null;
         c.Rt.HttpsFirstProbe = Answers("https://203.0.113.9:28443/match", "http://203.0.113.9:28090/match");
         var note = await c.Rt.RefreshAutoHttpsAsync();
         Assert.Equal(HttpsFirst.SwitchedHttps, note);
@@ -116,7 +122,7 @@ public sealed class HttpsFallbackAskTests
         c.Rt.HttpsFallbackAskCooldown = TimeSpan.FromMinutes(10);
         var e = c.Rt.Servers.Add("https://203.0.113.9:28443/match", "Pub");
         c.Rt.PreferHttpsOnAdd = true;
-        c.Rt.HttpsFirstProbe = Answers("http://203.0.113.9:28090/match");
+        c.Rt.HttpsFirstOutcomeProbe = TlsFailsHttpsAnswersHttp("http://203.0.113.9:28090/match");
         await c.Rt.RefreshAutoHttpsAsync();
         Assert.NotNull(c.Rt.HttpsFallbackAsk);
         var r = await c.Post($"api/op/servers/{e.Id}/https-fallback", new { anyway = "false" });
