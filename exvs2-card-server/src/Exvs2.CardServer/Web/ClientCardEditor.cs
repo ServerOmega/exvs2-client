@@ -536,7 +536,7 @@ public static class ClientCardEditor
             {
                 foreach (var id in new[] { nv.Ui, nv.Battle }.Concat(nv.Costumes?.Keys.Select(k => (uint?)k) ?? Enumerable.Empty<uint?>()))
                     if (id is { } n && n != 0 && u.GuestNavs.All(g => g.GuestNavId != n))
-                        u.GuestNavs.Add(new Exvs2.CardServer.Protocol.Game.Response.Types.PreLoadCard.Types.MobileUserGroup.Types.GuestNavGroup { GuestNavId = n, GuestNavSettingFlag = false, BattleNavSettingFlag = false, NewCostumeFlag = false, GuestNavFamiliarity = 0, GuestNavCostume = 0 });
+                        u.GuestNavs.Add(new Exvs2.CardServer.Protocol.Game.Response.Types.PreLoadCard.Types.MobileUserGroup.Types.GuestNavGroup { GuestNavId = n, GuestNavSettingFlag = false, BattleNavSettingFlag = false, NewCostumeFlag = false, GuestNavFamiliarity = 0, GuestNavCostume = 0, GuestNavRemains = CardDefaults.NavigatorRemains });
                 if (nv.Ui is { } ui) foreach (var n in u.GuestNavs) n.GuestNavSettingFlag = n.GuestNavId == ui;
                 if (nv.Battle is { } bt) foreach (var n in u.GuestNavs) n.BattleNavSettingFlag = n.GuestNavId == bt;
                 u.CustomizeGroup ??= new PreCustomize();

@@ -254,7 +254,8 @@ public static class ResultApplier
         var n = card.User.GuestNavs.FirstOrDefault(x => x.GuestNavId == id);
         if (n is null)
         {
-            n = new Response.Types.PreLoadCard.Types.MobileUserGroup.Types.GuestNavGroup { GuestNavId = id, NewCostumeFlag = false };
+            // [2026-12-07 navigators] remains as the previous card server stored it for a new navigator row
+            n = new Response.Types.PreLoadCard.Types.MobileUserGroup.Types.GuestNavGroup { GuestNavId = id, NewCostumeFlag = false, GuestNavRemains = CardDefaults.NavigatorRemains };
             card.User.GuestNavs.Add(n);
         }
         if (familiarity > n.GuestNavFamiliarity) n.GuestNavFamiliarity = familiarity;
