@@ -122,6 +122,8 @@
       tr.classList.add("openroom-off");
     });
   };
+  // same condition xmMark uses to show "Not linked" (only rows that would otherwise offer Join)
+  const xmCounts = (x, rel) => x.kind === "private" || rel[x.server] !== "not-linked";
   let openTimer = null;
   const loadPublic = async () => {
     const body = $("#pubrows"); if (!body) return;
@@ -130,7 +132,8 @@
     catch (e) { body.replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "muted", text: e.message }))); return; }
     const rooms = openRoomOrder(r.rooms || []);
     const xmRel = await xmLoad();   // [2026-12-08] which rooms' servers aren't linked to yours
-    const cnt = $("#openroomcount"); if (cnt) { const n = rooms.filter(joinable).length; cnt.hidden = !n; cnt.textContent = String(n); }
+    // [2026-12-08 cross-match] the tab count is rooms the player can join: leave out rooms marked "Not linked"; unknown link info still counts
+    const cnt = $("#openroomcount"); if (cnt) { const n = rooms.filter(x => joinable(x) && xmCounts(x, xmRel)).length; cnt.hidden = !n; cnt.textContent = String(n); }
     const stamp = $("#openstamp"); if (stamp) stamp.textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     if (r.enabled === false) { body.replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "muted", text: "Custom rooms are off on this Client." }))); return; }
     if (!rooms.length) { body.replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "muted openempty", text: "No open rooms right now" }))); return; }
