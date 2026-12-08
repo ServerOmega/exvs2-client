@@ -126,7 +126,10 @@ public class CardPicsTests
         var html = Asset("card.html");
         var js = Asset("cardedit.js");
         var css = Asset("cardedit.css");
-        Assert.Contains("<script src=\"/card-pics.js\" defer></script><script src=\"/cardedit.js\" defer></script>", html);
+        // pages get ?v=<build> on their script links, so match the order only
+        var pics = System.Text.RegularExpressions.Regex.Match(html, "<script src=\"/card-pics\\.js(\\?v=[^\"]*)?\" defer>");
+        var edit = System.Text.RegularExpressions.Regex.Match(html, "<script src=\"/cardedit\\.js(\\?v=[^\"]*)?\" defer>");
+        Assert.True(pics.Success && edit.Success && pics.Index < edit.Index, "card-pics.js must load before cardedit.js");
         // player level: Name page and the card header
         Assert.Contains("cpPic(\"playerLevel\", lv.level", js);
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(js, "cpPic\\(\"playerLevel\"").Count);
