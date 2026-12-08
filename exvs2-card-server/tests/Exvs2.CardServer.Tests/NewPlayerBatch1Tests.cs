@@ -87,6 +87,9 @@ public class NewPlayerBatch1Tests
         Assert.Equal(PlayGate.LmNotHere("A"), PlayGate.Check(new[] { new PlayGateCab("A", "127.0.0.3", "127.0.0.2") }, here, "127.0.0.2"));
         Assert.Equal(PlayGate.CabNotHere("A"), PlayGate.Check(new[] { new PlayGateCab("A", "10.9.9.9", "192.168.50.10") }, here, "192.168.50.10"));
         Assert.Equal(PlayGate.NoLmAddress("A"), PlayGate.Check(new[] { new PlayGateCab("A", null, null) }, here, null));
+        // [2026-12-08] The stand-in is still on an address this PC lost: not the cab's fault, so no "different LM address" line.
+        var moved = new HashSet<string> { "192.168.50.20", "192.168.50.21" };
+        Assert.Null(PlayGate.Check(new[] { new PlayGateCab("Cab 2", "192.168.50.21", "192.168.50.20") }, moved, "192.168.50.10"));
         foreach (var m in new[] { PlayGate.LmNotHere("A"), PlayGate.LmDiffers("A"), PlayGate.CabNotHere("A"), PlayGate.NoLmAddress("A") })
         {
             Assert.Contains("Press Fix", m);

@@ -148,7 +148,7 @@ public sealed class ClientAutoNetwork : IDisposable
             {
                 await Task.Delay(Debounce, ct);
                 var snap = await TakeAsync(ct);
-                var key = snap?.Key ?? "none";
+                var key = WatchKey(snap);
                 lock (_mu) { if (_lastTried == key) return; }
                 var r = await RunAsync(user: false, ct);
                 // Waiting (cabs open) and the like try again at the next change or poll; a settled answer is not repeated.
@@ -184,6 +184,19 @@ public sealed class ClientAutoNetwork : IDisposable
     /// or minutes of waiting) and, when the default terminal is Windows Terminal, opens a tab. The name only told two networks
     /// with the same adapter, subnet and router apart, and those need the same cab and LM addresses anyway.
     /// </summary>
+    /// <summary>
+    /// [2026-12-08] What the watcher compares between checks: the network (adapter, subnet, router) plus every address this PC has
+    /// now. Multi-cab IPs adding or removing addresses on the same subnet, or this PC's own address changing inside its subnet,
+    /// used to leave the network key unchanged, so the check was skipped and the stand-in LM stayed on an address that was gone.
+    /// </summary>
+    internal string WatchKey(NetSnapshot? snap)
+    {
+        string addresses;
+        try { addresses = string.Join(",", Adapters().Where(LmLanPick.Usable).Select(a => a.Address.ToString()).Distinct().OrderBy(a => a, StringComparer.Ordinal)); }
+        catch (Exception) { addresses = ""; }
+        return (snap?.Key ?? "none") + "|" + addresses;
+    }
+
     public async Task<NetSnapshot?> TakeAsync(CancellationToken ct = default)
     {
         var adapters = Adapters();

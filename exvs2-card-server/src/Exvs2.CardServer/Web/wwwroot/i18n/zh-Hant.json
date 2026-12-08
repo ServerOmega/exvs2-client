@@ -1674,7 +1674,7 @@
   "common.click_a_server_to_see": "點擊伺服器查看其玩家。",
   "common.client": "Client",
   "common.client_default": "Client 預設",
-  "common.client_default_not_set": "Client default (not set)",
+  "common.client_default_not_set": "尚未選擇預設伺服器",
   "common.client_default_x": "Client 預設（{0}）",
   "common.close": "關閉",
   "common.close_only_x_its_own": "只關閉 {0}（它自己的程序）",
