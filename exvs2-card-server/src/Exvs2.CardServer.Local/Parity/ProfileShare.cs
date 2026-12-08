@@ -6,41 +6,43 @@ using Exvs2.CardServer.Core.Stats;
 namespace Exvs2.CardServer.Local.Parity;
 
 /// <summary>
-/// [2026-11-22 profiles] "Share my profile with other players", per card (data/profile-share.json: the local card ids
-/// that turned it OFF). Default ON: name, class and region were already shared and stay governed by the player-list
-/// switch; this switch adds or removes the extras (level, class rates, suits, win rates, title, gauge, recent results)
-/// both on this Client's profile pages and in what presence sends to the matchmaker. Only the signed-in card owner's
-/// session reaches <see cref="Set"/> (see ClientProfiles).
+/// [2026-12-08 profiles] The old per-card "Share my profile with other players" switch is retired: every profile is
+/// always shared. The old file (data/profile-share.json, the local card ids that turned sharing off) is backed up as
+/// profile-share.json.bak-web-… and removed on first load, so a card that had sharing off becomes shared.
+/// <see cref="IsSharing"/> is always true; <see cref="Set"/> is ignored.
 /// </summary>
 public sealed class ProfileShareStore
 {
     public const bool Default = true;
+    public const string FileName = "profile-share.json";
     private readonly string _file;
-    private readonly object _gate = new();
-    public ProfileShareStore(string dataDir) { _file = Path.Combine(dataDir, "profile-share.json"); }
 
-    private HashSet<long>? Load()
+    /// <summary>Path of the backup written when a leftover file was retired; null if there was none.</summary>
+    public string? BackupPath { get; private set; }
+
+    public ProfileShareStore(string dataDir)
     {
-        // a damaged file shares nothing (privacy first) until the owner saves again
-        try { return File.Exists(_file) ? JsonSerializer.Deserialize<HashSet<long>>(File.ReadAllText(_file)) ?? new() : new(); }
-        catch (JsonException) { return null; }
+        _file = Path.Combine(dataDir, FileName);
+        Retire();
     }
 
-    public bool IsSharing(long cardId)
-    {
-        lock (_gate) { var s = Load(); return s is not null && !s.Contains(cardId); }
-    }
+    /// <summary>Always true. The share switch is gone.</summary>
+    public bool IsSharing(long cardId) => true;
 
-    public void Set(long cardId, bool share)
+    /// <summary>Ignored: nobody can stop sharing their profile.</summary>
+    public void Set(long cardId, bool share) { }
+
+    void Retire()
     {
-        lock (_gate)
+        try
         {
-            var s = Load() ?? new HashSet<long>();
-            if (share) s.Remove(cardId); else s.Add(cardId);
-            var tmp = _file + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(s.Order()));
-            File.Move(tmp, _file, true);
+            if (!File.Exists(_file)) return;
+            var bak = Exvs2.CardServer.Local.GameFiles.BackupNames.Unique(_file + ".bak-web-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
+            File.Copy(_file, bak);
+            File.Delete(_file);
+            BackupPath = bak;
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }
 

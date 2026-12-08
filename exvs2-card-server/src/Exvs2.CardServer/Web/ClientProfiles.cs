@@ -16,14 +16,14 @@ namespace Exvs2.CardServer.Web;
 /// from the matchmaker (GET /tag/profile/{key}) when they share one, else what the public player list says.
 ///
 /// Rules: readable by a signed-in card owner or the operator, like the leaderboards. Nothing here edits a card (only
-/// the owner's own editor does). The extras (level, class rates, suits, win rates, title, gauge, recent results) show
-/// only when the card's owner left "Share my profile with other players" on, or to that owner. No card ids, pilot ids,
+/// the owner's own editor does). Every profile is always shared (the old "Share my profile with other players" switch
+/// is retired), so the extras (level, class rates, suits, win rates, title, gauge, recent results) show to everyone;
+/// only the game's own "Show player level" card setting still hides the level from others. No card ids, pilot ids,
 /// access codes, chip ids, serials or addresses are ever in a reply; the profile key is an opaque per-card hash.
 /// </summary>
 public static class ClientProfiles
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    public sealed class ShareBody { public bool Share { get; set; } = ProfileShareStore.Default; }
 
     public static void Map(WebApplication app, ClientRuntime rt, ServerContext ctx)
     {
@@ -59,18 +59,17 @@ public static class ClientProfiles
             var fullReport = local is { } lid ? new CombatStats(ctx.Db).ForCard(lid, PlayerProfiles.MaxRecent, allHistory: true) : null;
             if (local is { } cardId && profiles.Build(cardId, id => Label(labels.Titles, id), fullReport) is { } built)
             {
-                var lp = ProfileExtras.Enrich(rt, ctx, cardId, built, fullReport!);
+                // [2026-12-08 profiles] every profile is always shared: others see the same extras as the owner
+                var p = ProfileExtras.Enrich(rt, ctx, cardId, built, fullReport!);
                 var mine = me == cardId;
                 var card = ctx.Cards.FindById(cardId);
-                var sharing = rt.Parity.Share.IsSharing(cardId);
-                var p = mine || sharing ? lp : lp.BasicOnly();
                 // "Show player level" off in the game's own settings: others don't see the level either
                 if (!mine && card is { User.OpenPlayerLevel: false }) p = p with { Level = 0, Prestige = 0 };
                 var region = rt.Parity.ShownRegion(cardId);
                 var shownKey = p.Key;
                 var vs = mine || me is null ? null : ProfileExtras.Versus(rt, ctx, me.Value, cardId, shownKey, p.Name);
                 var pres = await PresenceOf(h, shownKey, p.Name, mine, me is not null);
-                return Results.Json(Reply(p, "local", mine, mine || sharing, region, labels, mine && !sharing, pres, vs), Json);
+                return Results.Json(Reply(p, "local", mine, shared: true, region, labels, privateToYou: false, pres, vs), Json);
             }
 
             // 2) another player: their shared profile from the matchmaker, else the public list row
@@ -139,24 +138,13 @@ public static class ClientProfiles
             return new { state, mode = state == "searching" ? row.Mode : null, room, joinable };
         }
 
-        // ---- the share switch: the signed-in card owner only (the operator has no route that changes it) ----
+        // ---- [2026-12-08 profiles] the share switch is gone: every profile is shared. This read-only route stays for the
+        // Profile page's "View my profile" button (it needs the owner's profile key) and for older cached pages, which then
+        // show sharing on. There is no route that turns sharing off. ----
         app.MapGet("/api/card/profile-share", (HttpContext h) =>
         {
             var me = Me(h);
-            return Results.Json(new { share = rt.Parity.Share.IsSharing(me.CardId),
-                key = profiles.KeyOfCard(me.CardId) }, Json);
-        });
-        app.MapPost("/api/card/profile-share", async (HttpContext h) =>
-        {
-            if (!WebSecurity.SameOrigin(h)) throw new ApiException(403, "cross_site", "Blocked: the request didn't come from this web UI.");
-            var me = Me(h);
-            ShareBody b;
-            try { b = await JsonSerializer.DeserializeAsync<ShareBody>(h.Request.Body, Json, h.RequestAborted) ?? new(); }
-            catch (JsonException) { throw new ApiException(400, "bad_json", "The request body is not valid JSON."); }
-            rt.Parity.Share.Set(me.CardId, b.Share);
-            rt.Log.Info("players", b.Share ? "A player shares their profile with other players." : "A player stopped sharing their profile.");
-            rt.Parity.ResendSoon(me.CardId);
-            return Results.Json(new { share = b.Share }, Json);
+            return Results.Json(new { share = true, key = profiles.KeyOfCard(me.CardId) }, Json);
         });
     }
 

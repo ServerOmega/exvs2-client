@@ -384,27 +384,14 @@
         el("div", { class: "oe-help", text: "Also in Setup; both change the same setting. It's your own choice and isn't checked against where you play from. \"Same region only\" on Servers uses it." })));
   };
 
-  // [2026-11-22 profiles] "Share my profile with other players": on by default. Off = other players (here and through
-  // the matchmaker) see only the name, class and region the player list already shows. Saved at once, owner only.
+  // [2026-12-08 profiles] Every profile is always shared; the old per-card profile sharing switch is gone.
+  // The Profile page only has the "View my profile" button, which opens the owner's profile as other players see it.
   const tProfile = () => {
-    const box = el("input", { type: "checkbox", id: "pfshare", checked: true });
-    const note = el("div", { class: "oe-help" });
     const view = el("button", { type: "button", class: "oe-btn", text: "View my profile", onclick: () => window.exvs2OpenProfile?.({ key: view.dataset.key || "", name: ed?.name || "" }) });
-    const load = async () => {
-      const s = await api("/api/card/profile-share");
-      box.checked = !!s.share; view.dataset.key = s.key || "";
-      note.textContent = "";
-    };
-    load().catch(e => { note.textContent = "Couldn't read your profile setting: " + e.message; });
-    box.addEventListener("change", () => busy(box, async () => {
-      await api("/api/card/profile-share", { share: box.checked });
-      banner(box.checked ? "Your profile is shared with other players." : "Your profile extras are private now.");
-    }));
+    api("/api/card/profile-share").then(s => { view.dataset.key = s.key || ""; }).catch(() => {});
     return panel("Profile", null,
-      el("div", { class: "oe-inner", "data-nodirty": "" }, el("div", { class: "oe-ititle", text: "Sharing" }),
-        el("label", { class: "check" }, box, " Share my profile with other players"),
-        el("div", { class: "oe-help", text: "On: other players can open your level, class rates, favorite and most-used suits, win rates by mode, title, gauge and recent matches. Off: they see only your name, class and region, like on the player list. Only you can change this, and nobody can edit your card from a profile." }),
-        note, view));
+      el("div", { class: "oe-inner", "data-nodirty": "" },
+        el("div", { class: "oe-help", text: "Your profile is shared with other players." }), view));
   };
 
   const tBgm = () => {
@@ -832,7 +819,7 @@
     "Gamepad": "Which button does what when you play on a gamepad.",
     "Play options": "Lock-on marker color, radar and Quick Start.",
     "Region": "The region tag other players see next to your name.",
-    "Profile": "What other players can see when they open your profile.",
+    "Profile": "See your profile as other players see it.",
     "Connection": "Who the matchmaker may pair you with.",
     "Triad": "Older Triad settings kept from earlier versions.",
   };
@@ -852,7 +839,7 @@
     "Gamepad": () => "Style " + (ed.controls.gamePadStyle ?? 0),
     "Play options": () => "Quick Start " + (ed.profile.quickStart ? "on" : "off"),
     "Region": () => "Your region tag",
-    "Profile": () => "Sharing",
+    "Profile": () => "View my profile",
     "Connection": () => "Match preferences",
     "Triad": () => "Legacy",
   };

@@ -269,9 +269,9 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     // [2026-11-22] "Wired only, no Wi-Fi ever": with ConnFilter wired-only, never widen it (older matchmakers ignore it)
     bool StrictWired = false)
 {
-    /// <summary>[2026-11-22 profiles] "Share my profile with other players" (null = don't say: an older build).</summary>
+    /// <summary>[2026-11-22 profiles] Always true from this build (every profile is shared since 2026-12-08); null = don't say: an older build.</summary>
     public bool? ShareProfile { get; init; }
-    /// <summary>[2026-11-22 profiles] <see cref="ProfileWire.Summary"/>; only sent when <see cref="ShareProfile"/> is true.</summary>
+    /// <summary>[2026-11-22 profiles] <see cref="ProfileWire.Summary"/>; sent whenever this Client has a summary for the card.</summary>
     public object? Profile { get; init; }
     /// <summary>[2026-12-02 version compatibility] The hook build in this Client's game folders: version text, netcode protocol window
     /// (0 = unknown) and the DLL hashes. Older matchmakers ignore them; a matchmaker with hook compatibility on pairs only compatible players.</summary>

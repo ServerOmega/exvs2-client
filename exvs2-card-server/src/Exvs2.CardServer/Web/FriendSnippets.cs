@@ -89,7 +89,7 @@ public static class FriendSnippets
     {
         if (pilotId == 0) return null;
         if (profiles.CardOfPilot(pilotId) is { } local && ctx.Cards.FindById(local.CardId) is { } card)
-            return FromLocalCard(card, profiles, rt.Parity.Share.IsSharing(card.CardId), card.User.OpenPlayerLevel == false, labels);
+            return FromLocalCard(card, profiles, sharing: true, card.User.OpenPlayerLevel == false, labels);   // [2026-12-08 profiles] always shared
         return FromRoom(rt.Parity.Room.Snapshots.FlairByPilot(pilotId), labels);
     }
 

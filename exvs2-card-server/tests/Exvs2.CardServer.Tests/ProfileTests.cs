@@ -8,7 +8,7 @@ using Exvs2.CardServer.Local.Parity;
 
 namespace Exvs2.CardServer.Tests;
 
-/// <summary>[2026-11-22 profiles] Read-only player profiles and "Share my profile with other players".</summary>
+/// <summary>[2026-11-22 profiles] Read-only player profiles. Since 2026-12-08 every profile is always shared.</summary>
 public sealed class ProfileTests
 {
     private const string RemoteKey = "abcdefabcdefabcdefabcdefabcdef01";
@@ -51,22 +51,28 @@ public sealed class ProfileTests
     }
 
     [Fact]
-    public void Share_switch_defaults_on_persists_and_a_damaged_file_shares_nothing()
+    public void Old_share_off_file_is_retired_and_everyone_is_shared()
     {
         var dir = Path.Combine(Path.GetTempPath(), "pfshare-" + Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(dir);
         try
         {
+            var file = Path.Combine(dir, ProfileShareStore.FileName);
+            File.WriteAllText(file, "[5]");   // card 5 had turned sharing off in an older Client
             var s = new ProfileShareStore(dir);
             Assert.True(ProfileShareStore.Default);
             Assert.True(s.IsSharing(5));
-            s.Set(5, false);
-            Assert.False(new ProfileShareStore(dir).IsSharing(5));
+            Assert.True(s.IsSharing(6));
+            Assert.False(File.Exists(file));
+            Assert.NotNull(s.BackupPath);
+            Assert.Equal("[5]", File.ReadAllText(s.BackupPath!));
+            s.Set(6, false);   // ignored: nobody can stop sharing
             Assert.True(new ProfileShareStore(dir).IsSharing(6));
-            s.Set(5, true);
+            Assert.False(File.Exists(file));
+            // a damaged leftover file is retired the same way
+            File.WriteAllText(file, "{not json");
             Assert.True(new ProfileShareStore(dir).IsSharing(5));
-            File.WriteAllText(Path.Combine(dir, "profile-share.json"), "{not json");
-            Assert.False(new ProfileShareStore(dir).IsSharing(6));
+            Assert.False(File.Exists(file));
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
@@ -156,31 +162,25 @@ public sealed class ProfileTests
         Assert.Contains("\"shareProfile\":true", sentOn.Last().Body);
         foreach (var bad in new[] { cardA.AccessCode, cardA.ChipId }) Assert.DoesNotContain(bad, sentOn.Last().Body);
 
-        // the operator can't change it; B can't change A's
-        Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostRaw("api/card/profile-share", new { share = false })).StatusCode);
-        Assert.False((await b.PostAsJsonAsync("api/card/profile-share", new { share = false })).StatusCode != HttpStatusCode.OK);
-        Assert.True((await GetJson(a, "api/card/profile-share"))["share"]!.GetValue<bool>());   // B's change was B's own card
-        await b.PostAsJsonAsync("api/card/profile-share", new { share = true });
+        // [2026-12-08 profiles] there is no route left that turns sharing off: POST is gone
+        Assert.Equal(HttpStatusCode.NotFound, (await a.PostAsJsonAsync("api/card/profile-share", new { share = false })).StatusCode);
+        Assert.True((await GetJson(a, "api/card/profile-share"))["share"]!.GetValue<bool>());
 
-        // A turns sharing off: B and the operator see the basics only, A still sees everything (marked private)
-        Assert.True((await a.PostAsJsonAsync("api/card/profile-share", new { share = false })).IsSuccessStatusCode);
+        // a leftover old share-off file (or a call that tries to turn sharing off) changes nothing: every card is shared
+        File.WriteAllText(Path.Combine(c.Rt.Config.DataDir, ProfileShareStore.FileName), "[" + string.Join(",", Enumerable.Range(1, 50)) + "]");
+        c.Rt.Parity.Share.Set(1, false);
         var off = await GetJson(b, "api/profile?key=" + keyA);
-        Assert.False(off["shared"]!.GetValue<bool>());
-        Assert.Null(off["level"]);
-        Assert.Empty(off["modes"]!.AsArray());
-        Assert.Empty(off["recent"]!.AsArray());
-        Assert.Empty(off["topSuits"]!.AsArray());
+        Assert.True(off["shared"]!.GetValue<bool>());
+        Assert.False(off["privateToYou"]!.GetValue<bool>());
         var op = await c.Get("api/profile?key=" + keyA);
-        Assert.False(op["shared"]!.GetValue<bool>());
-        var ownOff = await GetJson(a, "api/profile?key=" + keyA);
-        Assert.True(ownOff["shared"]!.GetValue<bool>());
-        Assert.True(ownOff["privateToYou"]!.GetValue<bool>());
+        Assert.True(op["shared"]!.GetValue<bool>());
+        Assert.False(op["privateToYou"]!.GetValue<bool>());
 
-        // ...and presence tells the matchmaker to drop it, with no summary
+        // ...and presence always says shared and carries the summary
         await c.Rt.Parity.SendAsync(c.Rt.Parity.Here.Active(), CancellationToken.None);
         var lastA = mm.Snapshot().Last(x => x.Path == "/tag/presence" && x.Body.Contains("\"name\":\"" + nameA + "\""));
-        Assert.Contains("\"shareProfile\":false", lastA.Body);
-        Assert.DoesNotContain(keyA, lastA.Body);
+        Assert.Contains("\"shareProfile\":true", lastA.Body);
+        Assert.Contains(keyA, lastA.Body);
 
         // another Client's player: the matchmaker's shared profile, re-checked (by key, or by a listed name)
         var remote = await GetJson(b, "api/profile?key=" + RemoteKey + "&name=Remote");
@@ -250,6 +250,8 @@ public sealed class ProfileTests
         Assert.Contains("\"data-pname\"", Asset("social.js"));
         var ed = Asset("cardedit.js");
         Assert.Contains("\"Region\", \"Profile\", \"Connection\"", ed);
-        Assert.Contains("Share my profile with other players", ed);
+        Assert.DoesNotContain("Share my profile with other players", ed);
+        Assert.DoesNotContain("pfshare", ed);
+        Assert.Contains("View my profile", ed);
     }
 }

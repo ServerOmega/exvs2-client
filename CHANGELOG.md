@@ -18,6 +18,8 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ### Changed
 
+- **Every profile is always shared:** the "Share my profile with other players" checkbox in Player settings > Profile is gone, and other players can always open your level, class rates, suits, win rates, title, gauge and recent matches. The Profile page keeps the "View my profile" button. Cards that had sharing turned off before are shared too.
+
 - **A play report sent again no longer brings back an old badge:** each badge the game reports after a play is remembered, so if the cab sends an earlier report again (a retry, a new session or after a restart), the badge the card has now stays. A reported badge of 0 still changes nothing, and the cab always gets a success answer. Thanks to @ahhlun for the idea and tests ([#17](https://github.com/ServerOmega/exvs2-client/pull/17)).
 
 - **Badges are kept the way the game reports them:** the badge the game gives you after a play (Route Battle included) is now saved, so a Route Battle rank up or down sticks. Badge points can go below zero after losses, as the game counts them.

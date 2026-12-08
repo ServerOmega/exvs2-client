@@ -196,7 +196,7 @@ public sealed partial class ClientParity : IAsyncDisposable
     public ConnFilterStore Filters { get; }
     /// <summary>[2026-11-20 player region] Each card's own region tag (or None), owner-only.</summary>
     public PlayerRegionStore Regions { get; }
-    /// <summary>[2026-11-22 profiles] "Share my profile with other players" per card (default on).</summary>
+    /// <summary>[2026-12-08 profiles] The retired per-card profile share file; every profile is always shared now.</summary>
     public ProfileShareStore Share { get; }
     /// <summary>The adapter that carries the game's routes (matchmaker, relay hub, default route for peers).</summary>
     public Local.Net.GameLink Link { get; }
@@ -753,7 +753,8 @@ public sealed partial class ClientParity : IAsyncDisposable
                     MinBars: prefs.MinBars, NoWiden: prefs.NoWiden, Region: Regions.Get(id), SameRegion: prefs.SameRegion,
                     MatchesDone: Here.MatchesDone(id), StrictWired: prefs.StrictWired)
                     {
-                        ShareProfile = !hidden && Share.IsSharing(id), Profile = !hidden && Share.IsSharing(id) ? ProfileSummary(ctx, id) : null,
+                        // [2026-12-08 profiles] every profile is shared: always say so and always send the summary
+                        ShareProfile = true, Profile = ProfileSummary(ctx, id),
                         // [2026-12-02 version compatibility] the hook build here, so a matchmaker can keep incompatible builds apart
                         PortMap = _rt.PortMap.Report(),
                         HookVersion = hookNet.Version, NetProto = hookNet.Net.Proto, NetProtoMin = hookNet.Net.Min, NetProtoMax = hookNet.Net.Max, HookSha256 = hookShas,

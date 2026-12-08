@@ -644,7 +644,7 @@ function profileView(p, asked) {
       p.title ? el("div", { class: "pf-titletext", translate: "no", text: p.title }) : null,
       el("div", { class: "pfx-line" }, status, join)));
   if (!p.found) return [el("div", { class: "pf-head" }, el("h2", { class: "pf-name", translate: "no", text: p.name || asked || "Player" })),
-    el("p", { class: "muted", text: "No profile to show. This player isn't online right now or doesn't share a profile." })];
+    el("p", { class: "muted", text: "No profile to show. This player isn't online right now." })];
 
   // ---- left: who they are
   const left = [];
@@ -725,8 +725,9 @@ function profileView(p, asked) {
         foes.length ? el("span", { class: "pfx-grp" }, el("span", { class: "muted", text: "Against" }), ...foes.map(pfWho)) : null) : null);
   }))));
   const notes = [];
-  if (p.privateToYou) notes.push("Only you see the extras: sharing is off in Player settings > Profile.");
-  else if (!p.shared && !p.mine) notes.push("This player doesn't share more than this.");
+  // [2026-12-08 profiles] every profile is shared; a player with no summary (an older Client that doesn't send one)
+  // just has no more details yet
+  if (!p.shared && !p.mine) notes.push("No more details are available for this player yet.");
   notes.push("Profiles are read-only.");
   const foot = el("div", { class: "pf-notes" }, ...notes.map(t => el("p", { class: "muted", text: t })),
     p.mine ? el("p", {}, el("a", { href: "/card", text: "Edit my card" })) : null);
