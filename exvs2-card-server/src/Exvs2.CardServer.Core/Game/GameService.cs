@@ -300,7 +300,7 @@ public sealed class GameService
                 case MethodType.MthdRegisterCard: RegisterCard(req, resp, pcb); break;
                 case MethodType.MthdLoadCard: LoadCard(req, resp); Raise("card_in"); break;
                 case MethodType.MthdSaveVsmResult: SaveVsm(req, resp); Raise("local_result"); break;
-                case MethodType.MthdSaveVsmOnResult: SaveVsmOn(req, resp); Raise("online_result"); if (OnlineModeKind(req) is { } om) Raise("mode:" + om); break;
+                case MethodType.MthdSaveVsmOnResult: if (SaveVsmOn(req, resp)) { Raise("online_result"); if (OnlineModeKind(req) is { } om) Raise("mode:" + om); } break;
                 case MethodType.MthdSaveVscResult: SaveVsc(req, resp); Raise("cpu_result"); break;
                 case MethodType.MthdSaveVstResult: SaveVst(req, resp); Raise("training_result"); break;
                 case MethodType.MthdSaveVsmToResult: SaveVsmTo(req, resp); Raise("tournament_result"); break;
@@ -762,9 +762,26 @@ public sealed class GameService
         _log.LogInformation("result saved kind=vsm card={Card} outcome={Outcome}", card.Uid[..6], outcome.ToString());
     }
 
-    private void SaveVsmOn(Request req, Response resp)
+    /// <summary>
+    /// [2026-12-07 waiting practice] Practice-only room ids: 0x7F000000..0x7FFFFFFF (custom rooms from other servers have the
+    /// 0x80000000 bit set and are real matches). Same range as the previous card server's matchmaker.
+    /// </summary>
+    public const uint WaitingPracticeRoomBase = 0x7F000000u;
+
+    public static bool IsWaitingPracticeRoomId(uint roomId) => roomId >= WaitingPracticeRoomBase && (roomId & 0x80000000u) == 0;
+
+    /// <returns>False for a waiting-practice result, which is acknowledged and otherwise ignored.</returns>
+    private bool SaveVsmOn(Request req, Response resp)
     {
         var s = req.SaveVsmOnResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        // [2026-12-07 waiting practice] a CPU fight while waiting for a match is not a match: no ledger row, no stats, no
+        // leaderboard claim and no "match over" signal (the player is still searching), like the previous card server
+        if (s.Result is { } wr && IsWaitingPracticeRoomId(wr.RoomId))
+        {
+            resp.SaveVsmOnResult = new();
+            _log.LogInformation("result ignored kind=vsm-on (waiting practice room)");
+            return false;
+        }
         var card = SessionCard(s.SessionId);
         var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
         string? classNote = null;
@@ -786,6 +803,7 @@ public sealed class GameService
             Claim(s.PilotId, r.RoomId, r.WinFlag ? ResultClaim.Win : ResultClaim.Loss,
                 ResultClaim.Hash(r.RoomId, r.PlayedAt, r.MstMobileSuitId, r.WinFlag, (int)r.OnlineMatchingMode), ResultClaim.HumansSeen(r),
                 _cards.LeaderboardKeyOf(card), ResultClaim.BoardOf(s), ResultClaim.HumanPartner(r));   // [fed-release] which leaderboard row
+        return true;
     }
 
     private void SaveVsc(Request req, Response resp)
