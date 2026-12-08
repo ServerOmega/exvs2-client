@@ -16,7 +16,7 @@
     <ReleasePublicKeys Condition="'$(ReleasePublicKeys)' == '' and Exists('$(Exvs2ReleaseDir)release-public-keys.txt')">$([System.IO.File]::ReadAllText('$(Exvs2ReleaseDir)release-public-keys.txt').Replace('%0D','').Replace('%0A',';'))</ReleasePublicKeys>
     <UpdateFeedUrl Condition="'$(UpdateFeedUrl)' == '' and Exists('$(Exvs2ReleaseDir)update-feed.txt')">$([System.IO.File]::ReadAllText('$(Exvs2ReleaseDir)update-feed.txt').Replace('%0D','').Replace('%0A',';'))</UpdateFeedUrl>
     <!-- [2026-12-04] The stand-in LM commit releases are built from. make-release.sh passes -p:RequireLmStandinPin=true. -->
-    <LmStandinPin Condition="'$(LmStandinPin)' == ''">6c4f3ec</LmStandinPin>
+    <LmStandinPin Condition="'$(LmStandinPin)' == ''">bb47dc6</LmStandinPin>
   </PropertyGroup>
   <ItemGroup>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">

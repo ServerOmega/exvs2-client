@@ -4859,5 +4859,12 @@
   "linkcard.button": "이전 액세스 코드 연결",
   "linkcard.import_note": "평소 쓰던 액세스 코드로 가져온 카드에도 로그인할 수 있으며, 이전 카드 파일이 남아 있는 꺼진 기기에는 자동으로 전달됩니다.",
   "linkcard.pick_folder_first": "먼저 이전 카드 서버의 폴더를 선택하세요.",
-  "extra.netcode_mismatch": "각 캐비닛의 넷코드 설정이 서로 다릅니다. 모든 캐비닛을 같은 설정으로 맞추거나 고급에서 다시 잠그세요."
+  "extra.netcode_mismatch": "각 캐비닛의 넷코드 설정이 서로 다릅니다. 모든 캐비닛을 같은 설정으로 맞추거나 고급에서 다시 잠그세요.",
+  "replays.watch": "관전",
+  "replays.stop_watching": "관전 중지",
+  "replays.watching_a_replay": "리플레이 관전 중.",
+  "replays.watch_ready": "관전 준비가 되었습니다. Play로 기체 1대를 시작한 뒤 게임에서 Replay → Local을 열고 리플레이를 선택하세요.",
+  "replays.watch_title": "게임에서 이 리플레이를 관전합니다. 실행 중인 기체가 있으면 먼저 닫으세요.",
+  "replays.stop_watching_title": "이 리플레이 제공을 중지합니다. 내장 LM이 정상으로 돌아갑니다.",
+  "replays.watch_stopped": "관전을 중지했습니다. 내장 LM이 정상으로 돌아갔습니다."
 }

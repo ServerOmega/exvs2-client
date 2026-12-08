@@ -4859,5 +4859,12 @@
   "linkcard.button": "古いアクセスコードをリンク",
   "linkcard.import_note": "いつものアクセスコードで取り込んだカードにもサインインでき、古いカードファイルが残っている閉じた筐体には自動で渡されます。",
   "linkcard.pick_folder_first": "先に古いカードサーバーのフォルダーを選んでください。",
-  "extra.netcode_mismatch": "各筐体のネットコード設定が異なります。すべての筐体を同じ設定にするか、詳細設定で再度ロックしてください。"
+  "extra.netcode_mismatch": "各筐体のネットコード設定が異なります。すべての筐体を同じ設定にするか、詳細設定で再度ロックしてください。",
+  "replays.watch": "観戦",
+  "replays.stop_watching": "観戦をやめる",
+  "replays.watching_a_replay": "リプレイを観戦中。",
+  "replays.watch_ready": "観戦の準備ができました。Play で筐体を 1 台起動し、ゲーム内で Replay → Local を開いてリプレイを選んでください。",
+  "replays.watch_title": "このリプレイをゲームで観戦します。起動中の筐体があれば先に閉じてください。",
+  "replays.stop_watching_title": "このリプレイの提供をやめます。内蔵 LM は通常に戻ります。",
+  "replays.watch_stopped": "観戦をやめました。内蔵 LM は通常に戻りました。"
 }
