@@ -255,7 +255,7 @@ public sealed class GameService
         [MethodType.MthdSaveMedal] = Coverage.Stub,
         [MethodType.MthdSaveBattleLog] = Coverage.Stub,
         [MethodType.MthdSaveBattleLogOn] = Coverage.Stub,
-        [MethodType.MthdSaveUserPlayResearchData] = Coverage.Stub,
+        [MethodType.MthdSaveUserPlayResearchData] = Coverage.Implemented,
         [MethodType.MthdSaveResultCapture] = Coverage.Implemented,
         [MethodType.MthdSaveFailedBattleLogOn] = Coverage.Partial,
         [MethodType.MthdCheckCommunication] = Coverage.Implemented,
@@ -311,7 +311,7 @@ public sealed class GameService
                 case MethodType.MthdSaveMedal: resp.SaveMedal = new(); break;
                 case MethodType.MthdSaveBattleLog: resp.SaveBattleLog = new(); break;
                 case MethodType.MthdSaveBattleLogOn: resp.SaveBattleLogOn = new(); break;
-                case MethodType.MthdSaveUserPlayResearchData: resp.SaveUserPlayResearchData = new(); break;
+                case MethodType.MthdSaveUserPlayResearchData: SaveResearchBadge(req); resp.SaveUserPlayResearchData = new(); break;
                 case MethodType.MthdSaveResultCapture: SaveResultCapture(req, resp); break;
                 case MethodType.MthdSaveFailedBattleLogOn: NoteFailedBattle(req); resp.SaveFailedBattleLogOn = new(); break;
                 case MethodType.MthdCheckCommunication: NotePreBattle(req); resp.CheckCommunication = new(); break;
@@ -795,6 +795,27 @@ public sealed class GameService
         {
             _log.LogWarning("sticker tracker numbers not filled: {Why}", ex.GetType().Name);   // the card still loads
         }
+    }
+
+    /// <summary>
+    /// [2026-12-07 badge] After every play (CPU and route battles too) the cab reports the player's current badge in its play
+    /// report. The game decides badge up and down itself; the card keeps what it reports, like the previous card server. Badge
+    /// exp is left as it is. The report is always acknowledged: an ended session, another pilot or no badge (0) changes nothing.
+    /// </summary>
+    private void SaveResearchBadge(Request req)
+    {
+        if (req.SaveUserPlayResearchData is not { } d || !d.HasBadgeId || d.BadgeId == 0) return;
+        var s = _cards.GetSession(d.SessionId);
+        if (s?.CardId is not { } id || _cards.FindById(id) is not { } card) return;
+        if (d.PilotId != 0 && d.PilotId != card.PilotId) return;
+        if (card.User.BadgeId == d.BadgeId) return;
+        _cards.Update(id, c =>
+        {
+            if (c.User.BadgeId == d.BadgeId) return false;
+            c.User.BadgeId = d.BadgeId;
+            return true;
+        });
+        _log.LogInformation("badge saved from play report card={Card}", card.Uid[..6]);
     }
 
     // ------------------------------------------------------------------ results
