@@ -75,6 +75,7 @@ public static class ResultApplier
         AddBadge(card, r.ObtainedBadgePoint);
         UsedSuit(card, r.MstMobileSuitId);
         Navi(card, r.GuestNavId, r.GuestNavFamiliarity);
+        QuickStart(card, r.QuickStartInfo);
         Played(card, playedAt);
         return true;
     }
@@ -86,6 +87,7 @@ public static class ResultApplier
         AddLevel(card.Profile, r.LevelId, r.PlayerLevelId, r.LevelExp);
         UsedSuit(card, r.MstMobileSuitId);
         Navi(card, r.GuestNavId, r.GuestNavFamiliarity);
+        QuickStart(card, r.QuickStartInfo);
         Played(card, playedAt);
         return true;
     }
@@ -100,6 +102,7 @@ public static class ResultApplier
         UsedSuit(card, r.MstMobileSuitId);
         Navi(card, r.GuestNavId, r.GuestNavFamiliarity);
         AddBadge(card, r.ObtainedBadgePoint);
+        QuickStart(card, r.QuickStartInfo);
         Played(card, playedAt);
         return true;
     }
@@ -123,6 +126,7 @@ public static class ResultApplier
         RaiseLevel(card.Profile, save.PlayerLevelId, 0);
         if (save.HasLastMobileSuitId) UsedSuit(card, save.LastMobileSuitId);
         else if (save.Result is { } r) UsedSuit(card, r.MyMobileSuitId);
+        QuickStart(card, save.QuickStartInfo);
         Played(card, playedAt);
         return true;
     }
@@ -136,6 +140,7 @@ public static class ResultApplier
         UsedSuit(card, r.MstMobileSuitId);
         Navi(card, r.GuestNavId, r.GuestNavFamiliarity);
         var pr = Pilot(card).PracticeInfo ??= new Response.Types.LoadCard.Types.PilotDataGroup.Types.PracticeGroup();
+        QuickStart(card, r.QuickStartInfo);
         RaiseScene(pr, r.SceneSeq, r.SceneScore);
         if (r.HasCourseScore && r.CourseScore > pr.CourseScore)
         {
@@ -246,6 +251,28 @@ public static class ResultApplier
         if (levelId == 0) return;
         if (levelId > p.PlayerLevelId) { p.PlayerLevelId = levelId; if (exp != 0) p.PlayerExp = exp; }
         else if (levelId == p.PlayerLevelId && exp > p.PlayerExp) p.PlayerExp = exp;
+    }
+
+    /// <summary>
+    /// [2026-12-07 quick start] The Quick Start choices the result carries (mode, rule, team type, suits, bursts, stage) are kept
+    /// on the card and sent back in LoadCard, like the previous card server (SaveQuickStartSettingCommand). A result without them
+    /// changes nothing; when the second suit or burst is left out, the stored one is kept.
+    /// </summary>
+    internal static void QuickStart(CardRecord card, QuickStartInfo? info)
+    {
+        if (info is null) return;
+        var mu = card.LoadCard.MobileUserGroup ??= new Response.Types.LoadCard.Types.MobileUserGroup();
+        var q = mu.QuickStartInfo ??= new Response.Types.LoadCard.Types.MobileUserGroup.Types.QuickStartInfo();
+        q.GameMode = info.GameMode;
+        if (info.HasRuleType) q.RuleType = info.RuleType; else q.ClearRuleType();
+        q.TeamType = info.TeamType;
+        q.MstMobileSuitId0 = info.MstMobileSuitId0;
+        q.BurstType0 = info.BurstType0;
+        if (info.HasMstMobileSuitId1) q.MstMobileSuitId1 = info.MstMobileSuitId1;
+        else if (!q.HasMstMobileSuitId1) q.MstMobileSuitId1 = 0;
+        if (info.HasBurstType1) q.BurstType1 = info.BurstType1;
+        else if (!q.HasBurstType1) q.BurstType1 = 0;
+        q.StageId = info.StageId;
     }
 
     internal static void Navi(CardRecord card, uint id, uint familiarity)

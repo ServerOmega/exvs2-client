@@ -734,6 +734,9 @@ public sealed class GameService
         // the stored card may still hold teams made with tag_status 0, which the game hides (Online Tag greyed out)
         if (resp.LoadCard.MobileUserGroup is { } mu && TagTeamIds.MarkListed(mu.TagTeams) is > 0 and var listed)
             _log.LogDebug("tag teams listed for the cab: {Count}", listed);
+        // [2026-12-07 quick start] the saved Quick Start choices go to the cab only while Quick Start is on for the card,
+        // like the previous card server (LoadQuickStartInfoCommand); the saved card keeps them either way
+        if (card.User?.CustomizeGroup?.QuickStartFlag != true && resp.LoadCard.MobileUserGroup is { } qmu) qmu.QuickStartInfo = null;
         if (CardDefaults.Normalize(null, null, resp.LoadCard) is { Count: > 0 } filled)
             _log.LogDebug("card data gaps filled for the cab: {Filled}", string.Join(",", filled));
         // [2026-12-07 integrity gate] same for a cut-off cab: no mobile_user_group (and with it no mobile_user_id) in the reply; the saved card keeps it
