@@ -141,12 +141,13 @@ public sealed class HookDllSettings
         // [2026-12-06] Hook 1.3.5 (older hooks ignore this key). Diagnostic log only; off by default.
         ("LoadHitchLog", "Loading timings log", "1 = write boot and loading timings to xinput-hook.log, 0 = off. Off by default.", "0", "onoff"),
         // [2026-12-08] Hook lat1/esc1 (older hooks ignore these keys). LatencyProbe is a timing log only and changes no timing.
-        // LateFrameStart, its margin and EarlySendDelayCredit are held at their off values (see HeldKeys) until they are decided.
+        // LateFrameStart and its margin are held at their off values (see HeldKeys) until they are decided.
+        // [2026-12-08] EarlySendDelayCredit is on by default (input delay defaults approved after an online test with all three on).
         ("LatencyProbe", "Input timing log", "1 = log input-to-display timing (pad read, frame start, present, display time) to exvs2-frametiming\\latency-* files; it changes no timing. 0 = off. Off by default.", "0", "onoff"),
         ("LatencyProbeSummarySec", "Input timing log: summary every (s)", "Seconds per input timing log summary entry, 2-60. Built-in default is 10.", "10", "int"),
         ("LateFrameStart", "Late frame start", "1 = start each frame later so the pad is read closer to the moment the frame is shown, 2 = same plus lined up with the display refresh offline (online it acts like 1), 0 = off. Needs FramePacer=1 and HalfRateDraw=0. Off by default.", "0", "int"),
         ("LateFrameStartMarginMs", "Late frame start: margin (ms)", "Safety margin in ms added to the measured frame work for LateFrameStart, 0.5-8. Built-in default is 2.", "2", "text"),
-        ("EarlySendDelayCredit", "Early send delay credit", "1 = while EarlyInputSend is on and working in a match, SmartDelay and JitterAwareDelay leave out the extra frame of delay that early send already saves (it comes back at once if early send stops working; the start delay is not changed). 0 = off. Off by default.", "0", "onoff"),
+        ("EarlySendDelayCredit", "Early send delay credit", "1 = while EarlyInputSend is on and working in a match, SmartDelay and JitterAwareDelay leave out the extra frame of delay that early send already saves (it comes back at once if early send stops working; the start delay is not changed). 0 = off. On by default.", "1", "onoff"),
         // [2026-11-27 ping overlay] In-game ping overlay drawn by the hook itself into the game's own frame (D3D12 Present
         // hook). Needs the hook build that adds PingOverlay; older hooks
         // ignore these keys. Master switch off by default; when it is off the hook installs nothing for it.
@@ -392,7 +393,9 @@ public sealed class HookDllSettings
         if (!File.Exists(path)) return null;
         if (Busy(folder) is not null) return null;
         var doc = IniText.Parse(File.ReadAllBytes(path));
-        if (!ApplyDefaults20261208(doc, out var changes)) return null;
+        var movedEarlier = ApplyDefaults20261208(doc, out var changes);
+        var movedDelay = ApplyInputDelayDefaults(doc, out var delayChanges);   // [2026-12-08] input delay defaults, its own marker
+        if (!movedEarlier && !movedDelay) return null;
         if (Busy(folder) is not null) return null;   // started while we read: leave it for the next chance
         Catalog?.Snapshot(folder, path, force: false, move: false, note: "Before the 2026-12-08 hook defaults");
         File.Copy(path, BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
@@ -400,9 +403,58 @@ public sealed class HookDllSettings
         File.WriteAllBytes(tmp, doc.ToBytes());
         File.Move(tmp, path, true);
         var name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        return changes.Count == 0
-            ? $"{name}: hook settings were already at the new defaults; marked as done so they are not changed again."
-            : $"{name}: switched hook settings to the new defaults once ({string.Join(", ", changes)}).";
+        var notes = new List<string>();
+        if (movedEarlier)
+            notes.Add(changes.Count == 0
+                ? $"{name}: hook settings were already at the new defaults; marked as done so they are not changed again."
+                : $"{name}: switched hook settings to the new defaults once ({string.Join(", ", changes)}).");
+        if (movedDelay)
+            notes.Add(delayChanges.Count == 0
+                ? $"{name}: input delay settings were already at the new defaults (MinInputDelay=2, EarlyInputSend=1, EarlySendDelayCredit=1); marked as done so they are not changed again."
+                : $"{name}: switched input delay settings to the new defaults once ({string.Join(", ", delayChanges)}).");
+        return string.Join(" ", notes);
+    }
+
+    /// <summary>[2026-12-08] Marker the Client writes into a cab's xinput-hook.ini once it has switched that cab to the input delay
+    /// defaults (MinInputDelay=2, EarlyInputSend=1, EarlySendDelayCredit=1). The hook ignores it. With the marker present, the player's
+    /// own later choices for these keys are left alone.</summary>
+    public const string InputDelayDefaultsMarker = "ClientInputDelayDefaultsOn";
+    const string InputDelayDefaultsMarkerNote = "Set by the EXVS2 Client after it switched this cab once to the input delay defaults (MinInputDelay=2, EarlyInputSend=1, EarlySendDelayCredit=1). Changing them again stays as you set it.";
+
+    /// <summary>The input delay defaults: key and the value the one-time move writes.</summary>
+    public static readonly (string Key, string Value)[] InputDelayDefaults =
+    {
+        ("MinInputDelay", "2"),
+        ("EarlyInputSend", "1"),
+        ("EarlySendDelayCredit", "1"),
+    };
+
+    /// <summary>
+    /// [2026-12-08] One-time move of an existing xinput-hook.ini to the input delay defaults: an ini without
+    /// <see cref="InputDelayDefaultsMarker"/> gets the three keys set to MinInputDelay=2, EarlyInputSend=1 and
+    /// EarlySendDelayCredit=1 (a missing key is added with its comment), then the marker, so this never runs again for that ini.
+    /// Every other line stays as it is. <paramref name="changes"/> lists what changed ("Key old -> new", or "Key added=new").
+    /// True when the document changed.
+    /// </summary>
+    public static bool ApplyInputDelayDefaults(IniText doc, out List<string> changes)
+    {
+        changes = new List<string>();
+        if (doc.Get(Section, InputDelayDefaultsMarker) is not null) return false;
+        foreach (var (key, value) in InputDelayDefaults)
+        {
+            var have = doc.Get(Section, key);
+            if (have is null)
+            {
+                doc.AddMissing(Section, key, value, Extra.Single(k => k.Key == key).Note);
+                changes.Add($"{key} added={value}");
+                continue;
+            }
+            var cur = have.Trim();
+            if (string.Equals(cur, value, StringComparison.Ordinal)) continue;
+            if (doc.Set(Section, key, value)) changes.Add($"{key} {(cur.Length == 0 ? "(blank)" : cur)} -> {value}");
+        }
+        doc.AddMissing(Section, InputDelayDefaultsMarker, "1", InputDelayDefaultsMarkerNote);
+        return true;
     }
 
     /// <summary>Hook ini keys of the old separate overlay window. The hook no longer reads them; the Client removes them (with their
@@ -680,7 +732,7 @@ public sealed class HookDllSettings
     /// (template and key backfill) but does not offer them in Settings, and only ever writes their off values. A value a player
     /// already has in an ini is never changed or removed.
     /// </summary>
-    public static readonly string[] HeldKeys = { "LateFrameStart", "LateFrameStartMarginMs", "EarlySendDelayCredit" };
+    public static readonly string[] HeldKeys = { "LateFrameStart", "LateFrameStartMarginMs" };
     public static bool IsHeldKey(string key) => HeldKeys.Contains(key, StringComparer.Ordinal);
     static string HeldOffValue(string key) => key == "LateFrameStartMarginMs" ? "2" : "0";
 
@@ -730,6 +782,7 @@ public sealed class HookDllSettings
         var doc = before is null ? IniText.Parse(Encoding.ASCII.GetBytes(DefaultIni(lockNetcode: LockNetcode))) : IniText.Parse(before);
         ApplyPingOverlayDefaultOn(doc);   // before the player's own value, so turning the overlay off here stays off
         ApplyDefaults20261208(doc, out _);   // [2026-12-08] same rule: the one-time move first, then the player's own value below wins
+        ApplyInputDelayDefaults(doc, out _);   // [2026-12-08] input delay defaults: same rule
         var firstTesterMove = before is not null && doc.Get(Section, TesterDefaultsMarker) is null;
         if (before is not null) ApplyTesterDefaults(doc);   // same rule for the spike hold: the player's own value written below wins
         doc.Set(Section, key, value);
@@ -899,6 +952,7 @@ public sealed class HookDllSettings
             added |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, k.Default), k.Note);
         updated |= ApplyPingOverlayDefaultOn(doc);
         updated |= ApplyDefaults20261208(doc, out _);   // [2026-12-08] one-time move; callers reach here only for a closed cab
+        updated |= ApplyInputDelayDefaults(doc, out _);   // [2026-12-08] input delay defaults, one-time move
         if (LockNetcode)
             foreach (var (k, v) in NetcodeProfile)
                 if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) updated |= doc.Set(Section, k, v);
@@ -1143,6 +1197,8 @@ public sealed class HookDllSettings
         sb.Append($"{TesterDefaultsMarker}=1\r\n");
         sb.Append($"; {Defaults20261208Marker}: {Defaults20261208MarkerNote}\r\n");
         sb.Append($"{Defaults20261208Marker}=1\r\n");
+        sb.Append($"; {InputDelayDefaultsMarker}: {InputDelayDefaultsMarkerNote}\r\n");
+        sb.Append($"{InputDelayDefaultsMarker}=1\r\n");
         return sb.ToString();
     }
 }
