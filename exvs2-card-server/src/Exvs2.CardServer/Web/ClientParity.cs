@@ -373,6 +373,8 @@ public sealed partial class ClientParity : IAsyncDisposable
         // [2026-11-23] matchingTag true: those cabs still get the custom-room matching tag; the room itself is looked up on the Client's active registry.
         ctx.Game.RouteMatchmaking = route => RouteTarget(route, matchingTag: true)?.Mm;
         ctx.Game.CabMatchmaking = ip => Match.ForIp(ip);
+        // [2026-12-08 ranks-badges] the tag secret saved for that matchmaker (a cab on an extra game port or per-cab server)
+        ctx.Game.TagSecretFor = mm => SecretForMatchUrl(mm.MatchUrl) ?? SecretForMatchUrl(mm.EffectiveTagUrl());
         // invite-only and this Client has no key: cabs still boot, but they get no SRV_MATCH (they cannot queue)
         ctx.Game.GateMatchmaking = mm =>
         {

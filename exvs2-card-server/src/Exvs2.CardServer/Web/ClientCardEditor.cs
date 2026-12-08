@@ -207,6 +207,17 @@ public static class ClientCardEditor
                 origin = c.Origin,
                 name = c.Name,
                 level = new { level = c.Profile.PlayerLevelId, exp = c.Profile.PlayerExp },
+                // [2026-12-08 ranks-badges] read only: the badge (VS. Route Battle rank), its points, and the best Route
+                // Battle records per difficulty the game saved (SaveStageResult), any difficulty number it sends
+                badge = new { id = u.BadgeId, points = u.BadgeExp },
+                routeRecords = (c.LoadCard.PilotDataGroup?.HighScoreInfo ?? new Google.Protobuf.Collections.RepeatedField<Exvs2.CardServer.Protocol.Game.Response.Types.LoadCard.Types.PilotDataGroup.Types.HighScoreInfo>())
+                    .OrderBy(h => h.Difficulty)
+                    .Select(h => new
+                    {
+                        difficulty = h.Difficulty,
+                        stages = new[] { new { time = h.ClearTime1, score = h.ClearScore1 }, new { time = h.ClearTime2, score = h.ClearScore2 }, new { time = h.ClearTime3, score = h.ClearScore3 } },
+                        totalTime = h.TotalClearTime, totalScore = h.TotalClearScore,
+                    }).ToList(),
                 inCab = cards.ActiveCabinet(s.CardId) is not null,
                 labels = new { suits = labels.Suits, bgm = labels.Bgm, badges = labels.Badges, titles = labels.Titles, gauges = labels.Gauges, stickers = labels.Stickers, navis = labels.Navis },
                 favorites = u.FavoriteMobileSuits.Select(f => new Favorite
@@ -408,7 +419,6 @@ public static class ClientCardEditor
             {
                 Allowed(pf.TitleTextId, u.CustomizeGroup?.DefaultTitleCustomize?.TitleTextId ?? 0, labels.Titles, "Title");
                 Allowed(pf.GaugeDesignId, lc.Customize?.DefaultGaugeDesignId ?? 0, labels.Gauges, "Gauge");
-                Allowed(pf.BadgeId, u.BadgeId, labels.Badges, "Badge");
                 if (pf.DefaultSuitId is { } ds && ds != lc.MstMobileSuitId && ds != 0
                     && u.FavoriteMobileSuits.All(f => f.MstMobileSuitId != ds) && (c.LoadCard.PilotDataGroup?.MsSkills.All(m => m.MstMobileSuitId != ds) ?? true))
                     Allowed(ds, 0, labels.Suits.Count > 0 ? labels.Suits : new Dictionary<string, string> { ["-"] = "" }, "Suit");
@@ -478,7 +488,8 @@ public static class ClientCardEditor
                     }
                 }
                 if (pf.GaugeDesignId is { } gd) { lc.Customize ??= new LcCustomize(); lc.Customize.DefaultGaugeDesignId = gd; }
-                if (pf.BadgeId is { } bd) { u.BadgeId = bd; }
+                // [2026-12-08 ranks-badges] the badge is a VS. Route Battle rank the game awards (it reports it after each
+                // play); like Server-Infinite 1.13.3 it can't be picked here, so a badgeId in the body is ignored
                 if (pf.MarkerColorId is { } mc) lc.MarkerColorId = mc;
                 if (pf.DefaultSuitId is { } ds) lc.MstMobileSuitId = ds;
                 if (pf.DefaultBurstType is { } db) lc.BurstType = db;

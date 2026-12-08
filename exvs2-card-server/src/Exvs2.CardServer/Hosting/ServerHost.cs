@@ -107,6 +107,8 @@ public static class ServerHost
         Exvs2.CardServer.Core.Matchmaking.PilotProofSigner.Shared.CardKeyFor = p => cards.FindByPilot(p)?.Key;
         var play = new CardPlayData(db);
         var game = new GameService(cards, lc, rooms, logs.CreateLogger("game"), time, play);
+        // [2026-12-08 ranks-badges] a top-class card's leaderboard position comes from the matchmaker the cab uses
+        game.Positions = new Exvs2.CardServer.Core.Matchmaking.BoardPositions(matchmakerHandler?.Invoke());
         // [2026-12-08] one-time fixes to cards saved by earlier builds (each backs up first, runs once, logs one line)
         var fixLog = logs.CreateLogger("card.fixes");
         DataFixes.RunAll(cards, Path.Combine(lc.DataDir, "backups"), line => fixLog.LogInformation("{Line}", line));

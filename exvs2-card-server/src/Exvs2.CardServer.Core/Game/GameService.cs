@@ -311,7 +311,7 @@ public sealed class GameService
                 case MethodType.MthdSaveMedal: resp.SaveMedal = new(); break;
                 case MethodType.MthdSaveBattleLog: resp.SaveBattleLog = new(); break;
                 case MethodType.MthdSaveBattleLogOn: resp.SaveBattleLogOn = new(); break;
-                case MethodType.MthdSaveUserPlayResearchData: SaveResearchBadge(req); resp.SaveUserPlayResearchData = new(); break;
+                case MethodType.MthdSaveUserPlayResearchData: SaveResearch(req, resp); break;
                 case MethodType.MthdSaveResultCapture: SaveResultCapture(req, resp); break;
                 case MethodType.MthdSaveFailedBattleLogOn: NoteFailedBattle(req); resp.SaveFailedBattleLogOn = new(); break;
                 case MethodType.MthdCheckCommunication: NotePreBattle(req); resp.CheckCommunication = new(); break;
@@ -586,10 +586,9 @@ public sealed class GameService
         r.User = card.User.Clone();
         CardDefaults.Normalize(r.LoadPlayer, r.User, null);
         ResultApplier.SyncFavoriteUseCounts(card, r.User);
-        // [2026-12-07] a top-class card's place on this server by rate, like the previous card server
-        var (soloRank, teamRank) = _cards.TopClassRank(card.CardId);
-        r.LoadPlayer.TopPointRankSolo = soloRank;
-        r.LoadPlayer.TopPointRankTeam = teamRank;
+        // [2026-12-08 ranks-badges] a top-class card's place on the matchmaker's leaderboard (the user chose the matchmaker's
+        // position over this server's own count); no matchmaker or no answer = no position
+        await TopClassPosition(card, r.LoadPlayer, ct);
         if (AttachMatchingTag && await SelectedRoom(card, ct) is { } room)
             r.MatchingTag = MatchingTag(room);
         if (Offline.Value)
@@ -603,6 +602,43 @@ public sealed class GameService
         CardNote(pcb, CardEventKind.Accepted);
         _log.LogInformation("card login {Pcb} card={Card} pilot={Pilot} room={Room}", pcb, keys.Hint, card.PilotId, r.MatchingTag?.Id ?? 0);
         NoteSignedIn(pcb, keys.Uid);
+    }
+
+    /// <summary>[2026-12-08 ranks-badges] Where to ask for leaderboard positions. Null = no position is ever sent.</summary>
+    public Matchmaking.BoardPositions? Positions { get; set; }
+    /// <summary>[2026-12-08 ranks-badges] The tag secret for a matchmaker (by its settings), when the Client keeps one per saved
+    /// server. Null = the live tag secret file.</summary>
+    public Func<MatchmakingConfig, string?>? TagSecretFor { get; set; }
+
+    /// <summary>
+    /// [2026-12-08 ranks-badges] Top-class (class 4) point rank on the card reply: the card's place on the class solo / class
+    /// team leaderboard of the matchmaker this cab uses. Only a side where the card is top class gets a place, and only up to
+    /// <see cref="CardStore.TopRankLimit"/>, like Server-Infinite 1.13.3. No matchmaker connected, or no answer: 0 (no
+    /// position), and the card still loads. Only the reply changes; the saved card is not touched.
+    /// </summary>
+    private async Task TopClassPosition(CardRecord card, Rsp.PreLoadCard.Types.LoadPlayer lp, CancellationToken ct)
+    {
+        lp.TopPointRankSolo = 0;
+        lp.TopPointRankTeam = 0;
+        var soloTop = lp.ClassIdSolo == CardStore.TopClass;
+        var teamTop = lp.ClassIdTeam == CardStore.TopClass;
+        if (Positions is not { } pos || (!soloTop && !teamTop)) return;
+        try
+        {
+            var mm = Mm;
+            string? secret = null;
+            if (TagSecretFor is { } f) { try { secret = f(mm); } catch { secret = null; } }
+            secret ??= ConfigLoader.TagSecret(_lc);
+            var got = await pos.Get(mm, secret, _cards.LeaderboardKeyOf(card), ct);
+            if (got is null) return;
+            static uint Place(uint rank) => rank is > 0 and <= CardStore.TopRankLimit ? rank : 0;
+            if (soloTop) lp.TopPointRankSolo = Place(got.Solo.Rank);
+            if (teamTop) lp.TopPointRankTeam = Place(got.Team.Rank);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _log.LogDebug("leaderboard position not read: {Why}", ex.GetType().Name);
+        }
     }
 
     /// <summary>Why a RegisterCard was refused (internal log only; the game always gets the same "unknown session" error).</summary>
@@ -760,6 +796,7 @@ public sealed class GameService
         // [2026-12-07 quick start] the saved Quick Start choices go to the cab only while Quick Start is on for the card,
         // like the previous card server; the saved card keeps them either way
         if (card.User?.CustomizeGroup?.QuickStartFlag != true && resp.LoadCard.MobileUserGroup is { } qmu) qmu.QuickStartInfo = null;
+        if (resp.LoadCard.MobileUserGroup is { } mut) PartnerSnapshot(mut.TagTeams, card);
         if (CardDefaults.Normalize(null, null, resp.LoadCard) is { Count: > 0 } filled)
             _log.LogDebug("card data gaps filled for the cab: {Filled}", string.Join(",", filled));
         StickerReply(card, resp.LoadCard);
@@ -770,6 +807,36 @@ public sealed class GameService
         try { CardSeenRoute?.Invoke(card.CardId, Route.Value); } catch { }
         try { CardSeenAt?.Invoke(card.CardId, RemoteAddress.Value); } catch { }
         _log.LogInformation("card loaded card={Card} pilot={Pilot}", card.Uid[..6], card.PilotId);
+    }
+
+    /// <summary>
+    /// [2026-12-08 ranks-badges] The partner's level, badge, team class and team grade on each tag team, read from the
+    /// partner's card when it is on this Client (TagTeamGroup partner_player_level_id / partner_badge_id /
+    /// partner_class_id / partner_grade_id / partner_name), like Server-Infinite 1.13.3 fills them. Only the reply
+    /// changes; the saved card is not touched. A partner whose card isn't here keeps what the card already holds.
+    /// </summary>
+    internal void PartnerSnapshot(IEnumerable<TagTeamGroup> teams, CardRecord self)
+    {
+        IReadOnlyList<Rsp.LoadClassMatch.Types.ClassGradeThreshold>? table = null;
+        foreach (var t in teams)
+        {
+            if (t.PartnerId == 0 || t.PartnerId == self.PilotId) continue;
+            CardRecord? partner;
+            try { partner = _cards.FindByPilot(t.PartnerId); }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or InvalidProtocolBufferException) { continue; }
+            if (partner is null) continue;
+            var p = partner.Profile;
+            if (p.PlayerLevelId > 0) t.PartnerPlayerLevelId = p.PlayerLevelId;
+            if (partner.User is { } pu) t.PartnerBadgeId = pu.BadgeId;
+            if (p.ClassIdTeam is >= ClassRank.MinClass and <= ClassRank.MaxClass)
+            {
+                t.PartnerClassId = p.ClassIdTeam;
+                try { table ??= GameTables.GradeThresholds(Cfg.GameData.TablesPath); } catch (Exception) { table = Array.Empty<Rsp.LoadClassMatch.Types.ClassGradeThreshold>(); }
+                if (ClassRank.Shown(p.GradeTeam, table, true, p.ClassIdTeam, p.RateTeam) is > 0 and var g) t.PartnerGradeId = g;
+            }
+            var name = !string.IsNullOrWhiteSpace(partner.User?.PlayerName) ? partner.User.PlayerName : partner.Name;   // the name the game shows
+            if (string.IsNullOrEmpty(t.PartnerName) && !string.IsNullOrWhiteSpace(name)) t.PartnerName = name;
+        }
     }
 
     /// <summary>
@@ -807,27 +874,6 @@ public sealed class GameService
         {
             _log.LogWarning("sticker tracker numbers not filled: {Why}", ex.GetType().Name);   // the card still loads
         }
-    }
-
-    /// <summary>
-    /// [2026-12-07 badge] After every play (CPU and route battles too) the cab reports the player's current badge in its play
-    /// report. The game decides badge up and down itself; the card keeps what it reports, like the previous card server. Badge
-    /// exp is left as it is. The report is always acknowledged: an ended session, another pilot or no badge (0) changes nothing.
-    /// </summary>
-    private void SaveResearchBadge(Request req)
-    {
-        if (req.SaveUserPlayResearchData is not { } d || !d.HasBadgeId || d.BadgeId == 0) return;
-        var s = _cards.GetSession(d.SessionId);
-        if (s?.CardId is not { } id || _cards.FindById(id) is not { } card) return;
-        if (d.PilotId != 0 && d.PilotId != card.PilotId) return;
-        if (card.User.BadgeId == d.BadgeId) return;
-        _cards.Update(id, c =>
-        {
-            if (c.User.BadgeId == d.BadgeId) return false;
-            c.User.BadgeId = d.BadgeId;
-            return true;
-        });
-        _log.LogInformation("badge saved from play report card={Card}", card.Uid[..6]);
     }
 
     // ------------------------------------------------------------------ results
@@ -935,6 +981,31 @@ public sealed class GameService
             c => ResultApplier.ApplyPractice(c, s, at));
         resp.SavePracticeResult = new();
         _log.LogInformation("result saved kind=practice card={Card} outcome={Outcome}", card.Uid[..6], outcome.ToString());
+    }
+
+    /// <summary>
+    /// [2026-12-08 ranks-badges] The cab sends this after every play, Route Battle and CPU included. Only its badge_id is
+    /// kept: it is the badge (VS. Route Battle rank) the game decided on, and the only place a Route Battle rank change is
+    /// reported (SaveVscResult has no badge_id). Same as Server-Infinite 1.13.3. Always answers success; an unknown or
+    /// expired session, or a pilot that isn't the session's card, changes nothing.
+    /// </summary>
+    private void SaveResearch(Request req, Response resp)
+    {
+        resp.SaveUserPlayResearchData = new();
+        var d = req.SaveUserPlayResearchData;
+        if (d is null || string.IsNullOrEmpty(d.SessionId)) return;
+        var s = _cards.GetSession(d.SessionId);
+        if (s?.CardId is not { } id || _cards.FindById(id) is not { } card || (d.PilotId != 0 && d.PilotId != card.PilotId)) return;
+        if (card.User?.BadgeId == d.BadgeId) return;
+        var before = card.User?.BadgeId ?? 0;
+        try
+        {
+            var saved = _cards.Update(id, c => ResultApplier.ReportedBadge(c, d.BadgeId));
+            if (saved.User?.BadgeId == d.BadgeId)
+                _log.LogInformation("badge {Dir} card={Card} {Before} -> {After}", d.BadgeId > before ? "up" : "down", card.Uid[..6], before, d.BadgeId);
+        }
+        catch (Exception ex) when (ex is KeyNotFoundException or ConcurrencyException or Microsoft.Data.Sqlite.SqliteException)
+        { _log.LogWarning("badge not saved card={Card}: {Why}", card.Uid[..6], ex.GetType().Name); }
     }
 
     private void SaveStage(Request req, Response resp)

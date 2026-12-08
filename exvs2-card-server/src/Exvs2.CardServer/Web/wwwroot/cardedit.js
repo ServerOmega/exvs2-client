@@ -444,13 +444,35 @@
       title ? null : el("div", { class: "oe-unset", text: "Not set" }),
       titleBox, custom.node, badgeBox(), subTitle(1), subTitle(2));
   };
-  /** [2026-12-08] The card's badge, shown with its picture next to the title. Display only: the badge comes from play. */
+  /** [2026-12-08] The card's badge, shown with its picture next to the title. Display only: the badge comes from play.
+   *  [2026-12-08 ranks-badges] Always shown (with "No badge yet" at 0), with its points and the VS. Route Battle best
+   *  records per difficulty. The game awards the badge (Route Battle rank); like Server-Infinite it can't be picked here. */
   const badgeBox = () => {
-    const id = Number(ed.profile?.badgeId ?? 0);
-    if (!(id > 0)) return null;
-    const label = (ed.labels?.badges && ed.labels.badges[String(id)]) || ("Badge #" + id);
-    return el("div", { class: "oe-inner cardpic-badgebox" }, el("div", { class: "oe-ititle", text: "Badge" }),
-      el("div", { class: "cardpic-badgerow" }, cpPic("badge", id, label, { width: 72 }), el("span", { class: "oe-name", text: label })));
+    const id = Number(ed.badge?.id ?? ed.profile?.badgeId ?? 0);
+    const points = Number(ed.badge?.points ?? 0);
+    const label = id > 0 ? ((ed.labels?.badges && ed.labels.badges[String(id)]) || ("Badge #" + id)) : "";
+    const row = id > 0
+      ? el("div", { class: "cardpic-badgerow" }, cpPic("badge", id, label, { width: 72 }), el("span", { class: "oe-name", text: label }))
+      : el("div", { class: "oe-unset", text: "No badge yet" });
+    const pts = el("div", { class: "cardpic-badgepoints" }, el("span", { class: "muted", text: "Badge points" }), el("b", { text: String(points) }));
+    return el("div", { class: "oe-inner cardpic-badgebox" }, el("div", { class: "oe-ititle", text: "Badge" }), row, pts,
+      el("p", { class: "oe-help", text: "Your badge is your VS. Route Battle rank. The game gives it to you as you play; it can't be picked here." }),
+      routeRecords());
+  };
+  /** [2026-12-08 ranks-badges] Best VS. Route Battle records the game saved, one row per difficulty (read only). */
+  const routeRecords = () => {
+    const recs = Array.isArray(ed.routeRecords) ? ed.routeRecords : [];
+    const n = (v) => (v ? String(v) : "—");
+    const head = el("tr", {}, ...["Difficulty", "Stage 1", "Stage 2", "Stage 3", "Total"].map(h => el("th", { text: h })));
+    const body = recs.length
+      ? recs.map(r => el("tr", {}, el("td", { text: String(r.difficulty) }),
+          ...(r.stages || []).slice(0, 3).map(st => el("td", { text: n(st.score) + " · " + n(st.time) })),
+          el("td", { text: n(r.totalScore) + " · " + n(r.totalTime) })))
+      : [el("tr", {}, el("td", { colspan: 5, class: "muted", text: "No Route Battle records yet." }))];
+    return el("div", { class: "cardpic-routerecords" },
+      el("div", { class: "oe-ititle", text: "VS. Route Battle best records" }),
+      el("p", { class: "oe-help", text: "Best score · best clear time for each difficulty." }),
+      el("div", { class: "scrollx" }, el("table", { class: "tbl" }, el("thead", {}, head), el("tbody", {}, ...body))));
   };
 
   const tGauge = () => {

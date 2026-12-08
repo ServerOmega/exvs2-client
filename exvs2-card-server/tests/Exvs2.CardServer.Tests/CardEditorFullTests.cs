@@ -69,6 +69,7 @@ public class CardEditorFullTests
         Assert.Equal(1101, ed["stickers"]![0]!["suitId"]!.GetValue<int>());
         Assert.Equal(2, ed["navigators"]!.AsArray().Count);
         var rev = ed["revision"]!.GetValue<long>();
+        var badgeBefore = c.Rt.Server!.Context.Cards.FindById(id)!.User.BadgeId;
 
         await c.Post("api/card/editor", new
         {
@@ -86,7 +87,9 @@ public class CardEditorFullTests
         var card = c.Rt.Server!.Context.Cards.FindById(id)!;
         var u = card.User; var lc = card.LoadCard.MobileUserGroup;
         Assert.Equal((501u, "Ace pilot"), (u.CustomizeGroup.DefaultTitleCustomize.TitleTextId, u.CustomizeGroup.DefaultTitleCustomize.CustomText));
-        Assert.Equal((7u, 9u, 3), (lc.Customize.DefaultGaugeDesignId, u.BadgeId, lc.MarkerColorId));
+        // [2026-12-08 ranks-badges] the badge is earned in play, never set from the editor: badgeId 9 in the body is ignored
+        Assert.NotEqual(9u, badgeBefore);
+        Assert.Equal((7u, badgeBefore, 3), (lc.Customize.DefaultGaugeDesignId, u.BadgeId, lc.MarkerColorId));
         Assert.Equal((2u, true, false, true), (u.OpenRecord, u.OpenPlayerLevel, u.OpenSkillpoint, u.CustomizeGroup.QuickStartFlag));
         Assert.True(lc.MuteFlag && lc.PlayingStampFlag && lc.CommandMessageAutoFlag);
         Assert.Equal((1101u, 2u), (lc.MstMobileSuitId, lc.BurstType));
