@@ -102,8 +102,12 @@ public class HookOptionsWebTests
         Assert.False(credit["locked"]!.GetValue<bool>());
         Assert.Equal("EarlyInputSend", credit["parent"]!.GetValue<string>());
         // debug and held timing keys stay out
-        foreach (var k in new[] { "LatencyProbe", "LateFrameStart", "LateFrameStartMarginMs", "Trace" })
+        foreach (var k in new[] { "LatencyProbe", "LateFrameStart", "LateFrameStartMarginMs", "Trace", "SharedIpReuseAddr" })
             Assert.DoesNotContain(cat, x => x!["key"]!.GetValue<string>() == k);
+        // the log switch stays in the list
+        Assert.Contains(cat, x => x!["key"]!.GetValue<string>() == "Log");
+        // hidden from the UI only: the key and its default stay in the hook ini the Client writes
+        Assert.Contains("SharedIpReuseAddr=", HookDllSettings.DefaultIni());
 
         c.Rt.Hooks.LockNetcode = false;
         var u = await c.Get("api/op/hook-options");

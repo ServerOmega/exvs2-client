@@ -102,8 +102,6 @@ public static class HookPlayerOptions
 
         new("Log", "advanced", "Write xinput-hook.log",
             "Writes xinput-hook.log in the cab folder when the cab starts.", "onoff", "1"),
-        new("SharedIpReuseAddr", "advanced", "Share this PC's LAN address with the stand-in LM",
-            "Lets a stand-in LM use the same ordinary LAN address as this cab. A one-cab setup no longer needs it. Two or more cabs on this PC still need separate addresses.", "onoff", "0"),
         new("LmDiscoveryAltPort", "advanced", "Single IP: LM discovery port (Linux)",
             "Linux (Wine/Proton) only: the cab also sends its LM discovery to this port so the stand-in LM can share this PC's address. 0 = off. The Client sets 49001 for a one-cab setup on Linux.", "int", "0"),
         new("LmSingleCab", "advanced", "Official LM: work with one cab",
@@ -158,6 +156,8 @@ public static class HookPlayerOptions
         "ClientCardAutoTap",
         // [2026-12-08] per cab, in that cab's Graphics tab (not in Hook settings, which writes every cab)
         "VsyncOff",
+        // [2026-12-08] hidden from Hook settings (user decision); the key, its default and how the ini is written are unchanged
+        "SharedIpReuseAddr",
         "PingStartDelay", "StartDelayFromPing", "LivePingOrdinal",
         "MaxInputDelay", "StallTrigger", "FramePacer", "TimeSync", "TimeSyncTarget", "TimeSyncMaxUs",
         "SmartDelay", "SmartDelayMargin", "SmartDelayJitter", "SmartDelayConfirmMs", "SmartDelaySpacingMs", "SmartDelayLower", "SmartDelayLowerMs",
