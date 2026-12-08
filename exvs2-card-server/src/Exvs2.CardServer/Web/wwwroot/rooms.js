@@ -116,14 +116,16 @@
     rooms.forEach((x, i) => {
       if (rel[x.server] !== "not-linked") return;
       const tr = body.children[i], act = tr.querySelector(".openroom-act"), srv = tr.querySelector('[data-label="Server"]');
-      if (!act || !act.querySelector("button")) return;   // already Full / Opens later: nothing to replace
+      if (!act || !joinable(x)) return;   // already Full / Opens later: nothing to replace
+      // an open row that offers Join, or an open private row that asks for its code: replace it
+      if (!act.querySelector("button") && x.kind !== "private") return;
       act.replaceChildren(el("span", { class: "pill warn", text: "Not linked" }));
       if (srv) srv.append(el("div", { class: "muted xmroomnote", text: `Not linked to your server. Switch to ${x.serverLabel} to join.` }));
       tr.classList.add("openroom-off");
     });
   };
-  // same condition xmMark uses to show "Not linked" (only rows that would otherwise offer Join)
-  const xmCounts = (x, rel) => x.kind === "private" || rel[x.server] !== "not-linked";
+  // same condition xmMark uses to show "Not linked": a room on a server that isn't linked can't be joined, private or public
+  const xmCounts = (x, rel) => rel[x.server] !== "not-linked";
   let openTimer = null;
   const loadPublic = async () => {
     const body = $("#pubrows"); if (!body) return;
