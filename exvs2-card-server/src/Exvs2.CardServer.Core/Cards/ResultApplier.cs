@@ -309,7 +309,7 @@ public static class ResultApplier
         if (win) p.TotalWin++; else p.TotalLose++;
     }
 
-    private static void Played(CardRecord card, DateTimeOffset at)
+    internal static void Played(CardRecord card, DateTimeOffset at)
     {
         if (card.LastPlayedAt is null || at > card.LastPlayedAt) card.LastPlayedAt = at;
         card.Profile.LastPlayedAt = (ulong)card.LastPlayedAt.Value.ToUnixTimeSeconds();
