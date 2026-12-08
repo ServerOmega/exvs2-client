@@ -38,7 +38,7 @@ public class TopRankAndFavoriteCountTests
         public string? LastPath;
     }
 
-    private static ServerConfig WithMatchmaker()
+    private static Exvs2.CardServer.Core.Config.ServerConfig WithMatchmaker()
     {
         var cfg = TestServer.BaseConfig();
         cfg.Matchmaking.MatchUrl = "http://matchmaker.example/match";
