@@ -42,7 +42,7 @@ The game never sets it: no request carries a name and the game has no name-entry
   no space at the ends. A character is allowed only if the game's own font has a glyph for it. The allowed set is the glyph table of the
   game's "Normal" bitmap font (see below): all printable ASCII, Latin-1 letters and symbols from U+00A1 to U+00FF (not U+00A0), a few
   Latin letters with accents (ı Ł ł Œ œ Š š Ÿ Ž ž), Greek and Cyrillic letters, hiragana and katakana (U+3041–3093, U+309B–309E,
-  U+30A1–30F6, U+30FB–30FE), 6,357 kanji, full-width Latin and digits, and common symbols (for example ・ ★ ☆ ♪ ∞ ← →). It does
+  U+30A1–30F6, U+30FB–30FE), 6,356 kanji, full-width Latin and digits, and common symbols (for example ・ ★ ☆ ♪ ∞ ← →). It does
   **not** include half-width katakana (U+FF61–FF9F), emoji or anything above U+FFFF, control or invisible characters. 7,084 characters
   in all. A refused name gets one plain line ("That name has a character the game can't show." or the emoji line). The same rule applies
   to the Client's new-card box, its rename, Setup's card name and the web card editor's rename. Names that arrive from elsewhere (an

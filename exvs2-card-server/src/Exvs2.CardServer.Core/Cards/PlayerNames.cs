@@ -11,7 +11,7 @@ namespace Exvs2.CardServer.Core.Cards;
 /// shows the glyph lookup takes one UTF-16 code unit and finds its 32-byte entry by the unit's high and low byte; a code
 /// unit with no entry is drawn as an asterisk). The allowed set below is the "Normal" fonts' glyph table, read from the game's data: all
 /// printable ASCII, most of Latin-1 (not U+00A0), a few Latin letters with accents, Greek and Cyrillic letters, hiragana, katakana,
-/// 6,357 kanji, full-width Latin and digits, and common symbols. Not in it: half-width katakana, emoji and anything above U+FFFF, control and
+/// 6,356 kanji, full-width Latin and digits, and common symbols. Not in it: half-width katakana, emoji and anything above U+FFFF, control and
 /// invisible characters.</para>
 /// <para>Length: 12 characters (UTF-16 code units, which is what the game draws; the protocol has no limit, so 12 is this project's limit), with
 /// no space at either end.</para>
