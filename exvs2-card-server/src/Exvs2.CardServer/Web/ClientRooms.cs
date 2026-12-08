@@ -121,9 +121,12 @@ public static class ClientRooms
     /// <summary>[2026-12-08 presence] One public room and the saved server that listed it.</summary>
     public sealed record ListedRoom(Exvs2.CardServer.Local.Parity.PlayerRoom Room, string ServerId, string ServerLabel, bool Active)
     {
+        /// <summary>[2026-12-08 private rooms] kind is "public" or "private"; a private room is a locked row (its id is a handle for
+        /// the code prompt, never the code).</summary>
         public object View() => new
         {
-            roomId = Room.Id, name = Room.Name, mode = Room.Mode, members = Room.Members, limit = Room.Limit, home = Room.Home,
+            roomId = Room.Id, kind = Room.Kind == Exvs2.CardServer.Local.Parity.PlayerRoom.Private ? "private" : "public",
+            name = Room.Name, mode = Room.Mode, members = Room.Members, limit = Room.Limit, home = Room.Home,
             classMin = Room.ClassMin, classMax = Room.ClassMax, open = Room.Open, server = ServerId, serverLabel = ServerLabel, active = Active,
         };
     }
@@ -143,6 +146,10 @@ public static class ClientRooms
         var outp = new List<ListedRoom>();
         foreach (var (e, r) in lists)
             foreach (var room in r?.PublicRooms ?? Array.Empty<Exvs2.CardServer.Local.Parity.PlayerRoom>())
+                if (seen.Add((room.Home ?? e.Id, room.Id))) outp.Add(new ListedRoom(room, e.Id, e.Label, e.Id == activeId));
+        // [2026-12-08 private rooms] redacted private rooms after the public ones (older matchmakers send none)
+        foreach (var (e, r) in lists)
+            foreach (var room in r?.PrivateRooms ?? Array.Empty<Exvs2.CardServer.Local.Parity.PlayerRoom>())
                 if (seen.Add((room.Home ?? e.Id, room.Id))) outp.Add(new ListedRoom(room, e.Id, e.Label, e.Id == activeId));
         return outp;
     }

@@ -492,6 +492,9 @@ public sealed record RemotePlayers(string State, string Message, IReadOnlyList<P
     /// <summary>[2026-12-08 presence] The server's own counts of players in custom rooms / at the main menu (null: an older server).</summary>
     public int? InCustom { get; init; }
     public int? AtMenu { get; init; }
+    /// <summary>[2026-12-08 private rooms] Today's private custom rooms, redacted (room id to ask for the code against, name if set,
+    /// counts, mode, class range, open). Empty: none, or an older matchmaker that doesn't list them.</summary>
+    public IReadOnlyList<PlayerRoom> PrivateRooms { get; init; } = Array.Empty<PlayerRoom>();
 }
 
 /// <summary>
@@ -526,6 +529,23 @@ public sealed record PlayerRoom(string Kind, long? Id = null, string? Name = nul
         uint? cls(JsonNode? x) => x is JsonValue v && v.TryGetValue<uint>(out var c) && c is >= 1 and <= 4 ? c : null;
         return new PlayerRoom(Public, id, S(o["name"], 36), mode, I(o["members"], 999), I(o["limit"], 999), S(o["home"], 40),
             cls(o["classMin"]), cls(o["classMax"]), o["open"] is JsonValue ov && ov.TryGetValue<bool>(out var op) ? op : null);
+    }
+
+    /// <summary>[2026-12-08 private rooms] A redacted private room (newer matchmakers: the "privateRoom" field on a player row and
+    /// the "privateRooms" list): kind private plus the room id (a handle, not the code), name if the host set one, counts, mode,
+    /// class range, open. Null when it isn't a private room or has no id (nothing to open a code prompt for).</summary>
+    public static PlayerRoom? CleanLocked(JsonNode? n)
+    {
+        if (n is not JsonObject o) return null;
+        var kind = (o["kind"] as JsonValue)?.TryGetValue<string>(out var k) == true ? k : null;
+        if (kind != Private) return null;
+        long? id = o["id"] is JsonValue iv && iv.TryGetValue<long>(out var l) && l is > 0 and <= int.MaxValue ? l : null;
+        if (id is null) return null;
+        // reuse the public-room cleaning (same fields) on a copy whose kind says public, then mark it private again
+        var copy = o.DeepClone().AsObject();
+        copy["kind"] = Public;
+        var pub = Clean(copy);
+        return pub is null ? null : pub with { Kind = Private };
     }
 }
 
@@ -761,13 +781,18 @@ public sealed class PlayerListClient
 
     private static int? Count(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? Math.Clamp(i, 0, 100_000) : null;
 
-    public async Task<RemotePlayers> FetchAsync(string? matchUrl, CancellationToken ct)
+    public async Task<RemotePlayers> FetchAsync(string? matchUrl, CancellationToken ct) => await FetchAsync(matchUrl, privateRooms: true, ct);
+
+    /// <summary>[2026-12-08 private rooms] As <see cref="FetchAsync(string?, CancellationToken)"/>; with
+    /// <paramref name="privateRooms"/> it asks newer matchmakers (GET /players?privateRooms=1) for their redacted private rooms.
+    /// Older matchmakers ignore the query and answer as before.</summary>
+    public async Task<RemotePlayers> FetchAsync(string? matchUrl, bool privateRooms, CancellationToken ct)
     {
         var b = BaseUrl(matchUrl);
         if (b is null) return new("not_set", MatchmakingCarryover.NoDefaultServer, Array.Empty<PlayerRow>());
         try
         {
-            using var resp = await _http.GetAsync(b + "/players", ct);
+            using var resp = await _http.GetAsync(b + "/players" + (privateRooms ? "?privateRooms=1" : ""), ct);
             if ((int)resp.StatusCode == 404) return new("no_list", "This matchmaking server doesn't publish a player list.", Array.Empty<PlayerRow>());
             if (!resp.IsSuccessStatusCode) return new("error", $"The matchmaking server answered {(int)resp.StatusCode}.", Array.Empty<PlayerRow>());
             var j = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct));
@@ -780,7 +805,8 @@ public sealed class PlayerListClient
             // [2026-12-08 presence] newer matchmakers list today's public rooms (older ones: none)
             var pub = j?["publicRooms"] is JsonArray pr ? pr.Take(50).Select(PlayerRoom.Clean).Where(x => x is { IsPublic: true }).Select(x => x!).ToList() : new List<PlayerRoom>();
             return new("online", "", rows, (j?["truncated"] as JsonValue)?.TryGetValue<bool>(out var t) == true && t || (j?["players"] as JsonArray)?.Count > MaxRows, region)
-            { PublicRooms = pub, InCustom = Count(j?["inCustom"]), AtMenu = Count(j?["atMenu"]) };
+            { PublicRooms = pub, InCustom = Count(j?["inCustom"]), AtMenu = Count(j?["atMenu"]),
+              PrivateRooms = j?["privateRooms"] is JsonArray pv ? pv.Take(50).Select(PlayerRoom.CleanLocked).Where(x => x is not null).Select(x => x!).ToList() : new List<PlayerRoom>() };
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
@@ -813,6 +839,7 @@ public sealed class PlayerListClient
         {
             Activity = act,
             Room = PlayerRoom.Clean(o["room"]),
+            PrivateRoom = PlayerRoom.CleanLocked(o["privateRoom"]),
             Waiting = row.State == "searching" && o["waiting"] is JsonValue wv && wv.TryGetValue<bool>(out var w) && w,
         };
     }
@@ -882,6 +909,10 @@ public sealed partial record PlayerRow
     /// <summary>[2026-12-08 presence] True: between two searches (waiting in practice) and still waiting for a match.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Waiting { get; init; }
+    /// <summary>[2026-12-08 private rooms] The private custom room this player is in, redacted (room id handle, name if set, counts,
+    /// mode, class range, open; never the code, members or IPs). Null: none, or an older matchmaker.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PlayerRoom? PrivateRoom { get; init; }
 }
 
 /// <summary>

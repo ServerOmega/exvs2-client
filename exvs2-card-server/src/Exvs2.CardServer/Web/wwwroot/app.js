@@ -5521,3 +5521,53 @@ if (document.getElementById("securitysec")) {
     await api("/api/op/secrets/passphrase", { current: $("#secpasscur").value, next });
     $("#secpasscur").value = $("#secpassnew").value = ""; banner(next ? "Passphrase saved." : "Passphrase removed."); await drawSecurity(); }));
 }
+
+// [2026-12-08 private rooms] One code prompt for locked (private) rooms, shared by the Open rooms tab and the Players page.
+// The player types the room's code; the join goes through the same /api/card/rooms/join as the My rooms code join, so only the
+// right code joins. When the prompt knows which listed room was clicked (roomId), the joined room must be that one: a code for
+// a different room is refused and the player is taken out of it again. Errors show as one plain line inside the prompt.
+window.exvs2PrivateRoomPrompt = (room, opts = {}) => {
+  if (!status.signedInCard) { banner("Sign in with your card on My card to join a room.", "warn"); return; }
+  document.getElementById("privroomdlg")?.remove();
+  const name = room && room.name ? `"${room.name}"` : "this private room";
+  const input = el("input", { id: "privroomcode", class: "roomcode-in", autocomplete: "off", spellcheck: "false", placeholder: "Room code",
+    "aria-label": "Room code", maxlength: 13, autocapitalize: "characters" });
+  const err = el("p", { class: "privroom-err", role: "alert", hidden: true });
+  const join = el("button", { type: "submit", text: "Join" });
+  const cancel = el("button", { type: "button", class: "ghost", text: "Cancel" });
+  const form = el("form", { class: "privroom-form", novalidate: true },
+    el("h2", {}, lockIcon(), ` Join ${name}`),
+    el("p", { class: "hint", text: "This room is private. Type its code to join (six letters or digits; a dash is fine)." }),
+    el("div", { class: "row" }, input, join), err,
+    el("div", { class: "row privroom-foot" }, cancel));
+  const dlg = el("dialog", { id: "privroomdlg", class: "privroomdlg" }, form);
+  document.body.append(dlg);
+  const showErr = m => { err.textContent = m; err.hidden = !m; };
+  cancel.addEventListener("click", () => dlg.close());
+  dlg.addEventListener("close", () => dlg.remove());
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const code = input.value.trim();
+    if (!code) { showErr("Type the room code."); input.focus(); return; }
+    showErr(""); join.disabled = true;
+    try {
+      const r = await api("/api/card/rooms/join", { code });
+      const got = r && r.room ? r.room.roomId : null;
+      if (room && room.roomId && got && got !== room.roomId) {
+        try { await api("/api/card/rooms/leave", { roomId: got }); } catch { }
+        showErr(`That code is for a different room, not ${name}. Check the code and try again.`);
+        input.select(); return;
+      }
+      dlg.close();
+      banner(r && r.picked ? `Joined ${name} and picked it for your cab. Re-insert your card, then choose Custom Match.` : `Joined ${name}.`);
+      if (opts.after) await opts.after();
+    } catch (ex) {
+      showErr(ex.code === "not_found" ? "That code doesn't match an open room today. Check the code and try again." : ex.message);
+      input.select();
+    } finally { join.disabled = false; }
+  });
+  dlg.showModal();
+  input.focus();
+};
+const lockIcon = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("class", "roomlock"); s.setAttribute("aria-hidden", "true");
+  s.innerHTML = '<rect x="3" y="7" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/>'; return s; };

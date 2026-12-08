@@ -307,3 +307,11 @@ tr.openroom-off td.openroom-act { opacity: 1; }
   .openrooms td.openroom-name::before { content: ""; }
   .openrooms td.openroom-act button { width: 100%; }
 }
+/* [2026-12-08 private rooms] locked-room code prompt (Open rooms tab and Players page) */
+dialog.privroomdlg { max-width: 420px; width: min(420px, 92vw); padding: 18px 20px; }
+dialog.privroomdlg h2 { margin: 0 0 8px; font-size: 1.15rem; display: flex; align-items: center; gap: 6px; }
+dialog.privroomdlg .privroom-form > .row { gap: 8px; }
+dialog.privroomdlg .roomcode-in { flex: 1 1 160px; min-width: 0; text-transform: uppercase; letter-spacing: .08em; }
+.privroom-err { margin: 8px 0 0; color: var(--bad, #ff8a8a); }
+.privroom-foot { justify-content: flex-end; margin-top: 10px; }
+.pill.roompriv { display: inline-flex; align-items: center; gap: 4px; border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
