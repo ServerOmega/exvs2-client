@@ -10,7 +10,9 @@ namespace Exvs2.CardServer.Core.Matchmaking;
 /// <summary>[2026-11-19] Room outcome names, the same set the matchmaker's registry answers with (number or name).</summary>
 public enum RoomStatus { Ok = 0, NotFound = 1, Full = 2, NotMember = 3, TooManyRooms = 4, Invalid = 5, NotOwner = 6, NotAllowed = 7,
     /// <summary>[2026-11-23 room federation] The room lives on another server of the federation that did not answer.</summary>
-    HomeUnreachable = 8, Down = 100 }
+    HomeUnreachable = 8, Down = 100,
+    /// <summary>[2026-12-08 presence] The matchmaker is too old for this call (joining a public room from the player list).</summary>
+    Unsupported = 101 }
 
 public sealed record RoomOutcome(RoomStatus Status, RoomInfo? Room = null, string? Error = null)
 {
@@ -35,6 +37,10 @@ public interface IRoomManager
     Task<RoomOutcome> Close(string code, uint pilotId, CancellationToken ct);
     /// <summary>Room settings by code (no member ids). NotFound when there is no such room.</summary>
     Task<RoomOutcome> Lookup(string code, CancellationToken ct);
+    /// <summary>[2026-12-08 presence] Join a PUBLIC room by its id (a player list's join link; no code). The matchmaker forwards it
+    /// to the room's home when that is a linked server. Private rooms answer NotFound; older matchmakers Unsupported.</summary>
+    Task<RoomOutcome> JoinPublic(long roomId, uint pilotId, string name, CancellationToken ct) =>
+        Task.FromResult(new RoomOutcome(RoomStatus.Unsupported));
 }
 
 public static class RoomCodes
@@ -77,6 +83,8 @@ public sealed partial class RoomRegistryClient : IRoomManager
     public Task<RoomOutcome> Join(string code, uint pilotId, string name, CancellationToken ct) => PostRoom("/rooms/join", new { code, pilotId, name }, "join", code, ct);
     public Task<RoomOutcome> Leave(string code, uint pilotId, CancellationToken ct) => PostRoom("/rooms/leave", new { code, pilotId }, "leave", code, ct);
     public Task<RoomOutcome> Close(string code, uint pilotId, CancellationToken ct) => PostRoom("/rooms/close", new { code, pilotId }, "close", code, ct);
+    public Task<RoomOutcome> JoinPublic(long roomId, uint pilotId, string name, CancellationToken ct) =>
+        PostRoom("/rooms/join-public", new { roomId, pilotId, name }, "join-public", null, ct, notFoundIsUnsupported: true);
 
     public async Task<RoomOutcome> Lookup(string code, CancellationToken ct)
     {
@@ -117,13 +125,14 @@ public sealed partial class RoomRegistryClient : IRoomManager
         }
     }
 
-    private async Task<RoomOutcome> PostRoom(string path, object body, string what, string? code, CancellationToken ct)
+    private async Task<RoomOutcome> PostRoom(string path, object body, string what, string? code, CancellationToken ct, bool notFoundIsUnsupported = false)
     {
         try
         {
             using var resp = await _http.PostAsJsonAsync(_base + path, body, ct);
             var text = await resp.Content.ReadAsStringAsync(ct);
             if (resp.StatusCode == HttpStatusCode.BadRequest) return new RoomOutcome(RoomStatus.Invalid, null, "The registry refused the request.");
+            if (notFoundIsUnsupported && resp.StatusCode == HttpStatusCode.NotFound) return new RoomOutcome(RoomStatus.Unsupported);
             if (!resp.IsSuccessStatusCode)
             {
                 _log.LogWarning("room registry {What}: HTTP {Status} code={Code}", what, (int)resp.StatusCode, Redact.RoomCode(code));
@@ -132,7 +141,8 @@ public sealed partial class RoomRegistryClient : IRoomManager
             var node = string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text);
             var st = RoomWire.Status(node?["status"]);
             var room = Parse(node?["room"]);
-            var err = node?["error"] is JsonValue ev && ev.TryGetValue<string>(out var es) ? es : null;
+            var err = node?["error"] is JsonValue ev && ev.TryGetValue<string>(out var es) ? es
+                : node?["message"] is JsonValue mv && mv.TryGetValue<string>(out var ms) ? ms : null;
             _log.LogInformation("room {What} status={Status} room={Room} code={Code}", what, st, room?.RoomId, Redact.RoomCode(code ?? room?.Code));
             return new RoomOutcome(st, room, err);
         }

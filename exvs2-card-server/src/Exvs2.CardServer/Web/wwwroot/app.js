@@ -555,8 +555,9 @@ window.exvs2MarkProfileLinks = markProfileLinks;
 // [2026-11-22] Game folders, Controls, Hook settings, Updates and Log are Settings sub-tabs (/settings/<tab>); Cabs stays.
 // [2026-12-01] Home: what the old Client window showed (lights, Play, LM, cabs, log); the operator's start page.
 // [2026-12-04] Status was retired; its cards now live on Home. Old / and /index URLs redirect there.
+// [2026-12-08] Servers is the Server tab of Players now (one page, one nav item; /servers redirects there).
 const TOP_NAV = [
-  ["/home", "Home", true, "home"], ["/room", "Current room", false, "room"], ["/servers", "Servers", true, "servers"], ["/players", "Players", false, "players"],
+  ["/home", "Home", true, "home"], ["/room", "Current room", false, "room"], ["/players", "Players", false, "playersrv"],
   ["/cabs", "Cabs", true, "cabs"], ["/settings", "Settings", true, "settings"],
 ];
 // [2026-11-23] Looks: the sidebar shows a short line under each page name (and an icon; see skins.js).
@@ -566,7 +567,7 @@ const SIDE_NAV = [
   ["/rooms", "Custom rooms", false, "rooms", "Private lobbies"], ["/replays", "Replays", false, "replays", "Saved battles"],
   ["/leaderboards", "Leaderboards", false, "lb", "Rankings"], ["/stats", "Stats", false, "stats", "Win rates & suits"],
 ];
-const NAV_ALIAS = { "/event": "/settings", "/setup": "/settings", "/index": "/home", "/": "/home", "/games": "/settings",
+const NAV_ALIAS = { "/servers": "/players", "/event": "/settings", "/setup": "/settings", "/index": "/home", "/": "/home", "/games": "/settings",
   "/binds": "/settings", "/patches": "/settings", "/updates": "/settings", "/logs": "/settings" };
 function navHere() {
   const path = NAV_ALIAS[location.pathname] || (/^\/(setup|settings)\//.test(location.pathname || "") ? "/settings" : location.pathname);
@@ -1788,7 +1789,10 @@ function hubStateText(lm) {
 
 // [2026-11-24] Shared player-counter tiles (Players page + Status). Updates in place so counts can tween;
 // first paint snaps. Data comes from GET /api/op/servers/summary.
-window.exvs2MountPlayerCounts = function (host) {
+// [2026-12-08] opt.onPick(filter): the tiles become buttons that turn on the matching Players filter (Players page).
+// In custom rooms / At the main menu come from newer matchmakers only: a dash when no server reports them.
+const COUNT_FILTER = { online: "all", inMix: "mix", inClass: "classes", classPartner: "class-team", inCustom: "rooms", atMenu: "menu" };
+window.exvs2MountPlayerCounts = function (host, opt = {}) {
   if (!host) return { refresh: async () => {}, stop() {} };
   if (host.dataset.countsMounted === "1") return { refresh: async () => { try { await api("/api/op/servers/summary"); } catch { } }, stop() {} };
   host.dataset.countsMounted = "1";
@@ -1797,6 +1801,8 @@ window.exvs2MountPlayerCounts = function (host) {
     ["inMix", "Matchmaking in Mix", ""],
     ["inClass", "Matchmaking in Class", ""],
     ["classPartner", "Searching for a partner in Class", ""],
+    ["inCustom", "In custom rooms", ""],
+    ["atMenu", "At the main menu", ""],
     ["searching", "Searching (all modes)", "muted"],
     ["inMatch", "In a match", "muted"],
   ];
@@ -1807,8 +1813,13 @@ window.exvs2MountPlayerCounts = function (host) {
     if (host.dataset.ready === "1") return;
     host.dataset.ready = "1";
     host.replaceChildren(
-      ...tiles.map(([key, label, cls]) => el("div", { class: "srvsum-tile" + (cls ? " " + cls : ""), "data-sum": key },
-        el("b", { "data-mo-count": "srvsum-" + label, text: "—" }), el("span", { text: label }))),
+      ...tiles.map(([key, label, cls]) => {
+        const pick = opt.onPick && COUNT_FILTER[key];
+        const kids = [el("b", { "data-mo-count": "srvsum-" + label, text: "—" }), el("span", { text: label })];
+        return pick
+          ? el("button", { type: "button", class: "srvsum-tile pick" + (cls ? " " + cls : ""), "data-sum": key, "data-filter": pick, title: "Show only these players", onclick: () => opt.onPick(pick) }, ...kids)
+          : el("div", { class: "srvsum-tile" + (cls ? " " + cls : ""), "data-sum": key }, ...kids);
+      }),
       el("span", { class: "muted srvsum-note", "data-sum-note": "", text: "" }));
   };
   const paint = (j) => {
@@ -1817,7 +1828,7 @@ window.exvs2MountPlayerCounts = function (host) {
       const b = host.querySelector(`[data-sum="${key}"] b`);
       if (!b) continue;
       // classPartner is omitted by older matchmakers (and when no player list was returned): show a dash, not 0.
-      if (key === "classPartner") b.textContent = j && j[key] != null ? String(j[key]) : "—";
+      if (key === "classPartner" || key === "inCustom" || key === "atMenu") b.textContent = j && j[key] != null ? String(j[key]) : "—";
       else b.textContent = String(j && j[key] != null ? j[key] : 0);
     }
     const n = host.querySelector("[data-sum-note]");
@@ -3572,13 +3583,17 @@ function hashTabs(barId, attr, alias, def, onShow) {
   return () => cur;
 }
 
+// [2026-12-08] The page tabs of Players (one page with the old Server browser): Players (default), Server, Match preferences,
+// Master list. Old hashes still open the right tab (#here and #server pick a Players sub-tab).
+const PLAYERS_TAB_ALIAS = { player: "players", pl: "players", here: "players", server: "players", list: "players",
+  servers: "servers", browser: "servers", "server-browser": "servers",
+  connection: "connection", conn: "connection", prefs: "connection", preferences: "connection", "match-preferences": "connection",
+  master: "master", "master-list": "master", masterlist: "master", ml: "master" };
+window.exvs2PlayersTabs = onShow => hashTabs("srvtabs", "srvtab", PLAYERS_TAB_ALIAS, "players", onShow);
+// [2026-12-08] The Server browser, now drawn inside the Players page's Server / Match preferences / Master list tabs.
 pages.servers = async () => {
   if (!status.operatorAccess) return banner("Operator only.", "warn");
-  // [2026-11-24] Old /servers#players links go to the top-nav Players page (counters and the listed-server picker live there).
-  const srvHash = (location.hash || "").replace(/^#/, "").toLowerCase();
-  if (srvHash === "players" || srvHash === "player" || srvHash === "pl") { location.replace("/players"); return; }
-  // [2026-11-24] Tabs: Servers, Match preferences, Master list.
-  hashTabs("srvtabs", "srvtab", { connection: "connection", conn: "connection", prefs: "connection", preferences: "connection", "match-preferences": "connection", master: "master", "master-list": "master", masterlist: "master", ml: "master" }, "servers");
+  if (!$("#srvrows")) return;
   const connHost = $("#srvconn-body");
   if (connHost) {
     if (!status.signedInCard) connHost.replaceChildren(el("p", { class: "muted", text: "Sign in with your card to edit Connection settings. Only the card's owner can change them." }), el("p", {}, el("a", { href: "/card", text: "Go to My card" })));

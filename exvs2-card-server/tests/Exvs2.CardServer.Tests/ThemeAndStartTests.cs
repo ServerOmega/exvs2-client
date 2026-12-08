@@ -12,7 +12,7 @@ public class ThemeAndStartTests
     [Fact]
     public void Every_page_loads_the_theme_before_the_stylesheet_and_css_has_all_three_modes()
     {
-        foreach (var page in new[] { "index", "servers", "card", "players", "games", "cabs", "replays", "binds", "patches", "updates", "settings", "logs", "setup", "event" })
+        foreach (var page in new[] { "index", "card", "players", "games", "cabs", "replays", "binds", "patches", "updates", "settings", "logs", "setup", "event" })
         {
             var html = Text(page + ".html");
             var t = html.IndexOf("<script src=\"/theme.js", StringComparison.Ordinal);

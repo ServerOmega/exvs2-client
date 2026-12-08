@@ -12,7 +12,7 @@ namespace Exvs2.CardServer.Web;
 /// <summary>Web UI routes on the game listener (docs/spec/WEBUI.md). Pages are embedded files; the API is JSON under /api.</summary>
 public static class ClientWeb
 {
-    private static readonly string[] Pages = { "index", "home", "setup", "settings", "servers", "games", "patches", "updates", "card", "logs", "anim-preview" };
+    private static readonly string[] Pages = { "index", "home", "setup", "settings", "games", "patches", "updates", "card", "logs", "anim-preview" };
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
 
     /// <summary>[2026-11-22] Settings sub-tabs (deep links are /settings/&lt;tab&gt; or /settings#&lt;tab&gt;).</summary>
@@ -150,6 +150,13 @@ public static class ClientWeb
                 {
                     if (!rt.Settings.SetupComplete && WebSecurity.Loopback(h)) { h.Response.Redirect("/setup" + q); return; }
                     h.Response.Redirect("/home" + q);
+                    return;
+                }
+                // [2026-12-08] The Server browser is the Server tab of Players. The browser keeps an old link's #hash
+                // (#master, #connection) across the redirect; ?from=servers opens the Server tab when there is none.
+                if (path.Equals("/servers", StringComparison.OrdinalIgnoreCase) || path.Equals("/servers/", StringComparison.OrdinalIgnoreCase))
+                {
+                    h.Response.Redirect("/players?from=servers");
                     return;
                 }
                 if (path.Equals("/patches", StringComparison.OrdinalIgnoreCase)
@@ -628,19 +635,19 @@ public static class ClientWeb
             if (hit is not null) return Ok(hit);
             var rows = rt.Servers.List();
             var checks = await Task.WhenAll(rows.Select(e => browserProbe.CheckAsync(e.MatchUrl, h.RequestAborted)));
-            var lists = new IReadOnlyList<Exvs2.CardServer.Local.Parity.PlayerRow>?[rows.Count];
+            var lists = new Exvs2.CardServer.Local.Parity.RemotePlayers?[rows.Count];
             await Task.WhenAll(rows.Select(async (e, i) =>
             {
                 if (checks[i].State != Exvs2.CardServer.Local.Net.MatchState.Online) return;
-                try { lists[i] = (await rt.Parity.Remote.FetchAsync(e.MatchUrl, h.RequestAborted)).Players; }
+                try { var r = await rt.Parity.Remote.FetchAsync(e.MatchUrl, h.RequestAborted); lists[i] = r; }
                 catch { lists[i] = null; }
             }));
-            var tot = ServerBrowserSummary.From(rows.Select((e, i) => (checks[i], (IReadOnlyList<Exvs2.CardServer.Local.Parity.PlayerRow>?)lists[i])));
+            var tot = ServerBrowserSummary.From(rows.Select((e, i) => (checks[i], lists[i]?.Players, lists[i]?.InCustom, lists[i]?.AtMenu)));
             // [2026-12-07] today's event is the 1-on-1 rule: its line is listed even when nobody is in it yet
             var ev = rt.Config.Config.Event;
             var oneOnOneToday = ev.Enabled && Exvs2.CardServer.Core.Game.EventSchedule.Today(ev, DateTimeOffset.UtcNow, Exvs2.CardServer.Core.Game.EventSchedule.Zone(rt.Config.Config.TimeZone)).Name == "oneOnOneAllCost";
             var body = new { online = tot.Online, inMix = tot.InMix, inClass = tot.InClass, classPartner = tot.ClassPartner, searching = tot.Searching, inMatch = tot.InMatch, answered = tot.Answered,
-                inOneOnOne = tot.InOneOnOne, searchLines = ServerBrowserSummary.SearchingLines(tot, oneOnOneToday), updatedAt = DateTimeOffset.UtcNow };
+                inOneOnOne = tot.InOneOnOne, inCustom = tot.InCustom, atMenu = tot.AtMenu, searchLines = ServerBrowserSummary.SearchingLines(tot, oneOnOneToday), updatedAt = DateTimeOffset.UtcNow };
             lock (summaryGate) summaryCache = (DateTimeOffset.UtcNow, body);
             return Ok(body);
         });

@@ -35,6 +35,10 @@ public sealed class GameService
     public event Action<string>? Activity;
     /// <summary>Internal presence signal, never serialized; observers cannot break game requests.</summary>
     public event Action<long>? CardSeen;
+    /// <summary>[2026-12-08 presence] Per card: "card_in" (LoadCard, a new credit at the mode select) or the kind of a result just
+    /// saved ("vsm", "vsm-on", "vsc", "vst", "vsm-to", "practice", "stage"). Words only, for the player list status.</summary>
+    public event Action<long, string>? CardActivity;
+    private void CardAct(long cardId, string kind) { try { CardActivity?.Invoke(cardId, kind); } catch { /* a listener must never break the game */ } }
     /// <summary>[2026-11-20 status] An online match result was saved for this card (the match is over): presence tells
     /// the matchmaker at once so /status stops counting the cab as in a match.</summary>
     public event Action<long>? OnlineResultSaved;
@@ -734,6 +738,7 @@ public sealed class GameService
             _log.LogDebug("card data gaps filled for the cab: {Filled}", string.Join(",", filled));
         // [2026-12-07 integrity gate] same for a cut-off cab: no mobile_user_group (and with it no mobile_user_id) in the reply; the saved card keeps it
         if (Offline.Value) resp.LoadCard.MobileUserGroup = null;
+        CardAct(card.CardId, "card_in");
         try { CardSeen?.Invoke(card.CardId); } catch { }
         try { CardSeenRoute?.Invoke(card.CardId, Route.Value); } catch { }
         try { CardSeenAt?.Invoke(card.CardId, RemoteAddress.Value); } catch { }
@@ -747,6 +752,7 @@ public sealed class GameService
         var s = req.SaveVsmResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         var card = SessionCard(s.SessionId);
         var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        CardAct(card.CardId, "vsm");
         var outcome = _cards.RecordResult(card.CardId, card.Uid, "vsm", Canonical(s), at, null, s.Result?.WinFlag, Mm.Label,
             c => ResultApplier.ApplyOffline(c, s, at));
         resp.SaveVsmResult = new();
@@ -759,6 +765,7 @@ public sealed class GameService
         var card = SessionCard(s.SessionId);
         var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
         string? classNote = null;
+        CardAct(card.CardId, "vsm-on");
         var outcome = _cards.RecordResult(card.CardId, card.Uid, "vsm-on", Canonical(s), at, (int?)s.Result?.OnlineMatchingMode, s.Result?.WinFlag,
             Mm.Label, c =>
             {
@@ -783,6 +790,7 @@ public sealed class GameService
         var s = req.SaveVscResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         var card = SessionCard(s.SessionId);
         var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        CardAct(card.CardId, "vsc");
         var outcome = _cards.RecordResult(card.CardId, card.Uid, "vsc", Canonical(s), at, null, s.Result?.WinFlag, Mm.Label,
             c => ResultApplier.ApplyVsc(c, s, at));
         if (outcome == ResultOutcome.Applied) _play?.ApplyVsc(card.CardId, s);
@@ -795,6 +803,7 @@ public sealed class GameService
         var s = req.SaveVstResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         var card = SessionCard(s.SessionId);
         var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        CardAct(card.CardId, "vst");
         var outcome = _cards.RecordResult(card.CardId, card.Uid, "vst", Canonical(s), at, null, null, Mm.Label,
             c => ResultApplier.ApplyVst(c, s, at));
         resp.SaveVstResult = new();
@@ -806,6 +815,7 @@ public sealed class GameService
         var s = req.SaveVsmToResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         var card = SessionCard(s.SessionId);
         var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        CardAct(card.CardId, "vsm-to");
         var outcome = _cards.RecordResult(card.CardId, card.Uid, "vsm-to", Canonical(s), at, null, s.Result?.WinFlag, Mm.Label,
             c => ResultApplier.ApplyVsmTo(c, s, at));
         resp.SaveVsmToResult = new();
@@ -817,6 +827,7 @@ public sealed class GameService
         var s = req.SavePracticeResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         var card = SessionCard(s.SessionId);
         var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        CardAct(card.CardId, "practice");
         var outcome = _cards.RecordResult(card.CardId, card.Uid, "practice", Canonical(s), at, null, s.Result?.WinFlag, Mm.Label,
             c => ResultApplier.ApplyPractice(c, s, at));
         resp.SavePracticeResult = new();
@@ -828,6 +839,7 @@ public sealed class GameService
         var s = req.SaveStageResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         var card = SessionCard(s.SessionId);
         var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        CardAct(card.CardId, "stage");
         var outcome = _cards.RecordResult(card.CardId, card.Uid, "stage", Canonical(s), at, null, s.Result?.StageClearFlag, Mm.Label,
             c => ResultApplier.ApplyStage(c, s, at));
         resp.SaveStageResult = new();

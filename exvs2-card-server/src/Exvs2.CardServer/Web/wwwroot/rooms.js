@@ -97,13 +97,36 @@
       busy(e.submitter, async () => { await api("/api/card/login", { accessCode: ac, pin: $("#acpin")?.value || "" }); $("#ac").value = ""; if ($("#acpin")) $("#acpin").value = ""; await afterLogin(); }); });
   };
 
-  const afterLogin = async () => { $("#login").hidden = true; $("#roomsui").hidden = false; await loadRooms(); await applyOldDefaults(); };
+  // [2026-12-08] Public rooms on every saved server (each server's own list; no codes travel). Join goes through this
+  // Client's server, which forwards it to the room's home when the two servers are linked.
+  const PUB_MODE = { solo: "Solo", team: "Team", mix: "Mix" };
+  const loadPublic = async () => {
+    const body = $("#pubrows"); if (!body) return;
+    let r;
+    try { r = await api("/api/rooms/public"); } catch (e) { body.replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "muted", text: e.message }))); return; }
+    const rooms = r.rooms || [];
+    if (!rooms.length) { body.replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "muted", text: "No public rooms open right now." }))); return; }
+    body.replaceChildren(...rooms.map(x => {
+      const full = x.limit && x.members >= x.limit;
+      const cls = x.classMin && x.classMax ? (x.classMin === x.classMax ? CLS[x.classMin] : `${CLS[x.classMin] || x.classMin}–${CLS[x.classMax] || x.classMax}`) : "Any";
+      const btn = full || x.open === false ? el("span", { class: "pill", text: full ? "Full" : "Closed" })
+        : el("button", { type: "button", text: "Join", onclick: e => busy(e.target, async () => {
+          const j = await api("/api/card/rooms/join-public", { roomId: x.roomId, server: x.server });
+          banner(j.picked ? `Joined "${x.name || "the room"}" and picked it for your cab. Re-insert your card, then choose Custom Match.` : `Joined "${x.name || "the room"}".`);
+          await loadRooms(); await loadPublic(); }) });
+      return el("tr", {}, el("td", { text: x.name || "Room", translate: "no" }), el("td", { text: PUB_MODE[x.mode] || x.mode || "" }),
+        el("td", { text: x.limit ? `${x.members || 0}/${x.limit}` : String(x.members || 0) }), el("td", { text: cls, translate: "no" }),
+        el("td", { text: (x.serverLabel || "") + (x.active ? " (yours)" : "") }), el("td", {}, btn));
+    }));
+  };
+  const afterLogin = async () => { $("#login").hidden = true; $("#roomsui").hidden = false; await loadRooms(); await applyOldDefaults(); await loadPublic(); };
 
   pages.rooms = async () => {
     fillSelect("rfes", FES, 0);
     fillSelect("rcomment", [[0, "None"]].concat(Array.from({ length: 11 }, (_, i) => [i + 1, "Preset message " + (i + 1)])), 0);
     $("#roomsclock").textContent = "Now " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " on this PC. Rooms close at the daily reset.";
     $("#roomsrefresh").addEventListener("click", () => busy($("#roomsrefresh"), loadRooms));
+    $("#pubrefresh")?.addEventListener("click", () => busy($("#pubrefresh"), loadPublic));
     $("#roomjoin").addEventListener("submit", e => { e.preventDefault(); busy(e.submitter, async () => {
       const r = await api("/api/card/rooms/join", { code: $("#roomcode").value });
       $("#roomcode").value = "";
