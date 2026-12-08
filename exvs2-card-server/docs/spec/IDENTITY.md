@@ -38,20 +38,22 @@ their identity (K from the same access code and chip id) and the wire pilot id t
 A card has one name: the in-game player name (`user.player_name`; the card server's `CardRecord.Name` is a copy for lists).
 The game never sets it: no request carries a name and the game has no name-entry screen, so it shows what the card server sends.
 
-- **Rule** (`PlayerNames`, 2026-12-07): 1 to 12 characters, counted as UTF-16 code units (what the game's text drawing steps through),
-  no space at the ends. Anything up to U+FFFF the game can look up is allowed: Latin, kana, kanji, symbols, and the spaces the game
-  knows (space, ideographic space, no-break space). Refused with a plain one-line message: emoji and anything above U+FFFF, control and
-  invisible characters, combining marks, private-use and unassigned characters, and spaces the game doesn't treat as spaces. The
-  same rule applies to the Client's new-card box, its rename, Setup's card name and the web card editor's rename. Names that
-  arrive from elsewhere (an import, an old database) are fitted rather than refused: hidden characters dropped, cut to 12 units.
-- **What is and isn't verified about the font** (fast-decomp plus Ghidra, on the game exe): the exe imports no Windows font calls; its
-  text code is a bitmap-font renderer (`VDK::ENG::CBitmapFont`) whose glyph lookup takes a 16-bit code unit and indexes a table by its
-  high and low byte, so a character above U+FFFF has no entry (each half of an emoji would be looked up alone). A code unit with no
-  glyph is drawn with the asterisk's glyph (and nothing if that is missing too); only space, U+3000 and U+00A0 advance without a
-  glyph. The font data itself lives in the game's encrypted/compressed `.fhm2d` packs, which were not unpacked, so *which* kanji have
-  a glyph is NOT verified: a rare kanji outside the font's set shows as an asterisk. And 12 is this project's limit (from the
-  original editor spec), not one found in the game code or protocol; the protocol has no length limit. A live check with a 12-wide
-  name is the only proof of the on-screen fit.
+- **Rule** (`PlayerNames`, 2026-12-08): 1 to 12 characters, counted as UTF-16 code units (what the game's text drawing steps through),
+  no space at the ends. A character is allowed only if the game's own font has a glyph for it. The allowed set is the glyph table of the
+  game's "Normal" bitmap font (see below): all printable ASCII, Latin-1 letters and symbols from U+00A1 to U+00FF (not U+00A0), a few
+  Latin letters with accents (ı Ł ł Œ œ Š š Ÿ Ž ž), Greek and Cyrillic letters, hiragana and katakana (U+3041–3093, U+309B–309E,
+  U+30A1–30F6, U+30FB–30FE), 6,356 kanji, full-width Latin and digits, and common symbols (for example ・ ★ ☆ ♪ ∞ ← →). It does
+  **not** include half-width katakana (U+FF61–FF9F), emoji or anything above U+FFFF, control or invisible characters. 7,084 characters
+  in all. A refused name gets one plain line ("That name has a character the game can't show." or the emoji line). The same rule applies
+  to the Client's new-card box, its rename, Setup's card name and the web card editor's rename. Names that arrive from elsewhere (an
+  import, an old database) are fitted rather than refused: characters the font can't draw are dropped, cut to 12 units.
+- **Where the set comes from** (fast-decomp on the game exe, and the game's data): the exe's text code is a bitmap-font renderer
+  (`VDK::ENG::CBitmapFont`). Its glyph lookup takes one 16-bit UTF-16 code unit and finds a 32-byte entry by the unit's high and low byte;
+  a code unit with no entry is drawn with the asterisk's glyph. The game's data packs hold three font files in the "NUF" format: one
+  "Bold" (229 glyphs, Latin only) and two "Normal" fonts (7,084 glyphs each, identical sets). The allowed set is the "Normal" set. The
+  packs that the reader couldn't fully unpack (906 of 17,536) showed no font file at the start of any item that could be read, and no
+  uncompressed font header anywhere. The game has no name-entry screen, so there is no separate list of characters a player may type.
+  12 is this project's limit (from the original editor spec), not one found in the game code or protocol.
 - **New card in the Client**: the typed name becomes the in-game name and the card is created on the Client's own card server at
   once, with the same record the game's registration would make (pilot id, uid and leaderboard key come from the card's values, so
   they are identical). The game's first read then finds a known card and logs in normally. Nothing is registered on a matchmaker:
@@ -64,7 +66,10 @@ The game never sets it: no request carries a name and the game has no name-entry
 - **Client cards on cabs**: every Client card of a cab that uses this Client's card server is registered here (`SettleCardNames`), under
   the name given to it or `PILOT` if none, so the game never shows its set-up screen for it. It runs at start, when Play starts, after
   a card is made or swapped in, and (at most every 20 seconds) when "Your cards" is read; registering twice changes nothing.
-- **Older cards** (once, automatic): a card named only in the Client, whose in-game name is exactly `PILOT`, gets the list name as its
-  in-game name. A card whose in-game name was ever changed from `PILOT` is never touched, and a card in a cab session is skipped and
-  tried again later. The change is one atomic update that re-checks `PILOT`, never touches stats, ids or keys, needs the card's own
-  key, and is flagged done per card (`NameChecked`), so a name set back to `PILOT` later is not overridden again.
+- **Older cards** (once per card, automatic): the wanted name is the card's in-game name, or the Client's list name when the in-game name
+  is missing (empty or the default `PILOT`; a made-up list label such as "Cab 1 card" doesn't count). It is made to fit the allowed set
+  (characters the font can't draw are dropped, cut to 12, `PILOT` if nothing is left). If it differs from the in-game name, the in-game
+  name is set to it. A backup of the card database is saved first (`backups/before-card-names-<time>.db`), once per run. A card in a cab
+  session is skipped and tried again later, and so is a card whose stored key isn't the key of the card values this Client holds. Only the
+  name changes: pilot id, uid and leaderboard key stay, and no row is added. Each change is logged as one plain line. The check is flagged
+  done per card (`NameChecked`), so a name set back to `PILOT` later is not overridden again.
