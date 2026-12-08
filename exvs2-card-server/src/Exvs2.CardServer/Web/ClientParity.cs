@@ -369,6 +369,14 @@ public sealed partial class ClientParity : IAsyncDisposable
             Here.Seen(id);
             if (Sending(new[] { id })) _ = Task.Run(() => SendAsync(new[] { id }, _cts.Token));
         };
+        // [2026-12-08, from #15 by ahhlun] card out (the game's charge request ended this cab's card session): stop presence now
+        // and tell the matchmaker these cards left, instead of waiting for the 10-minute idle or the cab to close
+        ctx.Game.CardSessionsEnded += ids =>
+        {
+            foreach (var id in ids) { Here.Drop(id); Activity.Forget(id); }
+            if (ids.Count > 0 && _rt.Server?.Context is { } outCtx)
+                _ = Task.Run(() => LeaveCardsAsync(ids, outCtx, _cts.Token));
+        };
         // [2026-11-20 split cabs] cabs on an extra game port use that port's saved server (results label, SRV_MATCH, presence).
         // [2026-11-23] matchingTag true: those cabs still get the custom-room matching tag; the room itself is looked up on the Client's active registry.
         ctx.Game.RouteMatchmaking = route => RouteTarget(route, matchingTag: true)?.Mm;
@@ -1376,7 +1384,8 @@ public sealed partial class ClientParity : IAsyncDisposable
         {
             Op(h);
             var e = rt.Servers.Get(id);
-            var remote = await p.Remote.FetchAsync(e.MatchUrl, h.RequestAborted);
+            // [2026-12-08, from #15] a row only listed automatically from the player's master is a public discovered read
+            var remote = await p.Remote.FetchAsync(e.MatchUrl, privateRooms: true, publicRead: e.AutoListed && !activeOf(e.Id), h.RequestAborted);
             return Ok(new { id = e.Id, label = e.Label, active = activeOf(e.Id), remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, remote.PrivateRooms, labels = FlairLabels.Load(rt.Config.DataDir) });
         });
 

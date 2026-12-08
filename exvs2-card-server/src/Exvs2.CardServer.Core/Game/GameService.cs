@@ -42,6 +42,9 @@ public sealed class GameService
     /// <summary>[2026-11-20 status] An online match result was saved for this card (the match is over): presence tells
     /// the matchmaker at once so /status stops counting the cab as in a match.</summary>
     public event Action<long>? OnlineResultSaved;
+    /// <summary>[2026-12-08, from #15 by ahhlun] The cards whose open session on this cab the game's card-out/charge request
+    /// (SaveCharge) just ended. In memory only; a listener can't change the game's reply.</summary>
+    public event Action<IReadOnlyList<long>>? CardSessionsEnded;
     /// <summary>[2026-11-19] Same as <see cref="CardSeen"/>, with the cab's address (seat map: which card is on which seat).
     /// The address stays in this process; it is never logged or sent to a page.</summary>
     public event Action<long, System.Net.IPAddress?>? CardSeenAt;
@@ -750,7 +753,15 @@ public sealed class GameService
         resp.SaveCharge = new();
         foreach (var _ in p.ChargeData)
             resp.SaveCharge.SaveChargeResult.Add(new Rsp.SaveCharge.Types.SaveChargeResult { Hc2Error = Rsp.SaveCharge.Types.SaveChargeResult.Types.Hc2Error.Hc2Success });
+        IReadOnlyList<long> ended = Array.Empty<long>();
+        if (CardSessionsEnded is not null)
+            try { ended = _cards.OpenSessions().Where(x => x.Pcb == pcb).Select(x => x.CardId).OfType<long>().Distinct().ToList(); }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+            { _log.LogWarning("Card-out observer metadata unavailable ({ErrorType})", ex.GetType().Name); }
         var n = _cards.EndSessionsByPcb(pcb);
+        if (n > 0 && ended.Count > 0)
+            try { CardSessionsEnded?.Invoke(ended); }
+            catch (Exception ex) { _log.LogWarning("Card-out observer failed ({ErrorType})", ex.GetType().Name); }
         _log.LogInformation("charge saved sessionsEnded={N} items={Items}", n, p.ChargeData.Count);
     }
 

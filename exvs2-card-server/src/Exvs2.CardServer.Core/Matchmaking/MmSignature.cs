@@ -299,12 +299,36 @@ public static class MmTrust
         }
     }
 
+    private static (Verdict V, string Why) ReadOnlyDecide(string origin, bool signedOk, byte[]? key, int status)
+    {
+        var mode = Mode;
+        Pin? pin; List<TrustedMatchmaker> trusted;
+        lock (Gate) { pin = FindPinLocked(origin); trusted = _m.Trusted.ToList(); }
+        if (!signedOk)
+        {
+            // A proxy in front of the server (502/503/504) can't sign; nothing in those replies is used.
+            if (status is 502 or 503 or 504 && key is null) return (Verdict.Accept, "proxy error");
+            return key is not null || pin is not null || mode is MmSigMode.Require or MmSigMode.TrustList
+                ? (Verdict.Refuse, "public reply signature required or invalid") : (Verdict.Accept, "not signed");
+        }
+        var spki = Url(key!);
+        if (mode == MmSigMode.TrustList && !trusted.Any(t => t.ServerId == IdOf(key!) && t.Spki == spki))
+            return (Verdict.Refuse, "key not on the trust list");
+        return pin is not null && pin.Spki != spki ? (Verdict.Refuse, "key changed") : (Verdict.Accept, "signed public read");
+    }
+
     // ---- decisions ----
     internal enum Verdict { Accept, Refuse }
 
     /// <summary>Decide on one reply. <paramref name="rotation"/> fetches and checks /match/identity for a key change.</summary>
     internal static async Task<(Verdict V, string Why)> DecideAsync(string origin, bool signedOk, byte[]? key, int status, Func<byte[], Task<bool>> rotation)
+        => await DecideAsync(origin, signedOk, key, status, rotation, rememberIdentity: true);
+
+    /// <summary>With <paramref name="rememberIdentity"/> false (a public discovered read) existing pins and the trust list are
+    /// still enforced, but no pin is saved, no key change is accepted and nothing is recorded as seen.</summary>
+    internal static async Task<(Verdict V, string Why)> DecideAsync(string origin, bool signedOk, byte[]? key, int status, Func<byte[], Task<bool>> rotation, bool rememberIdentity)
     {
+        if (!rememberIdentity) return ReadOnlyDecide(origin, signedOk, key, status);
         var mode = Mode;
         Pin? pin; List<TrustedMatchmaker> trusted;
         lock (Gate) { pin = FindPinLocked(origin); trusted = _m.Trusted.ToList(); }
@@ -369,8 +393,13 @@ public sealed class MmSignatureHandler : DelegatingHandler
 {
     public const string NonceHeader = "X-MM-Nonce", SigHeader = "X-MM-Sig", KeyHeader = "X-MM-Key";
     private readonly long _maxReply;
+    private readonly bool _rememberIdentity;
 
-    public MmSignatureHandler(HttpMessageHandler inner, long maxReply = MmHttp.MaxReplyBytes) : base(inner) { _maxReply = maxReply; }
+    public MmSignatureHandler(HttpMessageHandler inner, long maxReply = MmHttp.MaxReplyBytes) : this(inner, maxReply, true) { }
+
+    /// <summary><paramref name="rememberIdentity"/> false: never enroll or rotate identities (see <see cref="MmHttp.PublicRead"/>).</summary>
+    public MmSignatureHandler(HttpMessageHandler inner, long maxReply, bool rememberIdentity) : base(inner)
+    { _maxReply = maxReply; _rememberIdentity = rememberIdentity; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
@@ -390,7 +419,8 @@ public sealed class MmSignatureHandler : DelegatingHandler
         catch { res.Dispose(); throw; }
         var origin = MmTrust.Origin(uri);
         var (ok, key) = Check(res, request.Method.Method, uri.PathAndQuery, nonce, reqBody, body);
-        var (v, why) = await MmTrust.DecideAsync(origin, ok, key, (int)res.StatusCode, oldKey => RotationOk(uri, oldKey, key!, ct));
+        var remember = _rememberIdentity && !PublicReadHttp.IsMarked(request);
+        var (v, why) = await MmTrust.DecideAsync(origin, ok, key, (int)res.StatusCode, oldKey => RotationOk(uri, oldKey, key!, ct), remember);
         if (v == MmTrust.Verdict.Refuse)
         {
             res.Dispose();

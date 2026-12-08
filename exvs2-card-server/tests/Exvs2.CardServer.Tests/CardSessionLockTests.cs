@@ -175,6 +175,35 @@ public class CardSessionLockTests
     }
 
     [Fact]
+    public async Task Card_out_clears_this_cards_presence_at_once()
+    {
+        // [2026-12-08, from #15 by ahhlun] the game's card-out/charge request drops the card from presence now
+        await using var c = await TestClient.Start();
+        var game = c.Rt.Server!.Context.Game;
+        var ended = new List<IReadOnlyList<long>>();
+        game.CardSessionsEnded += ended.Add;
+        var card = FakeCard.Make(43);
+        var a = new FakeCab("CAB-A-SERIAL-0006");
+        var pre = await game.HandleAsync(a.PreLoad(card), CancellationToken.None);
+        uint pilot = pre.PreLoadCard.IsNewCard
+            ? (await game.HandleAsync(a.Register(card, pre.PreLoadCard.SessionId), CancellationToken.None)).RegisterCard.PilotId
+            : pre.PreLoadCard.AmId;
+        await game.HandleAsync(a.Load(pre.PreLoadCard.SessionId, pilot), CancellationToken.None);
+        var id = Assert.Single(c.Rt.Parity.Here.Active());
+
+        // a charge with no open session on this cab changes nothing
+        var other = new FakeCab("CAB-B-SERIAL-0007");
+        await game.HandleAsync(other.Charge(), CancellationToken.None);
+        Assert.Empty(ended);
+        Assert.Contains(id, c.Rt.Parity.Here.Active());
+
+        var charge = await game.HandleAsync(a.Charge(), CancellationToken.None);
+        Assert.Equal(Error.Success, charge.Error);
+        Assert.Equal(id, Assert.Single(Assert.Single(ended)));
+        Assert.DoesNotContain(id, c.Rt.Parity.Here.Active());
+    }
+
+    [Fact]
     public async Task Same_cab_can_preload_again_after_save_charge()
     {
         await using var c = await TestClient.Start();

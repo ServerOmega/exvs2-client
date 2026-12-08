@@ -1,5 +1,7 @@
+using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Exvs2.CardServer.Core.Matchmaking;
 using Exvs2.CardServer.Http;
 
 namespace Exvs2.CardServer.Web;
@@ -178,7 +180,9 @@ public sealed class ClientMasterList
         _cacheFile = Path.Combine(dataDir, "masterlist.cache.json");
         // [2026-11-20] older builds backed the cache up on every refresh (up to 20 .bak-web- files): keep only the newest
         AtomicSettings.PruneBackups(dataDir, "masterlist.cache.json", keep: 1);
-        _http = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(6) };
+        // [2026-12-08, from #15] a public master the player added is read through the guarded transport (connect only to a checked
+        // public IP, no proxy); a master on this PC or the LAN keeps the normal transport
+        _http = new HttpClient(handler ?? new PublicReadRouter(new SocketsHttpHandler { AllowAutoRedirect = false })) { Timeout = TimeSpan.FromSeconds(6) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("exvs2-client/1");
     }
 
@@ -393,7 +397,9 @@ public sealed class ClientMasterList
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(PerMasterTimeout);
-            using var res = await _http.GetAsync(url + "/api/v1/servers", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            using var req = new HttpRequestMessage(HttpMethod.Get, url + "/api/v1/servers")
+                .AsPublicRead(PublicReadHttp.IsPublicTarget(url));
+            using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             if (!res.IsSuccessStatusCode) return new(false, $"The master server answered {(int)res.StatusCode}.", new(), null);
             await using var stream = await res.Content.ReadAsStreamAsync(cts.Token);
             using var ms = new MemoryStream();

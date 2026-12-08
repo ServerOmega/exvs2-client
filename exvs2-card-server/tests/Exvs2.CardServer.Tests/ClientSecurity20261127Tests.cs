@@ -422,6 +422,60 @@ public sealed class MmSignatureTests : IDisposable
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() => http.GetStringAsync("match/servers"));
         Assert.Contains("refused", ex.Message);
     }
+
+    // ---- [2026-12-08, from #15 by ahhlun] read-only signature check for public discovered reads ----
+
+    [Fact]
+    public async Task Public_read_verifies_signatures_without_pinning_or_recording_seen_identities()
+    {
+        MmTrust.SetMode(MmSigMode.Pin);
+        var mm = new FakeMm();
+        using var c = new HttpClient(MmHttp.PublicRead(mm, 4096)) { BaseAddress = new("https://listed.example.net/") };
+        Assert.Equal(mm.Body, await c.GetStringAsync("players"));
+        Assert.Empty(MmTrust.Pins);
+        Assert.Empty(MmTrust.Seen);
+        mm.Tamper = true;
+        await Assert.ThrowsAsync<HttpRequestException>(() => c.GetStringAsync("players"));
+        Assert.Empty(MmTrust.Pins);
+        Assert.Empty(MmTrust.Seen);
+    }
+
+    [Fact]
+    public async Task Marked_public_read_through_the_normal_signed_handler_does_not_pin()
+    {
+        MmTrust.SetMode(MmSigMode.Pin);
+        var mm = new FakeMm();
+        using var c = new HttpClient(MmHttp.Signed(mm));
+        using (var marked = new HttpRequestMessage(HttpMethod.Get, "https://listed.example.net/players").AsPublicRead(true))
+            Assert.True((await c.SendAsync(marked)).IsSuccessStatusCode);
+        Assert.Empty(MmTrust.Pins);
+        // the same server read normally (the server in use) still pins as before
+        Assert.Equal(mm.Body, await c.GetStringAsync("https://listed.example.net/players"));
+        Assert.Single(MmTrust.Pins);
+    }
+
+    [Fact]
+    public async Task Public_read_honors_a_saved_pin_but_cannot_rotate_it()
+    {
+        MmTrust.SetMode(MmSigMode.Pin);
+        var mm = new FakeMm();
+        using var ordinary = Client(mm);
+        await ordinary.GetStringAsync("players");
+        var origin = "http://mm.test:28090";
+        var oldId = MmTrust.Pins[origin].ServerId;
+        using var c = new HttpClient(MmHttp.PublicRead(mm, 4096)) { BaseAddress = new(origin + "/") };
+        mm.Sign = false;
+        await Assert.ThrowsAsync<HttpRequestException>(() => c.GetStringAsync("players"));
+        mm.Sign = true;
+        mm.Prev = mm.Key;   // a valid rotation proof from the old key
+        mm.Key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        await Assert.ThrowsAsync<HttpRequestException>(() => c.GetStringAsync("players"));
+        Assert.Equal(oldId, MmTrust.Pins[origin].ServerId);
+        // an ordinary read accepts the proven rotation, as before
+        Assert.Equal(mm.Body, await ordinary.GetStringAsync("players"));
+        Assert.NotEqual(oldId, MmTrust.Pins[origin].ServerId);
+    }
+
 }
 
 /// <summary>[2026-11-27 plan §8-§9] hardening that needs no global state.</summary>
@@ -793,4 +847,5 @@ public sealed class MmTrustSettingsUiTests
         Assert.Contains("label: x.name || \"\"", js);
         Assert.Contains("x.label && x.label !== x.serverId", js);
     }
+
 }

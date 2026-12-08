@@ -615,7 +615,8 @@ public static class ClientWeb
             try { await Task.WhenAny(autoList.RunAsync(app.Lifetime.ApplicationStopping), Task.Delay(TimeSpan.FromSeconds(4), h.RequestAborted)); } catch (OperationCanceledException) { }
             var rows = rt.Servers.List();
             var crossMatch = CrossMatchView.Build(masterList.RecentRows(CrossMatchView.MaxAge), rows);   // [2026-12-08] which servers cross-match (the player's own master list)
-            var checksTask = Task.WhenAll(rows.Select(e => browserProbe.CheckAsync(e.MatchUrl, h.RequestAborted)));
+            // [2026-12-08, from #15] a row only listed automatically from the player's master is a public discovered read
+            var checksTask = Task.WhenAll(rows.Select(e => browserProbe.CheckAsync(e.MatchUrl, publicRead: e.AutoListed, h.RequestAborted)));
             var modesTask = Task.WhenAll(rows.Select(e => rt.TagKeys.KeyModeAsync(e.Id, h.RequestAborted)));
             await Task.WhenAll(checksTask, modesTask);
             var checks = await checksTask;
@@ -668,12 +669,12 @@ public static class ClientWeb
             }
             if (hit is not null) return Ok(hit);
             var rows = rt.Servers.List();
-            var checks = await Task.WhenAll(rows.Select(e => browserProbe.CheckAsync(e.MatchUrl, h.RequestAborted)));
+            var checks = await Task.WhenAll(rows.Select(e => browserProbe.CheckAsync(e.MatchUrl, publicRead: e.AutoListed, h.RequestAborted)));
             var lists = new Exvs2.CardServer.Local.Parity.RemotePlayers?[rows.Count];
             await Task.WhenAll(rows.Select(async (e, i) =>
             {
                 if (checks[i].State != Exvs2.CardServer.Local.Net.MatchState.Online) return;
-                try { var r = await rt.Parity.Remote.FetchAsync(e.MatchUrl, h.RequestAborted); lists[i] = r; }
+                try { var r = await rt.Parity.Remote.FetchAsync(e.MatchUrl, privateRooms: true, publicRead: e.AutoListed, h.RequestAborted); lists[i] = r; }
                 catch { lists[i] = null; }
             }));
             var tot = ServerBrowserSummary.From(rows.Select((e, i) => (checks[i], lists[i]?.Players, lists[i]?.InCustom, lists[i]?.AtMenu)));

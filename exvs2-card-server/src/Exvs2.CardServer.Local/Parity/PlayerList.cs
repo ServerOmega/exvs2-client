@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using Exvs2.CardServer.Core.Config;
+using Exvs2.CardServer.Core.Matchmaking;
 
 namespace Exvs2.CardServer.Local.Parity;
 
@@ -567,7 +568,8 @@ public sealed class PlayerListClient
 
     public PlayerListClient(HttpMessageHandler? handler = null)
     {
-        _http = new HttpClient(Core.Matchmaking.PilotProofSigner.Wrap(handler ?? Core.Matchmaking.MmHttp.Signed(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false }, 256 * 1024))) { Timeout = TimeSpan.FromSeconds(3), MaxResponseContentBufferSize = 256 * 1024 };
+        // [2026-12-08, from #15] requests marked as public discovered reads connect only to a checked public IP
+        _http = new HttpClient(Core.Matchmaking.PilotProofSigner.Wrap(handler ?? Core.Matchmaking.MmHttp.Signed(new Core.Matchmaking.PublicReadRouter(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false }), 256 * 1024))) { Timeout = TimeSpan.FromSeconds(3), MaxResponseContentBufferSize = 256 * 1024 };
         _http.DefaultRequestHeaders.UserAgent.TryParseAdd(Core.BuildInfo.UserAgent);
     }
 
@@ -793,16 +795,25 @@ public sealed class PlayerListClient
     /// <summary>[2026-12-08 private rooms] As <see cref="FetchAsync(string?, CancellationToken)"/>; with
     /// <paramref name="privateRooms"/> it asks newer matchmakers (GET /players?privateRooms=1) for their redacted private rooms.
     /// Older matchmakers ignore the query and answer as before.</summary>
-    public async Task<RemotePlayers> FetchAsync(string? matchUrl, bool privateRooms, CancellationToken ct)
+    public Task<RemotePlayers> FetchAsync(string? matchUrl, bool privateRooms, CancellationToken ct) => FetchAsync(matchUrl, privateRooms, publicRead: false, ct);
+
+    /// <summary>With <paramref name="publicRead"/> this player-list read of a server a master list lists is a public discovered
+    /// read: it connects only to a checked public IP when the host is public, and its reply's signature is verified without
+    /// saving or rotating an identity.</summary>
+    public async Task<RemotePlayers> FetchAsync(string? matchUrl, bool privateRooms, bool publicRead, CancellationToken ct)
     {
         var b = BaseUrl(matchUrl);
         if (b is null) return new("not_set", MatchmakingCarryover.NoDefaultServer, Array.Empty<PlayerRow>());
         try
         {
-            using var resp = await _http.GetAsync(b + "/players" + (privateRooms ? "?privateRooms=1" : ""), ct);
+            using var req = new HttpRequestMessage(HttpMethod.Get, b + "/players" + (privateRooms ? "?privateRooms=1" : "")).AsPublicRead(publicRead);
+            using var resp = await _http.SendAsync(req, ct);
             if ((int)resp.StatusCode == 404) return new("no_list", "This matchmaking server doesn't publish a player list.", Array.Empty<PlayerRow>());
             if (!resp.IsSuccessStatusCode) return new("error", $"The matchmaking server answered {(int)resp.StatusCode}.", Array.Empty<PlayerRow>());
             var j = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct));
+            // [2026-12-08, from #15 by ahhlun] a reply without a players array is no list, not an empty one (zero players)
+            if (j?["players"] is not JsonArray)
+                return new("no_list", "This server didn't return a player list.", Array.Empty<PlayerRow>());
             var rows = new List<PlayerRow>();
             var region = RegionCodes.Clean(Str(j?["region"]));
             if (j?["players"] is JsonArray arr)
