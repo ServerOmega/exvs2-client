@@ -290,12 +290,29 @@ public sealed class CardStore
     /// <summary>
     /// Stores one result in the ledger and, when it is new, applies it to the card in the same transaction.
     /// The idempotency key is derived from the card and the exact bytes the cab sent, so a resend is a no-op.
+    /// [2026-12-07] Like <see cref="Update"/>, a write that lost a race with another change to the card (or found the
+    /// database busy) is tried again from the start, up to 3 more times; nothing of a failed try is kept, so the result
+    /// still counts once. After the last try the error goes to the caller.
     /// </summary>
     public ResultOutcome RecordResult(long cardId, string cardUid, string kind, ReadOnlySpan<byte> payload, DateTimeOffset playedAt, int? mode, bool? win,
         string matchmaker, Func<CardRecord, bool>? apply)
     {
         var idem = IdempotencyKey(cardUid, kind, payload);
         var bytes = payload.ToArray();
+        for (int attempt = 0; ; attempt++)
+        {
+            try { return RecordResultOnce(cardId, kind, idem, bytes, playedAt, mode, win, matchmaker, apply); }
+            catch (Exception ex) when (IsRetryable(ex) && attempt < 3) { Thread.Sleep(15 * (attempt + 1)); }
+        }
+    }
+
+    /// <summary>A lost revision race, or SQLite busy/locked: worth trying again.</summary>
+    public static bool IsRetryable(Exception ex) =>
+        ex is ConcurrencyException || ex is SqliteException { SqliteErrorCode: 5 or 6 };
+
+    private ResultOutcome RecordResultOnce(long cardId, string kind, string idem, byte[] bytes, DateTimeOffset playedAt, int? mode, bool? win,
+        string matchmaker, Func<CardRecord, bool>? apply)
+    {
         using var c = _db.Open();
         using var tx = c.BeginTransaction();
         using (var cmd = c.CreateCommand())

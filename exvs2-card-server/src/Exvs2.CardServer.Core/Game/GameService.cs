@@ -344,6 +344,13 @@ public sealed class GameService
         {
             resp = new Response { Type = req.Type, RequestId = resp.RequestId, Error = ex.Error, ErrorMsg = ex.Message };
         }
+        catch (Exception ex) when (CardStore.IsRetryable(ex))
+        {
+            // [2026-12-07] the card kept changing (or the database stayed busy) through every retry: a plain server error
+            // the cab can retry, never an HTTP 500. Nothing was saved, so a resend still counts once.
+            _log.LogWarning("{Type}: card busy after retries ({Why})", req.Type, ex.GetType().Name);
+            resp = new Response { Type = req.Type, RequestId = resp.RequestId, Error = Error.ErrServer, ErrorMsg = "card busy, try again" };
+        }
         _partial.Once(req.Type, _log);
         return ProtoRequired.Fill(resp);
     }
