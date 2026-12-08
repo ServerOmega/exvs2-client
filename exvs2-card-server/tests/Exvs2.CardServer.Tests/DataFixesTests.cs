@@ -142,7 +142,7 @@ public class DataFixesTests
         {
             Assert.Equal((1u, 1u), (again.Ctx.Cards.FindById(card.CardId)!.Profile.TotalWin, again.Ctx.Cards.FindById(card.CardId)!.Profile.ShuffleWin));
             Assert.Equal(1, BackupCount(again));
-            Assert.Contains("Win/loss recount: 1 earlier match(es)", File.ReadAllText(Directory.GetFiles(again.Ctx.LogDir, "*", SearchOption.AllDirectories).First(f => File.ReadAllText(f).Contains("Win/loss recount"))));
+            Assert.Contains("Win/loss recount: 1 earlier match(es)", again.AllLogs());
             dir = await again.StopKeepData();
         }
         await using var third = await TestServer.Start(dir: dir);
