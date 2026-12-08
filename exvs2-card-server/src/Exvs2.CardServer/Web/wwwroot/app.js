@@ -482,13 +482,37 @@ async function openProfile({ key = "", name = "", pilot = "", label = "" } = {})
   try {
     const q = new URLSearchParams(); if (key) q.set("key", key); if (name) q.set("name", name);
     if (/^[1-9][0-9]{0,9}$/.test(String(pilot))) q.set("pilot", String(pilot));
-    const [p] = await Promise.all([api("/api/profile?" + q.toString()), window.exvs2LoadSuitNames?.()]);
+    const [p] = await Promise.all([api("/api/profile?" + q.toString()), window.exvs2LoadSuitNames?.(), pfLoadPics()]);
     body.replaceChildren(...profileView(p, name || label));
   } catch (err) { body.replaceChildren(el("p", { class: "bad", text: err.message || String(err) })); }
 }
 // [2026-11-23] "1 battle" / "2 battles": the ending sits in a glued placeholder ("{0} battle{1}"), which i18n.js empties
 // for every other language, so translations stay one string.
 const battlesText = (n) => `${n} battle${Number(n) === 1 ? "" : "s"}`;
+// [2026-12-08 profile] The shared picture helper (card-pics.js, also used by the card editor) gives the path lists for the imported
+// level, badge, cost and mastery pictures; it is loaded on first use so every page can open a profile. If it can't be loaded the same
+// folder layout is used directly, so the popup never depends on it.
+let pfPicsLoad = null, pfMasteryRows = null;
+function pfLoadPics() {
+  if (window.exvs2CardPics) return pfLoadMastery();
+  pfPicsLoad ||= new Promise(res => {
+    const s = document.createElement("script");
+    s.src = "/card-pics.js"; s.onload = () => res(); s.onerror = () => res();
+    document.head.append(s);
+  });
+  return pfPicsLoad.then(pfLoadMastery);
+}
+function pfLoadMastery() {
+  if (!window.exvs2CardPics || pfMasteryRows) return Promise.resolve();
+  return fetch("/api/catalog/mastery/MobileSuitFamiliarity.json", { credentials: "same-origin" })
+    .then(r => r.ok ? r.json() : []).then(rows => { pfMasteryRows = Array.isArray(rows) ? rows : []; }, () => { pfMasteryRows = []; });
+}
+const pfPaths = {
+  level: n => window.exvs2CardPics ? window.exvs2CardPics.paths.playerLevel(n) : ["/api/img/player_level/0/" + Number(n) + ".webp"],
+  badge: id => window.exvs2CardPics ? window.exvs2CardPics.paths.badge(id) : ["/api/img/Badge/" + Number(id) + ".png", "/api/img/badges/" + Number(id) + ".webp"],
+  cost: c => window.exvs2CardPics ? window.exvs2CardPics.paths.cost(c) : ["/api/img/cost/" + Number(c) + ".webp"],
+  mastery: id => window.exvs2CardPics ? window.exvs2CardPics.paths.mastery(id) : [],
+};
 // [2026-12-08 profile] A picture from the player's own image files (never bundled): tries each path in order and, when none is
 // there, shows the plain text instead. Paths follow the folder layout of the imported picture pack (player_level/<variant>/<level>,
 // Badge/<id>.png, cost/<value>.webp, grades/<class>_<grade>.webp); the older badges/<id>.webp is tried after Badge/.
@@ -521,7 +545,7 @@ function profileBadge(p) {
   if (!Number.isFinite(id) || id <= 0) return null;
   const label = p.badgeName || `Badge #${id}`;
   const chip = el("span", { class: "pf-badge", title: label });
-  const pic = pfPic(["/api/img/Badge/" + id + ".png", "/api/img/badges/" + id + ".webp"], "", "pfx-badgepic");
+  const pic = pfPic(pfPaths.badge(id), "", "pfx-badgepic");
   chip.append(pic, el("span", { class: "pf-badge-name", translate: p.badgeName ? "no" : null, text: label }));
   return chip;
 }
@@ -554,7 +578,17 @@ function pfSpark(points, label) {
 function pfCost(id) {
   const c = window.exvs2SuitCost?.(id);
   if (![1500, 2000, 2500, 3000].includes(c)) return null;
-  return pfPic(["/api/img/cost/" + c + ".webp"], String(c), "pfx-cost");
+  return pfPic(pfPaths.cost(c), String(c), "pfx-cost");
+}
+// Suit mastery from how often this player used the suit (the same table the card editor uses): picture plus its word, nothing when
+// the table or the picture is not there.
+function pfMastery(uses) {
+  const cp = window.exvs2CardPics;
+  const row = cp && pfMasteryRows?.length ? cp.masteryRowForUses(uses, pfMasteryRows) : null;
+  if (!row) return null;
+  const label = row.Description || "Mastery " + (row.Id ?? "");
+  return el("span", { class: "pfx-mastery", title: `${label} · used ${uses} time${Number(uses) === 1 ? "" : "s"}` },
+    pfPic(pfPaths.mastery(Number(row.Id ?? row.ID ?? 0)), "", "pfx-masterypic"), el("span", { class: "pfx-masteryt", text: label }));
 }
 const PFX_STATE = { searching: "Searching", in_match: "In match", online: "Online", offline: "Offline" };
 function pfStatus(pr) {
@@ -615,7 +649,7 @@ function profileView(p, asked) {
   // ---- left: who they are
   const left = [];
   if (p.level || p.prestige) left.push(sec("Player level", el("div", { class: "pf-stats pfx-level" },
-    p.level ? pfPic(["/api/img/player_level/0/" + Number(p.level) + ".webp"], "", "pfx-levelpic") : null,
+    p.level ? pfPic(pfPaths.level(p.level), "", "pfx-levelpic") : null,
     p.level ? el("span", { class: "pf-big", text: "Level " + p.level }) : null,
     p.prestige ? el("span", { class: "pill", text: "Prestige " + p.prestige }) : null)));
   const clsCard = (label, c) => {
@@ -672,6 +706,7 @@ function profileView(p, asked) {
       el("div", { class: "pfx-suitart" }, art, pfCost(s.id)),
       el("div", { class: "pfx-suitname", translate: "no", text: suitLabel(s.id, s.name) }),
       el("div", { class: "muted pf-uses", text: battlesText(s.uses) }),
+      pfMastery(s.uses),
       hasWl ? el("div", { class: "pfx-suitwl" }, el("span", { class: "ok-t", text: s.wins + "W" }), " ", el("span", { class: "bad-t", text: s.losses + "L" }),
         s.winRate != null ? el("b", { text: " · " + pfPct(s.winRate) }) : null) : null);
   }))));

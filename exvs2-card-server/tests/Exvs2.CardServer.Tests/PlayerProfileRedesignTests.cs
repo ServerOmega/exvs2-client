@@ -314,9 +314,18 @@ public sealed class PlayerProfileRedesignTests
         var app = Asset("app.js");
         var view = app[app.IndexOf("async function openProfile(", StringComparison.Ordinal)..app.IndexOf("window.exvs2OpenProfile", StringComparison.Ordinal)];
         Assert.Contains("\"pf pfx\"", view);
-        Assert.Contains("/api/img/player_level/0/", view);
-        Assert.Contains("/api/img/Badge/", view);
-        Assert.Contains("/api/img/cost/", view);
+        // the imported level, badge, cost and mastery pictures come from the shared card-pics.js helper (loaded on first use), with
+        // the same folder layout as the fallback when it is missing
+        Assert.Contains("window.exvs2CardPics.paths.playerLevel(n)", app);
+        Assert.Contains("window.exvs2CardPics.paths.badge(id)", app);
+        Assert.Contains("window.exvs2CardPics.paths.cost(c)", app);
+        Assert.Contains("window.exvs2CardPics.paths.mastery(id)", app);
+        Assert.Contains("\"/api/img/player_level/0/\"", app);
+        Assert.Contains("\"/api/img/Badge/\"", app);
+        Assert.Contains("\"/api/img/cost/\"", app);
+        Assert.Contains("s.src = \"/card-pics.js\"", app);
+        Assert.Contains("/api/catalog/mastery/MobileSuitFamiliarity.json", app);
+        Assert.NotEmpty(Asset("card-pics.js"));
         Assert.Contains("/api/img/grades/", view);
         Assert.Contains("/api/card/rooms/join-public", view);
         Assert.Contains("joinable", view);
