@@ -387,7 +387,8 @@ public static class ClientCardEditor
             if (b.Navigator is { } nav)
             {
                 if (nav != 0 && u.GuestNavs.All(n => n.GuestNavId != nav)) throw new ApiException(400, "navigator", "This card doesn't have that navigator.");
-                foreach (var n in u.GuestNavs) n.GuestNavSettingFlag = n.GuestNavId == nav;
+                // the single navigator choice is for menus and battle alike (the Navi tab sets them apart)
+                foreach (var n in u.GuestNavs) { n.GuestNavSettingFlag = n.GuestNavId == nav; n.BattleNavSettingFlag = n.GuestNavId == nav; }
             }
         }
 

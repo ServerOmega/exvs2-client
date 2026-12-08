@@ -456,24 +456,35 @@
   const tNavigator = () => {
     const owned = new Map(ed.navigators.map(n => [n.id, n]));
     let ui = (ed.navigators.find(n => n.selected) || {}).id ?? 0;
+    let battle = (ed.navigators.find(n => n.battle) || {}).id ?? 0;
     const costumes = Object.fromEntries(ed.navigators.map(n => [n.id, n.costume]));
-    const box = el("div");
     const naviRows = () => catRows("navis", ed.navigators.map(n => n.id)).filter(r => idOf(r) > 0);
-    const drawUi = () => put(box, el("div", { class: "oe-box" }, el("div", { class: "oe-field" }, el("span", { class: "oe-legend", text: "UI Navigator" }),
-      width(pic(`navis/${ui}.webp`, ui ? nm("navis", ui) : "NOT SET"), 120), el("div", { class: "oe-name", text: ui ? nm("navis", ui) : "" })),
-      iconBtn("edit", "Change UI navigator", async () => {
-        const id = await pickOne({ title: "Change UI navigator", current: ui, noun: "navigator", search: textSearch, size: 10, rows: [{ Id: 0, Value: "-" }].concat(naviRows()),
-          columns: [idCol, { h: "Navigator", cell: r => el("div", { class: "oe-name" }, idOf(r) ? width(pic(`navis/${idOf(r)}.webp`, ""), 80) : null, el("div", { text: r.Value })) },
-            { h: "Series", cell: r => r.Series || "" }, { h: "Seiyuu", cell: r => r.Seiyuu || "" }, { h: "On this card", cell: r => idOf(r) === 0 ? "" : owned.has(idOf(r)) ? "Yes" : "Added when saved" }] });
-        if (id != null) { ui = id; drawUi(); } }, true)));
-    drawUi();
+    // one picker box for each navigator slot (menus, and in battle)
+    const naviBox = (legend, get, set) => {
+      const box = el("div");
+      const draw = () => { const id = get(); put(box, el("div", { class: "oe-box" }, el("div", { class: "oe-field" }, el("span", { class: "oe-legend", text: legend }),
+        width(pic(`navis/${id}.webp`, id ? nm("navis", id) : "NOT SET"), 120), el("div", { class: "oe-name", text: id ? nm("navis", id) : "" })),
+        iconBtn("edit", "Change " + legend, async () => {
+          const pickedId = await pickOne({ title: "Change " + legend, current: get(), noun: "navigator", search: textSearch, size: 10, rows: [{ Id: 0, Value: "-" }].concat(naviRows()),
+            columns: [idCol, { h: "Navigator", cell: r => el("div", { class: "oe-name" }, idOf(r) ? width(pic(`navis/${idOf(r)}.webp`, ""), 80) : null, el("div", { text: r.Value })) },
+              { h: "Series", cell: r => r.Series || "" }, { h: "Seiyuu", cell: r => r.Seiyuu || "" }, { h: "On this card", cell: r => idOf(r) === 0 ? "" : owned.has(idOf(r)) ? "Yes" : "Added when saved" }] });
+          if (pickedId != null) { set(pickedId); draw(); } }, true))); };
+      draw();
+      return box;
+    };
+    const uiBox = naviBox("UI Navigator", () => ui, v => { ui = v; });
+    const battleBox = naviBox("In Battle Navigator", () => battle, v => { battle = v; });
+    const advise = sw("Battle Advice", ed.navi?.advise);
+    const notify = sw("Battle Alerts", ed.navi?.notify);
+    const box = el("div", {}, uiBox, battleBox, advise.node, notify.node,
+      el("p", { class: "oe-note", text: "The UI Navigator talks in the menus. The In Battle Navigator talks during matches." }));
     const rows = naviRows().filter(r => (r.Costumes || []).length > 1);
     const changed = new Map();
     const g = grid({ rows, search: textSearch, pageSize: 5, columns: [
       { h: "Navigator", cell: r => r.Value }, { h: "Series", cell: r => r.Series || "" }, { h: "Seiyuu", cell: r => r.Seiyuu || "" },
       { h: "Costume", cell: r => chips((r.Costumes || [{ Id: 0, Value: "Default" }]).map(c => ({ id: idOf(c), label: c.Value, img: `navis/${idOf(r)}_${idOf(c)}.webp` })),
         changed.get(idOf(r)) ?? costumes[idOf(r)] ?? 0, id => changed.set(idOf(r), id), 90) }] });
-    const collect = () => ({ navi: { ui, costumes: Object.fromEntries(changed) } });
+    const collect = () => ({ navi: { ui, battle, advise: advise.get(), notify: notify.get(), costumes: Object.fromEntries(changed) } });
     sections.push({ collect });
     const sv = btn => save(btn, collect(), "Navigator saved.");
     return el("div", {}, panel("Navigator", sv, box), panel("Navigator Alternative Costumes", sv, g.node));
