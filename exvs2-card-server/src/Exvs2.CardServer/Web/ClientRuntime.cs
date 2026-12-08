@@ -2340,6 +2340,7 @@ public sealed class PathPick
         "patch" => new PathPick { Title = "Choose a patch file" },
         "db" => new PathPick { Title = "Choose the old card server's database (ServerInfinite.db)", Filters = new[] { new PathPickFilter("Card server database", new[] { "*.db" }) } },
         "any" or "exe" => new PathPick { Title = "Choose a file", Filters = new[] { new PathPickFilter("Program", new[] { "*.exe" }) } },
+        "zip" => new PathPick { Title = "Choose a server or pictures .zip", Filters = new[] { new PathPickFilter("Zip file", new[] { "*.zip" }) } },
         "bngrw" or "dll" => new PathPick { Title = "Choose a supported bngrw.dll", Filters = new[] { new PathPickFilter("Card reader (bngrw.dll)", new[] { "bngrw.dll", "*.dll" }) } },
         "dir" or "folder" => new PathPick { Folder = true, Title = "Choose a folder" },
         _ => new PathPick { Title = "Choose a file" },

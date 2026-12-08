@@ -75,6 +75,9 @@ public sealed partial class OldDbImport
         bool Has(string part) => ids.Any(i => i.Contains(part, StringComparison.OrdinalIgnoreCase));
         if (Has("CrossServerTag") || Has("ClassMatchGrade")) return "Server-Infinite (exvs2-lobbies build, with online tags)";
         if (Has("UpgradeToVersion120")) return "Server-Infinite 1.2.0 (EXVS2-IB-Server)";
+        // [2026-12-08] The 1.13 line (its own migration history: InitDatabase ... AddRouteBattleData, with the Route Battle
+        // tables and badge columns). Read by column name like the others, so unknown columns are kept with the card.
+        if (Has("AddRouteBattleData")) return "Server-Infinite 1.13 (MMMIYon build)";
         if (ids.Count > 0) return "Server-Infinite (before 1.2.0)";
         return "previous card server";
     }

@@ -4,6 +4,14 @@ All notable changes to the EXVS2 Client are listed here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the Client uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://github.com/ServerOmega/exvs2-client/releases).
 
+## [Unreleased]
+
+### Added
+
+- **Import pictures from a .zip, and from a server and its pictures pack:** the Import pictures box now takes a folder or a .zip: a server's release zip, its separate pictures pack zip, or a download of its repository. Import them one after the other. Only pictures and name lists are copied; the server's programs are ignored. Pictures are stored on your PC only and never shipped with the Client.
+- **No duplicate pictures:** a picture you already have is kept and never replaced or added twice. Importing again only adds the missing ones, and the result shows how many pictures were added and how many were already here. Name lists are still refreshed when they differ.
+- **Server-Infinite 1.13 card databases** are recognized by the card import (shown as "Server-Infinite 1.13 (MMMIYon build)"), and every Route Battle difficulty row in them is kept.
+
 ## [0.1.0-pre.8] - 2026-12-07
 
 ### Fixed
