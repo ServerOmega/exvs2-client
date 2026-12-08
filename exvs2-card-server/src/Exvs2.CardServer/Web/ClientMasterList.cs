@@ -86,6 +86,47 @@ public sealed class ClientMasterList
         [JsonPropertyName("sources")] public int Sources { get; set; } = 1;
         /// <summary>[2026-11-20 card sign-in] The server's relay hub (host, port, key fingerprint, card sign-in), or null.</summary>
         [JsonPropertyName("hub")] public HubRow? Hub { get; set; }
+        /// <summary>[2026-12-08 cross-match links] Which listed servers this one cross-matches with. Null = the master doesn't say
+        /// (older master or server): the Client shows nothing, never "own players only".</summary>
+        [JsonPropertyName("crossMatch")] public CrossMatchRow? CrossMatch { get; set; }
+    }
+
+    /// <summary>[2026-12-08 cross-match links] The master's link info for one server: <c>Group</c> and <c>With</c> are ids from that
+    /// master's own list. After a fetch they are also resolved to match-address keys (<c>GroupKey</c>, <c>WithKeys</c>), the same
+    /// for every master, so merged lists and the player's saved rows line up.</summary>
+    public sealed class CrossMatchRow
+    {
+        [JsonPropertyName("group")] public string Group { get; set; } = "";
+        [JsonPropertyName("with")] public List<string> With { get; set; } = new();
+        [JsonPropertyName("groupKey")] public string GroupKey { get; set; } = "";
+        [JsonPropertyName("withKeys")] public List<string> WithKeys { get; set; } = new();
+
+        public const int MaxWith = 32;
+
+        public static CrossMatchRow? Clean(CrossMatchRow? c) => c is null ? null : new CrossMatchRow
+        {
+            Group = ClientMasterList.Clean(c.Group, 40),
+            With = (c.With ?? new()).Select(x => ClientMasterList.Clean(x, 40)).Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).Take(MaxWith).ToList(),
+            GroupKey = ClientMasterList.Clean(c.GroupKey, 260),
+            WithKeys = (c.WithKeys ?? new()).Select(x => ClientMasterList.Clean(x, 260)).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxWith).ToList(),
+        };
+    }
+
+    /// <summary>[2026-12-08 cross-match links] Turns each row's master-local ids into match-address keys. Run on one master's rows
+    /// right after they are cleaned (before lists are merged). A link to a server the list doesn't show is dropped.</summary>
+    public static void ResolveLinks(List<Row> rows)
+    {
+        var keyOf = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var r in rows) if (r.Id.Length > 0 && MergeKey(r).Length > 0) keyOf[r.Id] = MergeKey(r);
+        foreach (var r in rows)
+        {
+            if (r.CrossMatch is not { } c) continue;
+            var own = MergeKey(r);
+            c.WithKeys = c.With.Select(id => keyOf.GetValueOrDefault(id)).Where(k => k is { Length: > 0 } && !string.Equals(k, own, StringComparison.OrdinalIgnoreCase))
+                .Select(k => k!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            c.GroupKey = c.Group.Length == 0 ? ""
+                : keyOf.GetValueOrDefault(c.Group) ?? c.WithKeys.Append(own).Min(StringComparer.OrdinalIgnoreCase)!;
+        }
     }
 
     /// <summary>[2026-11-20 card sign-in] A listed server's relay hub. Never a token: card sign-in gets passes from the server itself.</summary>
@@ -198,7 +239,7 @@ public sealed class ClientMasterList
     public static IEnumerable<string> SplitList(string? text) =>
         (text ?? "").Split(new[] { '\n', '\r', ',', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    private static string Clean(string? s, int max)
+    internal static string Clean(string? s, int max)
     {
         var t = new string((s ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
         return t.Length > max ? t[..max] : t;
@@ -279,6 +320,17 @@ public sealed class ClientMasterList
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
+    /// <summary>[2026-12-08 cross-match links] The last good merged list when it is recent (never fetches, never a stale cache), else
+    /// null. Link info goes out of date fast, so an old list shows no links rather than wrong ones.</summary>
+    public IReadOnlyList<Row>? RecentRows(TimeSpan maxAge)
+    {
+        lock (_gate)
+            if (_cache is { } c && c.R.Ok && !c.R.Stale && DateTime.UtcNow - c.At <= maxAge) return c.R.Rows;
+        var masters = Masters;
+        if (masters.Count == 0) return null;
+        return LoadCache(masters) is { } f && DateTime.UtcNow - f.SavedAt <= maxAge ? f.Servers : null;
+    }
+
     /// <summary>The name a master list last advertised for this matchmaking address, or null. Never fetches.</summary>
     public string? AdvertisedName(string? matchUrl)
     {
@@ -332,6 +384,7 @@ public sealed class ClientMasterList
         Aliases = (x.Aliases ?? new()).Take(8).Select(a => Clean(a, 40)).Where(a => a.Length > 0).ToList(),
         Sources = Math.Clamp(x.Sources, 1, MaxMasters),
         Hub = HubRow.Clean(x.Hub),
+        CrossMatch = CrossMatchRow.Clean(x.CrossMatch),
     };
 
     private async Task<Result> FetchOne(string url, CancellationToken ct)
@@ -351,6 +404,7 @@ public sealed class ClientMasterList
             if (reply?.Service != "exvs2-master" || reply.Servers is null) return new(false, "That address is not an EXVS2 master server.", new(), null);
             var rows = reply.Servers.Take(MaxRows).Select(x => { var r = Sanitize(x); r.Sources = 1; r.Aliases = new(); return r; })
                 .Where(x => x.MatchUrl.Length > 0 && x.Name.Length > 0).ToList();
+            ResolveLinks(rows);   // [2026-12-08 cross-match links] ids are this master's own: turn them into addresses before lists merge
             return new(true, "", rows, DateTime.UtcNow);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return new(false, "The master server didn't answer in time.", new(), null); }
