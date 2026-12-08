@@ -273,11 +273,13 @@ button.srvsum-tile.pick.on { border-color: var(--accent); box-shadow: inset 0 0 
 .clschip.t2 { background: #2a7f62; }
 .clschip.t3 { background: #2364a8; }
 .clschip.t4 { background: #8a3fa8; }
-.plname.pl-matched, .plname.pl-dropped { padding: 1px 6px; border-radius: 6px; }
-.plname.pl-matched { outline: 2px solid var(--accent); animation: pl-matched 1.8s ease-in-out infinite; }
-.plname.pl-dropped { outline: 2px solid var(--bad); animation: pl-dropped 1.8s ease-in-out infinite; }
-@keyframes pl-matched { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 45%, transparent); } }
-@keyframes pl-dropped { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--bad) 45%, transparent); } }
-@media (prefers-reduced-motion: reduce) { .plname.pl-matched, .plname.pl-dropped { animation: none; } }
+/* [2026-12-08] Whole-row highlight: outline across every column plus a soft tint, pulsing on the row (outline color and tint
+   only, no shine or sweep). Outline, not border, so the row size never jumps; works in the scrolling narrow-screen table too. */
+#pltbl tr.pl-matched-row, #pltbl tr.pl-dropped-row, #here tr.pl-matched-row, #here tr.pl-dropped-row { --pl-c: var(--accent); outline: 2px solid var(--pl-c); outline-offset: -2px; animation: pl-row 1.8s ease-in-out infinite; }
+#pltbl tr.pl-dropped-row, #here tr.pl-dropped-row { --pl-c: var(--bad); }
+#pltbl tr.pl-matched-row > td, #pltbl tr.pl-dropped-row > td, #here tr.pl-matched-row > td, #here tr.pl-dropped-row > td { background: color-mix(in srgb, var(--pl-c) 12%, transparent); animation: pl-row-tint 1.8s ease-in-out infinite; }
+@keyframes pl-row { 0%, 100% { outline-color: var(--pl-c); } 50% { outline-color: color-mix(in srgb, var(--pl-c) 45%, transparent); } }
+@keyframes pl-row-tint { 0%, 100% { background: color-mix(in srgb, var(--pl-c) 8%, transparent); } 50% { background: color-mix(in srgb, var(--pl-c) 20%, transparent); } }
+@media (prefers-reduced-motion: reduce) { #pltbl tr.pl-matched-row, #pltbl tr.pl-dropped-row, #pltbl tr.pl-matched-row > td, #pltbl tr.pl-dropped-row > td, #here tr.pl-matched-row > td, #here tr.pl-dropped-row > td { animation: none; } }
 .plp2p { font-variant-numeric: tabular-nums; }
 .plp2p.ping-ok { color: var(--ok); } .plp2p.ping-mid { color: var(--warn); } .plp2p.ping-bad { color: var(--bad); }

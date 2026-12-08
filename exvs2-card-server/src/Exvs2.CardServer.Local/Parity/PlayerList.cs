@@ -895,8 +895,8 @@ public sealed partial record PlayerRow
 /// </summary>
 public sealed class SearchHold
 {
-    /// <summary>Longer than the gap between two searches (up to about 45 s) plus the time between two list refreshes (15 s).</summary>
-    public const double GraceSeconds = 90;
+    /// <summary>[2026-12-08] 60 s, like the matchmaker's own hold: the gap between two searches (up to about 45 s) plus one list refresh (15 s).</summary>
+    public const double GraceSeconds = 60;
     private const int MaxRemembered = 512;
 
     private readonly object _gate = new();

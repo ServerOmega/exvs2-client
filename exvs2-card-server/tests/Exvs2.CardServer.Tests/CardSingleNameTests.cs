@@ -301,13 +301,13 @@ public class CardSingleNameTests
 
         // 3. in a cab session: skipped now, done later
         var busy = CardIdentity.Generate();
-        vault.Remember(busy, CardVault.Sources.NewRandom, label: "Kira");
+        vault.Remember(busy, CardVault.Sources.NewRandom, label: "Kamille");
         var busyRec = ctx.Cards.Create(CardKeys.Derive(busy.AccessCode, busy.ChipId), ctx.Config.Config).Card;
         ctx.Cards.OpenSession(busyRec.CardId, null, "pcb-1", TimeSpan.FromMinutes(30));
 
         // 4. not on the card server yet: nothing created, the label stands in
         var pending = CardIdentity.Generate();
-        vault.Remember(pending, CardVault.Sources.NewRandom, label: "Kamille");
+        vault.Remember(pending, CardVault.Sources.NewRandom, label: "Judau");
 
         // 5. a default label, and a label the rule refuses: nothing to set
         var generic = CardIdentity.Generate();
@@ -341,7 +341,7 @@ public class CardSingleNameTests
         Assert.Equal("Amuro", rows[named.Masked]["label"]!.GetValue<string>());
         Assert.Equal("Nice Nature", rows[legacy.Masked]["label"]!.GetValue<string>());
         Assert.Equal("Nice Nature", rows[legacy.Masked]["profile"]!.GetValue<string>());
-        Assert.Equal("Kamille", rows[pending.Masked]["label"]!.GetValue<string>());
+        Assert.Equal("Judau", rows[pending.Masked]["label"]!.GetValue<string>());
         Assert.Equal("", rows[pending.Masked]["profile"]!.GetValue<string>());
         Assert.DoesNotContain("useInGame", (await c.Http.GetStringAsync("api/op/vault")));
         Assert.DoesNotContain("in the game\"", Asset("cardvault.js"));
@@ -357,13 +357,13 @@ public class CardSingleNameTests
         // the session ends: the busy card is done on the next pass, once
         ctx.Cards.EndSessions(busyRec.CardId);
         c.Rt.SettleCardNames(force: true);
-        Assert.Equal("Kira", Rec(ctx, busy).Name);
+        Assert.Equal("Kamille", Rec(ctx, busy).Name);
         Assert.True(vault.Find(busy)!.NameChecked);
 
         // a card the server has now gets the pending name from the game's own registration as before
-        await c.Post("api/op/vault/rename", new { id = vault.Find(pending)!.Id, name = "Kamille B" });
+        await c.Post("api/op/vault/rename", new { id = vault.Find(pending)!.Id, name = "Judau B" });
         Assert.Null(ctx.Cards.FindByUid(CardKeys.Derive(pending.AccessCode, pending.ChipId).Uid));
-        Assert.Equal("Kamille B", vault.PendingName(CardVault.UidOf(pending)));
+        Assert.Equal("Judau B", vault.PendingName(CardVault.UidOf(pending)));
     }
 
     [Fact]

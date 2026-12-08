@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -157,6 +158,74 @@ public sealed class PlayersPageRedesignTests
         Assert.Null(room["code"]);
         using var resp = await c.Http.PostAsync("api/card/rooms/join-public", new StringContent("""{"roomId":42}""", Encoding.UTF8, "application/json"));
         Assert.True(resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden, resp.StatusCode.ToString());
+    }
+
+    [Fact]
+    public void Matched_and_disconnected_players_highlight_the_whole_row_not_just_the_name()
+    {
+        var js = Encoding.UTF8.GetString(ClientWeb.Asset("parity.js")!);
+        Assert.Contains("seat.dropped ? \"pl-dropped-row\" : \"pl-matched-row\"", js);
+        Assert.DoesNotContain("\" pl-matched\"", js);   // no name-only box any more
+        var css = Encoding.UTF8.GetString(ClientWeb.Asset("parity.css")!);
+        Assert.Contains("#here tr.pl-matched-row, #here tr.pl-dropped-row { --pl-c: var(--accent); outline: 2px solid var(--pl-c)", css);
+        Assert.Contains("#pltbl tr.pl-dropped-row, #here tr.pl-dropped-row { --pl-c: var(--bad); }", css);
+        Assert.Contains("prefers-reduced-motion", css);
+        Assert.DoesNotContain(".plname.pl-matched", css);
+    }
+
+    [Fact]
+    public void Players_in_your_room_are_listed_first_in_both_views_after_filtering()
+    {
+        var js = Encoding.UTF8.GetString(ClientWeb.Asset("parity.js")!);
+        // matchmaking-server view: filter first, then room players on top
+        Assert.Contains("const shown = plRoomFirst(on.size ? rows.filter(x => [...on].some(f => plMatches(x.p, f))) : rows, x => !!seatOf(x.p));", js);
+        // At this Client view
+        Assert.Contains("plRoomFirst(r.here, p => !!seatOf(p)).map(p => hereRow(p, r.labels))", js);
+    }
+
+    [Fact]
+    public void Room_first_sort_is_stable_within_each_group()
+    {
+        var node = FindNode();
+        if (node is null) return;
+        var js = Encoding.UTF8.GetString(ClientWeb.Asset("parity.js")!);
+        int a = js.IndexOf("// plRoomFirst:begin", StringComparison.Ordinal), b = js.IndexOf("// plRoomFirst:end", StringComparison.Ordinal);
+        Assert.True(a >= 0 && b > a);
+        var dir = Path.Combine(Path.GetTempPath(), "exvs2-roomfirst-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var f = Path.Combine(dir, "t.js");
+            File.WriteAllText(f, js[a..b] + """
+
+                const rows = ["Amuro","Char","Kamille","Sayla","Judau","Bright"].map(n => ({ n }));
+                const room = new Set(["Sayla","Char"]);
+                const once = plRoomFirst(rows, x => room.has(x.n)).map(x => x.n).join(",");
+                const twice = plRoomFirst(plRoomFirst(rows, x => room.has(x.n)), x => room.has(x.n)).map(x => x.n).join(",");
+                const none = plRoomFirst(rows, () => false).map(x => x.n).join(",");
+                console.log(once); console.log(twice); console.log(none); console.log(plRoomFirst(null, () => true).length);
+                """);
+            var psi = new ProcessStartInfo(node) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            psi.ArgumentList.Add(f);
+            using var p = Process.Start(psi)!;
+            var o = p.StandardOutput.ReadToEnd(); var e = p.StandardError.ReadToEnd();
+            Assert.True(p.WaitForExit(20000));
+            Assert.True(p.ExitCode == 0, e);
+            var lines = o.Replace("\r", "").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal("Char,Sayla,Amuro,Kamille,Judau,Bright", lines[0]);
+            Assert.Equal(lines[0], lines[1]);
+            Assert.Equal("Amuro,Char,Kamille,Sayla,Judau,Bright", lines[2]);
+            Assert.Equal("0", lines[3]);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    static string? FindNode()
+    {
+        foreach (var d in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries).Append("/usr/bin").Append("/usr/local/bin"))
+            foreach (var n in new[] { "node", "node.exe" })
+                if (File.Exists(Path.Combine(d, n))) return Path.Combine(d, n);
+        return null;
     }
 
     [Fact]

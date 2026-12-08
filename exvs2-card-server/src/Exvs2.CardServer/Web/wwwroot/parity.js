@@ -221,6 +221,15 @@ const plMatches = (p, f) => {
   }
 };
 const plModeText = p => PL_MODE[String(p.mode || "").toLowerCase()] || p.mode || "";
+// [2026-12-08] players in (or connecting to) your current room go to the top of both player lists. Stable: each group keeps
+// the order the server sent, so rows don't jump on refresh. inRoom(x) says whether a row is one of your room's seats.
+// plRoomFirst:begin
+const plRoomFirst = (rows, inRoom) => {
+  const top = [], rest = [];
+  for (const x of rows || []) (inRoom(x) ? top : rest).push(x);
+  return top.concat(rest);
+};
+// plRoomFirst:end
 const PL_ACTIVITY = { menu: "Main menu", offline: "Playing offline", practice: "Practice" };
 
 pages.players = async () => {
@@ -317,7 +326,7 @@ pages.players = async () => {
   };
   const nameCell = (p, seat) => {
     const td = el("td", {});
-    const n = el("span", { class: "plname" + (seat ? (seat.dropped ? " pl-dropped" : " pl-matched") : ""), text: p.name || "Unnamed player",
+    const n = el("span", { class: "plname", text: p.name || "Unnamed player",
       "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null,
       title: seat ? (seat.dropped ? "Disconnected from your room" : "In your room, getting ready to battle") : null });
     td.append(n);
@@ -339,7 +348,8 @@ pages.players = async () => {
   };
   const playerRow = (p, labels, serverLabel, serverId) => {
     const seat = seatOf(p);
-    return el("tr", { class: seat ? (seat.dropped ? "pl-dropped-row" : "pl-matched-row") : "" },
+    // [2026-12-08] the whole row is outlined and tinted: blue = in your room getting ready, red = disconnected
+    return el("tr", { class: seat ? (seat.dropped ? "pl-dropped-row" : "pl-matched-row") : "", title: seat ? (seat.dropped ? "Disconnected from your room" : "In your room, getting ready to battle") : null },
       nameCell(p, seat), statusCell(p, serverId),
       el("td", { text: plModeText(p) }),
       el("td", {}, badges(p)), ...flair(p, labels), ver(p.clientVersion), ver(p.gameVersion),
@@ -358,7 +368,7 @@ pages.players = async () => {
     $("#srvmsg").textContent = msg;
     ensureLegend();
     const cols = showSrv ? 9 : 8;
-    const shown = on.size ? rows.filter(x => [...on].some(f => plMatches(x.p, f))) : rows;
+    const shown = plRoomFirst(on.size ? rows.filter(x => [...on].some(f => plMatches(x.p, f))) : rows, x => !!seatOf(x.p));
     $("#remote").replaceChildren(...(shown.length ? shown.map(x => playerRow(x.p, x.labels, showSrv ? x.serverLabel : null, x.serverId))
       : [emptyRow(cols, rows.length ? "Nobody matches this filter right now." : emptyText)]));
     window.exvs2DecorateNames?.($("#remote"));
@@ -392,7 +402,7 @@ pages.players = async () => {
     paintRemote("On the matchmaking server · all servers", msg || (truncated ? "Showing the first players only." : ""), out, true,
       anyOnline ? "Nobody on these servers right now." : "—");
   };
-  const hereRow = (p, labels) => el("tr", {},
+  const hereRow = (p, labels, seat = seatOf(p)) => el("tr", { class: seat ? (seat.dropped ? "pl-dropped-row" : "pl-matched-row") : "", title: seat ? (seat.dropped ? "Disconnected from your room" : "In your room, getting ready to battle") : null },
     el("td", { text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null }),
     el("td", { text: p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state) }),
     el("td", {}, badges(p)), ...flair(p, labels), ver(p.clientVersion), ver(p.gameVersion));
@@ -400,7 +410,7 @@ pages.players = async () => {
     await window.exvs2LoadSuitNames?.();
     const [r] = await Promise.all([api("/api/players"), loadRoom()]);
     $("#listoff").hidden = r.enabled;
-    $("#here").replaceChildren(...(r.here.length ? r.here.map(p => hereRow(p, r.labels))
+    $("#here").replaceChildren(...(r.here.length ? plRoomFirst(r.here, p => !!seatOf(p)).map(p => hereRow(p, r.labels))
       : [emptyRow(7, r.enabled ? "No cards in right now." : "Off.")]));
     if (status.operatorAccess) {
       try { listed = (await api("/api/op/servers")).servers || []; fillPlayerPicker(); } catch { listed = []; }
