@@ -1030,6 +1030,12 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             // [2026-12-05] "Last used" in Your cards = when the card last signed in on a cab (not when it was handed over)
             // [2026-12-07] a card the player named in the Client but that the card server doesn't have yet gets that name when the game registers it
             g.NewCardNameFor = uid => Games.Vault.PendingName(uid);
+            // [2026-12-07 sticker trackers] the image folder's tracker list gives the sticker tracker frames their rarity
+            g.CatalogJson = rel =>
+            {
+                var f = CardImages.ResolveServed(this, "data", rel, new[] { ".json" });
+                return f is not null && new FileInfo(f).Length <= CardImages.MaxJsonBytes ? File.ReadAllText(f) : null;
+            };
             g.CardSignedIn = (pcb, uid) => System.Threading.Tasks.Task.Run(() =>
             {
                 try { var cab = Games.List().FirstOrDefault(f => GameFolderService.IsPcbOf(f.Path, pcb))?.Name; Games.Vault.MarkUsedUid(uid, cab); }

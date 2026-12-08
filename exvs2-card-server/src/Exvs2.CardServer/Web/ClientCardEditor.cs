@@ -364,6 +364,7 @@ public static class ClientCardEditor
                     foreach (var o in old) u.SkinChangeMobilesuits.Remove(o);
                     if (f.SkinId != 0) u.SkinChangeMobilesuits.Add(new SkinChange { MstMobileSuitId = f.SuitId, SkinId = f.SkinId });
                 }
+                ResultApplier.SyncFavoriteUseCounts(c, u);   // a newly added favorite shows the suit's real sortie count
             }
             if (b.Customize is { } cz)
             {
@@ -386,7 +387,8 @@ public static class ClientCardEditor
             if (b.Navigator is { } nav)
             {
                 if (nav != 0 && u.GuestNavs.All(n => n.GuestNavId != nav)) throw new ApiException(400, "navigator", "This card doesn't have that navigator.");
-                foreach (var n in u.GuestNavs) n.GuestNavSettingFlag = n.GuestNavId == nav;
+                // the single navigator choice is for menus and battle alike (the Navi tab sets them apart)
+                foreach (var n in u.GuestNavs) { n.GuestNavSettingFlag = n.GuestNavId == nav; n.BattleNavSettingFlag = n.GuestNavId == nav; }
             }
         }
 
@@ -517,7 +519,8 @@ public static class ClientCardEditor
                         {
                             if (i >= p.Tracker.Count) p.Tracker.Add(new LcUser.Types.PlayerSticker.Types.Tracker());
                             var t = p.Tracker[i];
-                            if (t.Type != trs[i].Type || t.TextId != trs[i].TextId) { t.ClearIntgerTrackerValue(); t.ClearFloatTrackerValue(); }
+                            // [2026-12-07 sticker trackers] the numbers are filled live when a cab loads the card, so a changed
+                            // tracker keeps the card's stored values (and its rarity) instead of being wiped
                             t.Type = trs[i].Type; t.TextId = trs[i].TextId;
                         }
                     }
@@ -525,6 +528,7 @@ public static class ClientCardEditor
                     p.StickerBackgroundId = x.Background; p.StickerEffectId = x.Effect; p.PilotImageDispFlag = x.PilotImage;
                     if (x.SubBackground is { } sb) p.SubBackgroundId = sb;
                     if (x.CutinImage is { } ci) p.CutinImageUseFlag = ci;
+                    StickerStatValues.CutIn(p);   // [2026-12-07] cut-in on needs a costume pool (default costume 0)
                     if (x.TrackerTexts is { } tt)
                         for (var i = 0; i < tt.Count; i++)
                         {
@@ -536,7 +540,7 @@ public static class ClientCardEditor
             {
                 foreach (var id in new[] { nv.Ui, nv.Battle }.Concat(nv.Costumes?.Keys.Select(k => (uint?)k) ?? Enumerable.Empty<uint?>()))
                     if (id is { } n && n != 0 && u.GuestNavs.All(g => g.GuestNavId != n))
-                        u.GuestNavs.Add(new Exvs2.CardServer.Protocol.Game.Response.Types.PreLoadCard.Types.MobileUserGroup.Types.GuestNavGroup { GuestNavId = n, GuestNavSettingFlag = false, BattleNavSettingFlag = false, NewCostumeFlag = false, GuestNavFamiliarity = 0, GuestNavCostume = 0 });
+                        u.GuestNavs.Add(new Exvs2.CardServer.Protocol.Game.Response.Types.PreLoadCard.Types.MobileUserGroup.Types.GuestNavGroup { GuestNavId = n, GuestNavSettingFlag = false, BattleNavSettingFlag = false, NewCostumeFlag = false, GuestNavFamiliarity = 0, GuestNavCostume = 0, GuestNavRemains = CardDefaults.NavigatorRemains });
                 if (nv.Ui is { } ui) foreach (var n in u.GuestNavs) n.GuestNavSettingFlag = n.GuestNavId == ui;
                 if (nv.Battle is { } bt) foreach (var n in u.GuestNavs) n.BattleNavSettingFlag = n.GuestNavId == bt;
                 u.CustomizeGroup ??= new PreCustomize();

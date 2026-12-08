@@ -112,7 +112,7 @@ public class ReuseShimTests
                 delay: (_, _) => Task.CompletedTask, hooks: ParityFixtures.BundledHook(data, root, folder), reuseShim: () => "/pack/native/libexvs2reuse.so");
             var r = await with.StartAsync(new[] { "V29" }, _ => Task.CompletedTask, TimeSpan.Zero);
             Assert.True(r.Single().Started);
-            Assert.Equal(GameExeTrust.WarnTestOverride, r.Single().Message);   // the fixture exe counts as a local test exe (see ParityFixtures.BundledHook)
+            Assert.StartsWith(CabLauncher.LocalPlayOnly, r.Single().Message);   // the fixture exe is a local test exe: local play only (integrity gate)
             Assert.Equal("/pack/native/libexvs2reuse.so", seen!.Environment["LD_PRELOAD"]);
 
             var g2 = new GameFolderService(Path.Combine(root, "data2"), running: new NoCab());
@@ -121,7 +121,7 @@ public class ReuseShimTests
                 delay: (_, _) => Task.CompletedTask, hooks: ParityFixtures.BundledHook(Path.Combine(root, "data2"), root), reuseShim: () => null);
             var r2 = await without.StartAsync(new[] { "V29" }, _ => Task.CompletedTask, TimeSpan.Zero);
             Assert.True(r2.Single().Started);
-            Assert.StartsWith(GameExeTrust.WarnTestOverride, r2.Single().Message);   // the fixture exe counts as a local test exe (see ParityFixtures.BundledHook)
+            Assert.StartsWith(CabLauncher.LocalPlayOnly, r2.Single().Message);   // the fixture exe is a local test exe: local play only (integrity gate)
             Assert.Contains(ReuseShim.Missing, r2.Single().Message);
         }
         finally { try { Directory.Delete(root, true); } catch { } }

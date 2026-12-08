@@ -324,6 +324,12 @@ public sealed class ExePatchService
     private string Stamp(string targetPath, List<ExePatchFile> patches) => string.Join("|", FileStamp(targetPath), FirstBackup(targetPath) ?? "-", FileStamp(FirstBackup(targetPath)),
         string.Join(",", patches.Select(p => p.Id)), FileStamp(Path.Combine(_dataDir, "exe-patch-ledger.json")), FileStamp(Path.Combine(_dataDir, "exe-originals.json")));
 
+    private static bool Settled(string? path)
+    {
+        try { var f = new FileInfo(path ?? ""); return !f.Exists || DateTime.UtcNow - f.LastWriteTimeUtc > TimeSpan.FromSeconds(2); }
+        catch (Exception) { return false; }
+    }
+
     private ExePatchFolderStatus StatusLocked(GameFolderEntry e, List<ExePatchFile> patches)
     {
         var rel = GuessTarget(e.Path, patches);
@@ -332,7 +338,9 @@ public sealed class ExePatchService
         if (stamp is not null && _statusCache.TryGetValue(e.Path, out var hit) && hit.Stamp == stamp)
             return hit.Status with { Name = e.Name, Running = Busy(e.Path) };
         var st = StatusUncached(e, patches);
-        if (stamp is not null) _statusCache[e.Path] = (stamp, st);
+        // [2026-12-07] like git's "racy" rule: an exe written in the last moments may be written again within the same
+        // file-time tick (same size and time, other bytes), so only a settled file is cached
+        if (stamp is not null && Settled(path)) _statusCache[e.Path] = (stamp, st);
         return st;
     }
 

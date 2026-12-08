@@ -7,6 +7,7 @@ using Exvs2.CardServer.Core.Logging;
 using Exvs2.CardServer.Core.Matchmaking;
 using Exvs2.CardServer.Core.Play;
 using Exvs2.CardServer.Core.Security;
+using Exvs2.CardServer.Core.Migration;
 using Exvs2.CardServer.Core.Storage;
 using Exvs2.CardServer.Http;
 using Microsoft.AspNetCore.Connections.Features;
@@ -106,6 +107,9 @@ public static class ServerHost
         Exvs2.CardServer.Core.Matchmaking.PilotProofSigner.Shared.CardKeyFor = p => cards.FindByPilot(p)?.Key;
         var play = new CardPlayData(db);
         var game = new GameService(cards, lc, rooms, logs.CreateLogger("game"), time, play);
+        // [2026-12-08] one-time fixes to cards saved by earlier builds (each backs up first, runs once, logs one line)
+        var fixLog = logs.CreateLogger("card.fixes");
+        DataFixes.RunAll(cards, Path.Combine(lc.DataDir, "backups"), line => fixLog.LogInformation("{Line}", line));
         try { game.ApplyPendingResults(); } catch (Exception ex) { logs.CreateLogger("game").LogWarning(ex, "pending result replay failed"); }
         var ctx = new ServerContext
         {
