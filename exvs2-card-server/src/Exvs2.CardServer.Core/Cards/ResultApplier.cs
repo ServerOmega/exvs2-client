@@ -331,7 +331,8 @@ public static class ResultApplier
     /// </summary>
     public static bool ReportedBadge(CardRecord card, uint badgeId)
     {
-        if (card.User is not { } u || u.BadgeId == badgeId || badgeId > MaxBadgeId) return false;
+        // no badge (0) changes nothing, as on release/next-20261208 (a report without a badge never clears one)
+        if (card.User is not { } u || badgeId == 0 || u.BadgeId == badgeId || badgeId > MaxBadgeId) return false;
         u.BadgeId = badgeId;
         return true;
     }

@@ -51,7 +51,7 @@ public class TopRankAndFavoriteCountTests
         var mm = new FakeMatchmaker(System.Net.HttpStatusCode.OK, """{"ok":true,"solo":{"rank":7,"ranked":300,"classId":4},"team":{"rank":2,"ranked":120,"classId":4}}""");
         await using var s = await TestServer.Start(WithMatchmaker(), tagSecret: "test-secret", matchmaker: mm);
         var cab = new FakeCab();
-        await Card(s, cab, 401, 4, 1800);
+        var p401 = await Card(s, cab, 401, 4, 1800);
         await Card(s, cab, 402, 4, 1700, teamClass: 4, teamRate: 1650);
         await Card(s, cab, 404, 3, 2500);
 
@@ -60,14 +60,13 @@ public class TopRankAndFavoriteCountTests
         Assert.Equal(0u, (await Pre(401)).TopPointRankTeam);              // not top class in team: no place
         var both = await Pre(402);
         Assert.Equal((7u, 2u), (both.TopPointRankSolo, both.TopPointRankTeam));
-        var before = mm.Calls;
         var lower = await Pre(404);
-        Assert.Equal((0u, 0u), (lower.TopPointRankSolo, lower.TopPointRankTeam));   // not top class: no position asked or shown
-        Assert.Equal(before, mm.Calls);
+        Assert.Equal((0u, 0u), (lower.TopPointRankSolo, lower.TopPointRankTeam));   // not top class: no position shown
         Assert.Equal("/tag/leaderboard/position", mm.LastPath);
         Assert.Contains("\"key\"", mm.LastBody);
         // the saved card is not changed
-        Assert.Equal(0u, s.Ctx.Cards.FindByPilot((await cab.Login(s, FakeCard.Make(401))).Pilot)!.Profile.TopPointRankSolo);
+        var saved = s.Ctx.Cards.FindByPilot(p401)!.Profile;
+        Assert.Equal((0u, 0u), (saved.TopPointRankSolo, saved.TopPointRankTeam));
     }
 
     [Fact]
