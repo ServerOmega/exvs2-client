@@ -7,7 +7,7 @@ namespace Exvs2.CardServer.Tests;
 
 /// <summary>
 /// [2026-12-07 quick start] The Quick Start choices a result carries are saved on the card and sent back in LoadCard while
-/// Quick Start is on, like the previous card server (SaveQuickStartSettingCommand / LoadQuickStartInfoCommand). Synthetic cards only.
+/// Quick Start is on, like the previous card server. Synthetic cards only.
 /// </summary>
 public class QuickStartSaveTests
 {

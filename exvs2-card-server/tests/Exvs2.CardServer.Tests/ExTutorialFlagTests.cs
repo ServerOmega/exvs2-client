@@ -5,7 +5,7 @@ namespace Exvs2.CardServer.Tests;
 
 /// <summary>
 /// [2026-12-07 ex tutorial] A new card is offered the EX tutorial notice; once a LoadCard says the cab showed it
-/// (ex_tutorial_disp_flag), the card stops offering it, like the previous card server (ExTutorialCommand). Synthetic cards only.
+/// (ex_tutorial_disp_flag), the card stops offering it, like the previous card server. Synthetic cards only.
 /// </summary>
 public class ExTutorialFlagTests
 {

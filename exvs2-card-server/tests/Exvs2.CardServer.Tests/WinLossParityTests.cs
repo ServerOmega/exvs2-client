@@ -7,8 +7,8 @@ namespace Exvs2.CardServer.Tests;
 
 /// <summary>
 /// [2026-12-07 win-loss] Win/loss counters as the previous card server kept them: local versus (SaveVsmResult) counts in the
-/// totals and in Shuffle (shuffle_flag) or Team (SaveWinLossRecordCommand); online results count in the totals and in Class
-/// solo/team, Fes or Free whether solo or paired; other online modes count in the totals only (SaveOnlineWinLossRecordCommand).
+/// totals and in Shuffle (shuffle_flag) or Team; online results count in the totals and in Class
+/// solo/team, Fes or Free whether solo or paired; other online modes count in the totals only.
 /// </summary>
 public class WinLossParityTests
 {

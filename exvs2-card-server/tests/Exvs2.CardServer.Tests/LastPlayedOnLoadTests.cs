@@ -4,8 +4,7 @@ using Xunit;
 namespace Exvs2.CardServer.Tests;
 
 /// <summary>
-/// [2026-12-07 last played] Loading a card on a cab counts as playing it now, like the previous card server
-/// (LatestPlayTimeUpdateCommand); a later result time still wins and the time never goes back. Synthetic cards only.
+/// [2026-12-07 last played] Loading a card on a cab counts as playing it now, like the previous card server; a later result time still wins and the time never goes back. Synthetic cards only.
 /// </summary>
 public class LastPlayedOnLoadTests
 {

@@ -18,7 +18,7 @@ public class WaitingPracticeResultTests
     [InlineData(0xFF000001u, false)]
     [InlineData(12345u, false)]
     public void Practice_room_range_matches_the_matchmaker(uint room, bool practice) =>
-        Assert.Equal(practice, GameService.IsWaitingPracticeRoomId(room));
+        Assert.Equal(practice, GameService.IsWaitingPracticeRoom(room));
 
     [Fact]
     public async Task A_waiting_practice_result_changes_nothing_and_a_real_one_still_counts()

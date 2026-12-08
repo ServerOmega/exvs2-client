@@ -64,7 +64,7 @@ public static class ResultApplier
                 break;
             case OnlineMatchingMode.OmmFree:
                 // [2026-12-07 win-loss] Mix (Free) counts in Free whether the player came alone or as a pair, like the previous
-                // card server (SaveOnlineWinLossRecordCommand); the Mix board reads these counters
+                // card server; the Mix board reads these counters
                 if (win) p.FreeWin++; else p.FreeLose++;
                 break;
             default:
@@ -86,7 +86,7 @@ public static class ResultApplier
         var r = save.Result;
         if (r is null) return false;
         // [2026-12-07 win-loss] local versus counts in the totals and in Shuffle (shuffle_flag) or Team, like the previous
-        // card server (SaveWinLossRecordCommand)
+        // card server
         var p = card.Profile;
         Count(p, r.WinFlag, total: true);
         if (save.ShuffleFlag) { if (r.WinFlag) p.ShuffleWin++; else p.ShuffleLose++; }
@@ -273,7 +273,7 @@ public static class ResultApplier
 
     /// <summary>
     /// [2026-12-07 quick start] The Quick Start choices the result carries (mode, rule, team type, suits, bursts, stage) are kept
-    /// on the card and sent back in LoadCard, like the previous card server (SaveQuickStartSettingCommand). A result without them
+    /// on the card and sent back in LoadCard, like the previous card server. A result without them
     /// changes nothing; when the second suit or burst is left out, the stored one is kept.
     /// </summary>
     internal static void QuickStart(CardRecord card, QuickStartInfo? info)
@@ -304,7 +304,7 @@ public static class ResultApplier
             card.User.GuestNavs.Add(n);
         }
         // [2026-12-07 navigators] guest_nav_familiarity is what this play earned, added to the navigator like the previous card
-        // server did (SaveNaviCommand: familiarity += increment). A resent result is not applied twice (the result ledger).
+        // server did (familiarity += increment). A resent result is not applied twice (the result ledger).
         n.GuestNavFamiliarity = (uint)Math.Min(uint.MaxValue, (ulong)n.GuestNavFamiliarity + familiarity);
     }
 

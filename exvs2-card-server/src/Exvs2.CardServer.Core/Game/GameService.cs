@@ -743,8 +743,8 @@ public sealed class GameService
         if (p.PilotId != 0 && p.PilotId != card.PilotId) throw new GameRequestException(Error.ErrRequest, "pilot mismatch");
         _cards.BindSession(p.SessionId, card.CardId, SessionTtl);
         // [2026-12-07 ex tutorial] the cab says it has shown the EX tutorial notice: stop offering it on this card, like the
-        // previous card server (ExTutorialCommand); the PreLoadCard reply then sends ex_tutorial_playable_flag false
-        // [2026-12-07 last played] and a card loaded on a cab counts as played now (LatestPlayTimeUpdateCommand)
+        // previous card server; the PreLoadCard reply then sends ex_tutorial_playable_flag false
+        // [2026-12-07 last played] and a card loaded on a cab counts as played now
         bool tutorialShown = p.HasExTutorialDispFlag && p.ExTutorialDispFlag;
         var now = Now;
         card = _cards.Update(card.CardId, c =>
@@ -758,7 +758,7 @@ public sealed class GameService
         if (resp.LoadCard.MobileUserGroup is { } mu && TagTeamIds.MarkListed(mu.TagTeams) is > 0 and var listed)
             _log.LogDebug("tag teams listed for the cab: {Count}", listed);
         // [2026-12-07 quick start] the saved Quick Start choices go to the cab only while Quick Start is on for the card,
-        // like the previous card server (LoadQuickStartInfoCommand); the saved card keeps them either way
+        // like the previous card server; the saved card keeps them either way
         if (card.User?.CustomizeGroup?.QuickStartFlag != true && resp.LoadCard.MobileUserGroup is { } qmu) qmu.QuickStartInfo = null;
         if (CardDefaults.Normalize(null, null, resp.LoadCard) is { Count: > 0 } filled)
             _log.LogDebug("card data gaps filled for the cab: {Filled}", string.Join(",", filled));
@@ -850,7 +850,7 @@ public sealed class GameService
     /// </summary>
     public const uint WaitingPracticeRoomBase = 0x7F000000u;
 
-    public static bool IsWaitingPracticeRoomId(uint roomId) => roomId >= WaitingPracticeRoomBase && (roomId & 0x80000000u) == 0;
+    public static bool IsWaitingPracticeRoom(uint roomId) => roomId >= WaitingPracticeRoomBase && (roomId & 0x80000000u) == 0;
 
     /// <returns>False for a waiting-practice result, which is acknowledged and otherwise ignored.</returns>
     private bool SaveVsmOn(Request req, Response resp)
@@ -858,7 +858,7 @@ public sealed class GameService
         var s = req.SaveVsmOnResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         // [2026-12-07 waiting practice] a CPU fight while waiting for a match is not a match: no ledger row, no stats, no
         // leaderboard claim and no "match over" signal (the player is still searching), like the previous card server
-        if (s.Result is { } wr && IsWaitingPracticeRoomId(wr.RoomId))
+        if (s.Result is { } wr && IsWaitingPracticeRoom(wr.RoomId))
         {
             resp.SaveVsmOnResult = new();
             _log.LogInformation("result ignored kind=vsm-on (waiting practice room)");

@@ -8,7 +8,7 @@ namespace Exvs2.CardServer.Tests;
 
 /// <summary>
 /// [2026-12-07 navigators] guest_nav_familiarity in a result is what that play earned and adds to the navigator, like the
-/// previous card server (SaveNaviCommand). Synthetic cards only.
+/// previous card server. Synthetic cards only.
 /// </summary>
 public class NavigatorFamiliarityTests
 {
