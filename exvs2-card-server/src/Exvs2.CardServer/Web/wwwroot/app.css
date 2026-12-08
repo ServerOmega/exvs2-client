@@ -849,3 +849,31 @@ html.embed .integrity-banner{display:none}
 .cab-hash-bit{white-space:normal}
 .cab-hashes .cab-hash-copy{display:inline-block;margin:0 0 0 4px;padding:1px 8px;font:600 11px/1.3 "M PLUS 1p",system-ui,sans-serif;vertical-align:middle}
 .top button.play.integrity-bad{outline:2px solid #ff8a8a;outline-offset:-2px}
+/* [2026-12-08] Settings search: a search box above the Settings tabs that filters every tab as you type. */
+.ssearch{margin:0 0 14px;max-width:560px}
+.ssearch-field{position:relative;display:flex;align-items:center}
+.ssearch-ico{position:absolute;left:12px;width:14px;height:14px;border:2px solid var(--muted);border-radius:50%;pointer-events:none}
+.ssearch-ico::after{content:"";position:absolute;left:11px;top:11px;width:7px;height:2px;background:var(--muted);transform:rotate(45deg);transform-origin:left center}
+.ssearch-field input[type=search]{width:100%;margin:0;padding:10px 44px 10px 38px;font-size:16px}
+.ssearch-field input[type=search]::-webkit-search-cancel-button,.ssearch-field input[type=search]::-webkit-search-decoration{-webkit-appearance:none;appearance:none}
+.ssearch-clear{position:absolute;right:6px;width:32px;height:32px;padding:0;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--input-ink,#f4fbff);font-size:16px;line-height:1}
+.ssearch-clear:hover{border-color:var(--accent);color:var(--accent)}
+.ssearch-status{margin:6px 0 0;min-height:1.2em;color:var(--muted);font-size:13px}
+.ssearch-status:empty{display:none}
+body.ss-on .ss-hide{display:none!important}
+body.ss-on .stabpanel>section.card[data-stab][hidden]:not(.ss-hide){display:block!important}
+body.ss-on .relayonly.ss-reveal,body.ss-on .officialonly.ss-reveal,body.ss-on .liteonly.ss-reveal,body.ss-on .customonly.ss-reveal,body.ss-on .standinonly.ss-reveal{display:flex!important;flex-direction:column;gap:12px}
+.ss-tabchip{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.ss-tabchip a{color:var(--accent);text-decoration:none;font-weight:700}
+.ss-tabchip a:hover{text-decoration:underline}
+.ss-snips{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.ss-jump{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;width:100%;text-align:left;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.ss-jump:hover{border-color:var(--accent)}
+.ss-jump-where{color:var(--muted);font-size:13px}
+.ss-page-hint{margin-top:8px}
+.ss-none-msg{margin:0;padding:14px 16px;border:1px dashed var(--line);border-radius:var(--radius);color:var(--muted)}
+.stabs a{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.stabs a.ss-none{opacity:.45}
+.ss-count{flex:none;min-width:20px;padding:0 6px;border-radius:10px;background:var(--accent);color:var(--bg);font-size:11px;font-weight:700;line-height:18px;text-align:center}
+::highlight(ss-hit){background-color:#2db7e5;color:#01040b}
+.ss-mark{background:#2db7e5;color:#01040b;border-radius:2px}
