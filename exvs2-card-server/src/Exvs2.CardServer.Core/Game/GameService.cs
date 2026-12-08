@@ -586,10 +586,9 @@ public sealed class GameService
         r.User = card.User.Clone();
         CardDefaults.Normalize(r.LoadPlayer, r.User, null);
         ResultApplier.SyncFavoriteUseCounts(card, r.User);
-        // [2026-12-07] a top-class card's place on this server by rate, like the previous card server
-        var (soloRank, teamRank) = _cards.TopClassRank(card.CardId);
-        r.LoadPlayer.TopPointRankSolo = soloRank;
-        r.LoadPlayer.TopPointRankTeam = teamRank;
+        // [2026-12-08 ranks-badges] a top-class card's place on the matchmaker's leaderboard (the user chose the matchmaker's
+        // position over this server's own count); no matchmaker or no answer = no position
+        await TopClassPosition(card, r.LoadPlayer, ct);
         if (AttachMatchingTag && await SelectedRoom(card, ct) is { } room)
             r.MatchingTag = MatchingTag(room);
         if (Offline.Value)
@@ -603,6 +602,43 @@ public sealed class GameService
         CardNote(pcb, CardEventKind.Accepted);
         _log.LogInformation("card login {Pcb} card={Card} pilot={Pilot} room={Room}", pcb, keys.Hint, card.PilotId, r.MatchingTag?.Id ?? 0);
         NoteSignedIn(pcb, keys.Uid);
+    }
+
+    /// <summary>[2026-12-08 ranks-badges] Where to ask for leaderboard positions. Null = no position is ever sent.</summary>
+    public Matchmaking.BoardPositions? Positions { get; set; }
+    /// <summary>[2026-12-08 ranks-badges] The tag secret for a matchmaker (by its settings), when the Client keeps one per saved
+    /// server. Null = the live tag secret file.</summary>
+    public Func<MatchmakingConfig, string?>? TagSecretFor { get; set; }
+
+    /// <summary>
+    /// [2026-12-08 ranks-badges] Top-class (class 4) point rank on the card reply: the card's place on the class solo / class
+    /// team leaderboard of the matchmaker this cab uses. Only a side where the card is top class gets a place, and only up to
+    /// <see cref="CardStore.TopRankLimit"/>, like Server-Infinite 1.13.3. No matchmaker connected, or no answer: 0 (no
+    /// position), and the card still loads. Only the reply changes; the saved card is not touched.
+    /// </summary>
+    private async Task TopClassPosition(CardRecord card, Rsp.PreLoadCard.Types.LoadPlayer lp, CancellationToken ct)
+    {
+        lp.TopPointRankSolo = 0;
+        lp.TopPointRankTeam = 0;
+        var soloTop = lp.ClassIdSolo == CardStore.TopClass;
+        var teamTop = lp.ClassIdTeam == CardStore.TopClass;
+        if (Positions is not { } pos || (!soloTop && !teamTop)) return;
+        try
+        {
+            var mm = Mm;
+            string? secret = null;
+            if (TagSecretFor is { } f) { try { secret = f(mm); } catch { secret = null; } }
+            secret ??= ConfigLoader.TagSecret(_lc);
+            var got = await pos.Get(mm, secret, _cards.LeaderboardKeyOf(card), ct);
+            if (got is null) return;
+            static uint Place(uint rank) => rank is > 0 and <= CardStore.TopRankLimit ? rank : 0;
+            if (soloTop) lp.TopPointRankSolo = Place(got.Solo.Rank);
+            if (teamTop) lp.TopPointRankTeam = Place(got.Team.Rank);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _log.LogDebug("leaderboard position not read: {Why}", ex.GetType().Name);
+        }
     }
 
     /// <summary>Why a RegisterCard was refused (internal log only; the game always gets the same "unknown session" error).</summary>

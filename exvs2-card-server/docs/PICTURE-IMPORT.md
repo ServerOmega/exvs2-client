@@ -90,3 +90,9 @@ nothing was copied from it; the rules below were written from what it sends the 
   `partner_name`) are filled in the LoadCard reply when the partner's card is on this Client.
 - **Class and grade** (Pilot, Valiant, Ace, Extreme; grades 1-10) work as before. The pictures pack has no class or
   grade icons, so those stay text.
+- **Top-class point rank** (`PreLoadCard.LoadPlayer.top_point_rank_solo` / `top_point_rank_team`): Server-Infinite 1.13.3
+  counts a top-class (class 4) card's place by rate among its own cards. By the user's choice, this Client instead sends
+  the card's place on the class solo / class team leaderboard of the matchmaker the cab uses (POST
+  `{tag}/leaderboard/position` with the card's board key, answered with the number that board shows). Only a side where
+  the card is top class gets a place, only up to 1000. No matchmaker connected, a matchmaker without this call, or no
+  answer: 0, no position, no error. Only the reply changes.

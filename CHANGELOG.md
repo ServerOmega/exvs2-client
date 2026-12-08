@@ -21,6 +21,7 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 - **Badges are kept the way the game reports them:** the badge the game gives you after a play (Route Battle included) is now saved, so a Route Battle rank up or down sticks. Badge points can go below zero after losses, as the game counts them.
 - **Badges can't be picked in the card editor:** a badge is earned in play, like on other Server-Infinite servers.
 - **Route Battle continue:** when a route ends without a save point (lost or given up), there is no longer a stale "continue" left on the card.
+- **Top-class leaderboard position:** a top-class (Extreme) card now gets its place on the matchmaker's class solo and class team leaderboards in the card reply, instead of its place among the cards on this Client only. If no matchmaker is connected or it doesn't answer, the card shows no position and still loads.
 
 ## [0.1.0-pre.8] - 2026-12-07
 
