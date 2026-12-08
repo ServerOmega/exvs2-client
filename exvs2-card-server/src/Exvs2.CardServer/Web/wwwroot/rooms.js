@@ -108,6 +108,20 @@
   const openRoomOrder = rooms => rooms.map((x, i) => ({ x, i })).sort((p, q) => openRank(p.x) - openRank(q.x) || p.i - q.i).map(o => o.x);
   const lock = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("class", "roomlock"); s.setAttribute("aria-hidden", "true");
     s.innerHTML = '<rect x="3" y="7" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/>'; return s; };
+  // [2026-12-08 cross-match] A room on a server that isn't linked to the one in use can't be joined from here (the server would refuse):
+  // say so in one line instead of offering a Join that fails. Unknown (older master, no master) leaves the row as it was.
+  const xmLoad = async () => { try { return (await api("/api/op/crossmatch")).servers || {}; } catch { return {}; } };
+  const xmMark = (body, rooms, rel) => {
+    if (body.children.length !== rooms.length) return;
+    rooms.forEach((x, i) => {
+      if (rel[x.server] !== "not-linked") return;
+      const tr = body.children[i], act = tr.querySelector(".openroom-act"), srv = tr.querySelector('[data-label="Server"]');
+      if (!act || !act.querySelector("button")) return;   // already Full / Opens later: nothing to replace
+      act.replaceChildren(el("span", { class: "pill warn", text: "Not linked" }));
+      if (srv) srv.append(el("div", { class: "muted xmroomnote", text: `Not linked to your server. Switch to ${x.serverLabel} to join.` }));
+      tr.classList.add("openroom-off");
+    });
+  };
   let openTimer = null;
   const loadPublic = async () => {
     const body = $("#pubrows"); if (!body) return;
@@ -115,6 +129,7 @@
     try { r = await api("/api/rooms/public"); }
     catch (e) { body.replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "muted", text: e.message }))); return; }
     const rooms = openRoomOrder(r.rooms || []);
+    const xmRel = await xmLoad();   // [2026-12-08] which rooms' servers aren't linked to yours
     const cnt = $("#openroomcount"); if (cnt) { const n = rooms.filter(joinable).length; cnt.hidden = !n; cnt.textContent = String(n); }
     const stamp = $("#openstamp"); if (stamp) stamp.textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     if (r.enabled === false) { body.replaceChildren(el("tr", {}, el("td", { colspan: 6, class: "muted", text: "Custom rooms are off on this Client." }))); return; }
@@ -138,6 +153,7 @@
         el("td", { "data-label": "Server", text: (x.serverLabel || "") + (x.active ? " (yours)" : "") }),
         el("td", { class: "openroom-act" }, act));
     }));
+    xmMark(body, rooms, xmRel);
   };
   // auto-refresh only while the Open rooms tab is showing and the page is visible
   const openShowing = () => $("#openpane") && !$("#openpane").hidden && !$("#roomsui").hidden && document.visibilityState !== "hidden";
