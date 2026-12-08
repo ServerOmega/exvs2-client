@@ -33,7 +33,7 @@ public sealed class SettingsSearchTests
         var js = Asset("settings-search.js");
         Assert.Contains("placeholder: \"Search settings\"", js);
         Assert.Contains("\"aria-label\": \"Clear search\"", js);
-        Assert.Contains("text: \"No settings match\"", js);
+        Assert.Contains("? \"No settings match\"", js);   // the one status line under the search box
         Assert.Contains("e.key === \"Escape\"", js);
         Assert.Contains("\"data-nodirty\": \"\"", js);   // typing in the box is not an unsaved settings edit
     }
