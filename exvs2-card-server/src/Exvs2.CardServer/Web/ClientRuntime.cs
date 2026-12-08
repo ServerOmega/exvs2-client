@@ -1259,6 +1259,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         var from = Config.Config.Matchmaking.Label;
         var oldUrl = Config.Config.Matchmaking.MatchUrl;
         var oldSecret = ConfigLoader.TagSecret(Config);
+        Parity.PinRunningCabs(oldUrl, oldSecret);   // [2026-12-08 presence] before anything changes
         SyncLiveSecret(target);
         if (Server?.Context.Rooms is Exvs2.CardServer.Core.Matchmaking.LiveMatchmaking live)
             live.Swap(mm, ConfigLoader.TagSecret(target));

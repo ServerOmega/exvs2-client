@@ -666,6 +666,35 @@ public sealed partial class ClientParity : IAsyncDisposable
         return false;
     }
 
+    /// <summary>[2026-12-08 presence] Cabs that were running when the matchmaking server was switched live keep using the server they
+    /// booted with, so their cards keep reporting there until the cab is closed.</summary>
+    internal CabMatchPins CabPins { get; } = new();
+
+    internal (string Url, string Secret)? PinnedFor(long cardId)
+    {
+        if (CabPins.Count == 0) return null;
+        try
+        {
+            var folders = _rt.Games.List().Where(g => CardsInFolder(g.Path).Contains(cardId)).Select(g => g.Path).ToList();
+            return folders.Count == 0 ? null : CabPins.For(folders);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return null; }
+    }
+
+    /// <summary>Tests: say which cab folders count as running.</summary>
+    internal Func<string, bool>? CabRunningOverride { get; set; }
+
+    private bool CabRunning(string folderPath)
+    {
+        if (CabRunningOverride is { } o) return o(folderPath);
+        try
+        {
+            var g = _rt.Games.List().FirstOrDefault(x => string.Equals(x.Path, folderPath, StringComparison.OrdinalIgnoreCase));
+            return g is not null && !string.IsNullOrWhiteSpace(_rt.Games.State(g.Id).Running);
+        }
+        catch (Local.GameFiles.GameFolderException) { return false; }
+    }
+
     internal (string Url, string Secret)? PresenceTarget(long cardId)
     {
         if (CardInBlockedCab(cardId)) return null;
@@ -679,6 +708,7 @@ public sealed partial class ClientParity : IAsyncDisposable
                 // saved server was removed: use the Client default rather than sending nowhere
             }
         }
+        else if (PinnedFor(cardId) is { } pin) { url = pin.Url; secret = pin.Secret; }   // [2026-12-08 presence] the server this card's running cab booted with
         if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(secret)) return null;
         var row = _rt.Servers.FindByUrl(url);
         if (row is not null && _rt.TagKeys.AccessBlocked(row.Id)) return null;
@@ -689,6 +719,7 @@ public sealed partial class ClientParity : IAsyncDisposable
     {
         var ctx = _rt.Server?.Context;
         if (ctx is null) return;
+        CabPins.Release(CabRunning);
         await LeaveStaleAsync(ids, ctx, ct);
         string? q = null, game = null;
         var connByUrl = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -901,6 +932,28 @@ public sealed partial class ClientParity : IAsyncDisposable
 
     internal static string ApiChoice(string stored) =>
         stored == RegionCodes.None ? "none" : RegionCodes.IsAuto(stored) ? "auto" : stored;
+
+    /// <summary>[2026-12-08 presence] Call just before a live server switch takes effect. A cab that is running now keeps searching on the
+    /// old server (the game reads it at boot), so its card is pinned there: its player-list status isn't moved to a server it isn't
+    /// on. Closing the cab lets it go.</summary>
+    public void PinRunningCabs(string? oldUrl, string? oldSecret)
+    {
+        // The secret to use is the one the card's last report to that server used: by now the Client's own tag.secret file already
+        // holds the NEW server's secret, so reading it here would pin the old server with the wrong key.
+        if (!string.IsNullOrWhiteSpace(oldUrl))
+            try
+            {
+                var fallback = (_rt.Servers.FindByUrl(oldUrl) is { } row ? _rt.Servers.ReadSecret(row.Id) : null) ?? oldSecret;
+                foreach (var g in _rt.Games.List())
+                {
+                    if (!CabRunning(g.Path)) continue;
+                    var sent = CardsInFolder(g.Path).Where(_sentTo.ContainsKey).Select(i => _sentTo[i]).FirstOrDefault(t => SamePresenceBase(t.Url, oldUrl));
+                    var secret = !string.IsNullOrWhiteSpace(sent.Secret) ? sent.Secret : fallback;
+                    CabPins.Pin(g.Path, oldUrl, secret);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { }
+    }
 
     /// <summary>[2026-11-21] After a live server switch: leave the previous matchmaker immediately, then report to the new one.</summary>
     public async Task AfterLiveSwitchAsync(string? oldUrl, string? oldSecret, CancellationToken ct = default)
