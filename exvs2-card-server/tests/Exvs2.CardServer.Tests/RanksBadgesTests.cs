@@ -111,6 +111,7 @@ public class RanksBadgesTests
         s.Ctx.Cards.Update(b.CardId, x =>
         {
             x.Name = "PARTNER";
+            x.User.PlayerName = "PARTNER";
             x.Profile.PlayerLevelId = 42;
             x.Profile.ClassIdTeam = 3;
             x.Profile.GradeTeam = 4;

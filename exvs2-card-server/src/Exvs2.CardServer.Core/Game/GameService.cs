@@ -766,7 +766,8 @@ public sealed class GameService
                 try { table ??= GameTables.GradeThresholds(Cfg.GameData.TablesPath); } catch (Exception) { table = Array.Empty<Rsp.LoadClassMatch.Types.ClassGradeThreshold>(); }
                 if (ClassRank.Shown(p.GradeTeam, table, true, p.ClassIdTeam, p.RateTeam) is > 0 and var g) t.PartnerGradeId = g;
             }
-            if (string.IsNullOrEmpty(t.PartnerName) && !string.IsNullOrWhiteSpace(partner.Name)) t.PartnerName = partner.Name;
+            var name = !string.IsNullOrWhiteSpace(partner.User?.PlayerName) ? partner.User.PlayerName : partner.Name;   // the name the game shows
+            if (string.IsNullOrEmpty(t.PartnerName) && !string.IsNullOrWhiteSpace(name)) t.PartnerName = name;
         }
     }
 
