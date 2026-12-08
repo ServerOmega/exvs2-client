@@ -75,6 +75,37 @@ public static class HookLiveStats
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
+    /// <summary>
+    /// [2026-12-08 player list] True while a local cab, whose own seat is in this room, reports a fresh game phase of 2 or 3
+    /// (the versus screen, after matching and before the battle). Phase 4 is the battle and 5 to 7 the result screen, so
+    /// those are not "forming". No fresh hook file, or a cab that isn't in this room = false. Read-only; never throws.
+    /// </summary>
+    public static bool IsFormingRoom(uint roomId, IEnumerable<GameFolderEntry> folders, IEnumerable<string?> seatSerialKeys, DateTimeOffset now)
+    {
+        if (roomId == 0) return false;
+        var keys = seatSerialKeys.Where(k => !string.IsNullOrEmpty(k)).ToHashSet(StringComparer.Ordinal);
+        if (keys.Count == 0) return false;
+        foreach (var f in folders)
+        {
+            if (string.IsNullOrEmpty(f.Path)) continue;
+            try
+            {
+                var snap = Read(f.Path, now);
+                if (snap is null || snap.Phase is not (2 or 3)) continue;
+                var serial = OwnSerialOfFolder(f.Path, snap.Serial);
+                if (serial is not null && keys.Contains(SeatKeys.Serial(roomId, serial))) return true;
+            }
+            catch (Exception) { }
+        }
+        return false;
+    }
+
+    private static string? OwnSerialOfFolder(string folder, string? hookSerial)
+    {
+        try { return OwnSerial(hookSerial, FolderSerial(folder)); }
+        catch (Exception) { return null; }
+    }
+
     public static HookLiveSnap? Parse(string json, DateTimeOffset now)
     {
         JsonObject? o;
