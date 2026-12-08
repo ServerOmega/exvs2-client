@@ -140,6 +140,13 @@ public sealed class HookDllSettings
         ("NoFullscreenFlash", "No fullscreen flash at launch", "With Windowed on and a resolution other than 1080p, the game briefly switches to exclusive fullscreen at launch and back, which blanks the screen. 1 = skip that switch, 2 = skip it without resize events, 0 = off. On by default.", "1", "int"),
         // [2026-12-06] Hook 1.3.5 (older hooks ignore this key). Diagnostic log only; off by default.
         ("LoadHitchLog", "Loading timings log", "1 = write boot and loading timings to xinput-hook.log, 0 = off. Off by default.", "0", "onoff"),
+        // [2026-12-08] Hook lat1/esc1 (older hooks ignore these keys). LatencyProbe is a timing log only and changes no timing.
+        // LateFrameStart, its margin and EarlySendDelayCredit are held at their off values (see HeldKeys) until they are decided.
+        ("LatencyProbe", "Input timing log", "1 = log input-to-display timing (pad read, frame start, present, display time) to exvs2-frametiming\\latency-* files; it changes no timing. 0 = off. Off by default.", "0", "onoff"),
+        ("LatencyProbeSummarySec", "Input timing log: summary every (s)", "Seconds per input timing log summary entry, 2-60. Built-in default is 10.", "10", "int"),
+        ("LateFrameStart", "Late frame start", "1 = start each frame later so the pad is read closer to the moment the frame is shown, 2 = same plus lined up with the display refresh offline (online it acts like 1), 0 = off. Needs FramePacer=1 and HalfRateDraw=0. Off by default.", "0", "int"),
+        ("LateFrameStartMarginMs", "Late frame start: margin (ms)", "Safety margin in ms added to the measured frame work for LateFrameStart, 0.5-8. Built-in default is 2.", "2", "text"),
+        ("EarlySendDelayCredit", "Early send delay credit", "1 = while EarlyInputSend is on and working in a match, SmartDelay and JitterAwareDelay leave out the extra frame of delay that early send already saves (it comes back at once if early send stops working; the start delay is not changed). 0 = off. Off by default.", "0", "onoff"),
         // [2026-11-27 ping overlay] In-game ping overlay drawn by the hook itself into the game's own frame (D3D12 Present
         // hook). Needs the hook build that adds PingOverlay; older hooks
         // ignore these keys. Master switch off by default; when it is off the hook installs nothing for it.
@@ -322,6 +329,8 @@ public sealed class HookDllSettings
         ["RenderScale"] = (50, 100),
         ["NativeResolution"] = (0, 3),
         ["NoFullscreenFlash"] = (0, 2),
+        ["LatencyProbeSummarySec"] = (2, 60),
+        ["LateFrameStart"] = (0, 2),
         ["LmDiscoveryAltPort"] = (0, 65535),
     };
 
@@ -637,7 +646,7 @@ public sealed class HookDllSettings
             new(k.Key, k.Label, k.Note, doc?.Get(Section, k.Key) ?? k.Default, k.Kind, k.Default, Choices.TryGetValue(k.Key, out var opts) ? opts : null);
         return new HookDllOptions(File.Exists(Path.Combine(folder, ExeFingerprints.HookDllName)), doc is not null, On("Enabled"),
             Known.Select(k => new HookPatchState(k.Key, k.Label, k.Note, On(k.Key))).ToList(),
-            Extra.Where(k => !IsHiddenScalerKey(k.Key)).Select(Setting).ToList(), HasShipped, ver);
+            Extra.Where(k => !IsHiddenScalerKey(k.Key) && !IsHeldKey(k.Key)).Select(Setting).ToList(), HasShipped, ver);
     }
 
     /// <summary>[2026-12-05] The hook is installed and on and a free play session never ends (FreePlayNoEnd or FreePlayNoLimit on): the cab
@@ -666,6 +675,15 @@ public sealed class HookDllSettings
     public static bool IsHiddenScalerKey(string key) => !ShowScalerSettings && ScalerKeys.Contains(key, StringComparer.Ordinal);
     static string ScalerOffValue(string key) => key == "RenderScale" ? "100" : "0";
 
+    /// <summary>
+    /// [2026-12-08] Hook timing keys that stay at their off values until they are decided: the Client lists them in every ini
+    /// (template and key backfill) but does not offer them in Settings, and only ever writes their off values. A value a player
+    /// already has in an ini is never changed or removed.
+    /// </summary>
+    public static readonly string[] HeldKeys = { "LateFrameStart", "LateFrameStartMarginMs", "EarlySendDelayCredit" };
+    public static bool IsHeldKey(string key) => HeldKeys.Contains(key, StringComparer.Ordinal);
+    static string HeldOffValue(string key) => key == "LateFrameStartMarginMs" ? "2" : "0";
+
     public static bool IsKnownKey(string key) =>
         key == "Enabled" || Known.Any(k => k.Key == key) || Extra.Any(k => k.Key == key);
 
@@ -676,6 +694,7 @@ public sealed class HookDllSettings
         if (!IsKnownKey(key)) throw new GameFolderException($"Unknown hook setting '{key}'.");
         value = (value ?? "").Trim().Replace("\r", "").Replace("\n", "");
         if (IsHiddenScalerKey(key) && value != ScalerOffValue(key)) throw new GameFolderException("Window size and 3D render scale are not available yet.");
+        if (IsHeldKey(key) && value != HeldOffValue(key)) throw new GameFolderException("That hook setting is not available yet.");
         if (value.Length > 128) throw new GameFolderException("That hook setting is too long.");
         if ((key == "InputRedundancy" || key.EndsWith(".InputRedundancy", StringComparison.Ordinal)) && value.Length > 0)
         {
@@ -811,8 +830,8 @@ public sealed class HookDllSettings
             File.WriteAllText(ini, DefaultIni(switches, LockNetcode), Encoding.ASCII);
             notes.Add(switches is null || switches.Values.All(v => v) ? $"Wrote {IniName} with every patch on." : $"Wrote {IniName} with {OnText(switches)}.");
         }
-        else if (EnsureIniKeys(folder))
-            notes.Add($"Missing {IniName} keys were added at their built-in defaults (existing values were kept).");
+        else if (EnsureIniKeys(folder, out var iniChange) && IniKeysChangeText(iniChange) is { Length: > 0 } iniNote)
+            notes.Add(iniNote);
         if (EnsureFrametimingIni(folder))
             notes.Add($"Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate, SkipStages=none and LogicCatchUpEffectBegin=3) and logic catch-up off.");
         else
@@ -835,8 +854,28 @@ public sealed class HookDllSettings
     /// <paramref name="dropRetired"/> is false (a kept test hook may still read them).
     /// The previous ini is renamed first when anything is added. True when the file changed.
     /// </summary>
-    public bool EnsureIniKeys(string folder, bool dropRetired = true)
+    public bool EnsureIniKeys(string folder, bool dropRetired = true) => EnsureIniKeys(folder, out _, dropRetired);
+
+    /// <summary>[2026-12-08] What <see cref="EnsureIniKeys(string, out IniKeysChange, bool)"/> did to an existing ini, so the
+    /// install message says what really happened (keys added, old keys removed, or values brought up to date).</summary>
+    [Flags]
+    public enum IniKeysChange { None = 0, Added = 1, Removed = 2, Updated = 4, Written = 8 }
+
+    /// <summary>One sentence for an install note that matches <paramref name="change"/> (empty when nothing changed).</summary>
+    public static string IniKeysChangeText(IniKeysChange change)
     {
+        var added = change.HasFlag(IniKeysChange.Added);
+        var removed = change.HasFlag(IniKeysChange.Removed);
+        if (added && removed) return $"Missing {IniName} keys were added at their built-in defaults and old keys the hook no longer reads were removed (existing values were kept).";
+        if (added) return $"Missing {IniName} keys were added at their built-in defaults (existing values were kept).";
+        if (removed) return $"Old {IniName} keys the hook no longer reads were removed (your other values were kept).";
+        if (change.HasFlag(IniKeysChange.Updated)) return $"{IniName} was brought up to date with this Client's defaults.";
+        return "";
+    }
+
+    public bool EnsureIniKeys(string folder, out IniKeysChange change, bool dropRetired = true)
+    {
+        change = IniKeysChange.None;
         folder = Path.GetFullPath(folder);
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, IniName);
@@ -844,23 +883,28 @@ public sealed class HookDllSettings
         {
             File.WriteAllText(path, DefaultIni(lockNetcode: LockNetcode), Encoding.ASCII);
             MoveFrametimingToParticleSafeDefaults(folder);
+            change = IniKeysChange.Written;
             return true;
         }
         var doc = IniText.Parse(File.ReadAllBytes(path));
-        var changed = false;
+        var updated = false;
+        var added = false;
+        var removed = false;
         var firstTesterMove = doc.Get(Section, TesterDefaultsMarker) is null;
-        changed |= ApplyTesterDefaults(doc);   // before AddMissing so a present 0 is raised once; later changes stay
-        changed |= doc.AddMissing(Section, "Enabled", "1", "1 = the hook runs; 0 = the DLL changes nothing.");
+        updated |= ApplyTesterDefaults(doc);   // before AddMissing so a present 0 is raised once; later changes stay
+        added |= doc.AddMissing(Section, "Enabled", "1", "1 = the hook runs; 0 = the DLL changes nothing.");
         foreach (var k in Known)
-            changed |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, "1"), k.Note);
+            added |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, "1"), k.Note);
         foreach (var k in Extra)
-            changed |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, k.Default), k.Note);
-        changed |= ApplyPingOverlayDefaultOn(doc);
-        changed |= ApplyDefaults20261208(doc, out _);   // [2026-12-08] one-time move; callers reach here only for a closed cab
+            added |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, k.Default), k.Note);
+        updated |= ApplyPingOverlayDefaultOn(doc);
+        updated |= ApplyDefaults20261208(doc, out _);   // [2026-12-08] one-time move; callers reach here only for a closed cab
         if (LockNetcode)
             foreach (var (k, v) in NetcodeProfile)
-                if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) changed |= doc.Set(Section, k, v);
-        if (dropRetired) changed |= DropRetiredKeys(doc);
+                if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) updated |= doc.Set(Section, k, v);
+        if (dropRetired) removed |= DropRetiredKeys(doc);
+        var changed = added || removed || updated;
+        change = (added ? IniKeysChange.Added : 0) | (removed ? IniKeysChange.Removed : 0) | (updated ? IniKeysChange.Updated : 0);
         if (!changed)
         {
             MoveFrametimingToParticleSafeDefaults(folder);
@@ -935,8 +979,8 @@ public sealed class HookDllSettings
                         tail = switches is null || switches.Values.All(v => v) ? $" Wrote {IniName} with every patch on." : $" Wrote {IniName} with {OnText(switches)}.";
                     }
                     else
-                        tail = EnsureIniKeys(folder, dropRetired: false)
-                            ? $" Missing {IniName} keys were added at their built-in defaults (existing values were kept)."
+                        tail = EnsureIniKeys(folder, out var keptChange, dropRetired: false) && IniKeysChangeText(keptChange) is { Length: > 0 } keptNote
+                            ? " " + keptNote
                             : $" Your {IniName} switches were kept.";
                     if (EnsureFrametimingIni(folder))
                         tail += $" Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate, SkipStages=none and LogicCatchUpEffectBegin=3) and logic catch-up off.";

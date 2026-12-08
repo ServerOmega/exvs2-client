@@ -137,6 +137,8 @@ public static class HookPlayerOptions
         "ExceptionDumpFull", "PracticeNetTrace", "SelfSerial", "Enabled",
         // [2026-12-06] loading timings log (diagnostic; set in the cab ini by hand)
         "LoadHitchLog",
+        // [2026-12-08] input timing log (diagnostic) and the held timing keys; set in the cab ini by hand
+        "LatencyProbe", "LatencyProbeSummarySec", "LateFrameStart", "LateFrameStartMarginMs", "EarlySendDelayCredit",
         // [2026-12-07] on for every cab; set in the cab ini by hand (not a player switch)
         "NoNightMixMatch",
         // [0.1.0-pre.7] exact reciprocal math: part of the locked netcode profile, on for every cab (not a player switch)
