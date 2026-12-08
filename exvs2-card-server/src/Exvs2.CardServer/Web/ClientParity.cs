@@ -1307,7 +1307,7 @@ public sealed class ClientParity : IAsyncDisposable
             var here = p.HereRows(remote.Region);
             // [2026-12-08 presence] id: which saved server this is (the page joins its public rooms through it); publicRooms: today's public rooms there
             var activeId = rt.Servers.FindByUrl(rt.Config.Config.Matchmaking.MatchUrl)?.Id;
-            return Ok(new { enabled = true, here, server = new { id = activeId, label = rt.Config.Config.Matchmaking.Label, version = rt.Matchmaker.Last.Version, remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms },
+            return Ok(new { enabled = true, here, server = new { id = activeId, label = rt.Config.Config.Matchmaking.Label, version = rt.Matchmaker.Last.Version, remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, remote.PrivateRooms },
                 labels = FlairLabels.Load(rt.Config.DataDir) });
         });
 
@@ -1319,7 +1319,7 @@ public sealed class ClientParity : IAsyncDisposable
             Op(h);
             var e = rt.Servers.Get(id);
             var remote = await p.Remote.FetchAsync(e.MatchUrl, h.RequestAborted);
-            return Ok(new { id = e.Id, label = e.Label, active = activeOf(e.Id), remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, labels = FlairLabels.Load(rt.Config.DataDir) });
+            return Ok(new { id = e.Id, label = e.Label, active = activeOf(e.Id), remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, remote.PrivateRooms, labels = FlairLabels.Load(rt.Config.DataDir) });
         });
 
         // ---- [2026-11-20] connection filter: the signed-in card owner only (the operator has no route that changes it) ----

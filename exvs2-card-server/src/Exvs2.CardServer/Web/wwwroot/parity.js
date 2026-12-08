@@ -317,6 +317,8 @@ pages.players = async () => {
       banner(r.picked ? `Joined "${room.name || "the room"}" and picked it for your cab. Re-insert your card, then choose Custom Match.` : `Joined "${room.name || "the room"}".`);
     });
   };
+  const plLock = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("class", "roomlock"); s.setAttribute("aria-hidden", "true");
+    s.innerHTML = '<rect x="3" y="7" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/>'; return s; };
   const statusCell = (p, serverId) => {
     const td = el("td", { class: "plstate" });
     const base = p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state);
@@ -329,7 +331,19 @@ pages.players = async () => {
         td.append(" ", full || p.room.open === false
           ? el("span", { class: "pill", text: label + (full ? " · full" : " · closed") })
           : el("button", { type: "button", class: "linkbtn pljoin", text: label + " · Join", title: "Join this public room", onclick: joinRoom(p.room, serverId) }));
-      } else td.append(" ", el("span", { class: "pill", text: "Private room" }));
+      } else {
+        // [2026-12-08 private rooms] newer servers send the private room redacted (p.privateRoom: a room id handle, never the code):
+        // the pill becomes a link that opens the same code prompt as a locked row on the Open rooms tab. Older servers: plain pill.
+        const pr = p.privateRoom && p.privateRoom.id ? p.privateRoom : null;
+        if (!pr) td.append(" ", el("span", { class: "pill", text: "Private room" }));
+        else {
+          const full = pr.limit && pr.members >= pr.limit;
+          const label = `Private: ${pr.name || "Room"}` + (pr.limit ? ` (${pr.members || 0}/${pr.limit})` : "");
+          if (full || pr.open === false) td.append(" ", el("span", { class: "pill roompriv", title: full ? "This private room is full." : "This private room isn't open right now." }, plLock(), " " + label + (full ? " · full" : " · closed")));
+          else td.append(" ", el("button", { type: "button", class: "linkbtn pljoin plprivjoin", title: "Private room: type its code to join",
+            onclick: () => window.exvs2PrivateRoomPrompt({ roomId: pr.id, name: pr.name }) }, plLock(), " " + label + " · Join"));
+        }
+      }
       return td;
     }
     td.append(el("span", { text: base }));

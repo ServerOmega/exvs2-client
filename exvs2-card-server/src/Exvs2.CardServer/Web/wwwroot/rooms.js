@@ -99,13 +99,16 @@
 
   // [2026-12-08] Open rooms tab: today's public rooms from every saved server's player list (no codes travel). Join goes through
   // this Client's server, which forwards it to the room's home when the two servers are linked (same path as the Players page).
-  // Private rooms aren't listed anywhere (the servers only say "a private room"), so they keep the code join on My rooms.
+  // [2026-12-08 private rooms] Newer servers also list today's private rooms, redacted (a room id handle, never the code): they
+  // show as locked rows with Join, which opens the shared code prompt. Older servers list none.
   const PUB_MODE = { solo: "Solo", team: "Team", mix: "Mix" };
   const OPEN_REFRESH_MS = 15000;
   const joinable = x => !(x.limit && x.members >= x.limit) && x.open !== false;
   // joinable rooms first, then rooms opening later, then full ones; within each group the order the servers sent
   const openRank = x => joinable(x) ? 0 : x.open === false && !(x.limit && x.members >= x.limit) ? 1 : 2;
-  const openRoomOrder = rooms => rooms.map((x, i) => ({ x, i })).sort((p, q) => openRank(p.x) - openRank(q.x) || p.i - q.i).map(o => o.x);
+  // within each group public rooms come before private ones (a private room still needs its code)
+  const openRoomOrder = rooms => rooms.map((x, i) => ({ x, i })).sort((p, q) => openRank(p.x) - openRank(q.x)
+    || (p.x.kind === "private") - (q.x.kind === "private") || p.i - q.i).map(o => o.x);
   const lock = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("class", "roomlock"); s.setAttribute("aria-hidden", "true");
     s.innerHTML = '<rect x="3" y="7" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/>'; return s; };
   let openTimer = null;
@@ -123,14 +126,16 @@
       const full = x.limit && x.members >= x.limit;
       const cls = x.classMin && x.classMax ? (x.classMin === x.classMax ? CLS[x.classMin] : `${CLS[x.classMin] || x.classMin}–${CLS[x.classMax] || x.classMax}`) : "Any class";
       const priv = x.kind === "private";
-      const act = priv ? el("span", { class: "pill", text: "Code needed" })
+      const act = priv && (full || x.open === false) ? el("span", { class: "pill", text: full ? "Full" : "Opens later" })
+        : priv ? el("button", { type: "button", class: "privjoin", text: "Join", title: "Private room: type its code to join",
+          onclick: () => window.exvs2PrivateRoomPrompt(x, { after: async () => { await loadRooms(); await loadPublic(); } }) })
         : full || x.open === false ? el("span", { class: "pill", text: full ? "Full" : "Opens later" })
         : el("button", { type: "button", text: "Join", onclick: e => busy(e.target, async () => {
           const j = await api("/api/card/rooms/join-public", { roomId: x.roomId, server: x.server });
           banner(j.picked ? `Joined "${x.name || "the room"}" and picked it for your cab. Re-insert your card, then choose Custom Match.` : `Joined "${x.name || "the room"}".`);
           await loadRooms(); await loadPublic(); }) });
       const type = priv ? el("span", { class: "pill roompriv" }, lock(), " Private") : el("span", { class: "pill roompub", text: "Public" });
-      return el("tr", { class: joinable(x) && !priv ? "" : "openroom-off" },
+      return el("tr", { class: joinable(x) ? "" : "openroom-off", "data-roomid": x.roomId || null, "data-kind": priv ? "private" : "public" },
         el("td", { class: "openroom-name", "data-label": "Room", text: x.name || "Room", translate: "no" }),
         el("td", { "data-label": "Type" }, type),
         el("td", { "data-label": "Players", text: x.limit ? `${x.members || 0}/${x.limit}` : String(x.members || 0) }),
