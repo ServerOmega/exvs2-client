@@ -49,7 +49,7 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 - **Short server restarts no longer offer "Connect without encryption?":** the prompt appears only after a real TLS or certificate failure, not when a server is briefly unreachable.
 - **Home status cards** no longer show a red error when the status answer lacks the LM or matchmaking part.
 - **Earlier cards fixed once at start:** local versus results that never counted now count, online results filed under the wrong record move to the right one, and a card with a menu navigator but no battle navigator gets the battle flag. A backup is saved first.
-- **Players page highlight:** the players of your room are highlighted only while the room is being formed.
+- **Players page highlight:** the blue row for the players of your room shows for as long as the room is live, in the battle too (before, it only showed on the versus screen while the room was being formed).
 
 ## [0.1.0-pre.8] - 2026-12-07
 

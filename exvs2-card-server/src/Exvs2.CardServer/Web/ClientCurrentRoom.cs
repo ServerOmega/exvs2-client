@@ -863,7 +863,7 @@ public static class ClientCurrentRoom
                 // [2026-12-06 desync warning] a cab here says its match fell out of sync (needs a hook that writes "sync")
                 desync = live && HookLiveStats.Desynced(hookNet.Values),
                 // [2026-12-08 player list] true only while a cab here is on the versus screen (game phase 2 or 3): the room is
-                // being formed. The Players page highlights the room's players only then.
+                // being formed. The Players page highlights the room's players for the whole live room, so it doesn't use this.
                 forming = live && FormingRoom(rt, snap, watch.Now()),
                 cards = cards.Select(x => PlayerListClient.CleanName(x.Card!.Name) ?? "Card"),
                 seats,

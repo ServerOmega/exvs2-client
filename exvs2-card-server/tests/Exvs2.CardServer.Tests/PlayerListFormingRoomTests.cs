@@ -4,8 +4,8 @@ using Exvs2.CardServer.Web;
 
 namespace Exvs2.CardServer.Tests;
 
-/// <summary>[2026-12-08 player list] The Players page highlights the players of your room only while the room is being formed
-/// (a cab here is on the versus screen, game phase 2 or 3). In the battle, on the result screen, or with no room, nothing is highlighted.</summary>
+/// <summary>[2026-12-08 player list] HookLiveStats.IsFormingRoom tells whether a cab here is on the versus screen (game phase 2
+/// or 3). The Players page no longer limits its highlight to that: it highlights the players of every live room, in the battle too.</summary>
 public sealed class PlayerListFormingRoomTests : IDisposable
 {
     private const uint Room = 77;
@@ -53,15 +53,18 @@ public sealed class PlayerListFormingRoomTests : IDisposable
     }
 
     [Fact]
-    public void The_players_page_highlights_only_seats_of_a_forming_room_and_keeps_ping_and_order()
+    public void The_players_page_highlights_the_seats_of_every_live_room_in_both_views()
     {
         var js = System.Text.Encoding.UTF8.GetString(ClientWeb.Asset("parity.js")!);
-        Assert.Contains("formingSeats = live.filter(x => x.forming === true).flatMap(others);", js);
-        // both views highlight from the forming seats only
-        Assert.Contains("const forming = formingSeatOf(p);", js);
-        Assert.Contains("return el(\"tr\", { class: rowHighlight(forming), title: rowTitle(forming) },", js);
-        Assert.Contains("seat = formingSeatOf(p)) => el(\"tr\", { class: rowHighlight(seat), title: rowTitle(seat) },", js);
-        // ping and "your room first" still use every live seat
+        // [2026-12-08 highlight] the seats come from every live room (versus screen and battle), not only a forming room
+        Assert.Contains("const live = (r.rooms || []).filter(x => x.state === \"live\");", js);
+        Assert.Contains("roomSeats = live.flatMap(others);", js);
+        Assert.DoesNotContain("formingSeats", js);
+        Assert.DoesNotContain("x.forming === true", js);
+        // server view (one server or All servers) and "At this Client" both highlight from those seats
+        Assert.Contains("return el(\"tr\", { class: rowHighlight(seat), title: rowTitle(seat) },", js);
+        Assert.Contains("seat = seatOf(p)) => el(\"tr\", { class: rowHighlight(seat), title: rowTitle(seat) },", js);
+        // ping and "your room first" use the same live seats
         Assert.Contains("const ms = p2p(seat);", js);
         Assert.Contains("plRoomFirst(r.here, p => !!seatOf(p))", js);
     }
