@@ -206,8 +206,36 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
         while (!_cts.IsCancellationRequested)
         {
             try { await _kick.WaitAsync(Interval, _cts.Token); } catch (OperationCanceledException) { break; }
-            try { await PollOnceAsync(_cts.Token); } catch (Exception ex) when (ex is not OperationCanceledException) { }
+            try { await PollOnceAsync(_cts.Token); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { NoteWatchFailure("a room check round", ex); }
         }
+    }
+
+    private readonly HashSet<string> _watchFailed = new(StringComparer.Ordinal);
+
+    /// <summary>[2026-12-09 relay fallback] A failure in the room watch is written once per kind (not every 5 s), so it can be found in the log.</summary>
+    private void NoteWatchFailure(string what, Exception ex)
+    {
+        bool first;
+        lock (_watchFailed) first = _watchFailed.Add(what + "|" + ex.GetType().Name);
+        if (first) RelayLog($"Room watch: {what} failed ({ex.GetType().Name}); it will try again", warn: true);
+    }
+
+    /// <summary>[2026-12-09 relay fallback] One line in the Client's log page and in the jsonl log file (category "relay").</summary>
+    private void RelayLog(string text, bool warn = false)
+    {
+        text = text.Replace('{', '(').Replace('}', ')');
+        try
+        {
+            if (_rt.Server?.App.Services.GetService(typeof(Microsoft.Extensions.Logging.ILoggerFactory)) is Microsoft.Extensions.Logging.ILoggerFactory lf)
+            {
+                var l = lf.CreateLogger("relay");
+                if (warn) Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(l, text); else Microsoft.Extensions.Logging.LoggerExtensions.LogInformation(l, text);
+                return;
+            }
+        }
+        catch (Exception) { }
+        if (warn) _rt.Log.Warn("relay", text); else _rt.Log.Info("relay", text);
     }
 
     /// <summary>One round over the cards in here.</summary>
@@ -218,28 +246,11 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
         var active = _p.Here.Active().Take(MaxCards).ToList();
         foreach (var id in active)
         {
-            var card = ctx?.Cards.FindById(id);
-            if (card is null || card.PilotId == 0) continue;
-            (RoomAnswer Answer, RoomSnap? Room) got;
-            RelayGrantInfo? relay = null;
-            if (FetchOverride is { } f) { got = await f(id, card.PilotId, ct); relay = RelayOverride?.Invoke(id); }
-            else
-            {
-                if (_p.PresenceTarget(id) is not { } t) continue;
-                if (_unsupported.TryGetValue(t.Url, out var until) && until > now) continue;
-                var full = await Client.FetchWithRelayAsync(t.Url, t.Secret, card.PilotId, ct);
-                got = (full.Answer, full.Room); relay = full.Relay;
-                if (got.Answer == RoomAnswer.Refused) _rt.TagKeys.NoteTagRefused(t.Url);
-                if (got.Answer == RoomAnswer.Unsupported) _unsupported[t.Url] = now + UnsupportedBackoff;
-                else if (got.Answer != RoomAnswer.Refused) _unsupported.TryRemove(t.Url, out _);
-            }
-            Apply(id, got.Answer, got.Room, now);
-            // [2026-12-09 relay fallback] keep the grant while the card is in that live room; a failed fetch keeps the last one
-            if (got.Answer == RoomAnswer.InRoom && relay is not null && got.Room is { Ended: null } lr && lr.RoomId == relay.RoomId) _relay[id] = relay;
-            else if (got.Answer is RoomAnswer.InRoom or RoomAnswer.NotInRoom or RoomAnswer.Unsupported) _relay.TryRemove(id, out _);
+            try { await PollCardAsync(id, ctx, now, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { NoteWatchFailure("asking about a card's room", ex); }
         }
         foreach (var k in _relay.Keys) if (!active.Contains(k)) _relay.TryRemove(k, out _);
-        try { UpdateRelayGrants(); } catch (Exception) { }
+        try { UpdateRelayGrants(); } catch (Exception ex) { NoteWatchFailure("the relay grant hand-off", ex); }
         // [2026-12-06 room data] other players' shared reports, and suit names from the servers
         try { await FetchWantedReportsAsync(ct); } catch (Exception ex) when (ex is not OperationCanceledException) { }
         if (FetchOverride is null) try { await LearnSuitNamesAsync(ct); } catch (Exception ex) when (ex is not OperationCanceledException) { }
@@ -250,15 +261,49 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
         try { UpdateOverlayFeeds(now); } catch (Exception) { }
     }
 
+    private async Task PollCardAsync(long id, ServerContext? ctx, DateTimeOffset now, CancellationToken ct)
+    {
+        var card = ctx?.Cards.FindById(id);
+        if (card is null || card.PilotId == 0) return;
+        (RoomAnswer Answer, RoomSnap? Room) got;
+        RelayGrantInfo? relay = null;
+        if (FetchOverride is { } f) { got = await f(id, card.PilotId, ct); relay = RelayOverride?.Invoke(id); }
+        else
+        {
+            if (_p.PresenceTarget(id) is not { } t) return;
+            if (_unsupported.TryGetValue(t.Url, out var until) && until > now) return;
+            var full = await Client.FetchWithRelayAsync(t.Url, t.Secret, card.PilotId, ct);
+            got = (full.Answer, full.Room); relay = full.Relay;
+            if (got.Answer == RoomAnswer.Refused) _rt.TagKeys.NoteTagRefused(t.Url);
+            if (got.Answer == RoomAnswer.Unsupported) _unsupported[t.Url] = now + UnsupportedBackoff;
+            else if (got.Answer != RoomAnswer.Refused) _unsupported.TryRemove(t.Url, out _);
+        }
+        Apply(id, got.Answer, got.Room, now);
+        // [2026-12-09 relay fallback] keep the grant while the card is in that live room; a failed fetch keeps the last one
+        if (got.Answer == RoomAnswer.InRoom && relay is not null && got.Room is { Ended: null } lr && lr.RoomId == relay.RoomId) _relay[id] = relay;
+        else if (got.Answer is RoomAnswer.InRoom or RoomAnswer.NotInRoom or RoomAnswer.Unsupported) _relay.TryRemove(id, out _);
+    }
+
     /// <summary>
     /// [2026-11-27 ping overlay] For every cab whose xinput-hook.ini has PingOverlay=1 and that sits in a live room here, leave
     /// xinput-hook-overlay.ini (teammate / opponent labels and the matchmaker's ping) for the hook's in-game overlay. Cabs with
     /// the overlay off get nothing written. Returns how many files were written.
     /// </summary>
     /// <summary>[2026-12-09 relay fallback] Writes / clears each cab's relay grant (HookRelayFeed). Returns files changed.</summary>
-    internal int UpdateRelayGrants() =>
-        _relayFeed.Update(_rt.Games.List().Select(g => (g.Path, ClientCardSwitch.CabDisplayName(_rt, g.Id, g.Name))), _relay.Values.ToList(),
-            m => _rt.Log.Info("relay", m));
+    internal int UpdateRelayGrants()
+    {
+        // the grant goes to the cab the card is in (the Client's card-to-cab sessions), not to a cab found by a serial the hook only
+        // reports once a battle has started
+        var folders = new List<(string Path, string Name)>();
+        foreach (var g in _rt.Games.List())
+        {
+            string name;
+            try { name = ClientCardSwitch.CabDisplayName(_rt, g.Id, g.Name); } catch (Exception) { name = g.Name; }
+            folders.Add((g.Path, name));
+        }
+        var grants = _relay.Select(kv => new CardGrant(kv.Key, kv.Value)).ToList();
+        return _relayFeed.Update(folders, grants, folder => _p.CardsInFolder(folder), m => RelayLog(m));
+    }
 
     internal int UpdateOverlayFeeds(DateTimeOffset now)
     {
