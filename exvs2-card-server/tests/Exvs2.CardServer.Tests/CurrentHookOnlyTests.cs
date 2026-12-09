@@ -12,13 +12,14 @@ public class CurrentHookOnlyTests
     [Fact]
     public void Only_the_current_hook_134_133_132_and_131_are_built_in_official()
     {
-        Assert.Equal(new[] { ExeFingerprints.CurrentHookDllSha256, ExeFingerprints.Hook136Sha256, ExeFingerprints.HookNnm1Sha256, ExeFingerprints.HookAsd2TestSha256, ExeFingerprints.Hook135Sha256, ExeFingerprints.Hook134Hold1Sha256, ExeFingerprints.Hook134Sha256, ExeFingerprints.Hook133Sha256, ExeFingerprints.Hook132Sha256, ExeFingerprints.Hook131Sha256 }, ExeFingerprints.KnownHookDllSha256);
+        Assert.Equal(new[] { ExeFingerprints.CurrentHookDllSha256, ExeFingerprints.Hook137Sha256, ExeFingerprints.Hook136Sha256, ExeFingerprints.HookNnm1Sha256, ExeFingerprints.HookAsd2TestSha256, ExeFingerprints.Hook135Sha256, ExeFingerprints.Hook134Hold1Sha256, ExeFingerprints.Hook134Sha256, ExeFingerprints.Hook133Sha256, ExeFingerprints.Hook132Sha256, ExeFingerprints.Hook131Sha256 }, ExeFingerprints.KnownHookDllSha256);
         var dir = Path.Combine(Path.GetTempPath(), "hookonly-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
             var trust = new HookTrust(dir);
             Assert.True(trust.Official(ExeFingerprints.CurrentHookDllSha256));
+            Assert.True(trust.Official(ExeFingerprints.Hook137Sha256));
             Assert.True(trust.Official(ExeFingerprints.HookNnm1Sha256));
             Assert.True(trust.Official(ExeFingerprints.Hook135Sha256));
             Assert.True(trust.Official(ExeFingerprints.Hook134Sha256));
@@ -41,8 +42,8 @@ public class CurrentHookOnlyTests
     [Fact]
     public void Shipped_version_names_the_136_release_build()
     {
-        Assert.Equal("1.3.7-dly3-lmalt1-lsc1-smo1-cc4", HookDllSettings.ShippedHookVersion);   // the version the DLL reports
-        Assert.Equal("1.3.7 delay netcode", HookDllSettings.ShippedHookLabel);
+        Assert.Equal("1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1", HookDllSettings.ShippedHookVersion);   // the version the DLL reports
+        Assert.Equal("1.3.8 delay netcode", HookDllSettings.ShippedHookLabel);
         Assert.DoesNotContain("test", HookDllSettings.ShippedHookLabel, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -50,7 +51,8 @@ public class CurrentHookOnlyTests
     public void The_130_hook_is_retired_and_135_is_the_shipped_hook()
     {
         const string v130 = "8da80c2b7f6f1ea63280ef354c80e93cb4aa340f9db76efc81d54fed5469b650";
-        Assert.Equal("86ddbecea069e5e019e8730792631413c14f7c2db8350533be3e47eabf5f545a", ExeFingerprints.CurrentHookDllSha256);   // [0.1.0-pre.8] hook 1.3.7
+        Assert.Equal("a772abf75361a6cd9b7c4f9664f172f13f275e037c72f4fa9fba7a0bb35a29e3", ExeFingerprints.CurrentHookDllSha256);   // [0.1.0-pre.9] hook 1.3.8
+        Assert.Equal("86ddbecea069e5e019e8730792631413c14f7c2db8350533be3e47eabf5f545a", ExeFingerprints.Hook137Sha256);   // the pre.8 hook stays official
         Assert.Equal("a205a729d2cfe77606aef955139923c4c38b057206732f3c630f799cec735502", ExeFingerprints.Hook136Sha256);   // the pre.7 hook stays official
         Assert.Equal("a9b8e7e357a4b082bc90263936d76c589e5786a2730dfb1b7124f8b8ee6479bd", ExeFingerprints.HookNnm1Sha256);
         Assert.Equal("3b13110e22bf9dcc535cada399c974fe860a1b585ab4d039eeeaa4e8e6546444", ExeFingerprints.HookAsd2TestSha256);
@@ -75,5 +77,21 @@ public class CurrentHookOnlyTests
         Assert.Equal("0", HookDllSettings.Normalize(HookAutoTapSetting.HookKey, "0"));
         Assert.Contains("ClientCardAutoTap=0", HookDllSettings.DefaultIni());
         Assert.Contains("ClientCard=1", HookDllSettings.DefaultIni());
+    }
+
+    /// <summary>[0.1.0-pre.9] The new hook keys VsyncOff and DesyncFinder are off by default, each with a one-line note, and the
+    /// desync finder is a tester switch (not offered in the player options).</summary>
+    [Fact]
+    public void New_hook_keys_VsyncOff_and_DesyncFinder_default_to_off_with_one_line_notes()
+    {
+        foreach (var key in new[] { "VsyncOff", "DesyncFinder" })
+        {
+            var row = HookDllSettings.Extra.Single(k => k.Key == key);
+            Assert.Equal("0", row.Default);
+            Assert.False(string.IsNullOrWhiteSpace(row.Note));
+            Assert.DoesNotContain('\n', row.Note);
+        }
+        Assert.True(HookPlayerOptions.IsExcluded("DesyncFinder"));
+        Assert.False(HookPlayerOptions.IsPlayerFacing("DesyncFinder"));
     }
 }

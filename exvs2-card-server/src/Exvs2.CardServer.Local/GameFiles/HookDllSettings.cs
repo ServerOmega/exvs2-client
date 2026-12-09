@@ -193,15 +193,17 @@ public sealed class HookDllSettings
         ("NoNightMixMatch", "No night-time Mix Match for an unverified card", "A card without VS. Mobile data never gets Mix Match, at night too (the game opens it 00:00-06:59 for such cards); a verified card is unaffected. On by default; needs hook 1.3.5-nnm1.", "1", "onoff"),
         // [2026-12-08] Hook vso1 (older hooks ignore this key). Shown in each cab's Graphics tab, not in Hook settings.
         ("VsyncOff", "Vsync off (lower input lag, may show tearing)", "1 = show each frame as soon as it is drawn, without waiting for the display refresh, which lowers input lag but can show a tear line. 0 = wait for vsync. Off by default.", "0", "onoff"),
+        // [0.1.0-pre.9] Hook dsf3 (older hooks ignore this key). A diagnostic for testers; not shown in the player UI. Off by default.
+        ("DesyncFinder", "Desync finder", "1 = every battle frame, compare per-object state hashes with the other cabs and log the first frame, object and field that differ to the dsf-* files in the frame-timing folder (read only; small UDP side channel on the game port + 1000; needs LivePing=1 and FrameTiming=1). 0 = off. Off by default.", "0", "onoff"),
     };
 
     /// <summary>
-    /// The compiled hook this Client ships: the delay-netcode hook 1.3.7 (1.3.6 with the game-start crash fixed, so the game
+    /// The compiled hook this Client ships: the delay-netcode hook 1.3.8 (1.3.7 plus the input timing log, vsync-off option and desync finder; the game
     /// starts with ExactMath installed). Full version string is
     /// <see cref="ShippedHookVersion"/>. The first line of hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
     /// </summary>
-    public const string ShippedHookLabel = "1.3.7 delay netcode";
-    public const string ShippedHookVersion = "1.3.7-dly3-lmalt1-lsc1-smo1-cc4";
+    public const string ShippedHookLabel = "1.3.8 delay netcode";
+    public const string ShippedHookVersion = "1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1";
 
     /// <summary>The first non-empty line of a hook VERSION.txt (a short label). Null when the file is missing or blank.</summary>
     public static string? ReadShippedVersion(string? text)

@@ -156,6 +156,8 @@ public static class HookPlayerOptions
         "ClientCardAutoTap",
         // [2026-12-08] per cab, in that cab's Graphics tab (not in Hook settings, which writes every cab)
         "VsyncOff",
+        // [0.1.0-pre.9] testers turn it on in the cab ini by hand (not a player switch)
+        "DesyncFinder",
         // [2026-12-08] hidden from Hook settings (user decision); the key, its default and how the ini is written are unchanged
         "SharedIpReuseAddr",
         "PingStartDelay", "StartDelayFromPing", "LivePingOrdinal",

@@ -201,13 +201,19 @@ public static class ClientLogExport
         label = null;
         kind = null;
         if (string.IsNullOrWhiteSpace(sha)) return;
-        // [0.1.0-pre.8] the hook folder can still hold an older official hook (for example 1.3.6) until it is refreshed; that one keeps its own version
+        // [0.1.0-pre.8] the hook folder can still hold an older official hook (for example 1.3.7) until it is refreshed; that one keeps its own version
         var officialShipped = sha.Equals(ExeFingerprints.CurrentHookDllSha256, StringComparison.OrdinalIgnoreCase)
             || (shippedSha is { Length: > 0 } s && sha.Equals(s, StringComparison.OrdinalIgnoreCase)
                 && !ExeFingerprints.KnownHookDllSha256.Any(k => !k.Equals(ExeFingerprints.CurrentHookDllSha256, StringComparison.OrdinalIgnoreCase) && k.Equals(sha, StringComparison.OrdinalIgnoreCase)));
         if (officialShipped)
         {
             label = OfficialHookVersion;
+            kind = "official";
+            return;
+        }
+        if (sha.Equals(ExeFingerprints.Hook137Sha256, StringComparison.OrdinalIgnoreCase) && trust?.Official(sha) != false)
+        {
+            label = "1.3.7";   // [0.1.0-pre.9] the pre.8 hook keeps its own public version
             kind = "official";
             return;
         }
