@@ -79,18 +79,19 @@ public class CurrentHookOnlyTests
         Assert.Contains("ClientCard=1", HookDllSettings.DefaultIni());
     }
 
-    /// <summary>[0.1.0-pre.9] The new hook keys VsyncOff and DesyncFinder are off by default, each with a one-line note, and the
-    /// desync finder is a tester switch (not offered in the player options).</summary>
+    /// <summary>[0.1.0-pre.9] The new hook keys VsyncOff (on by default for testing since 2026-12-08) and DesyncFinder (off by
+    /// default), each with a one-line note, and the desync finder is a tester switch (not offered in the player options).</summary>
     [Fact]
-    public void New_hook_keys_VsyncOff_and_DesyncFinder_default_to_off_with_one_line_notes()
+    public void New_hook_keys_VsyncOff_on_and_DesyncFinder_off_by_default_with_one_line_notes()
     {
-        foreach (var key in new[] { "VsyncOff", "DesyncFinder" })
+        foreach (var (key, def) in new[] { ("VsyncOff", "1"), ("DesyncFinder", "0") })
         {
             var row = HookDllSettings.Extra.Single(k => k.Key == key);
-            Assert.Equal("0", row.Default);
+            Assert.Equal(def, row.Default);
             Assert.False(string.IsNullOrWhiteSpace(row.Note));
             Assert.DoesNotContain('\n', row.Note);
         }
+        Assert.Contains("\r\nVsyncOff=1\r\n", HookDllSettings.DefaultIni());
         Assert.True(HookPlayerOptions.IsExcluded("DesyncFinder"));
         Assert.False(HookPlayerOptions.IsPlayerFacing("DesyncFinder"));
     }

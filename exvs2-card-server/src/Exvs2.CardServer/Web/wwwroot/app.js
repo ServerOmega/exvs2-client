@@ -4352,7 +4352,7 @@ function bindFolderSettings(opts) {
       el("div", { class: "grid2" }, el("label", {}, "Cab resolution", res), el("label", {}, "Cab display mode", dmode), el("label", {}, "Cab frame limit", fl), el("label", {}, "Cab opening screens", skip)),
       el("div", { class: "grid2" }, el("label", {}, "LM resolution", lres), el("label", {}, "LM display mode", lmode), el("label", {}, "LM frame limit", lfl), el("label", {}, "LM opening screens", lskip)),
       note8k,
-      el("label", { class: "check" }, vsyncOff, " Vsync off (lower input lag, may show tearing)", el("span", { class: "pill", text: "Default: off" })),
+      el("label", { class: "check" }, vsyncOff, " Vsync off (lower input lag, may show tearing)", el("span", { class: "pill", text: "Default: on" })),
       el("p", { class: "hint", text: "Shows each frame as soon as it is drawn instead of waiting for the screen refresh. Only this cab's xinput-hook.ini changes (backed up first). Needs the hook build with VsyncOff; older hooks ignore it." }),
       f.hasSnowLauncher ? el("label", { class: "check" }, snow, "Also update SnowLauncher.ini (server, IPs, serial, frame limit, skip-all), so SnowLauncher doesn't put the old values back") : null,
       f.hasSnowLauncher && f.snowOutOfSync?.length ? el("p", { class: "banner warn", text: `SnowLauncher.ini differs from the game files for: ${f.snowOutOfSync.join(", ")}. SnowLauncher may write its values back when it starts the game.` }) : null]],

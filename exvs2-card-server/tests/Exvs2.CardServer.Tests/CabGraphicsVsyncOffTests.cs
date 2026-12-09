@@ -23,9 +23,11 @@ public class CabGraphicsVsyncOffTests : IDisposable
     [Fact]
     public void Vsync_off_changes_only_that_key_in_that_cab_with_crlf_no_bom_and_undo_restores_it()
     {
-        var iniA = HookDllSettings.DefaultIni().Replace("\r\n", "\n");   // an LF ini, as a Linux editor may leave it
+        // [2026-12-08] New hook inis have VsyncOff=1; start both cabs from VsyncOff=0 to test turning it on.
+        var iniA = HookDllSettings.DefaultIni().Replace("\r\nVsyncOff=1\r\n", "\r\nVsyncOff=0\r\n").Replace("\r\n", "\n");   // an LF ini, as a Linux editor may leave it
+        Assert.Contains("\nVsyncOff=0\n", iniA);
         var a = Cab("CAB1", iniA);
-        var iniB = HookDllSettings.DefaultIni();
+        var iniB = HookDllSettings.DefaultIni().Replace("\r\nVsyncOff=1\r\n", "\r\nVsyncOff=0\r\n");
         var b = Cab("CAB2", iniB);
         var g = new GameFolderService(Path.Combine(_root, "data"));
         g.Add(a, "CAB1");
