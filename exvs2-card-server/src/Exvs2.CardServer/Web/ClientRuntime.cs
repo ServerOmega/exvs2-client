@@ -571,6 +571,11 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         return null;
     }
 
+    /// <summary>[2026-12-09 auto team sync] Brings these cards' online tag teams up to date from the matchmaker (set by
+    /// Web/ClientTeams.cs). Used when the cab reads a card, after a card session ends and after a friend is accepted.
+    /// Never throws; a card that is in a cab is skipped.</summary>
+    public Func<IReadOnlyCollection<long>, CancellationToken, Task>? TeamSync { get; set; }
+
     /// <summary>Launcher parity: cabs, player list, replays (Web/ClientParity.cs).</summary>
     public ClientParity Parity { get; }
     /// <summary>"Change seat and restart cab" (Cabs page and the Client window).</summary>

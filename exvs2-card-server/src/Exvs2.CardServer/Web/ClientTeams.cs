@@ -42,6 +42,17 @@ public static class ClientTeams
         var local = new LocalTagInvites(Path.Combine(rt.Config.DataDir, "tag-invites.json"));
         var t = new Teams(ctx.Cards, editor, () => ctx.Rooms is LiveMatchmaking { Configured: true, Invites: { } i } ? (i, "matchmaker") : (local, "local"),
             pilot => { try { return FriendSnippets.ForPilot(rt, ctx, pilot); } catch (Exception) { return null; } });
+        // [2026-12-09 auto team sync] one entry point for the game (card read), card-out / cab-closed and a friend accept
+        rt.TeamSync = async (cardIds, ct) =>
+        {
+            if (!rt.Settings.Teams) return;
+            foreach (var id in cardIds.Distinct().Take(8))
+            {
+                try { if (await t.AutoSync(id, ct)) rt.Log.Info("cards", "A card's online tag teams were updated for the game."); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { rt.Log.Warn("cards", "Couldn't update a card's online tag teams: " + ex.GetType().Name); }
+            }
+        };
+        ctx.Game.TeamSync = (card, ct) => rt.TeamSync is { } sync ? sync(new[] { card.CardId }, ct) : Task.CompletedTask;
 
         app.MapGet("/api/card/teams", async Task<IResult> (HttpContext h) =>
         {
@@ -173,6 +184,57 @@ public static class ClientTeams
         }
         private static ApiException Down() => new(502, "invites_down", "The team invitation service didn't answer. Try again in a moment.");
 
+        /// <summary>Invitation teams this card still holds but the matchmaker's list no longer has (a disbanded team).</summary>
+        private static List<(uint Id, uint PartnerId)> GoneTeams(CardRecord c, IReadOnlyList<TagInvite> list)
+        {
+            var keep = list.Where(i => i.Joined).Select(i => TagTeamIds.For(i.Code)).ToHashSet();
+            return (c.LoadCard.MobileUserGroup?.TagTeams ?? new Google.Protobuf.Collections.RepeatedField<TagTeamGroup>())
+                .Where(x => x.Id >= TagTeamIds.Base && !keep.Contains(x.Id)).Select(x => (x.Id, x.PartnerId)).ToList();
+        }
+
+        /// <summary>Partner cards on this PC follow the same list (skipped while that card is in a cab).</summary>
+        private void CatchUpPartners(CardRecord c, IReadOnlyList<TagInvite> list, List<(uint Id, uint PartnerId)> gone)
+        {
+            // a disbanded team leaves the partner's card on this PC too
+            foreach (var (teamId, partner) in gone)
+                if (cards.FindByPilot(partner) is { } p)
+                    editor.ChangeOther(p.CardId, "teams.sync", x => x.LoadCard.MobileUserGroup?.TagTeams.Where(t => t.Id == teamId).ToList() is { Count: > 0 } l && l.All(t => x.LoadCard.MobileUserGroup.TagTeams.Remove(t)));
+            // a partner's card on this PC catches up too (skipped while it's in a cab)
+            foreach (var inv in list.Where(i => i.Joined))
+                if (cards.FindByPilot(inv.Other(c.PilotId)) is { } p)
+                    editor.ChangeOther(p.CardId, "teams.sync", x => Apply(x, new[] { inv }, prune: false));
+        }
+
+        /// <summary>
+        /// [2026-12-09 auto team sync] Brings a card's online tag teams up to date without the owner opening the Teams tab:
+        /// when the cab reads the card, and right after a card session ends. A friendship made while the card was in a
+        /// cab (a results-screen friend request, or the partner accepting) makes the team on the matchmaker at once, but
+        /// the card the game reads only changed when the owner opened this page with the card out of the cab, so those
+        /// friends could never pick each other for Online Tag or a team room. Skipped while the card is in a cab and
+        /// when the matchmaker doesn't answer (the card keeps what it has). True when the card's teams changed.
+        /// </summary>
+        public async Task<bool> AutoSync(long cardId, CancellationToken ct)
+        {
+            var c = cards.FindById(cardId);
+            if (c is null || c.PilotId == 0 || cards.ActiveCabinet(cardId) is not null) return false;
+            var (st, _) = store();
+            if (!string.IsNullOrWhiteSpace(c.Name))
+            {
+                try { await st.UpdateName(c.PilotId, c.Name, ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { /* best effort, like the page */ }
+            }
+            IReadOnlyList<TagInvite>? list;
+            try { list = await st.InvitesFor(c.PilotId, ct); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or TagInviteException) { return false; }
+            if (list is null) return false;
+            var copy = list;
+            var gone = GoneTeams(c, list);
+            var changed = false;
+            if (!editor.ChangeOther(cardId, "teams.auto-sync", x => changed = Apply(x, copy))) return false;
+            CatchUpPartners(c, list, gone);
+            return changed;
+        }
+
         public async Task<object> Sync(OwnerSession s, CancellationToken ct)
         {
             var c = Card(s);
@@ -188,19 +250,10 @@ public static class ClientTeams
             if (list is not null && !inCab)
             {
                 var copy = list;
-                var keep = list.Where(i => i.Joined).Select(i => TagTeamIds.For(i.Code)).ToHashSet();
-                var gone = (c.LoadCard.MobileUserGroup?.TagTeams ?? new Google.Protobuf.Collections.RepeatedField<TagTeamGroup>())
-                    .Where(x => x.Id >= TagTeamIds.Base && !keep.Contains(x.Id)).Select(x => (x.Id, x.PartnerId)).ToList();
+                var gone = GoneTeams(c, list);
                 editor.Change(s, null, "teams.sync", x => Apply(x, copy));
-                // a disbanded team leaves the partner's card on this PC too
-                foreach (var (teamId, partner) in gone)
-                    if (cards.FindByPilot(partner) is { } p)
-                        editor.ChangeOther(p.CardId, "teams.sync", x => x.LoadCard.MobileUserGroup?.TagTeams.Where(t => t.Id == teamId).ToList() is { Count: > 0 } l && l.All(t => x.LoadCard.MobileUserGroup.TagTeams.Remove(t)));
+                CatchUpPartners(c, list, gone);
                 synced = true;
-                // a partner's card on this PC catches up too (skipped while it's in a cab)
-                foreach (var inv in list.Where(i => i.Joined))
-                    if (cards.FindByPilot(inv.Other(c.PilotId)) is { } p)
-                        editor.ChangeOther(p.CardId, "teams.sync", x => Apply(x, new[] { inv }, prune: false));
             }
             c = Card(s);
             var teams = c.LoadCard.MobileUserGroup?.TagTeams.ToList() ?? new();

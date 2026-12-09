@@ -6,6 +6,10 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+### Changed
+
+- **Online tag teams update on their own:** when you put your card in a cab, and right after your card comes out or the cab closes, the Client brings your card's online tag teams up to date. Friends you add during a session show up as Online Tag partners the next time you put your card in, with no need to open the Teams tab. The in-cab note on Friends and Teams now says so in plain words.
+
 ## [0.1.0-pre.9] - 2026-12-08
 
 ### Added

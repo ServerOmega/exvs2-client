@@ -4596,7 +4596,7 @@
   "social.untitled_team": "無題のチーム",
   "social.via_matchmaker": "マッチングサーバー経由",
   "social.x_x_player_s": "{1}人のプレイヤーを{0}しますか？",
-  "social.your_card_is_in_a": "カードは筐体に入っています。チームの変更はこのセッションの後に反映されます。",
+  "social.your_card_is_in_a": "カードは筐体に入っています。新しいフレンドとチームは、次にカードを入れたときにゲームに反映されます。",
   "social.your_information": "あなたの情報",
   "social.your_online_tag_teams_select": "あなたのオンラインのタッグチームです。チームを選ぶと名前の変更、見た目の変更、削除ができます。",
   "social.your_pilot_id": "あなたのパイロットID",

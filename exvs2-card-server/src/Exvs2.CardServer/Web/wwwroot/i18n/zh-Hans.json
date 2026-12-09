@@ -4596,7 +4596,7 @@
   "social.untitled_team": "未命名队伍",
   "social.via_matchmaker": "经由匹配服务器",
   "social.x_x_player_s": "要{0} {1} 位玩家吗？",
-  "social.your_card_is_in_a": "你的卡片在机台中；队伍变更会在此会话后传到卡片。",
+  "social.your_card_is_in_a": "你的卡片在机台中。新的好友和队伍会在你下次插入卡片时传到游戏。",
   "social.your_information": "你的信息",
   "social.your_online_tag_teams_select": "你的在线组队。选择队伍即可重命名、变更外观或删除。",
   "social.your_pilot_id": "你的驾驶员 ID",

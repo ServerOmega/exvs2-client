@@ -45,6 +45,27 @@ public sealed class GameService
     /// <summary>[2026-12-08, from #15 by ahhlun] The cards whose open session on this cab the game's card-out/charge request
     /// (SaveCharge) just ended. In memory only; a listener can't change the game's reply.</summary>
     public event Action<IReadOnlyList<long>>? CardSessionsEnded;
+
+    /// <summary>[2026-12-09 auto team sync] Called when the cab reads a card, after any old session on it ended and before the
+    /// new one opens, so the teams the game loads next are current (friends made while the card was in a cab).
+    /// Waits at most <see cref="TeamSyncWaitMs"/>; a failure never stops the card login.</summary>
+    public Func<CardRecord, CancellationToken, Task>? TeamSync { get; set; }
+    public int TeamSyncWaitMs { get; set; } = 1500;
+
+    private async Task SyncTeamsForCardRead(CardRecord card, CancellationToken ct)
+    {
+        if (TeamSync is not { } sync) return;
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TeamSyncWaitMs);
+            await sync(card, cts.Token);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or Microsoft.Data.Sqlite.SqliteException or IOException)
+        {
+            _log.LogDebug("teams not refreshed at card read ({Why})", ex.GetType().Name);
+        }
+    }
     /// <summary>[2026-11-19] Same as <see cref="CardSeen"/>, with the cab's address (seat map: which card is on which seat).
     /// The address stays in this process; it is never logged or sent to a page.</summary>
     public event Action<long, System.Net.IPAddress?>? CardSeenAt;
@@ -580,6 +601,7 @@ public sealed class GameService
         // the previous card on this cab is done, so its session ends here, never mid-game
         _cards.EndSessionsByPcb(pcb);
         _cards.EndSessions(card.CardId);
+        await SyncTeamsForCardRead(card, ct);
         try { _cards.NoteAccessCode(card.CardId, notedAccess); }   // access-code-only web sign-in; the code itself isn't stored
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException) { _log.LogWarning("access index not updated: {Why}", ex.GetType().Name); }
         r.SessionId = _cards.OpenSession(card.CardId, null, pcb, SessionTtl);

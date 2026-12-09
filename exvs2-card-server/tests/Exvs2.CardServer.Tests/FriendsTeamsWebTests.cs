@@ -471,4 +471,117 @@ public class FriendsTeamsWebTests
         Assert.DoesNotContain("el(\"span\", { text: \"Pilot ID\" })", social);
     }
 
+
+    // ---- [2026-12-09] automatic team sync: teams made while a card was in a cab reach the card without the Teams tab ----
+
+    [Fact]
+    public async Task Auto_sync_puts_a_team_made_in_a_session_onto_the_card_and_waits_while_the_card_is_in_a_cab()
+    {
+        var mm = new FakeMatchmaker();
+        var (s, a, b, pa, pb) = await Two(mm);
+        await using var _ = s;
+        var editor = new ClientCardEditor.CardEditor(s.Ctx.Cards, Path.Combine(s.Dir, "bk"));
+        var invites = ((LiveMatchmaking)s.Ctx.Rooms).Invites!;
+        var t = new ClientTeams.Teams(s.Ctx.Cards, editor, () => (invites, "matchmaker"));
+
+        // the team exists on the matchmaker, but nobody opened the Teams tab: the cards hold no team yet
+        var code = await invites.CreateInvite(pa, "A", default);
+        await invites.JoinInvite(code, pb, "B", default);
+        var id = TagTeamIds.For(code);
+        Assert.DoesNotContain(s.Ctx.Cards.FindById(a)!.LoadCard.MobileUserGroup?.TagTeams ?? new(), x => x.Id == id);
+
+        // while the card is in a cab the card isn't touched
+        var session = s.Ctx.Cards.OpenSession(a, null, "PCB000000001", TimeSpan.FromMinutes(5));
+        Assert.False(await t.AutoSync(a, default));
+        Assert.DoesNotContain(s.Ctx.Cards.FindById(a)!.LoadCard.MobileUserGroup?.TagTeams ?? new(), x => x.Id == id);
+
+        // card out: the team goes on, with the right partner; the partner's card on this PC follows
+        s.Ctx.Cards.EndSessions(a);
+        Assert.True(await t.AutoSync(a, default));
+        Assert.Equal(pb, s.Ctx.Cards.FindById(a)!.LoadCard.MobileUserGroup.TagTeams.Single(x => x.Id == id).PartnerId);
+        Assert.Equal(pa, s.Ctx.Cards.FindById(b)!.LoadCard.MobileUserGroup.TagTeams.Single(x => x.Id == id).PartnerId);
+        // nothing new: no change, no extra backup
+        Assert.False(await t.AutoSync(a, default));
+    }
+
+    [Fact]
+    public async Task Auto_sync_leaves_the_teams_alone_when_the_matchmaker_does_not_answer()
+    {
+        var mm = new FakeMatchmaker();
+        var (s, a, _, pa, pb) = await Two(mm);
+        await using var _ = s;
+        var editor = new ClientCardEditor.CardEditor(s.Ctx.Cards, Path.Combine(s.Dir, "bk"));
+        var invites = ((LiveMatchmaking)s.Ctx.Rooms).Invites!;
+        var t = new ClientTeams.Teams(s.Ctx.Cards, editor, () => (invites, "matchmaker"));
+        var code = await invites.CreateInvite(pa, "A", default);
+        await invites.JoinInvite(code, pb, "B", default);
+        Assert.True(await t.AutoSync(a, default));
+        var down = new ClientTeams.Teams(s.Ctx.Cards, editor, () => (new DownInvites(), "matchmaker"));
+        Assert.False(await down.AutoSync(a, default));   // the card keeps its team
+        Assert.Contains(s.Ctx.Cards.FindById(a)!.LoadCard.MobileUserGroup.TagTeams, x => x.Id == TagTeamIds.For(code));
+    }
+
+    private sealed class DownInvites : ITagInvites
+    {
+        public Task<string> CreateInvite(uint pilotId, string name, CancellationToken ct) => throw new HttpRequestException("down");
+        public Task<TagInvite> JoinInvite(string code, uint pilotId, string name, CancellationToken ct) => throw new HttpRequestException("down");
+        public Task<IReadOnlyList<TagInvite>?> InvitesFor(uint pilotId, CancellationToken ct) => Task.FromResult<IReadOnlyList<TagInvite>?>(null);
+        public Task RenameTeam(string code, uint pilotId, string teamName, CancellationToken ct) => Task.CompletedTask;
+        public Task<bool> DeleteInvite(string code, uint pilotId, CancellationToken ct) => Task.FromResult(false);
+        public Task<bool> UpdateName(uint pilotId, string name, CancellationToken ct) => Task.FromResult(false);
+    }
+
+    [Fact]
+    public async Task The_cab_reading_a_card_syncs_its_teams_first_and_a_slow_or_failing_sync_never_blocks_the_login()
+    {
+        var s = await TestServer.Start();
+        await using var _ = s;
+        var seen = new List<(long Card, bool InCab)>();
+        s.Ctx.Game.TeamSync = (card, ct) => { seen.Add((card.CardId, s.Ctx.Cards.ActiveCabinet(card.CardId) is not null)); return Task.CompletedTask; };
+        var (_, pa) = await new FakeCab().Login(s, FakeCard.Make(51));
+        Assert.Empty(seen);   // a brand-new card has nothing to sync yet
+        s.Ctx.Cards.EndSessions(s.Ctx.Cards.FindByPilot(pa)!.CardId);
+        await new FakeCab().Login(s, FakeCard.Make(51));
+        var one = Assert.Single(seen);
+        Assert.False(one.InCab);   // asked before the new session opens, so the card can still be edited
+
+        s.Ctx.Game.TeamSyncWaitMs = 150;
+        s.Ctx.Game.TeamSync = async (card, ct) => await Task.Delay(TimeSpan.FromSeconds(30), ct);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        await new FakeCab().Login(s, FakeCard.Make(51));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10));
+        s.Ctx.Game.TeamSync = (card, ct) => throw new HttpRequestException("down");
+        await new FakeCab().Login(s, FakeCard.Make(51));
+    }
+
+    [Fact]
+    public async Task Accepting_a_friend_syncs_the_card_at_once_only_when_it_is_out_of_a_cab()
+    {
+        var mm = new FakeMatchmaker();
+        var (s, a, b, pa, pb) = await Two(mm);
+        await using var _ = s;
+        var f = new ClientFriends.Friends(s.Ctx.Cards, s.Ctx.Rooms, s.Ctx.Rooms as IFriendsRegistry);
+        var calls = new List<long>();
+        f.TeamsSync = (id, ct) => { calls.Add(id); return Task.CompletedTask; };
+        await f.Request(Session(a), pb.ToString(), default);
+        await f.Act(Session(b), "accept", new() { pa }, false, default);
+        Assert.Equal(new[] { b }, calls);
+        // in a cab: the sync waits for the session to end
+        s.Ctx.Cards.OpenSession(b, null, "PCB000000002", TimeSpan.FromMinutes(5));
+        await f.Request(Session(a), "4242", default);
+        await f.Act(Session(b), "accept", new() { pa }, false, default);
+        Assert.Single(calls);
+    }
+
+    [Fact]
+    public void The_in_cab_banner_says_plainly_when_new_friends_and_teams_reach_the_game()
+    {
+        var js = Encoding.UTF8.GetString(Exvs2.CardServer.Web.ClientWeb.Asset("social.js")!);
+        const string text = "Your card is in a cab. New friends and teams reach the game the next time you put your card in.";
+        Assert.Contains(text, js);
+        Assert.Contains("d.me.inCab", js);
+        Assert.DoesNotContain("reach it after this session", js);
+        var en = JsonSerializer.Deserialize<Dictionary<string, string>>(Encoding.UTF8.GetString(Exvs2.CardServer.Web.ClientWeb.Asset("i18n.en.json")!))!;
+        Assert.Contains(text, en.Values);
+    }
 }
