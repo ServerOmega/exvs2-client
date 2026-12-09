@@ -266,7 +266,8 @@ public sealed class GameFolderService
                 foreach (var e in l.Where(e => !IsId(e.Id))) e.Id = NewId(l);
                 try { SaveList(l); } catch (IOException) { }
             }
-            return l;
+            // [2026-12-09] One cab order everywhere (main folder first, then _P2, _P3, ...), so "Cab 1" and the top row agree.
+            return CabOrder.Sort(l, e => e.Path);
         }
     }
 
@@ -454,6 +455,18 @@ public sealed class GameFolderService
             var p = System.IO.Path.Combine(folder, "29", "testmode_pcb.json");
             if (!File.Exists(p) || !TestModeFile.TryParse(File.ReadAllBytes(p), out var tm, out _)) return null;
             return tm!.Ints.TryGetValue(TestModeFile.UseGamePadKey, out var v) ? (int)v.Value : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>[2026-12-09] The cab's seat number from testmode_pcb.json (networkId + 1), or null when the file or key isn't there.</summary>
+    public static int? ReadSeat(string folder)
+    {
+        try
+        {
+            var p = TestModePath(folder);
+            if (!File.Exists(p) || !TestModeFile.TryParse(CabFileIo.ReadShared(p) ?? File.ReadAllBytes(p), out var tm, out _)) return null;
+            return tm!.Ints.TryGetValue(TestModeFile.NetworkIdKey, out var v) ? (int)v.Value + 1 : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }

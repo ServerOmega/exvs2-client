@@ -4868,5 +4868,10 @@
   "replays.watch_ready": "已準備好觀看。用 Play 啟動一台機台，然後在遊戲中開啟 Replay → Local 並選擇該重播。",
   "replays.watch_title": "在遊戲中觀看此重播。請先關閉正在執行的機台。",
   "replays.stop_watching_title": "停止提供此重播。內建 LM 會恢復正常。",
-  "replays.watch_stopped": "已停止觀看。內建 LM 已恢復正常。"
+  "replays.watch_stopped": "已停止觀看。內建 LM 已恢復正常。",
+  "cab.tag_seat_folder": "座位 {0} · {1}",
+  "cab.tag_seat": "座位 {0}",
+  "cab.tag_folder": "資料夾 {0}",
+  "cab.save_title": "儲存對 {0} 的變更",
+  "cab.save_title_all": "儲存對所有機台的變更"
 }

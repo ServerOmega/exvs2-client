@@ -4868,5 +4868,10 @@
   "replays.watch_ready": "已准备好观看。用 Play 启动一台机台，然后在游戏中打开 Replay → Local 并选择该回放。",
   "replays.watch_title": "在游戏中观看此回放。请先关闭正在运行的机台。",
   "replays.stop_watching_title": "停止提供此回放。内置 LM 会恢复正常。",
-  "replays.watch_stopped": "已停止观看。内置 LM 已恢复正常。"
+  "replays.watch_stopped": "已停止观看。内置 LM 已恢复正常。",
+  "cab.tag_seat_folder": "座位 {0} · {1}",
+  "cab.tag_seat": "座位 {0}",
+  "cab.tag_folder": "文件夹 {0}",
+  "cab.save_title": "保存对 {0} 的更改",
+  "cab.save_title_all": "保存对所有机台的更改"
 }

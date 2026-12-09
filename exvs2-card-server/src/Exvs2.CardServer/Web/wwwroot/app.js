@@ -4098,6 +4098,27 @@ pages.servers = async () => {
   setInterval(tickUpdated, 1000);
 };
 
+// [2026-12-09] Cab labels everywhere: "Seat N · folder", so it is clear which folder a cab row or picker means.
+// The seat comes from the cab's own test menu number (TERMINAL No.); the folder is the last part of its path.
+function cabL(key, fb, ...a) { try { const v = window.t ? window.t(key, ...a) : null; if (v && v !== key) return v; } catch { } return fb.replace(/\{(\d+)\}/g, (m, i) => a[+i] ?? m); }
+function cabFolderLeaf(f) { const p = String(f?.path || f?.folder || "").replace(/[\\/]+$/, ""); return p.split(/[\\/]/).pop() || ""; }
+function cabSeatNo(f) { const n = f?.seat ?? f?.terminal ?? f?.currentSeat; return Number.isInteger(n) && n > 0 ? n : null; }
+function cabTag(f) {
+  const s = cabSeatNo(f), d = cabFolderLeaf(f);
+  if (s && d) return cabL("cab.tag_seat_folder", "Seat {0} · {1}", s, d);
+  if (s) return cabL("cab.tag_seat", "Seat {0}", s);
+  return d ? cabL("cab.tag_folder", "Folder {0}", d) : "";
+}
+// The text for one cab in a dropdown: the tag alone when the cab's name is just its folder name, else "Name — tag".
+function cabOptionText(f) {
+  const tag = cabTag(f), name = f?.name || "";
+  if (!tag) return name;
+  return name && name.toLowerCase() !== cabFolderLeaf(f).toLowerCase() ? name + " — " + tag : tag;
+}
+// The cab Setup and the pickers start on ("Cab 1"): the first main folder (no _P2, _P3 ... ending), else the first listed.
+// The Client already sends the list main folder first, then _P2, _P3 ...
+function cabOneOf(folders) { return (folders || []).find(f => !/_P\d+$/i.test(cabFolderLeaf(f))) || (folders || [])[0] || null; }
+
 // [2026-11-19] Shared cab settings (Game folders and Cabs): the same folderCard, #preview dialog, and /api/op/games save path.
 function bindFolderSettings(opts) {
   const host = typeof opts.host === "string" ? $(opts.host) : opts.host;
@@ -4407,7 +4428,7 @@ function bindFolderSettings(opts) {
   // changes; the folder on disk keeps its name. Links use the folder's stable id, so they survive a rename.
   const nameRow = f => {
     const box = el("div", { class: "namerow" });
-    const show = () => box.replaceChildren(el("h2", { text: f.name }),
+    const show = () => box.replaceChildren(el("h2", { text: f.name }), ...(cabTag(f) ? [el("span", { class: "pill cabtag", text: cabTag(f) })] : []),
       el("button", { type: "button", class: "ghost icon", title: "Rename (only the label; the folder on disk isn't renamed)", "aria-label": `Rename ${f.name}`, onclick: edit, text: "✎" }));
     const edit = () => {
       const input = el("input", { value: f.name, maxlength: 40, "aria-label": "New name" });
@@ -4445,8 +4466,18 @@ function bindFolderSettings(opts) {
     const allNotes = [...notes, ...items.flatMap(p => p.notes || [])];
     return { all: true, items, rows, notes: allNotes, running: items.some(p => p.running) };
   };
+  // [2026-12-09] The preview names the cab it saves to (seat and folder), not just "config.ini".
+  const previewTitle = p => {
+    if (p.all) return cabL("cab.save_title_all", "Save changes to all cabs");
+    const f = (data?.folders || []).find(x => !x.error && ((p.folder && x.path && String(x.path).toLowerCase() === String(p.folder).toLowerCase()) || x.name === p.name));
+    const c = f || { name: p.name, path: p.folder };
+    const t = cabOptionText(c);
+    return t ? cabL("cab.save_title", "Save changes to {0}", t) : "";
+  };
   const showPreview = p => {
     preview = p;
+    const h = pv("preview")?.querySelector("h2");
+    if (h) { if (h.dataset.base === undefined) h.dataset.base = h.textContent; h.textContent = previewTitle(p) || h.dataset.base; }
     const rows = p.rows || [];
     pv("pvrows").replaceChildren(...(rows.length ? rows.map(r => el("tr", {}, el("td", { text: r.file }), el("td", { text: r.setting }), el("td", { text: r.before }), el("td", { text: r.after }))) : [el("tr", {}, el("td", { colspan: 4, class: "muted", text: "Nothing to change." }))]));
     pv("pvnotes").replaceChildren(...(p.notes || []).map(n => el("li", { text: n })));
@@ -4494,9 +4525,11 @@ function mountSetupCabSettings() {
     host.hidden = folders.length === 0;
     const sel = $("#s-cabset-pick");
     if (!sel) return;
-    const keep = sel.value || ed.openId;
-    sel.replaceChildren(...folders.map(f => el("option", { value: ed.fid(f), text: f.name + (f.running ? " (running)" : ""), selected: ed.fid(f) === keep })));
-    if (folders.length) { ed.setOpen(sel.value || ed.fid(folders[0])); ed.render(); }
+    // [2026-12-09] Start on cab 1 (the main folder), never just the first row; keep the player's own pick on later refreshes.
+    const keep = sel.value || ed.openId, ids = folders.map(f => ed.fid(f));
+    const start = ids.includes(keep) ? keep : (cabOneOf(folders) ? ed.fid(cabOneOf(folders)) : ids[0]);
+    sel.replaceChildren(...folders.map(f => el("option", { value: ed.fid(f), text: cabOptionText(f) + (f.running ? " (running)" : ""), selected: ed.fid(f) === start })));
+    if (folders.length) { sel.value = start; ed.setOpen(start); ed.render(); }
     else { ed.setOpen(null); ed.render(); }
   };
   $("#s-cabset-pick")?.addEventListener("change", () => { ed.setOpen($("#s-cabset-pick").value); ed.render(); });

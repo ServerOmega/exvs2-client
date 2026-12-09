@@ -4868,5 +4868,10 @@
   "replays.watch_ready": "観戦の準備ができました。Play で筐体を 1 台起動し、ゲーム内で Replay → Local を開いてリプレイを選んでください。",
   "replays.watch_title": "このリプレイをゲームで観戦します。起動中の筐体があれば先に閉じてください。",
   "replays.stop_watching_title": "このリプレイの提供をやめます。内蔵 LM は通常に戻ります。",
-  "replays.watch_stopped": "観戦をやめました。内蔵 LM は通常に戻りました。"
+  "replays.watch_stopped": "観戦をやめました。内蔵 LM は通常に戻りました。",
+  "cab.tag_seat_folder": "席 {0} · {1}",
+  "cab.tag_seat": "席 {0}",
+  "cab.tag_folder": "フォルダー {0}",
+  "cab.save_title": "{0} への変更を保存",
+  "cab.save_title_all": "すべての筐体への変更を保存"
 }
