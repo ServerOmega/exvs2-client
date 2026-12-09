@@ -763,6 +763,17 @@ public static class ClientCurrentRoom
         catch (Exception) { return false; }
     }
 
+    /// <summary>[2026-12-09 relay indicator] See <see cref="RelaySeatMarks"/>. Never throws.</summary>
+    internal static HashSet<string> RelayMarksFor(ClientRuntime rt, RoomSnap snap, DateTimeOffset now)
+    {
+        try
+        {
+            var cabs = RelaySeatMarks.LocalCabs(snap.RoomId, rt.Games.List(), snap.Seats.Select(x => x.Sk), now);
+            return cabs.Count == 0 ? new HashSet<string>(StringComparer.Ordinal) : RelaySeatMarks.Marked(snap.Seats, cabs);
+        }
+        catch (Exception) { return new HashSet<string>(StringComparer.Ordinal); }
+    }
+
     /// <summary>A seat's key for <see cref="GameTeams"/>: its pilot key, or "cpu:" and its place in the room (by reference).</summary>
     private static string SeatId(IReadOnlyList<RoomSeat> seats, RoomSeat s)
     {
@@ -859,6 +870,8 @@ public static class ClientCurrentRoom
             var pre = live ? ctx.Game.PreBattle.ForRoom(snap.RoomId, cards.Where(x => x.Card!.PilotId != 0).Select(x => x.Card!.PilotId), first - TimeSpan.FromMinutes(3))
                 : (Suits: new Dictionary<string, uint>(), Rtt: new Dictionary<string, uint>());
             uint PreOf(Dictionary<string, uint> d, RoomSeat s) => (s.Pk is not null && d.TryGetValue(s.Pk, out var a) ? a : 0) is var v && v != 0 ? v : (s.Sk is not null && d.TryGetValue(s.Sk, out var b) ? b : 0);
+            // [2026-12-09 relay indicator] seats on the relay: what the matchmaker says, plus what the hooks of the cabs here say
+            var relayMarks = live ? RelayMarksFor(rt, snap, watch.Now()) : new HashSet<string>(StringComparer.Ordinal);
             var seats = snap.Seats.Select(s =>
             {
                 var here = s.Pk is not null && localPk.ContainsKey(s.Pk);
@@ -907,6 +920,7 @@ public static class ClientCurrentRoom
                     shared = !here && sum?.Players.FirstOrDefault(x => x.Pk == s.Pk)?.Battle?.Source == "shared",
                     // [2026-11-22 ping] the matchmaker's last probe round trip for the bars tooltip ("42 ms to server")
                     serverRttMs = live && !s.Cpu ? s.ServerRttMs ?? ClientParity.RttOf(cs) : null,
+                    relayed = live && !s.Cpu && (s.Relayed || (s.Sk is not null && relayMarks.Contains(s.Sk))),
                     dropped = !s.Cpu && (s.Dropped || (s.Pk is not null && droppedPks.Contains(s.Pk))),
                     firstDrop = !s.Cpu && (s.Pk is not null && s.Pk == firstPk) && (s.Dropped || droppedPks.Contains(s.Pk) || s.FirstDrop),
                 };

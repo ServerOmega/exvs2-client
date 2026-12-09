@@ -208,3 +208,59 @@ public sealed class HookRelayFeed
         return n;
     }
 }
+
+/// <summary>
+/// [2026-12-09 relay indicator] Which seats of a room are on the relay as far as the cabs here can tell. Each cab's hook says,
+/// per peer, whether this cab's game data to that peer goes through the relay ("seatN=relayed", N = the peer's relay slot + 1).
+/// That puts both the cab's own seat and that peer on the relay. Seats are matched by the room view's <c>relaySlot</c>; a
+/// matchmaker that doesn't send it still lets the cab's own seat be marked, never a guessed peer.
+/// </summary>
+public static class RelaySeatMarks
+{
+    /// <summary>Seat keys (the room view's per-room serial key) that are on the relay.</summary>
+    /// <param name="seats">The room's seats.</param>
+    /// <param name="cabs">Each cab here that is in this room: its own seat key and its hook's relay state (null = none).</param>
+    public static HashSet<string> Marked(IReadOnlyList<Parity.RoomSeat> seats, IEnumerable<(string OwnSk, HookRelayGrant.State? State)> cabs)
+    {
+        var marked = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (own, state) in cabs)
+        {
+            if (state is null || state.Relay == "none") continue;
+            var any = false;
+            foreach (var (n, how) in state.Seats)
+            {
+                if (how != "relayed") continue;
+                any = true;
+                foreach (var s in seats)
+                    if (!s.Cpu && s.RelaySlot == n - 1 && s.Sk is { } sk && sk != own) marked.Add(sk);
+            }
+            if (any) marked.Add(own);
+        }
+        return marked;
+    }
+
+    /// <summary>The cabs here whose live hook says it is in this room (a seat key of the room is its own), with their relay state.
+    /// A hook that isn't running (no fresh live file) or a cab in another room gives nothing. Read-only; never throws.</summary>
+    public static List<(string OwnSk, HookRelayGrant.State? State)> LocalCabs(uint roomId, IEnumerable<GameFolderEntry> folders,
+        IEnumerable<string?> seatSerialKeys, DateTimeOffset now)
+    {
+        var list = new List<(string, HookRelayGrant.State?)>();
+        if (roomId == 0) return list;
+        var keys = seatSerialKeys.Where(k => !string.IsNullOrEmpty(k)).ToHashSet(StringComparer.Ordinal);
+        if (keys.Count == 0) return list;
+        foreach (var f in folders)
+        {
+            if (string.IsNullOrEmpty(f.Path)) continue;
+            try
+            {
+                if (HookLiveStats.Read(f.Path, now) is null) continue;
+                var serial = HookLiveStats.FolderFullSerial(f.Path);
+                if (serial is null) continue;
+                var sk = Core.Play.SeatKeys.Serial(roomId, serial);
+                if (keys.Contains(sk)) list.Add((sk, HookRelayGrant.ReadState(f.Path)));
+            }
+            catch (Exception) { }
+        }
+        return list;
+    }
+}

@@ -329,6 +329,9 @@ pages.players = async () => {
   };
   const plLock = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("class", "roomlock"); s.setAttribute("aria-hidden", "true");
     s.innerHTML = '<rect x="3" y="7" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/>'; return s; };
+  // [2026-12-09 relay indicator] the server says this player is on the relay, or the cab-to-cab view of your own room says so
+  const relayPill = (p, seat) => p.relayed || seat?.relayed
+    ? el("span", { class: "pill relay", title: "Connected through the server relay", text: "Relay" }) : null;
   const statusCell = (p, serverId, serverLabel = null) => {
     const td = el("td", { class: "plstate" });
     const base = p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state);
@@ -402,8 +405,11 @@ pages.players = async () => {
     const seat = seatOf(p);
     // [2026-12-08 highlight] the whole row is outlined and tinted while the room is live, in the battle too
     // (blue = in your room, red = disconnected)
+    const state = statusCell(p, serverId, serverLabel);
+    const rpill = relayPill(p, seat);
+    if (rpill) state.append(" ", rpill);
     return el("tr", { class: rowHighlight(seat), title: rowTitle(seat) },
-      nameCell(p, seat), statusCell(p, serverId, serverLabel),
+      nameCell(p, seat), state,
       el("td", { text: plModeText(p) }),
       connCell(p, seat), ...flair(p, labels), ver(p.clientVersion), ver(p.gameVersion),
       showSrv && serverLabel != null ? el("td", { text: serverLabel }) : null);
@@ -458,7 +464,7 @@ pages.players = async () => {
   };
   const hereRow = (p, labels, seat = seatOf(p)) => el("tr", { class: rowHighlight(seat), title: rowTitle(seat) },
     el("td", { text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null }),
-    el("td", { text: p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state) }),
+    el("td", {}, p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state), relayPill(p, seat) ? " " : null, relayPill(p, seat)),
     el("td", {}, badges(p)), ...flair(p, labels), ver(p.clientVersion), ver(p.gameVersion));
   // [2026-12-08 cross-match] which saved servers aren't linked to the one in use (light read, no probes)
   const loadCrossRel = async () => { try { plCrossRel = (await api("/api/op/crossmatch")).servers || {}; } catch { plCrossRel = {}; } };

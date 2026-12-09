@@ -46,7 +46,7 @@ public sealed partial record RoomSeat(
 
     public MatchNet.SeatInfo Info() => new(Pk, Sk, Name, Hidden, Server, Region, Bars, Connection, Quality, Home);
     /// <summary>[2026-11-21 live ping] Snapshot copies drop live numbers so a later view doesn't show a stale ping.</summary>
-    public RoomSeat WithoutLive() => this with { PingMs = null, PingMaxMs = null, PingSource = null, ServerRttMs = null, Shared = null, LiveShared = null };
+    public RoomSeat WithoutLive() => this with { PingMs = null, PingMaxMs = null, PingSource = null, ServerRttMs = null, Shared = null, LiveShared = null, Relayed = false, RelaySlot = null };
 }
 
 public sealed partial record RoomSnap(
@@ -71,6 +71,17 @@ public sealed partial record RoomSeat
     /// per-seat disconnect time). Left out when not, so older snapshots and matchmakers stay readable.</summary>
     [JsonPropertyName("firstDrop"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool FirstDrop { get; init; }
+
+    /// <summary>[2026-12-09 relay indicator] The matchmaker says this seat's game data goes through its relay right now. Only a
+    /// matchmaker that carries the room's relay says so; older ones and rooms relayed elsewhere never send it (= direct or
+    /// unknown, show nothing). A live fact, so snapshots drop it (<see cref="WithoutLive"/>).</summary>
+    [JsonPropertyName("relayed"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Relayed { get; init; }
+
+    /// <summary>[2026-12-09 relay indicator] The seat's slot (0-7) in the room's relay session; the hook's relay state names seats
+    /// slot + 1. Lets this Client match its own cab's relay state to seats. Null = no relay for the room, or an older matchmaker.</summary>
+    [JsonPropertyName("relaySlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RelaySlot { get; init; }
 }
 
 /// <summary>[2026-11-22 drops] "drop" when the matchmaker ended this room because a player dropped out (null = still on,
@@ -293,7 +304,11 @@ public sealed class CurrentRoomClient
                 LivePing.ClampMs(I(s["pingMs"])), LivePing.ClampMs(I(s["pingMaxMs"])),
                 LivePing.Word(LivePing.ParseSource(Str(s["pingSource"]))) is { Length: > 0 } src ? src : null,
                 LivePing.ClampMs(I(s["serverRttMs"])))
-            { ProfileKey = cpu || hidden ? null : Core.Stats.PlayerProfiles.CleanKey(Str(s["profileKey"])) });
+            {
+                ProfileKey = cpu || hidden ? null : Core.Stats.PlayerProfiles.CleanKey(Str(s["profileKey"])),
+                Relayed = !cpu && B(s["relayed"]),
+                RelaySlot = !cpu && I(s["relaySlot"]) is int rs and >= 0 and <= 7 ? rs : null,
+            });
         }
         return (RoomAnswer.InRoom, new RoomSnap(id, Label(Str(r["mode"])) ?? "", B(r["crossServer"]), Label(Str(r["hostServer"])),
             r["ageSeconds"] is JsonValue av && av.TryGetValue<double>(out var age) && double.IsFinite(age) ? Math.Round(Math.Clamp(age, 0, 86400), 1) : 0, seats));

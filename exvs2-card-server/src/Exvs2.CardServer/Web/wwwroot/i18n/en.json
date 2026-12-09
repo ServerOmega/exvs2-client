@@ -2885,6 +2885,7 @@
   "room.agreedstartdelay": "AgreedStartDelay",
   "room.casual": "Casual",
   "room.class_x_x": "Class {0}{1}",
+  "room.connected_through_the_server_relay": "Connected through the server relay",
   "room.copies_x": "Copies ×{0}",
   "room.cross_server_x": "Cross-server{0}",
   "room.delay": "Delay",

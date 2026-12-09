@@ -2885,6 +2885,7 @@
   "room.agreedstartdelay": "AgreedStartDelay",
   "room.casual": "캐주얼",
   "room.class_x_x": "클래스 {0}{1}",
+  "room.connected_through_the_server_relay": "서버 릴레이를 통해 연결됨",
   "room.copies_x": "사본 ×{0}",
   "room.cross_server_x": "서버 간{0}",
   "room.delay": "지연",

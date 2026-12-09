@@ -305,6 +305,7 @@ body[data-page=games] main>.row,body[data-page=servers] main>.row{margin-bottom:
 .folderlist td.acts{white-space:nowrap}.folderlist .actrow{display:inline-flex;gap:6px;align-items:center}
 .exepills{display:inline-flex;gap:4px;flex-wrap:nowrap;align-items:center}
 .pill.warn{color:var(--warn)}
+.pill.relay{color:var(--accent);border-color:var(--accent);white-space:nowrap}
 .lmline{margin:.25rem 0 .5rem}.lmline.bad{color:var(--bad)}.lmline.ok b{color:var(--ok)}
 /* [2026-11-20 F1] master list: per-master state and the offline (cached) note */
 .mlmasters{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
