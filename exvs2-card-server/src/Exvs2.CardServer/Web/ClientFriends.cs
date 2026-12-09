@@ -112,6 +112,12 @@ public static class ClientFriends
         private IFriendsRegistry R => registry.Configured && reg is not null ? reg
             : throw new ApiException(503, "no_registry", "Friends need a matchmaker (Servers). This Client has none.");
 
+        private static async Task<T> FromRegistry<T>(Task<T> call)
+        {
+            try { return await call; }
+            catch (FriendRegistryException ex) { throw new ApiException(ex.Status, ex.Code, ex.Message); }
+        }
+
         public async Task<object> List(OwnerSession s, string? tab, string? q, int page, CancellationToken ct)
         {
             var c = Card(s);
@@ -120,15 +126,16 @@ public static class ClientFriends
             var mine = new { friendId = c.PilotId, name = c.Name, ngCount = CardNgList.Get(c).Count };
             if (!registry.Configured || reg is null) return new { enabled = true, configured = false, me = mine };
             await ReportLocalNames(reg, ct);
-            var p = await reg.Friends(c.PilotId, tab, q, Math.Max(1, page), 25, ct);
+            var p = await FromRegistry(reg.Friends(c.PilotId, tab, q, Math.Max(1, page), 25, ct));
             if (p is null) return new { enabled = true, configured = true, down = true, rejected = Rejected, rejectedMessage = Rejected ? RejectedText : null, me = mine };
             // keep the card's NG list in step with the registry's block list (what the cab reads on the next insert)
-            if (cards.ActiveCabinet(c.CardId) is null && await reg.BlockedIds(c.PilotId, CardNgList.Max, ct) is { } ng) cards.Update(c.CardId, x => CardNgList.Set(x, ng));
+            if (cards.ActiveCabinet(c.CardId) is null && await FromRegistry(reg.BlockedIds(c.PilotId, CardNgList.Max, ct)) is { } ng) cards.Update(c.CardId, x => CardNgList.Set(x, ng));
             p = p with { Items = p.Items.Select(e => e with { Name = ResolveName(e), ProfileKey = KeyOf(e) }).ToList() };
             IReadOnlyDictionary<uint, FriendSnippets.Public>? extras = null;
             try { extras = SnippetsAsync is not null ? await SnippetsAsync(p.Items, ct) : Snippets?.Invoke(p.Items); }
             catch (Exception) { /* a missed snippet must not fail the friends list */ }
-            return new { enabled = true, configured = true, down = false, me = new { friendId = c.PilotId, name = c.Name, ngCount = CardNgList.Get(Card(s)).Count }, page = Page(p, extras) };
+            var capabilities = await reg.Capabilities(ct);
+            return new { enabled = true, configured = true, down = false, capabilities, me = new { friendId = c.PilotId, name = c.Name, ngCount = CardNgList.Get(Card(s)).Count }, page = Page(p, extras) };
         }
 
         public async Task<object> Request(OwnerSession s, string? friendId, CancellationToken ct)
@@ -136,7 +143,7 @@ public static class ClientFriends
             var c = Card(s);
             var id = ParseId(friendId);
             if (id == c.PilotId) throw new ApiException(400, "self", "That's your own Friend ID.");
-            var r = await R.Request(c.PilotId, c.Name, id, "web", ct);
+            var r = await FromRegistry(R.Request(c.PilotId, c.Name, id, "web", ct));
             if (r.Result == FriendResult.Down) throw Down();
             if (r.Ok)
             {
@@ -154,7 +161,7 @@ public static class ClientFriends
             var list = (ids ?? new()).Where(x => x != 0 && x != c.PilotId).Distinct().ToList();
             if (list.Count == 0) throw new ApiException(400, "ids", "Pick at least one player.");
             if (list.Count > FriendOps.MaxBulk) throw new ApiException(400, "ids", $"Up to {FriendOps.MaxBulk} players at a time.");
-            var results = await R.Act(op, c.PilotId, c.Name, list, deleteTagTeams, "web", ct);
+            var results = await FromRegistry(R.Act(op, c.PilotId, c.Name, list, deleteTagTeams, "web", ct));
             if (results.Count > 0 && results.All(r => r.Result == FriendResult.Down)) throw Down();
             // the card's own NG list follows at once (the cab reads it on the next insert); while the card is in a cab
             // it's left alone and the next friends-page visit brings it in step with the registry

@@ -150,7 +150,7 @@
     try { d = await fetchTab(ftab === "requests" ? "incoming" : ftab === "teams" ? "friends" : ftab); }
     catch (err) {
       fsec.hidden = true;
-      const needSignIn = err.code === "signed_out" || err.code === "owner_only" || err.status === 401 || err.status === 403;
+      const needSignIn = err.code === "signed_out" || err.code === "owner_only" || (!err.code && (err.status === 401 || err.status === 403));
       if (needSignIn) {
         signInPanel("Sign in to see Friends and Teams", "Only the card's owner can see or change friends, teams, requests and blocked players. The operator can't open someone else's list.", "");
         return;
@@ -177,7 +177,10 @@
         el("div", {}, el("div", { class: "ft-me-label", text: "Your information" }), el("div", { text: d.me.name || "Your card" })),
         el("div", { class: "ft-me-id" }, el("span", { text: "Your pilot ID" }), el("code", { text: String(d.me.friendId), translate: "no" }),
           O.iconBtn("copy", "Copy your pilot ID", () => copy(String(d.me.friendId), "Pilot ID"), true))),
-      el("p", { class: "ft-intro", text: "Friend requests you send from the results screen (hold Start → Friend Request) show up here. When both players ask, or one accepts here, you become friends and an online tag team is made for you. Players you block cannot send you requests and are kept out of your partner-recruit matches." }),
+      el("p", { class: "ft-intro", text: d.capabilities?.autoCreateTagTeam === false
+        ? "Friend requests you send from the results screen (hold Start → Friend Request) show up here. When both players ask, or one accepts here, you become friends. Manage online tag teams separately in Teams. Players you block cannot send you requests and are kept out of your partner-recruit matches."
+        : "Friend requests you send from the results screen (hold Start → Friend Request) show up here. When both players ask, or one accepts here, you become friends and an online tag team is made for you. Players you block cannot send you requests and are kept out of your partner-recruit matches." }),
+      d.capabilities?.sharedAuthority === true ? el("p", { class: "oe-note", text: "Shared friends are enabled. Tag teams remain on each server." }) : null,
       note ? el("div", { class: "banner warn oe-incab", text: note }) : null,
       el("div", { class: "tabs ft-tabs", role: "tablist" }, ...tabs.map(([k, t]) => el("button", { type: "button", role: "tab", class: "tab" + (k === ftab ? " on" : ""), "aria-selected": String(k === ftab), text: t,
         onclick: () => { ftab = k; fpage = 1; selected.clear(); editTeam = null; rememberTab(k); loadFriends(); } }))),
@@ -225,7 +228,9 @@
     if (ftab === "friends") {
       const fid = el("input", { inputmode: "numeric", autocomplete: "off", placeholder: "Pilot ID", "aria-label": "Pilot ID" });
       body.after(el("section", { class: "ft-send oe-panel oe-sendreq" }, el("h3", { text: "Send a friend request" }),
-        el("p", { class: "oe-note", text: "Ask your friend for the pilot ID shown at the top of their Friends page. It works across card servers that share a matchmaker." }),
+        el("p", { class: "oe-note", text: d.capabilities?.sharedAuthority === true
+          ? "Ask your friend for the pilot ID shown on their Friends page. It works across servers configured to use the same shared friends service."
+          : "Ask your friend for the pilot ID shown at the top of their Friends page. It works across card servers that share a matchmaker." }),
         el("form", { class: "oe-row", onsubmit: e => { e.preventDefault(); busy(e.submitter, async () => { const r = await api("/api/card/friends/request", { friendId: fid.value }); banner(r.message, r.ok ? undefined : "warn"); if (r.ok) fid.value = ""; await loadFriends(); }); } },
           fid, el("button", { class: "oe-btn", text: "Send request" }))));
     }
