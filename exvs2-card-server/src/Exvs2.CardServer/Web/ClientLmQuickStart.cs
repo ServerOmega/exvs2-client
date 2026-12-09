@@ -91,7 +91,8 @@ public static class ClientLmQuickStart
             WindowsFirewall: OperatingSystem.IsWindows() ? WindowsFirewall.Inspect(null) : null,
             SharedIpReuse: sharedIpReuse,
             ShareHookMissing: shareHookMissing,
-            GamePorts: ExtraGamePorts(rt));
+            GamePorts: ExtraGamePorts(rt),
+            CabOnlineProblem: rt.CabLink.Line);
         return LmHealthCheck.Run(folders, adapters, snap, thisPcOnly, OperatingSystem.IsWindows());
     }
 

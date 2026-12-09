@@ -29,6 +29,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public LmModule Lm { get; }
     /// <summary>[2026-12-02 auto network] Keeps the cab, LM and firewall matched to the network this PC is on.</summary>
     public ClientAutoNetwork AutoNetwork { get; }
+    /// <summary>[2026-12-09] The cab's own check that it can reach the matchmaker's STUN server (Home health line).</summary>
+    public ClientCabLink CabLink { get; }
     /// <summary>[2026-12-05] Opens the router port of each running cab (UPnP, PCP, NAT-PMP) and removes it when the cab stops.</summary>
     public ClientPortMap PortMap { get; }
     public MatchmakerProbe Matchmaker { get; } = new();
@@ -638,6 +640,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (serverProfile) { Settings.SetupComplete = true; Settings.StartLmOnStart = false; }
         Lm = new LmModule(lc.DataDir, Log);
         AutoNetwork = new ClientAutoNetwork(this);
+        CabLink = new ClientCabLink(this);
         PortMap = new ClientPortMap(this);
         Games = new GameFolderService(lc.DataDir, log: Log);
         Backups = new FolderBackups();

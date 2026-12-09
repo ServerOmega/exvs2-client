@@ -20,6 +20,7 @@ public static class LanAddress
         candidates
             .Where(c => c.IsUp && !c.IsLoopbackOrTunnel && c.Address.AddressFamily == AddressFamily.InterNetwork)
             .Where(c => !IsLinkLocal(c.Address) && !IPAddress.IsLoopback(c.Address))
+            .Where(c => !IsVpnRange(c.Address))   // [2026-12-09] never a VPN address
             .OrderByDescending(c => c.HasGateway)
             .ThenByDescending(c => IsPrivate(c.Address))
             .ThenBy(c => c.Order)
@@ -36,6 +37,7 @@ public static class LanAddress
         candidates
             .Where(c => c.IsUp && !c.IsLoopbackOrTunnel && c.Address.AddressFamily == AddressFamily.InterNetwork)
             .Where(c => !IsLinkLocal(c.Address) && !IPAddress.IsLoopback(c.Address) && IsPrivate(c.Address))
+            .Where(c => !IsVpnRange(c.Address))
             .Where(c => !c.Interface.StartsWith("docker", StringComparison.OrdinalIgnoreCase) && !c.Interface.StartsWith("br-", StringComparison.Ordinal) && !c.Interface.StartsWith("veth", StringComparison.Ordinal))
             .OrderByDescending(c => c.HasGateway)
             .ThenBy(c => c.Order)
@@ -55,6 +57,17 @@ public static class LanAddress
             foreach (var u in props.UnicastAddresses)
                 yield return new Candidate(nic.Name, u.Address, gw, nic.OperationalStatus == OperationalStatus.Up, skip, order++);
         }
+    }
+
+    /// <summary>
+    /// [2026-12-09] An address a VPN program hands out, which no cab or LM may use because nothing else on the player's network can reach it:
+    /// 26.0.0.0/8 (Radmin VPN), 25.0.0.0/8 (Hamachi) and 100.64.0.0/10 (Tailscale and carrier-grade NAT). Other VPNs (ZeroTier, WireGuard,
+    /// OpenVPN) take any range the network owner picks; those keep the older rule: they are used last, and only when picked in Settings or when the cabs already use them.
+    /// </summary>
+    public static bool IsVpnRange(IPAddress a)
+    {
+        var b = a.GetAddressBytes();
+        return b.Length == 4 && (b[0] == 25 || b[0] == 26 || (b[0] == 100 && b[1] >= 64 && b[1] <= 127));
     }
 
     public static bool IsLinkLocal(IPAddress a) { var b = a.GetAddressBytes(); return b.Length == 4 && b[0] == 169 && b[1] == 254; }

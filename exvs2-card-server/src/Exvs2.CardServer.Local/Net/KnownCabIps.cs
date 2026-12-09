@@ -27,7 +27,7 @@ public static class KnownCabIps
         string Tail(string ip) => (ip == lm ? " · same as the stand-in LM" : "") + (others.Contains(ip) ? " · used by another cab" : "");
         void Add(string ip, string label, string kind) { if (seen.Add(ip)) list.Add(new KnownIp(ip, label + (kind is "lm" ? "" : Tail(ip)), kind)); }
 
-        var usable = adapters.Where(LmLanPick.Usable).GroupBy(c => c.Address.ToString()).Select(g => g.First()).ToList();
+        var usable = LmLanPick.WithoutVpn(adapters).Where(LmLanPick.Usable).GroupBy(c => c.Address.ToString()).Select(g => g.First()).ToList();
         var primary = LanSetupHint.PrimaryOf(usable.Where(c => !LmLanPick.IsVirtual(c)).ToList()) ?? LanSetupHint.PrimaryOf(usable);
         var ordered = usable.OrderBy(c => primary is not null && c.Address.Equals(primary.Address) ? 0 : 1)
             .ThenBy(LmLanPick.IsVirtual).ThenBy(c => c.Interface, StringComparer.Ordinal).ThenBy(c => c.Order).ThenBy(c => Num(c.Address)).ToList();

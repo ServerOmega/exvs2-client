@@ -216,7 +216,9 @@ public sealed class ResultClaimQueue : IAsyncDisposable
             using var resp = await _http.SendAsync(req, ct);
             var text = resp.Content is null ? "" : await resp.Content.ReadAsStringAsync(ct);
             if (!resp.IsSuccessStatusCode)
-                Log?.Invoke($"result-claim {(int)resp.StatusCode} for pilot={it.PilotId} room={it.RoomId}: {TrimBody(text)}");
+                Log?.Invoke(Exvs2.CardServer.Core.Matchmaking.TagAuthWatch.RefusalLine((int)resp.StatusCode, "/tag/result-claim",
+                    resp.Headers.TryGetValues("X-Tag-Key", out var rk) ? rk.FirstOrDefault() : null, Exvs2.CardServer.Core.Matchmaking.TagAuthWatch.HolderKind(resp), false)
+                    + " " + TrimBody(text));
             if (resp.IsSuccessStatusCode) return Result.Accepted;
             // [fed-release] 403 with X-Tag-Key pilot-claimed: this key may never claim that pilot (it is another card
             // server's), so retrying can't help; any other 401 / 403 is a secret not set yet and is retried

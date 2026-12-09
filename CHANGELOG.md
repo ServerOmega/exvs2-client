@@ -6,6 +6,11 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+### Changed
+
+- **No VPN address for the cab or LM:** the Client never picks a Radmin VPN, Hamachi or Tailscale address for a cab or the LM. A copied game folder that already holds one is moved to your real network address by itself (the cab's config.ini is backed up first), and Home says so in one line. A PC that has only a VPN address says that in one line instead.
+- **Plain line when a cab can't reach the online matchmaker:** after a cab starts, the Client checks from the cab's own address that it can reach the matchmaker's network check, and Home shows one plain line if it can't. The log also names the status code and reason when a matchmaker refuses a call, never a player, card or key.
+
 ## [0.1.0-pre.9] - 2026-12-08
 
 ### Added
