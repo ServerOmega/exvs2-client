@@ -73,6 +73,21 @@ Each match history row stored on this card server records the matchmaking server
 - A player who played on Server A, then EU, then a third-party server, then Server A again keeps all of those matches, each tagged with the server they were played on.
 - Views in the launcher and the CLI can show that label next to each match.
 
+## Saved match delay summaries
+
+A finished match can retain its hook delay range in the existing shared-report
+cache even after a later game or practice session overwrites the live hook file.
+If the current cab-to-seat lookup no longer supplies a range, the summary reuses
+only saved delay minimum/maximum/average, source and label for the exact same
+room, player, cab, rematch number and nonzero game start time. It does not substitute
+the shared copy's game input delay, start delay, stall counters, battle stats or
+RTT links for the authoritative local result.
+
+This recovers already captured observations; it does not enable logging or add
+background sampling. The saved copy must come from the same cab (the same player
+and cab keys). Matches without a matching saved range keep their existing fallback
+label; the "Hook off" label by itself does not prove the hook was disabled.
+
 ## Trust model
 
 A matchmaker, especially one run by someone else, is **untrusted**.

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Exvs2.CardServer.Core.Play;
 using Exvs2.CardServer.Local.GameFiles;
@@ -212,5 +213,148 @@ public class HookDelayStatsTests
         Assert.Contains("11", label);
         Assert.DoesNotContain("fixed", label, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("fixed", net.ToJsonString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Historical_own_delay_survives_a_later_live_file_without_the_serial_prefix(bool conflictingSharedGameFields)
+    {
+        await using var c = await TestClient.Start();
+        var card = await CurrentRoomTests.MakeCard(c, 811, "Amuro");
+        const uint room = 4243;
+        var at = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        var played = (ulong)at.ToUnixTimeSeconds();
+        const string shortSerial = "FAKE", fullSerial = "28951428FAKE";
+        var pk = SeatKeys.Pilot(room, card.Pilot);
+        var sk = SeatKeys.Serial(room, fullSerial);
+        var root = BindsFixtures.Folder(Path.Combine(c.Dir, "Games"), "EXVS2IB_V29", snow: false);
+        File.WriteAllText(Path.Combine(root, "config.ini"),
+            BindsFixtures.ConfigIni.Replace("serial=FAKE", "serial=" + shortSerial, StringComparison.Ordinal));
+        File.WriteAllText(Path.Combine(root, HookDllSettings.IniName), "[hook]\nDynamicInputDelay=1\nTrace=0\n");
+        await c.Post("api/op/games/add", new { path = root, name = "Cab 1", devMenu = "0", hook = "0" });
+        var payload = CurrentRoomTests.Payload(card.Pilot, 812, 9001, 9002, 1, true, fullSerial,
+            new[] { ("PEER-SERIAL", 193u, 217u, 0f) }, inputDelay: 7, stalls: 84, stallFrames: 110, room: room, played: played);
+        var ctx = c.Rt.Server!.Context;
+        ctx.Cards.RecordResult(card.Id, card.Uid, "vsm-on", payload, at, 2, true, "Sample Arcade", apply: null);
+        var store = new MatchNetStore(ctx.Db);
+        var row = store.Latest(card.Id, at.ToUnixTimeSeconds() - 1)!;
+        var snap = new RoomSnap(room, "free", false, "Sample Arcade", 1, new[]
+        {
+            new RoomSeat(1, true, false, "self", "Sample Arcade", "Amuro", false, "NA", 5, "wired", "stable",
+                1, 0, 0, pk, sk),
+        });
+        c.Rt.Parity.Room.Apply(card.Id, RoomAnswer.InRoom, snap, at);
+        c.Rt.Parity.Room.Apply(card.Id, RoomAnswer.NotInRoom, null, at.AddMinutes(3));
+        var seats = snap.Seats.Select(s => s.Info()).ToList();
+        c.Rt.Parity.Room.Delays.Sample(room, root, 4, at);
+        c.Rt.Parity.Room.Delays.Sample(room, root, 9, at.AddSeconds(1));
+        var liveFile = Path.Combine(root, HookLiveStats.FileName);
+        File.WriteAllText(liveFile, "{\"serial\":\"" + fullSerial + "\"}");
+        Assert.Contains(pk, ClientCurrentRoom.HookOverlays(c.Rt, room, seats, new[] { row.Report }).Keys);
+
+        var saved = MatchShare.Build(row.Report, sk, null,
+            new MatchNet.HookDelayOverlay(4, 9, 7.43, "Adaptive (4–9f, avg 7.4)", "adaptive", 9));
+        if (conflictingSharedGameFields)
+            saved = saved with
+            {
+                Net = saved.Net! with { StartDelay = 99, Stalls = 999, StallFrames = 999 },
+                Battle = new SharedBattle { Score = 99999, GivenDamage = 99999 },
+            };
+        var persisted = new SharedReportStore(c.Data);
+        persisted.Note(room, new[] { saved }, at.AddMinutes(3));
+        Assert.Equal(7.43, Assert.Single(new SharedReportStore(c.Data).ForRoom(room)).Net!.DelayAvg);
+        var current = ClientCurrentRoom.Summary(ctx, store, c.Rt, row, _ => false, true);
+        Assert.Equal(6.5, Assert.Single(current.Players, p => p.You).Net!.DelayAvg);
+        File.WriteAllText(liveFile, "{\"phase\":-1,\"delay\":4}");
+        Assert.DoesNotContain(pk, ClientCurrentRoom.HookOverlays(c.Rt, room, seats, new[] { row.Report }).Keys);
+        Assert.NotNull(c.Rt.Parity.Room.Delays.ForFolder(room, root));
+        Assert.False(File.Exists(Path.Combine(root, HookDelayStats.TraceFileName)));
+        var gameOnly = MatchNet.Summarize(row.Report, Array.Empty<MatchNet.Report>(), _ => null, seats);
+        var result = ClientCurrentRoom.Summary(ctx, store, c.Rt, row, _ => false, true);
+        var actual = Assert.Single(result.Players, p => p.You);
+        var original = Assert.Single(gameOnly.Players, p => p.You);
+        Assert.Equal(original.Net, actual.Net! with { DelayMin = null, DelayMax = null, DelayAvg = null,
+            DelaySource = original.Net!.DelaySource, DelayLabel = original.Net.DelayLabel });
+        Assert.Equal(7u, actual.Net!.InputDelay);
+        Assert.Equal("adaptive", actual.Net.DelaySource);
+        Assert.Equal(4, actual.Net.DelayMin);
+        Assert.Equal(9, actual.Net.DelayMax);
+        Assert.Equal(7.43, actual.Net.DelayAvg);
+        Assert.Equal("Adaptive (4–9f, avg 7.4)", actual.Net.DelayLabel);
+        Assert.Equal(JsonSerializer.Serialize(original.Battle), JsonSerializer.Serialize(actual.Battle));
+        Assert.Equal(gameOnly.Links, result.Links);
+    }
+
+    [Theory]
+    [InlineData("same-result", true)]
+    [InlineData("pilot", false)]
+    [InlineData("room", false)]
+    [InlineData("rematch", false)]
+    [InlineData("start", false)]
+    [InlineData("unknown-start", false)]
+    [InlineData("other-cab", false)]
+    [InlineData("no-cab-key", false)]
+    [InlineData("range", false)]
+    [InlineData("average", false)]
+    [InlineData("source", false)]
+    public async Task Historical_own_delay_needs_the_same_result_and_cab_with_valid_metadata(string variant, bool recovered)
+    {
+        await using var c = await TestClient.Start();
+        var card = await CurrentRoomTests.MakeCard(c, 821, "Amuro");
+        const uint room = 4253;
+        const ulong played = 1_795_208_781;
+        var at = DateTimeOffset.FromUnixTimeSeconds((long)played);
+        var payload = CurrentRoomTests.Payload(card.Pilot, 822, 9001, 9002, 1, true, "SELF-SERIAL",
+            new[] { ("PEER-SERIAL", 193u, 217u, 0f) }, inputDelay: 7, stalls: 84, stallFrames: 110, room: room, played: played);
+        var ctx = c.Rt.Server!.Context;
+        ctx.Cards.RecordResult(card.Id, card.Uid, "vsm-on", payload, at, 2, true, "Sample Arcade", apply: null);
+        var store = new MatchNetStore(ctx.Db);
+        var row = store.Latest(card.Id, at.ToUnixTimeSeconds() - 1)!;
+        // The room view remembered for this match gives the seat its player key and its cab key, so each variant below
+        // differs from the matching saved copy in exactly one way.
+        var pk = SeatKeys.Pilot(room, card.Pilot);
+        var sk = SeatKeys.Serial(room, "SELF-SERIAL");
+        var snap = new RoomSnap(room, "free", false, "Sample Arcade", 1, new[]
+        {
+            new RoomSeat(1, true, false, "self", "Sample Arcade", "Amuro", false, "NA", 5, "wired", "stable",
+                1, 0, 0, pk, sk),
+        });
+        c.Rt.Parity.Room.Apply(card.Id, RoomAnswer.InRoom, snap, at);
+        c.Rt.Parity.Room.Apply(card.Id, RoomAnswer.NotInRoom, null, at.AddMinutes(3));
+        var saved = MatchShare.Build(row.Report, sk, null,
+            new MatchNet.HookDelayOverlay(4, 9, 7.43, "Adaptive (4–9f, avg 7.4)", "adaptive", 9));
+        Assert.Equal(sk, saved.Sk);
+        saved = variant switch
+        {
+            "same-result" => saved,
+            "pilot" => saved with { Pk = SeatKeys.Pilot(room, 999) },
+            "rematch" => saved with { Revenge = saved.Revenge + 1 },
+            "start" => saved with { PlayedAt = saved.PlayedAt + 1 },
+            "unknown-start" => saved with { PlayedAt = 0 },
+            "other-cab" => saved with { Sk = SeatKeys.Serial(room, "OTHER-SERIAL") },
+            "no-cab-key" => saved with { Sk = null },
+            "range" => saved with { Net = saved.Net! with { DelayMin = 10 } },
+            "average" => saved with { Net = saved.Net! with { DelayAvg = 30 } },
+            "source" => saved with { Net = saved.Net! with { DelaySource = "unknown" } },
+            "room" => saved,
+            _ => throw new ArgumentOutOfRangeException(nameof(variant)),
+        };
+        c.Rt.Parity.Room.SharedReports.Note(variant == "room" ? room + 1 : room, new[] { saved }, at);
+        var result = ClientCurrentRoom.Summary(ctx, store, c.Rt, row, _ => false, true);
+        var actual = Assert.Single(result.Players, p => p.You);
+        Assert.Equal(7u, actual.Net!.InputDelay);
+        if (recovered)
+        {
+            Assert.Equal(4, actual.Net.DelayMin);
+            Assert.Equal(9, actual.Net.DelayMax);
+            Assert.Equal(7.43, actual.Net.DelayAvg);
+            Assert.Equal("adaptive", actual.Net.DelaySource);
+            return;
+        }
+        Assert.Null(actual.Net.DelayMin);
+        Assert.Null(actual.Net.DelayMax);
+        Assert.Null(actual.Net.DelayAvg);
+        Assert.Equal(MatchNet.HookOffLabel, actual.Net.DelayLabel);
     }
 }
