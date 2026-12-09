@@ -28,6 +28,8 @@ public class RelayGrantTests
         Assert.NotNull(ok);
         Assert.Equal(42u, ok!.RoomId);
         Assert.Equal("0123456789abcdef", ok.Sk);
+        var fromWire = RelayGrantParse.Parse(JsonNode.Parse("{\"roomId\":42,\"sk\":\"0123456789abcdef\",\"grant\":\"v=1\\nrelay=198.51.100.1:28093\\n\"}"));
+        Assert.Equal(42u, fromWire?.RoomId);
         Assert.Null(RelayGrantParse.Parse(null));
         Assert.Null(RelayGrantParse.Parse(new JsonObject { ["roomId"] = 42, ["sk"] = "short", ["grant"] = Grant }));
         Assert.Null(RelayGrantParse.Parse(new JsonObject { ["roomId"] = 42, ["sk"] = "0123456789abcdef", ["grant"] = "v=2\nx=1\n" }));
