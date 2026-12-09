@@ -2885,6 +2885,7 @@
   "room.agreedstartdelay": "AgreedStartDelay",
   "room.casual": "休闲",
   "room.class_x_x": "阶级 {0}{1}",
+  "room.connected_through_the_server_relay": "通过服务器中继连接",
   "room.copies_x": "副本 ×{0}",
   "room.cross_server_x": "跨服务器{0}",
   "room.delay": "延迟",

@@ -46,7 +46,7 @@ public sealed partial record RoomSeat(
 
     public MatchNet.SeatInfo Info() => new(Pk, Sk, Name, Hidden, Server, Region, Bars, Connection, Quality, Home);
     /// <summary>[2026-11-21 live ping] Snapshot copies drop live numbers so a later view doesn't show a stale ping.</summary>
-    public RoomSeat WithoutLive() => this with { PingMs = null, PingMaxMs = null, PingSource = null, ServerRttMs = null, Shared = null, LiveShared = null };
+    public RoomSeat WithoutLive() => this with { PingMs = null, PingMaxMs = null, PingSource = null, ServerRttMs = null, Shared = null, LiveShared = null, Relayed = false, RelaySlot = null };
 }
 
 public sealed partial record RoomSnap(
@@ -71,6 +71,17 @@ public sealed partial record RoomSeat
     /// per-seat disconnect time). Left out when not, so older snapshots and matchmakers stay readable.</summary>
     [JsonPropertyName("firstDrop"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool FirstDrop { get; init; }
+
+    /// <summary>[2026-12-09 relay indicator] The matchmaker says this seat's game data goes through its relay right now. Only a
+    /// matchmaker that carries the room's relay says so; older ones and rooms relayed elsewhere never send it (= direct or
+    /// unknown, show nothing). A live fact, so snapshots drop it (<see cref="WithoutLive"/>).</summary>
+    [JsonPropertyName("relayed"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Relayed { get; init; }
+
+    /// <summary>[2026-12-09 relay indicator] The seat's slot (0-7) in the room's relay session; the hook's relay state names seats
+    /// slot + 1. Lets this Client match its own cab's relay state to seats. Null = no relay for the room, or an older matchmaker.</summary>
+    [JsonPropertyName("relaySlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RelaySlot { get; init; }
 }
 
 /// <summary>[2026-11-22 drops] "drop" when the matchmaker ended this room because a player dropped out (null = still on,
@@ -100,22 +111,31 @@ public sealed class CurrentRoomClient
 
     public async Task<(RoomAnswer Answer, RoomSnap? Room)> FetchAsync(string? matchUrl, string? secret, uint pilotId, CancellationToken ct)
     {
+        var (a, r, _) = await FetchWithRelayAsync(matchUrl, secret, pilotId, ct);
+        return (a, r);
+    }
+
+    /// <summary>[2026-12-09 relay fallback] The room view plus the asking card's relay grant, when the matchmaker sent one
+    /// (field <c>relay</c>; older matchmakers send none). The grant is never kept with the room snapshot.</summary>
+    public async Task<(RoomAnswer Answer, RoomSnap? Room, RelayGrantInfo? Relay)> FetchWithRelayAsync(string? matchUrl, string? secret, uint pilotId, CancellationToken ct)
+    {
         var b = PlayerListClient.BaseUrl(matchUrl);
-        if (b is null || string.IsNullOrWhiteSpace(secret) || pilotId == 0) return (RoomAnswer.Failed, null);
+        if (b is null || string.IsNullOrWhiteSpace(secret) || pilotId == 0) return (RoomAnswer.Failed, null, null);
         using var req = new HttpRequestMessage(HttpMethod.Get, b + "/tag/room/" + pilotId.ToString(CultureInfo.InvariantCulture));
         req.Headers.Add("X-Tag-Secret", secret.Trim());
         try
         {
             using var resp = await _http.SendAsync(req, ct);
             // matchmakers from before 2026-11-20 don't have the route
-            if (resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed) return (RoomAnswer.Unsupported, null);
-            if (resp.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden) return (RoomAnswer.Refused, null);
-            if (!resp.IsSuccessStatusCode) return (RoomAnswer.Failed, null);
+            if (resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed) return (RoomAnswer.Unsupported, null, null);
+            if (resp.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden) return (RoomAnswer.Refused, null, null);
+            if (!resp.IsSuccessStatusCode) return (RoomAnswer.Failed, null, null);
             JsonObject? o;
-            try { o = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)) as JsonObject; } catch (JsonException) { return (RoomAnswer.Failed, null); }
-            return Parse(o);
+            try { o = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)) as JsonObject; } catch (JsonException) { return (RoomAnswer.Failed, null, null); }
+            var (answer, room) = Parse(o);
+            return (answer, room, answer == RoomAnswer.InRoom ? RelayGrantParse.Parse(o?["relay"]) : null);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { return (RoomAnswer.Failed, null); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { return (RoomAnswer.Failed, null, null); }
     }
 
     /// <summary>
@@ -124,16 +144,23 @@ public sealed class CurrentRoomClient
     /// </summary>
     /// <param name="self">[2026-12-06 room data] this Client's own cabs' live delay / stalls (sk + numbers), or null.</param>
     public async Task<bool> ReportPingsAsync(string? matchUrl, string? secret, uint roomId,
-        IReadOnlyList<(string Sk, int RttMs, int? MaxMs)> seats, CancellationToken ct, IReadOnlyList<(string Sk, SeatLiveShared Live)>? self = null)
+        IReadOnlyList<(string Sk, int RttMs, int? MaxMs)> seats, CancellationToken ct, IReadOnlyList<(string Sk, SeatLiveShared Live)>? self = null,
+        IReadOnlyList<(string Sk, IReadOnlyList<int> Slots)>? relay = null)
     {
         var b = PlayerListClient.BaseUrl(matchUrl);
         self ??= Array.Empty<(string, SeatLiveShared)>();
-        if (b is null || string.IsNullOrWhiteSpace(secret) || roomId == 0 || (seats.Count == 0 && self.Count == 0)) return false;
+        relay ??= Array.Empty<(string, IReadOnlyList<int>)>();
+        if (b is null || string.IsNullOrWhiteSpace(secret) || roomId == 0 || (seats.Count == 0 && self.Count == 0 && relay.Count == 0)) return false;
+        // [2026-12-09 relay indicator] "self" also carries, per cab with a relay grant, the relay slots of the peers it reaches through the
+        // relay (kind "relay"); nothing is added when no cab has a grant, so older matchmakers see the same body as before
+        var selfRows = self.Take(MaxSeats).Select(x => (object)new { sk = x.Sk, delay = x.Live.Delay, startDelay = x.Live.StartDelay, stallEvents = x.Live.StallEvents, stallFrames = x.Live.StallFrames, lossPercent = x.Live.LossPercent })
+            .Concat(relay.Take(MaxSeats).Select(x => (object)new { sk = x.Sk, kind = "relay", slots = x.Slots.Where(v => v is >= 0 and <= 7).Distinct().Take(8).ToList() }))
+            .ToList();
         var body = JsonSerializer.Serialize(new
         {
             roomId,
             seats = seats.Select(s => new { sk = s.Sk, rttMs = s.RttMs, maxRttMs = s.MaxMs }).ToList(),
-            self = self.Count == 0 ? null : self.Take(MaxSeats).Select(x => new { sk = x.Sk, delay = x.Live.Delay, startDelay = x.Live.StartDelay, stallEvents = x.Live.StallEvents, stallFrames = x.Live.StallFrames, lossPercent = x.Live.LossPercent }).ToList(),
+            self = selfRows.Count == 0 ? null : selfRows,
         }, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
         using var req = new HttpRequestMessage(HttpMethod.Post, b + "/tag/room/ping") { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
         req.Headers.Add("X-Tag-Secret", secret.Trim());
@@ -284,7 +311,11 @@ public sealed class CurrentRoomClient
                 LivePing.ClampMs(I(s["pingMs"])), LivePing.ClampMs(I(s["pingMaxMs"])),
                 LivePing.Word(LivePing.ParseSource(Str(s["pingSource"]))) is { Length: > 0 } src ? src : null,
                 LivePing.ClampMs(I(s["serverRttMs"])))
-            { ProfileKey = cpu || hidden ? null : Core.Stats.PlayerProfiles.CleanKey(Str(s["profileKey"])) });
+            {
+                ProfileKey = cpu || hidden ? null : Core.Stats.PlayerProfiles.CleanKey(Str(s["profileKey"])),
+                Relayed = !cpu && B(s["relayed"]),
+                RelaySlot = !cpu && I(s["relaySlot"]) is int rs and >= 0 and <= 7 ? rs : null,
+            });
         }
         return (RoomAnswer.InRoom, new RoomSnap(id, Label(Str(r["mode"])) ?? "", B(r["crossServer"]), Label(Str(r["hostServer"])),
             r["ageSeconds"] is JsonValue av && av.TryGetValue<double>(out var age) && double.IsFinite(age) ? Math.Round(Math.Clamp(age, 0, 86400), 1) : 0, seats));

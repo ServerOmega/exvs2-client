@@ -20,7 +20,7 @@ public sealed class PortMapper : IAsyncDisposable
     public const string LineNoCabs = "Router ports open automatically when a cab starts.";
     public const string LineWorking = "Opening router ports...";
     public const string LineMapped = "Router ports opened automatically.";
-    public const string LineFailed = "Your router did not allow automatic port opening; online matches may fail to connect.";
+    public const string LineFailed = "Your router did not allow automatic port opening (UPnP, PCP and NAT-PMP all failed); online matches may fail to connect.";
     public const string LinePartial = "Your router opened ports for some cabs but not all; online matches on the others may fail to connect.";
     public const string LineShared = "Your internet provider shares one public address between customers, so online matches may fail to connect.";
 
@@ -147,13 +147,14 @@ public sealed class PortMapper : IAsyncDisposable
         if (_active is not null && !order.Contains(_active)) order.Add(_active);
         order.AddRange(backends.Where(b => !order.Contains(b)));
         var req = new MapRequest(e.Lan, e.Wish.Port, e.External != 0 ? e.External : e.Wish.Port, LeaseSeconds, DescriptionFor(e.Wish.Seat));
-        string why = "no answer";
+        // [2026-12-09] every method's answer goes in the message, so a failure says UPnP, PCP and NAT-PMP were all tried
+        var whys = new List<string>();
         foreach (var b in order)
         {
             MapOutcome o;
             try { o = await b.MapAsync(req, ct); }
             catch (Exception ex) when (ex is not OperationCanceledException) { o = MapOutcome.Fail(ex.GetType().Name); }
-            if (!o.Ok) { why = b.Name + ": " + (o.Why ?? "refused"); continue; }
+            if (!o.Ok) { whys.Add(b.Name + ": " + (o.Why ?? "refused")); continue; }
             var first = !e.Mapped;
             var changedExt = e.External != 0 && e.External != o.ExternalPort;
             e.Backend = b; _active = b; e.External = o.ExternalPort; e.Mapped = true; e.Failures = 0; e.Why = null;
@@ -188,8 +189,18 @@ public sealed class PortMapper : IAsyncDisposable
         }
         // all backends said no: keep the old mapping alive until its lease ends, retry later, and look for the router again
         if (e.Mapped && e.LeaseEnds > _now()) { e.RetryAt = _now().AddSeconds(30); e.NextRenew = e.RetryAt; return; }
-        Fail(e, why);
+        Fail(e, FailedWhy(whys));
         _backends = null;
+    }
+
+    /// <summary>"UPnP: ..., PCP: ... and NAT-PMP: ..." in the order they were tried; methods the router didn't offer are
+    /// named too, so the message always says all three were tried.</summary>
+    internal static string FailedWhy(IReadOnlyList<string> whys)
+    {
+        var all = whys.ToList();
+        foreach (var m in new[] { "UPnP", "PCP", "NAT-PMP" })
+            if (!all.Any(w => w.StartsWith(m + ":", StringComparison.Ordinal))) all.Add(m + ": not offered by the router");
+        return all.Count == 1 ? all[0] : string.Join(", ", all.Take(all.Count - 1)) + " and " + all[^1];
     }
 
     private void Fail(Entry e, string why)

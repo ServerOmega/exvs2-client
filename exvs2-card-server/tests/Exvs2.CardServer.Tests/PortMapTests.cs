@@ -530,8 +530,10 @@ public sealed class PortMapTests
         var (m, clock, _, warn) = Mapper(d);
         var s = await m.SyncAsync(new[] { Seat(1) }, true);
         Assert.Equal(PortMapState.Failed, s.State);
-        Assert.Equal("Your router did not allow automatic port opening; online matches may fail to connect.", s.Line);
-        Assert.Single(warn);
+        Assert.Equal(PortMapper.LineFailed, s.Line);
+        Assert.Contains("UPnP, PCP and NAT-PMP", s.Line);
+        var w = Assert.Single(warn);
+        Assert.Contains("UPnP:", w); Assert.Contains("PCP:", w); Assert.Contains("NAT-PMP:", w);   // every method named
         var tries = up.Calls.Count;
         clock.Now = clock.Now.AddSeconds(20);
         await m.SyncAsync(new[] { Seat(1) }, true);

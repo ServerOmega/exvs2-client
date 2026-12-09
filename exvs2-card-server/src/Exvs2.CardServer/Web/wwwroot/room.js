@@ -45,6 +45,8 @@
       if (s.you) nameCell.append(" ", el("span", { class: "pill", text: "you" }));
       else if (s.here) nameCell.append(" ", el("span", { class: "pill", title: "A cab at this Client", text: "here" }));
       const rc = window.exvs2RegionChip(s.region); if (rc) nameCell.append(" ", rc);
+      // [2026-12-09 relay indicator] this player's game data goes through the server relay right now (nothing is shown when direct or unknown)
+      if (s.relayed) nameCell.append(" ", el("span", { class: "pill relay", title: "Connected through the server relay", text: "Relay" }));
       // [2026-11-22 drops] this player disconnected (or failed to load) and the match ended early
       if (s.dropped) nameCell.append(" ", el("span", { class: "pill bad", title: "Disconnected or failed to load, so the match ended early.", text: "Disconnected" }));
     }

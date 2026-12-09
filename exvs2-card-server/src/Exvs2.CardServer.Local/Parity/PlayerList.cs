@@ -859,6 +859,7 @@ public sealed class PlayerListClient
             Room = PlayerRoom.Clean(o["room"]),
             PrivateRoom = PlayerRoom.CleanLocked(o["privateRoom"]),
             Waiting = row.State == "searching" && o["waiting"] is JsonValue wv && wv.TryGetValue<bool>(out var w) && w,
+            Relayed = row.State == "in_match" && o["relayed"] is JsonValue rv && rv.TryGetValue<bool>(out var rl) && rl,
         };
     }
 
@@ -927,6 +928,10 @@ public sealed partial record PlayerRow
     /// <summary>[2026-12-08 presence] True: between two searches (waiting in practice) and still waiting for a match.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Waiting { get; init; }
+    /// <summary>[2026-12-09 relay indicator] True: this player's game data goes through the matchmaking server's relay in the
+    /// match they are in. Only sent by the server that carries that match's relay; absent = direct or unknown (older matchmaker).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Relayed { get; init; }
     /// <summary>[2026-12-08 private rooms] The private custom room this player is in, redacted (room id handle, name if set, counts,
     /// mode, class range, open; never the code, members or IPs). Null: none, or an older matchmaker.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
