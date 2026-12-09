@@ -1006,6 +1006,9 @@ public sealed class GameFolderService
             && !(string.Equals(d.Get("config", "Windowed"), "True", StringComparison.OrdinalIgnoreCase) && string.Equals(d.Get("config", "BorderlessWindow"), "True", StringComparison.OrdinalIgnoreCase));
         if (Is8kNotBorderless(cfg)) notes.Add("8k on the cab needs Windowed and Borderless window both on.");
         if (Is8kNotBorderless(lm)) notes.Add("8k on the LM needs Windowed and Borderless window both on.");
+        // [2026-12-09] bngrw.dll reads [display] FramerateLimit only when [config] Windowed=True (read once at game start).
+        if (edit.FramerateLimit == true && cfg is not null && !string.Equals(cfg.Get("config", "Windowed"), "True", StringComparison.OrdinalIgnoreCase))
+            notes.Add("Frame limit only works in a window or borderless, so it does nothing in full screen.");
         if (edit.RandomizeSerial)
         {
             if (cfg is null) throw new GameFolderException("config.ini not found; can't set a serial.");

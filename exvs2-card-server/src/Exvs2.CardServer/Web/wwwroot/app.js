@@ -4351,6 +4351,7 @@ function bindFolderSettings(opts) {
       ["graphics", "Graphics", [
       el("div", { class: "grid2" }, el("label", {}, "Cab resolution", res), el("label", {}, "Cab display mode", dmode), el("label", {}, "Cab frame limit", fl), el("label", {}, "Cab opening screens", skip)),
       el("div", { class: "grid2" }, el("label", {}, "LM resolution", lres), el("label", {}, "LM display mode", lmode), el("label", {}, "LM frame limit", lfl), el("label", {}, "LM opening screens", lskip)),
+      el("p", { class: "hint", text: "Frame limit keeps the game at 60 fps. The game only uses it in a window or borderless, and only after the cab restarts." }),
       note8k,
       el("label", { class: "check" }, vsyncOff, " Vsync off (lower input lag, may show tearing)", el("span", { class: "pill", text: "Default: on" })),
       el("p", { class: "hint", text: "Shows each frame as soon as it is drawn instead of waiting for the screen refresh. Only this cab's xinput-hook.ini changes (backed up first). Needs the hook build with VsyncOff; older hooks ignore it." }),
