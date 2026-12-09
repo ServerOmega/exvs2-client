@@ -38,8 +38,12 @@ public static class HookRelayGrant
     }
 
     /// <summary>Writes the grant when it differs from what is there. Returns true when the file changed.</summary>
-    public static bool Write(string folder, string text)
+    public static bool Write(string folder, string text) => Write(folder, text, out _);
+
+    /// <param name="error">Why the file could not be written (exception name and Windows error), or null.</param>
+    public static bool Write(string folder, string text, out string? error)
     {
+        error = null;
         try
         {
             if (!Valid(text)) return false;
@@ -47,16 +51,32 @@ public static class HookRelayGrant
             var bytes = Encoding.ASCII.GetBytes(text);
             if (File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes)) return false;
             var tmp = path + ".tmp";
-            File.WriteAllBytes(tmp, bytes);
-            File.Move(tmp, path, true);
+            try
+            {
+                File.WriteAllBytes(tmp, bytes);
+                File.Move(tmp, path, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // the replace failed (a damaged directory entry, a locked file): write the file in place instead
+                try { File.Delete(tmp); } catch (Exception) { }
+                File.WriteAllBytes(path, bytes);
+            }
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { error = Describe(ex); return false; }
     }
 
+    /// <summary>Exception name plus the Windows error number (no paths), for the log.</summary>
+    public static string Describe(Exception ex) => ex.GetType().Name + (ex.HResult != 0 ? $" 0x{(uint)ex.HResult:X8}" : "");
+
     /// <summary>Removes the grant (the room is over). Returns true when a file was removed.</summary>
-    public static bool Remove(string folder)
+    public static bool Remove(string folder) => Remove(folder, out _);
+
+    /// <param name="error">Why the file could not be removed, or null.</param>
+    public static bool Remove(string folder, out string? error)
     {
+        error = null;
         try
         {
             var path = Path.Combine(folder, FileName);
@@ -64,7 +84,7 @@ public static class HookRelayGrant
             File.Delete(path);
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { error = Describe(ex); return false; }
     }
 
     /// <summary>The hook's state: relay ok / waiting / none and each seat's path (direct, relayed, pending); null when missing.</summary>
@@ -164,22 +184,26 @@ public sealed class HookRelayFeed
             var was = _have.TryGetValue(path, out var h) && h.RoomId == mine.Grant.RoomId ? h.Relayed : 0;
             if (!_have.TryGetValue(path, out var prev) || prev.RoomId != mine.Grant.RoomId)
                 log?.Invoke($"{name}: relay grant fetched for room {mine.Grant.RoomId}");
-            if (HookRelayGrant.Write(path, mine.Grant.Grant))
+            if (HookRelayGrant.Write(path, mine.Grant.Grant, out var werr))
             {
                 n++;
                 log?.Invoke($"{name}: relay ready for room {mine.Grant.RoomId} (written for this cab; used only for a player this cab can't reach directly)");
             }
+            else if (werr is not null && _failedOnce.Add(path + "|w|" + werr))
+                log?.Invoke($"{name}: couldn't write the relay file for room {mine.Grant.RoomId} ({werr}). If Windows reports the file as damaged, close the game and run chkdsk on that drive");
             var relayed = HookRelayGrant.ReadState(path)?.Relayed ?? 0;
             if (relayed > was) log?.Invoke($"{name}: {relayed} player(s) reached through the relay");
             _have[path] = (mine.Grant.RoomId, Math.Max(was, relayed));
             return n;
         }
         var hadRoom = _have.TryGetValue(path, out var old);
-        if (HookRelayGrant.Remove(path))
+        if (HookRelayGrant.Remove(path, out var rerr))
         {
             n++;
             log?.Invoke(hadRoom ? $"{name}: relay grant for room {old.RoomId} removed (the room is over)" : $"{name}: removed an old relay grant left in the game folder");
         }
+        else if (rerr is not null && _failedOnce.Add(path + "|r|" + rerr))
+            log?.Invoke($"{name}: couldn't remove the old relay file ({rerr}). If Windows reports the file as damaged, close the game and run chkdsk on that drive");
         _have.Remove(path);
         return n;
     }
