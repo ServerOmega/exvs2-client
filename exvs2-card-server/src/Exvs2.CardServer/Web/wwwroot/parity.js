@@ -674,7 +674,7 @@ pages.cabs = async () => {
     r.settings = el("button", { type: "button", class: "ghost", "aria-expanded": "false", text: "Settings", onclick: ev => { ev.stopPropagation(); openSettings(r.id); } });
     r.remove = el("button", { type: "button", class: "ghost", text: "Remove", title: "Remove this folder from the Client. Game files are not touched.", onclick: ev => { ev.stopPropagation(); if (r.c && r.c.running) { banner("Stop " + r.name + " first, then remove it.", "warn"); return; } busy(ev.target, async () => { if (await removeGameFolder(r.id, r.name)) await draw(); }); } });
     r.seatBox = el("div", { class: "seatbox" });
-    r.title = el("b", { class: "cabname" }); r.path = el("div", { class: "muted cabpath" });
+    r.title = el("b", { class: "cabname" }); r.tag = el("span", { class: "pill cabtag", hidden: true }); r.path = el("div", { class: "muted cabpath" });
     r.cardLine = el("div", { class: "cabcard", role: "status", hidden: true });
     r.readerActs = el("div", { class: "row cab-reader-acts", hidden: true });
     // [2026-12-05] a closed cab whose Server= is on this PC but on a port the Client doesn't open: one line and a Fix button
@@ -687,9 +687,11 @@ pages.cabs = async () => {
     r.padLabel = el("span");
     r.padBox = el("td", {}, el("label", { class: "check", title: "Test menu Gamepad (useGamePad). When off, pads do nothing in game." }, r.pad, r.padLabel));
     r.server = el("td", { class: "cabsrv" });
-    r.tr = el("tr", { "data-cab": c.id || c.name }, el("td", {}, r.pick), el("td", {}, r.nolm), el("td", {}, r.title, r.path, r.cardLine, r.hashBox, r.readerActs, r.portLine), el("td", {}, el("div", { class: "cabstate" }, r.pill, r.toggle)), r.server, r.padBox, el("td", { class: "acts" }, el("span", { class: "actrow" }, r.settings, r.remove)), el("td", { class: "c-seat" }, r.seatBox), r.runner);
+    r.tr = el("tr", { "data-cab": c.id || c.name }, el("td", {}, r.pick), el("td", {}, r.nolm), el("td", {}, r.title, " ", r.tag, r.path, r.cardLine, r.hashBox, r.readerActs, r.portLine), el("td", {}, el("div", { class: "cabstate" }, r.pill, r.toggle)), r.server, r.padBox, el("td", { class: "acts" }, el("span", { class: "actrow" }, r.settings, r.remove)), el("td", { class: "c-seat" }, r.seatBox), r.runner);
     return r;
   };
+  // [2026-12-09] "Seat N · folder" next to the cab's name. The seat is the cab's own number; until it is known only the folder shows.
+  const setCabTag = (r, c) => { const t = cabTag({ ...c, seat: c.seat ?? seats[c.name]?.currentSeat }); setText(r.tag, t); r.tag.hidden = !t; };
   const drawRows = () => {
     const tbody = $("#cabrows");
     if (!(data?.cabs || []).length) { rows.clear(); tbody.replaceChildren(emptyRow(9, "No game folders yet. Press Add folder.")); return; }
@@ -701,6 +703,7 @@ pages.cabs = async () => {
       if (!r) { r = makeRow(c); rows.set(key(c), r); }
       r.id = key(c); r.name = c.name; r.c = c;
       if (r.title.textContent !== c.name) { r.title.textContent = c.name; r.title.title = c.name; }
+      setCabTag(r, c);
       if (r.path.textContent !== c.path) { r.path.textContent = c.path; r.path.title = c.path; }   // [2026-11-22] one line, full path on hover
       const cardLine = (data.cardLines && data.cardLines[key(c)]) || "";   // [2026-12-05] plain card line from the Client
       setText(r.cardLine, cardLine); r.cardLine.hidden = !cardLine;
@@ -788,6 +791,7 @@ pages.cabs = async () => {
       if (!k || !Array.isArray(k.takenSeats)) return;              // keep the last known seat on a partial answer
       seats[c.name] = k;
       applySeat(r, k);
+      setCabTag(r, c);
     }).catch(err => { if (!r.seat) r.seatBox.replaceChildren(el("span", { class: "muted", text: err.message })); });   // a failed poll keeps the last known seat
   };
   let seatReq = null;
@@ -839,7 +843,7 @@ pages.cabs = async () => {
     const cabs = data?.cabs || [];
     const wrap = $("#seatcabwrap"), sel = $("#seatcab");
     wrap.hidden = false;
-    sel.replaceChildren(...cabs.map(c => el("option", { value: cabKey(c), text: c.name + (c.running ? " (running)" : "") })));
+    sel.replaceChildren(...cabs.map(c => el("option", { value: cabKey(c), text: cabOptionText({ ...c, seat: c.seat ?? seats[c.name]?.currentSeat }) + (c.running ? " (running)" : "") })));
     const preferred = defaultCabForSeat(seat);
     sel.value = cabKey(preferred);
     sel.onchange = () => { const c = cabs.find(x => cabKey(x) === sel.value); if (c) openSeat(c, seat, { showCabPick: true }); };

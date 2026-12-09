@@ -4869,5 +4869,10 @@
   "replays.watch_ready": "관전 준비가 되었습니다. Play로 기체 1대를 시작한 뒤 게임에서 Replay → Local을 열고 리플레이를 선택하세요.",
   "replays.watch_title": "게임에서 이 리플레이를 관전합니다. 실행 중인 기체가 있으면 먼저 닫으세요.",
   "replays.stop_watching_title": "이 리플레이 제공을 중지합니다. 내장 LM이 정상으로 돌아갑니다.",
-  "replays.watch_stopped": "관전을 중지했습니다. 내장 LM이 정상으로 돌아갔습니다."
+  "replays.watch_stopped": "관전을 중지했습니다. 내장 LM이 정상으로 돌아갔습니다.",
+  "cab.tag_seat_folder": "좌석 {0} · {1}",
+  "cab.tag_seat": "좌석 {0}",
+  "cab.tag_folder": "폴더 {0}",
+  "cab.save_title": "{0}에 변경 사항 저장",
+  "cab.save_title_all": "모든 캐비닛에 변경 사항 저장"
 }

@@ -4869,5 +4869,10 @@
   "replays.watch_ready": "Ready to watch. Start one cab with Play, then in the game open Replay → Local and pick the replay.",
   "replays.watch_title": "Watch this replay in the game. Close any running cab first.",
   "replays.stop_watching_title": "Stop offering this replay. The built-in LM goes back to normal.",
-  "replays.watch_stopped": "Stopped watching. The built-in LM is back to normal."
+  "replays.watch_stopped": "Stopped watching. The built-in LM is back to normal.",
+  "cab.tag_seat_folder": "Seat {0} · {1}",
+  "cab.tag_seat": "Seat {0}",
+  "cab.tag_folder": "Folder {0}",
+  "cab.save_title": "Save changes to {0}",
+  "cab.save_title_all": "Save changes to all cabs"
 }

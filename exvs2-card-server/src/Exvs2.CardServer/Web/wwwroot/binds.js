@@ -792,7 +792,7 @@
       return el("li", {}, el("button", { type: "button", class: "cabitem" + (id === cur || f.name === cur ? " on" : "") + (f.running ? " run" : ""),
         "aria-current": (id === cur || f.name === cur) ? "true" : "false",
         onclick: () => { const sel = $("#cab"); if (!sel) return; sel.value = id; sel.dispatchEvent(new Event("change")); },   // change redraws this list at once
-        text: f.name + (f.running ? " (running)" : "") }));
+        text: cabOptionText(f) + (f.running ? " (running)" : "") }));
     }));
   }
 

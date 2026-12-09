@@ -252,7 +252,7 @@ public sealed class CabLauncher
             return (object)new
             {
                 g.Id, g.Name, g.Path, exists = Directory.Exists(g.Path), missing = GameFolderService.IsMissing(g), exeFound = exists, running, starting = Recent(exe), launchWithPlay = g.LaunchWithPlay, startWithoutLm = g.StartWithoutLm,
-                useGamePad = GameFolderService.ReadUseGamePad(g.Path),
+                useGamePad = GameFolderService.ReadUseGamePad(g.Path), seat = GameFolderService.ReadSeat(g.Path), folder = CabOrder.Leaf(g.Path),
                 runner = OperatingSystem.IsWindows() ? "windows" : (linux?.Kind ?? RunnerKind.Wine).ToString().ToLowerInvariant(),
                 runnerLabel = OperatingSystem.IsWindows() ? "Windows" : LinuxRunner.DisplayName(linux),
                 runnerPath = OperatingSystem.IsWindows() ? null : linux?.RunnerPath,
