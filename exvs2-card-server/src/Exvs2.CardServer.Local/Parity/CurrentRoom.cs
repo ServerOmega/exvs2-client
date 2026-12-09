@@ -144,16 +144,23 @@ public sealed class CurrentRoomClient
     /// </summary>
     /// <param name="self">[2026-12-06 room data] this Client's own cabs' live delay / stalls (sk + numbers), or null.</param>
     public async Task<bool> ReportPingsAsync(string? matchUrl, string? secret, uint roomId,
-        IReadOnlyList<(string Sk, int RttMs, int? MaxMs)> seats, CancellationToken ct, IReadOnlyList<(string Sk, SeatLiveShared Live)>? self = null)
+        IReadOnlyList<(string Sk, int RttMs, int? MaxMs)> seats, CancellationToken ct, IReadOnlyList<(string Sk, SeatLiveShared Live)>? self = null,
+        IReadOnlyList<(string Sk, IReadOnlyList<int> Slots)>? relay = null)
     {
         var b = PlayerListClient.BaseUrl(matchUrl);
         self ??= Array.Empty<(string, SeatLiveShared)>();
-        if (b is null || string.IsNullOrWhiteSpace(secret) || roomId == 0 || (seats.Count == 0 && self.Count == 0)) return false;
+        relay ??= Array.Empty<(string, IReadOnlyList<int>)>();
+        if (b is null || string.IsNullOrWhiteSpace(secret) || roomId == 0 || (seats.Count == 0 && self.Count == 0 && relay.Count == 0)) return false;
+        // [2026-12-09 relay indicator] "self" also carries, per cab with a relay grant, the relay slots of the peers it reaches through the
+        // relay (kind "relay"); nothing is added when no cab has a grant, so older matchmakers see the same body as before
+        var selfRows = self.Take(MaxSeats).Select(x => (object)new { sk = x.Sk, delay = x.Live.Delay, startDelay = x.Live.StartDelay, stallEvents = x.Live.StallEvents, stallFrames = x.Live.StallFrames, lossPercent = x.Live.LossPercent })
+            .Concat(relay.Take(MaxSeats).Select(x => (object)new { sk = x.Sk, kind = "relay", slots = x.Slots.Where(v => v is >= 0 and <= 7).Distinct().Take(8).ToList() }))
+            .ToList();
         var body = JsonSerializer.Serialize(new
         {
             roomId,
             seats = seats.Select(s => new { sk = s.Sk, rttMs = s.RttMs, maxRttMs = s.MaxMs }).ToList(),
-            self = self.Count == 0 ? null : self.Take(MaxSeats).Select(x => new { sk = x.Sk, delay = x.Live.Delay, startDelay = x.Live.StartDelay, stallEvents = x.Live.StallEvents, stallFrames = x.Live.StallFrames, lossPercent = x.Live.LossPercent }).ToList(),
+            self = selfRows.Count == 0 ? null : selfRows,
         }, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
         using var req = new HttpRequestMessage(HttpMethod.Post, b + "/tag/room/ping") { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
         req.Headers.Add("X-Tag-Secret", secret.Trim());

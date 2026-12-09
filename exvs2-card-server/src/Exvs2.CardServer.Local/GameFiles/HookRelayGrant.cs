@@ -239,6 +239,23 @@ public static class RelaySeatMarks
         return marked;
     }
 
+    /// <summary>
+    /// What to tell the matchmakers: for each cab here that has a relay grant (its state isn't "none"), its own seat key and the
+    /// relay slots of the peers it reaches through the relay (empty = all direct, which clears an earlier report). Seat numbers
+    /// become slots (N - 1). Cabs with no state or no grant are left out. Never addresses, only numbers.
+    /// </summary>
+    public static List<(string Sk, IReadOnlyList<int> Slots)> Reports(IEnumerable<(string OwnSk, HookRelayGrant.State? State)> cabs)
+    {
+        var list = new List<(string, IReadOnlyList<int>)>();
+        foreach (var (own, state) in cabs)
+        {
+            if (state is null || state.Relay == "none") continue;
+            var slots = state.Seats.Where(kv => kv.Value == "relayed" && kv.Key is >= 1 and <= 8).Select(kv => kv.Key - 1).OrderBy(x => x).ToList();
+            list.Add((own, slots));
+        }
+        return list;
+    }
+
     /// <summary>The cabs here whose live hook says it is in this room (a seat key of the room is its own), with their relay state.
     /// A hook that isn't running (no fresh live file) or a cab in another room gives nothing. Read-only; never throws.</summary>
     public static List<(string OwnSk, HookRelayGrant.State? State)> LocalCabs(uint roomId, IEnumerable<GameFolderEntry> folders,

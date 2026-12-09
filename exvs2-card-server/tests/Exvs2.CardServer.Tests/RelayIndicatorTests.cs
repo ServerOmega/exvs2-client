@@ -162,4 +162,64 @@ public sealed class RelayIndicatorTests : IDisposable
             Assert.Contains($"title: \"{tip}\", text: \"Relay\"", src);
         }
     }
+
+    // ---------------- reporting this Client's own cabs to the matchmakers ----------------
+
+    [Fact]
+    public void Reports_NameEachCabWithAGrantAndTheSlotsItRelaysTo_AndNothingElse()
+    {
+        var reports = RelaySeatMarks.Reports(new (string, HookRelayGrant.State?)[]
+        {
+            (Sk("A"), State("ok", (2, "relayed"), (4, "relayed"), (3, "direct"))),   // seats 2 and 4 = slots 1 and 3
+            (Sk("B"), State("waiting")),                                              // has a grant, nothing relayed: an empty report clears the old one
+            (Sk("C"), State("none", (2, "relayed"))),                                 // no grant (a leftover file): nothing to say
+            (Sk("D"), null),                                                          // no state file
+            (Sk("E"), State("ok", (9, "relayed"), (0, "relayed"))),                   // seat numbers outside 1-8 never become slots
+        });
+        Assert.Equal(3, reports.Count);
+        Assert.Equal(new[] { 1, 3 }, reports.Single(r => r.Sk == Sk("A")).Slots);
+        Assert.Empty(reports.Single(r => r.Sk == Sk("B")).Slots);
+        Assert.Empty(reports.Single(r => r.Sk == Sk("E")).Slots);
+    }
+
+    private sealed class Capture : HttpMessageHandler
+    {
+        public string? Body; public string? Path;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Path = request.RequestUri!.AbsolutePath;
+            Body = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("{\"ok\":true}") };
+        }
+    }
+
+    [Fact]
+    public async Task ThePingBody_CarriesRelayReportsOnlyWhenThereAreSome_SoOlderServersSeeTheSameBodyAsBefore()
+    {
+        var cap = new Capture();
+        var client = new CurrentRoomClient(cap);
+        var seats = new[] { ("0123456789abcdef", 40, (int?)60) };
+        var live = new[] { ("1123456789abcdef", new SeatLiveShared(4, 3, 1, 2, null)) };
+
+        Assert.True(await client.ReportPingsAsync("http://matchmaker.invalid:1", "secret", Room, seats, CancellationToken.None, live));
+        Assert.Equal("/tag/room/ping", cap.Path);
+        var plain = JsonNode.Parse(cap.Body!)!.AsObject();
+        Assert.DoesNotContain("relay", cap.Body!);
+        Assert.Single(plain["self"]!.AsArray());
+
+        var relay = new[] { ("1123456789abcdef", (IReadOnlyList<int>)new[] { 1, 3, 3, 9 }), ("2123456789abcdef", (IReadOnlyList<int>)Array.Empty<int>()) };
+        Assert.True(await client.ReportPingsAsync("http://matchmaker.invalid:1", "secret", Room, seats, CancellationToken.None, live, relay));
+        var body = JsonNode.Parse(cap.Body!)!.AsObject();
+        var self = body["self"]!.AsArray();
+        Assert.Equal(3, self.Count);                                     // the cab's numbers, plus one relay row per cab
+        Assert.Null(self[0]!["kind"]);                                   // numbers keep their old shape
+        Assert.Equal("relay", (string?)self[1]!["kind"]);
+        Assert.Equal("[1,3]", self[1]!["slots"]!.ToJsonString());        // slot numbers only, deduplicated, 0-7
+        Assert.Equal("[]", self[2]!["slots"]!.ToJsonString());
+        Assert.DoesNotMatch(@"\d+\.\d+\.\d+\.\d+", cap.Body!);            // never an address
+
+        // a Client with only relay data still reports it
+        Assert.True(await client.ReportPingsAsync("http://matchmaker.invalid:1", "secret", Room, Array.Empty<(string, int, int?)>(), CancellationToken.None, null, relay));
+        Assert.Equal(2, JsonNode.Parse(cap.Body!)!["self"]!.AsArray().Count);
+    }
 }

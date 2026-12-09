@@ -79,6 +79,8 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
     public Func<uint, string, IReadOnlyList<SharedReport>?>? ReportsOverride { get; set; }
     /// <summary>[2026-12-06 room data] Tests: called instead of posting live self numbers (url, room id, self count).</summary>
     public Action<string, uint, int>? SelfReportOverride { get; set; }
+    /// <summary>Tests: called instead of posting this Client's own cabs' relay use (server url, room id, seat key and relay slots).</summary>
+    public Action<string, uint, IReadOnlyList<(string Sk, IReadOnlyList<int> Slots)>>? RelayReportOverride { get; set; }
     /// <summary>Rooms whose shared reports are still being asked for after a result was saved here (room id → until, askers).</summary>
     private readonly ConcurrentDictionary<uint, (DateTimeOffset Until, List<(long CardId, string Pk)> Askers)> _wantReports = new();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _suitNamesAsked = new(StringComparer.Ordinal);
@@ -561,15 +563,18 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
     /// ([2026-12-04] a cross-server room has seats on more than one server; each one shows the pings to its own Clients).
     /// </summary>
     /// <param name="net">[2026-12-06 room data] live netcode numbers: this Client's own cabs' delay and stalls go along ("self").</param>
-    public void MaybeReportPings(uint roomId, IReadOnlyDictionary<string, LivePing> hook, IReadOnlyDictionary<string, SeatNetLive>? net = null)
+    /// <param name="relay">[2026-12-09 relay indicator] this Client's own cabs' relay use: seat key and the relay slots of the peers each reaches through the relay.</param>
+    public void MaybeReportPings(uint roomId, IReadOnlyDictionary<string, LivePing> hook, IReadOnlyDictionary<string, SeatNetLive>? net = null,
+        IReadOnlyList<(string Sk, IReadOnlyList<int> Slots)>? relay = null)
     {
+        relay ??= Array.Empty<(string, IReadOnlyList<int>)>();
         var now = Now();
         if (roomId == 0) return;
         if (_lastPingReport.TryGetValue(roomId, out var last) && now - last < TimeSpan.FromSeconds(1)) return;
         var seats = hook.Where(kv => kv.Value.Source == LivePingSource.Game && kv.Value.Ms is int)
             .Select(kv => (kv.Key, kv.Value.Ms!.Value, kv.Value.MaxMs)).ToList();
         var self = SelfLive(net);
-        if (seats.Count == 0 && self.Count == 0) return;
+        if (seats.Count == 0 && self.Count == 0 && relay.Count == 0) return;
         var targets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var kv in _cards)
         {
@@ -581,15 +586,16 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
         foreach (var old in _lastPingReport.Where(x => now - x.Value > KeepFinished).Select(x => x.Key).ToList()) _lastPingReport.TryRemove(old, out _);
         foreach (var (url, secret) in targets)
         {
-            if (PingReportOverride is not null || SelfReportOverride is not null)
+            if (PingReportOverride is not null || SelfReportOverride is not null || RelayReportOverride is not null)
             {
                 if (seats.Count > 0) PingReportOverride?.Invoke(url, roomId, seats.Count);
                 if (self.Count > 0) SelfReportOverride?.Invoke(url, roomId, self.Count);
+                if (relay.Count > 0) RelayReportOverride?.Invoke(url, roomId, relay);
                 continue;
             }
             _ = Task.Run(async () =>
             {
-                try { await Client.ReportPingsAsync(url, secret, roomId, seats, CancellationToken.None, self); }
+                try { await Client.ReportPingsAsync(url, secret, roomId, seats, CancellationToken.None, self, relay); }
                 catch (Exception) { }
             });
         }
@@ -763,15 +769,11 @@ public static class ClientCurrentRoom
         catch (Exception) { return false; }
     }
 
-    /// <summary>[2026-12-09 relay indicator] See <see cref="RelaySeatMarks"/>. Never throws.</summary>
-    internal static HashSet<string> RelayMarksFor(ClientRuntime rt, RoomSnap snap, DateTimeOffset now)
+    /// <summary>[2026-12-09 relay indicator] The cabs here that are live in this room, with their hooks' relay state. Never throws.</summary>
+    internal static List<(string OwnSk, HookRelayGrant.State? State)> RelayCabsFor(ClientRuntime rt, RoomSnap snap, DateTimeOffset now)
     {
-        try
-        {
-            var cabs = RelaySeatMarks.LocalCabs(snap.RoomId, rt.Games.List(), snap.Seats.Select(x => x.Sk), now);
-            return cabs.Count == 0 ? new HashSet<string>(StringComparer.Ordinal) : RelaySeatMarks.Marked(snap.Seats, cabs);
-        }
-        catch (Exception) { return new HashSet<string>(StringComparer.Ordinal); }
+        try { return RelaySeatMarks.LocalCabs(snap.RoomId, rt.Games.List(), snap.Seats.Select(x => x.Sk), now); }
+        catch (Exception) { return new List<(string OwnSk, HookRelayGrant.State? State)>(); }
     }
 
     /// <summary>A seat's key for <see cref="GameTeams"/>: its pilot key, or "cpu:" and its place in the room (by reference).</summary>
@@ -862,7 +864,10 @@ public static class ClientCurrentRoom
             var gameTeam = GameTeams(snap.Seats, sum);
             var hook = live ? watch.HookPings(snap.RoomId) : (IReadOnlyDictionary<string, LivePing>)new Dictionary<string, LivePing>();
             var hookNet = live ? watch.HookNet(snap.RoomId) : (IReadOnlyDictionary<string, SeatNetLive>)new Dictionary<string, SeatNetLive>();
-            if (live && (hook.Count > 0 || hookNet.Values.Any(x => x.Local))) watch.MaybeReportPings(snap.RoomId, hook, hookNet);
+            // [2026-12-09 relay indicator] the cabs here that are in this room, with their hooks' relay state: shown here, and reported to every server of the room
+            var relayCabs = live ? RelayCabsFor(rt, snap, watch.Now()) : new List<(string OwnSk, HookRelayGrant.State? State)>();
+            var relayReports = RelaySeatMarks.Reports(relayCabs);
+            if (live && (hook.Count > 0 || hookNet.Values.Any(x => x.Local) || relayReports.Count > 0)) watch.MaybeReportPings(snap.RoomId, hook, hookNet, relayReports);
             // [2026-12-06 room data] a cab here: its own worst cab-to-cab ping (what its hook measures towards the others)
             var ownSks = hookNet.Where(kv => kv.Value.Local).Select(kv => kv.Key).ToHashSet(StringComparer.Ordinal);
             var worstPeer = hook.Where(kv => !ownSks.Contains(kv.Key) && kv.Value.Ms is int).Select(kv => kv.Value).ToList();
@@ -871,7 +876,7 @@ public static class ClientCurrentRoom
                 : (Suits: new Dictionary<string, uint>(), Rtt: new Dictionary<string, uint>());
             uint PreOf(Dictionary<string, uint> d, RoomSeat s) => (s.Pk is not null && d.TryGetValue(s.Pk, out var a) ? a : 0) is var v && v != 0 ? v : (s.Sk is not null && d.TryGetValue(s.Sk, out var b) ? b : 0);
             // [2026-12-09 relay indicator] seats on the relay: what the matchmaker says, plus what the hooks of the cabs here say
-            var relayMarks = live ? RelayMarksFor(rt, snap, watch.Now()) : new HashSet<string>(StringComparer.Ordinal);
+            var relayMarks = live && relayCabs.Count > 0 ? RelaySeatMarks.Marked(snap.Seats, relayCabs) : new HashSet<string>(StringComparer.Ordinal);
             var seats = snap.Seats.Select(s =>
             {
                 var here = s.Pk is not null && localPk.ContainsKey(s.Pk);
