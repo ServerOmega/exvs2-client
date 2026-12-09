@@ -86,6 +86,8 @@ public sealed class LiveMatchmaking : IRoomRegistry, IRoomManager, IFriendsRegis
 
     // [2026-11-19] friends and block lists (matchmaker /tag/friends); none configured = down
     private IFriendsRegistry? FriendsReg => Current as IFriendsRegistry;
+    public Task<FriendCapabilities?> Capabilities(CancellationToken ct) =>
+        FriendsReg?.Capabilities(ct) ?? Task.FromResult<FriendCapabilities?>(null);
     public Task<FriendPage?> Friends(uint pilotId, string tab, string? q, int page, int pageSize, CancellationToken ct) =>
         FriendsReg?.Friends(pilotId, tab, q, page, pageSize, ct) ?? Task.FromResult<FriendPage?>(null);
     public Task<FriendOutcome> Request(uint fromPilotId, string fromName, uint toPilotId, string source, CancellationToken ct) =>

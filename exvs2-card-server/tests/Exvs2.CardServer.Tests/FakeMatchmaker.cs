@@ -134,6 +134,16 @@ public sealed class FakeMatchmaker : HttpMessageHandler
         // [2026-11-19] /tag/friends and /tag/invites, shaped after the licensed exvs2-matchmaking API
         if (parts.Length >= 2 && parts[1] == "friends" && !FriendsApiMissing)
         {
+            if (path == "/tag/friends/capabilities")
+            {
+                if (CapabilitiesUnreachable) throw new HttpRequestException("synthetic capabilities outage");
+                return FriendsCapabilities is null ? new HttpResponseMessage(HttpStatusCode.NotFound) : Json(FriendsCapabilities.DeepClone());
+            }
+            if (FriendsErrorCode is { } error)
+                return new HttpResponseMessage(FriendsErrorStatus) { Content = new StringContent(new JsonObject
+                {
+                    ["ok"] = false, ["error"] = error, ["message"] = "untrusted upstream detail",
+                }.ToJsonString()) };
             if (req.Method == HttpMethod.Get && parts.Length >= 3 && uint.TryParse(parts[2], out var me))
             {
                 if (parts.Length == 4 && parts[3] == "blocked") return Json(new JsonArray(Blocked.Where(b => b.By == me).Select(b => (JsonNode)b.Whom).ToArray()));
@@ -239,6 +249,10 @@ public sealed class FakeMatchmaker : HttpMessageHandler
     public bool RoomsApiMissing { get; set; }
     public List<string> Bodies { get; } = new();
     public bool FriendsApiMissing { get; set; }
+    public JsonObject? FriendsCapabilities { get; set; }
+    public bool CapabilitiesUnreachable { get; set; }
+    public string? FriendsErrorCode { get; set; }
+    public HttpStatusCode FriendsErrorStatus { get; set; } = HttpStatusCode.Conflict;
     /// <summary>403 + X-Tag-Key: pilot-claimed on friend writes (this Client's key does not own the pilot).</summary>
     public bool PilotClaimed { get; set; }
     public HashSet<(uint A, uint B)> FriendPairs { get; } = new();

@@ -164,6 +164,20 @@ the player keeps working when the card moves to another Client or server. Older 
 - Code: `src/Exvs2.CardServer.Core/Matchmaking/PilotProofSigner.cs` (used by the room/friends/invites client, the player
   list, current room and result claims).
 
+## Friends across matchmaking servers
+
+Friends use the signed-in card's pilot ID and the active matchmaker's `/tag` registry, not the master directory.
+Operators can configure participating matchmakers to use one shared friends authority; this Client does not enable
+it, merge identities, migrate lists, or change server credentials. See [server support](https://github.com/ServerOmega/exvs2-server/pull/3).
+
+The optional `/tag/friends/capabilities` response reports `sharedAuthority`, `autoCreateTagTeam`, `deleteTagTeams`
+and `cardProofRequired`. Missing, incomplete or unreachable capabilities remain unknown. The Friends page only
+claims shared service scope or automatic team creation when the corresponding complete capability response confirms it.
+Shared friends do not imply shared tag teams. Older servers continue to work without this endpoint.
+
+Identity, migration, proof and authority-connection failures are shown explicitly. An authority timeout can leave
+the outcome unknown: refresh the list before choosing another action. The Client does not automatically retry those mutations.
+
 ## Netcode settings fingerprint
 
 The hook's delay netcode (SmartDelay, AgreedStartDelay, ping profiles, FramePacer, TimeSync, input redundancy and the
