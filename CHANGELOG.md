@@ -6,10 +6,19 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+## [0.1.0-pre.9] - 2026-12-08
+
 ### Added
 
 - **Badge, cost, mastery and player-level pictures in the card editor:** from the pictures you imported. The card's level shows its level picture, the Titles page shows the badge picture, cost icons sit beside suits, and suit mastery shows its mastery picture. Each picture falls back to text when it isn't in your imported files. Nothing is shipped with the Client.
 
+- **Hook 1.3.8:** bundled in place of 1.3.7. It adds an input timing log (off), the Vsync off option, a desync finder for testers (off), and it reads the whole xinput-hook.ini, not just the first part. Play replaces 1.3.7 with 1.3.8 when the cab is closed.
+- **Vsync off, per cab:** each cab's Graphics tab has a Vsync off switch. It shows each frame as soon as it is drawn instead of waiting for the display refresh, which lowers input lag but can show a tear line. Off by default.
+- **Players and Servers page:** one page with the server browser, filters, rooms, your room's players first, connection bars, the game's own class plates (read from your game files, never bundled) and a wide player profile popup with live status and suit mastery.
+- **Open rooms and private rooms:** the Custom rooms page has an Open rooms tab with today's public rooms from every saved server. Private rooms show as locked, and a room on a server that isn't linked to yours says so instead of offering a Join that fails.
+- **Cross-match links:** the Servers page shows which servers cross-match with each other (only links both servers confirm), and servers on a master list you added list themselves and follow it.
+- **Settings search:** a search box that filters every Settings tab as you type.
+- **Replay Watch:** each saved replay has a Watch button that sets the built-in LM to offer it to the next cab that boots.
 - **Import pictures from a .zip, and from a server and its pictures pack:** the Import pictures box now takes a folder or a .zip: a server's release zip, its separate pictures pack zip, or a download of its repository. Import them one after the other. Only pictures and name lists are copied; the server's programs are ignored. Pictures are stored on your PC only and never shipped with the Client.
 - **No duplicate pictures:** a picture you already have is kept and never replaced or added twice. Importing again only adds the missing ones, and the result shows how many pictures were added and how many were already here. Name lists are still refreshed when they differ.
 - **Server-Infinite 1.13 card databases** are recognized by the card import (shown as "Server-Infinite 1.13 (MMMIYon build)"), and every Route Battle difficulty row in them is kept.
@@ -18,18 +27,29 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ### Changed
 
+- **Input delay defaults:** new and existing cabs get MinInputDelay=2, EarlyInputSend=1 and EarlySendDelayCredit=1 (existing cabs once, with a backup, and your later changes stay). Minimum input delay, Early input send and the early send delay credit are in Settings > Hook > Advanced.
+- **Hook option defaults:** No fullscreen flash at launch, Clear rental after a test-menu reset and Team Up same-router fix are on by default, and Keep a continuing pair together is off. Existing cabs are moved once and then keep your choices.
+- **Card names:** only characters from the game's own font are allowed; older cards are renamed once, with a backup of the card database first.
+- **Stand-in LM follows this PC's addresses:** turning Multi-cab IPs on or off, or a changed PC address, moves the built-in LM onto the right address (never while a cab runs). The "no default server" wording is plainer.
+- **Player list status:** the main menu or practice status is sent to the matchmaking server, and a running cab's card stays on the server the cab started with until the cab is closed.
+- **Hook settings:** the shared-address setting is hidden from Advanced.
+
 - **Every profile is always shared:** the "Share my profile with other players" checkbox in Player settings > Profile is gone, and other players can always open your level, class rates, suits, win rates, title, gauge and recent matches. The Profile page keeps the "View my profile" button. Cards that had sharing turned off before are shared too.
-
 - **A play report sent again no longer brings back an old badge:** each badge the game reports after a play is remembered, so if the cab sends an earlier report again (a retry, a new session or after a restart), the badge the card has now stays. A reported badge of 0 still changes nothing, and the cab always gets a success answer. Thanks to @ahhlun for the idea and tests ([#17](https://github.com/ServerOmega/exvs2-client/pull/17)).
-
 - **Safer reads of public servers from your master list:** when the Client reads a public master list you added, or the status and player list of a server that master lists for you (a row you haven't used or edited yet), it connects only to the public address it just checked. If that name points to this PC or your LAN, the read is refused. These reads also check the server's reply signature without saving or changing a remembered server identity. Master lists and saved servers on this PC or your LAN work exactly as before. Thanks to @ahhlun for the idea ([#15](https://github.com/ServerOmega/exvs2-client/pull/15)).
 - **A reply without a player list is no list:** when a server answers without a player list, the Players page shows a dash instead of "nobody on this server". Thanks to @ahhlun for the idea ([#15](https://github.com/ServerOmega/exvs2-client/pull/15)).
 - **Card out clears your online status:** when the game reports the end of a play (card out), your card drops off the matchmaking server's player list right away, instead of after the idle time or when the cab closes. Thanks to @ahhlun for the idea ([#15](https://github.com/ServerOmega/exvs2-client/pull/15)).
-
 - **Badges are kept the way the game reports them:** the badge the game gives you after a play (Route Battle included) is now saved, so a Route Battle rank up or down sticks. Badge points can go below zero after losses, as the game counts them.
 - **Badges can't be picked in the card editor:** a badge is earned in play, like on other Server-Infinite servers.
 - **Route Battle continue:** when a route ends without a save point (lost or given up), there is no longer a stale "continue" left on the card.
 - **Top-class leaderboard position:** a top-class (Extreme) card now gets its place on the matchmaker's class solo and class team leaderboards in the card reply, instead of its place among the cards on this Client only. If no matchmaker is connected or it doesn't answer, the card shows no position and still loads.
+
+### Fixed
+
+- **Short server restarts no longer offer "Connect without encryption?":** the prompt appears only after a real TLS or certificate failure, not when a server is briefly unreachable.
+- **Home status cards** no longer show a red error when the status answer lacks the LM or matchmaking part.
+- **Earlier cards fixed once at start:** local versus results that never counted now count, online results filed under the wrong record move to the right one, and a card with a menu navigator but no battle navigator gets the battle flag. A backup is saved first.
+- **Players page highlight:** the players of your room are highlighted only while the room is being formed.
 
 ## [0.1.0-pre.8] - 2026-12-07
 
