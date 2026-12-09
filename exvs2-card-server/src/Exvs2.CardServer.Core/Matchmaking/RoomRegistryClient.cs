@@ -111,7 +111,7 @@ public sealed partial class RoomRegistryClient : IRoomRegistry, IDisposable
             if (resp.StatusCode == HttpStatusCode.NoContent) return new JsonObject();
             if (!resp.IsSuccessStatusCode)
             {
-                if (path.StartsWith("/friends/", StringComparison.Ordinal)) await ThrowFriendFailure(resp, ct);
+                if (path.StartsWith("/friends/", StringComparison.Ordinal)) await ThrowFriendFailure(resp, ct, path);
                 _log.LogWarning("room registry {Path}: HTTP {Status}", path.Split('/')[1], (int)resp.StatusCode);
                 return null;
             }

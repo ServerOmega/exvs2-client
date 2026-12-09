@@ -24,7 +24,9 @@ public sealed class FriendRegistryException(string code, string message, HttpSta
 {
     public string Code { get; } = code;
     public int Status { get; } = (int)status;
+    public CachedFriendRead? CachedRead { get; init; }
 }
+public sealed record CachedFriendRead(FriendPage Page, DateTimeOffset CachedAtUtc, int AgeSeconds, int MaxAgeSeconds);
 public sealed record FriendPage(string Tab, int Page, int PageSize, int Total, int TotalPages, IReadOnlyList<FriendEntry> Items, FriendCounts Counts);
 public sealed record FriendOutcome(uint PilotId, FriendResult Result)
 {
@@ -126,6 +128,12 @@ public sealed partial class RoomRegistryClient : IFriendsRegistry
     {
         var url = $"/friends/{pilotId}?tab={Uri.EscapeDataString(tab)}&page={page}&pageSize={pageSize}" + (string.IsNullOrWhiteSpace(q) ? "" : "&q=" + Uri.EscapeDataString(q.Trim()));
         var node = await Get(url, ct);
+        if (node is JsonObject o && (o.ContainsKey("cachedPage") || o.ContainsKey("cachedFor")
+            || o["stale"] is JsonValue stale && stale.TryGetValue<bool>(out var s) && s
+            || o["readOnly"] is JsonValue readOnly && readOnly.TryGetValue<bool>(out var r) && r))
+            throw new FriendRegistryException("friends-authority-unavailable",
+                "The friends service could not confirm the outcome. It may have changed. Refresh the list before sending another action.",
+                HttpStatusCode.BadGateway);
         return node is null ? null : FriendOps.Page(node, tab);
     }
 
@@ -189,14 +197,14 @@ public sealed partial class RoomRegistryClient : IFriendsRegistry
         }
     }
 
-    private async Task ThrowFriendFailure(HttpResponseMessage response, CancellationToken ct)
+    private async Task ThrowFriendFailure(HttpResponseMessage response, CancellationToken ct, string? requestedPath = null)
     {
         if (response.IsSuccessStatusCode) return;
         string? code;
+        JsonNode? node = null;
         if (IsPilotClaimed(response)) code = "pilot-claimed";
         else
         {
-            JsonNode? node;
             try { node = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct)); }
             catch (JsonException) { return; }
             code = node is JsonObject o && o["error"] is JsonValue v && v.TryGetValue<string>(out var error) ? error : null;
@@ -207,6 +215,8 @@ public sealed partial class RoomRegistryClient : IFriendsRegistry
                 "This pilot ID is claimed by another card or Client. Ask the operator to review the claim; do not create a replacement card.",
             "friends-identity-conflict" or "friends-identity-diverged" =>
                 "This card and pilot ID do not match the shared friends identity. Ask the operator to review the mapping or migration; do not create a replacement card.",
+            "friends-identity-unseeded" =>
+                "This card is not enrolled in the shared friends service. Ask the operator to complete offline identity enrollment; do not create a replacement card.",
             "friends-proof-required" or "pilot-proof-mismatch" =>
                 "The friends service requires a valid proof for this card and pilot ID. Sign in with the correct card, or ask the operator to review its identity.",
             "friends-restricted-key-required" or "friends-authority-auth" =>
@@ -230,6 +240,48 @@ public sealed partial class RoomRegistryClient : IFriendsRegistry
         // The matchmaker answers 503 when its routing is missing. Report it as a bad upstream (502), not as this Client being unavailable.
         var status = code == "friends-authority-required" && response.StatusCode == HttpStatusCode.ServiceUnavailable
             ? HttpStatusCode.BadGateway : response.StatusCode;
-        throw new FriendRegistryException(code, message, status);
+        throw new FriendRegistryException(code, message, status)
+        {
+            CachedRead = ParseCachedRead(node, code, status, requestedPath),
+        };
+    }
+
+    private static CachedFriendRead? ParseCachedRead(JsonNode? node, string code, HttpStatusCode status, string? path)
+    {
+        static bool True(JsonNode? n) => n is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+        static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        static int Number(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : -1;
+        if (path is null || !((status == HttpStatusCode.BadGateway && code == "friends-authority-unavailable")
+            || (status == HttpStatusCode.GatewayTimeout && code == "friends-authority-timeout"))
+            || node is not JsonObject o || o["ok"] is not JsonValue ok || !ok.TryGetValue<bool>(out var success) || success
+            || !True(o["stale"]) || !True(o["readOnly"])
+            || o["cachedFor"] is not JsonObject who || o["cachedPage"] is not JsonObject cached) return null;
+        var uri = new Uri("http://registry.invalid" + path);
+        var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length != 2 || segments[0] != "friends" || !uint.TryParse(segments[1], out var pilot)
+            || who["pilotId"] is not JsonValue pv || !pv.TryGetValue<uint>(out var cachedPilot) || pilot != cachedPilot) return null;
+        var args = System.Web.HttpUtility.ParseQueryString(uri.Query);
+        var tab = args["tab"] ?? "friends";
+        if (Text(who["tab"]) != tab || !FriendOps.Tabs.Contains(tab)
+            || Text(who["q"]) != (args["q"] ?? "") || Text(who["sort"]) != (args["sort"] ?? "")
+            || Text(who["dir"]) != (args["dir"] ?? "")
+            || Number(who["page"]) != (int.TryParse(args["page"], out var page) ? page : 1)
+            || Number(who["pageSize"]) != (int.TryParse(args["pageSize"], out var size) ? size : 25)) return null;
+        var age = Number(o["cacheAgeSeconds"]);
+        var max = Number(o["cacheMaxAgeSeconds"]);
+        var savedAt = Text(o["cachedAtUtc"]);
+        if (max is < 1 or > 300 || age < 0 || age > max
+            || savedAt is null || !savedAt.Contains('T') || !(savedAt.EndsWith('Z') || savedAt.EndsWith("+00:00", StringComparison.Ordinal))
+            || !DateTimeOffset.TryParse(savedAt, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var at) || at.Offset != TimeSpan.Zero
+            || Text(cached["tab"]) != tab || Number(cached["page"]) < 1 || Number(cached["pageSize"]) < 1
+            || Number(cached["total"]) < 0 || Number(cached["totalPages"]) < 1
+            || cached["items"] is not JsonArray items || items.Count > 100
+            || cached["counts"] is not JsonObject counts
+            || new[] { "friends", "incoming", "outgoing", "blocked" }.Any(k => Number(counts[k]) < 0)
+            || items.Any(x => x is not JsonObject row || row["pilotId"] is not JsonValue id
+                || !id.TryGetValue<uint>(out var value) || value == 0)) return null;
+        var parsed = FriendOps.Page(cached, tab);
+        return parsed is null ? null : new CachedFriendRead(parsed, at, age, max);
     }
 }
