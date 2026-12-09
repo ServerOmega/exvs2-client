@@ -177,7 +177,7 @@
         el("div", {}, el("div", { class: "ft-me-label", text: "Your information" }), el("div", { text: d.me.name || "Your card" })),
         el("div", { class: "ft-me-id" }, el("span", { text: "Your pilot ID" }), el("code", { text: String(d.me.friendId), translate: "no" }),
           O.iconBtn("copy", "Copy your pilot ID", () => copy(String(d.me.friendId), "Pilot ID"), true))),
-      el("p", { class: "ft-intro", text: "Friend requests you send from the results screen (hold Start → Friend Request) show up here. When both players ask, or one accepts here, you become friends and an online tag team is made for you. Players you block cannot send you requests and are kept out of your partner-recruit matches." }),
+      el("p", { class: "ft-intro", text: "Friend requests you send from the results screen (hold Start → Friend Request) show up here. When both players ask, or one accepts here, you become friends. Manage online tag teams separately in Teams. Players you block cannot send you requests and are kept out of your partner-recruit matches." }),
       note ? el("div", { class: "banner warn oe-incab", text: note }) : null,
       el("div", { class: "tabs ft-tabs", role: "tablist" }, ...tabs.map(([k, t]) => el("button", { type: "button", role: "tab", class: "tab" + (k === ftab ? " on" : ""), "aria-selected": String(k === ftab), text: t,
         onclick: () => { ftab = k; fpage = 1; selected.clear(); editTeam = null; rememberTab(k); loadFriends(); } }))),
