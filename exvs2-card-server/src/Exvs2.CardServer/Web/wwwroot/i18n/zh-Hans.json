@@ -2372,7 +2372,7 @@
   "extra.friends_cache_saved": "保存时间：{0}",
   "extra.friends_cache_list": "已保存列表：{0}",
   "extra.friends_cache_empty": "此已保存页面没有数据。",
-  "extra.friends_identity_unseeded": "此卡片尚未在共享好友服务中注册。请管理员完成离线身份注册；请勿创建替代卡片。",
+  "extra.friends_identity_unseeded": "此操作中的卡片或玩家 ID 尚未在共享好友服务中注册。请管理员检查离线身份注册；请勿创建替代卡片。",
   "extra.friends_registry_changed": "当前的好友服务器已更改。请刷新列表。",
   "extra.shared_friends_auth": "共享好友连接需要管理员处理。请勿更换此 Client 的密钥。",
   "extra.shared_friends_auto_team": "此匹配服务器也会为你创建在线组队队伍。",

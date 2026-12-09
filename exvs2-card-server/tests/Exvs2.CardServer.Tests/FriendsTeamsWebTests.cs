@@ -419,6 +419,8 @@ public class FriendsTeamsWebTests
                 Assert.Contains("Refresh the list before", error.Message);
             if (code == "friends-authority-required")
                 Assert.Contains("nothing was changed", error.Message);
+            if (code == "friends-identity-unseeded")
+                Assert.Contains("One of the cards or pilot IDs in this action", error.Message);
         }
         Assert.Empty(CardNgList.Get(s.Ctx.Cards.FindById(a)!));
         Assert.Empty(mm.Blocked);

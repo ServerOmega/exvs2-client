@@ -216,7 +216,7 @@ public sealed partial class RoomRegistryClient : IFriendsRegistry
             "friends-identity-conflict" or "friends-identity-diverged" =>
                 "This card and pilot ID do not match the shared friends identity. Ask the operator to review the mapping or migration; do not create a replacement card.",
             "friends-identity-unseeded" =>
-                "This card is not enrolled in the shared friends service. Ask the operator to complete offline identity enrollment; do not create a replacement card.",
+                "One of the cards or pilot IDs in this action is not enrolled in the shared friends service. Ask the operator to review offline enrollment; do not create a replacement card.",
             "friends-proof-required" or "pilot-proof-mismatch" =>
                 "The friends service requires a valid proof for this card and pilot ID. Sign in with the correct card, or ask the operator to review its identity.",
             "friends-restricted-key-required" or "friends-authority-auth" =>

@@ -2372,7 +2372,7 @@
   "extra.friends_cache_saved": "保存時刻：{0}",
   "extra.friends_cache_list": "保存済み一覧：{0}",
   "extra.friends_cache_empty": "この保存済みページに項目はありません。",
-  "extra.friends_identity_unseeded": "このカードは共有フレンドサービスに登録されていません。管理者にオフラインでの登録を依頼し、代わりのカードは作らないでください。",
+  "extra.friends_identity_unseeded": "この操作に含まれるカードまたはプレイヤー ID が共有フレンドサービスに登録されていません。管理者にオフライン登録の確認を依頼し、代わりのカードは作らないでください。",
   "extra.friends_registry_changed": "フレンドサーバーが変更されました。一覧を更新してください。",
   "extra.shared_friends_auth": "共有フレンド接続は管理者の対応が必要です。この Client のキーは変更しないでください。",
   "extra.shared_friends_auto_team": "このマッチメーカーはオンラインのタッグチームも作成します。",

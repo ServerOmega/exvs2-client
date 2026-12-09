@@ -2372,7 +2372,7 @@
   "extra.friends_cache_saved": "儲存時間：{0}",
   "extra.friends_cache_list": "快取清單：{0}",
   "extra.friends_cache_empty": "此快取頁面沒有資料。",
-  "extra.friends_identity_unseeded": "此卡片尚未在共用好友服務中登錄。請管理員完成離線身分登錄；請勿建立替代卡片。",
+  "extra.friends_identity_unseeded": "此操作中的卡片或玩家 ID 尚未在共用好友服務中登錄。請管理員檢查離線身分登錄；請勿建立替代卡片。",
   "extra.friends_registry_changed": "目前的好友伺服器已變更。請重新整理清單。",
   "extra.shared_friends_auth": "共用好友連線需要管理員處理。請勿更換此 Client 的金鑰。",
   "extra.shared_friends_auto_team": "此配對伺服器也會為你建立線上組隊隊伍。",

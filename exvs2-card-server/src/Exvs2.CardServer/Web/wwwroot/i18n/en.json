@@ -2372,7 +2372,7 @@
   "extra.friends_cache_saved": "Saved at: {0}",
   "extra.friends_cache_list": "Cached list: {0}",
   "extra.friends_cache_empty": "No entries in this cached page.",
-  "extra.friends_identity_unseeded": "This card is not enrolled in the shared friends service. Ask the operator to complete offline identity enrollment; do not create a replacement card.",
+  "extra.friends_identity_unseeded": "One of the cards or pilot IDs in this action is not enrolled in the shared friends service. Ask the operator to review offline enrollment; do not create a replacement card.",
   "extra.friends_registry_changed": "The active friends server changed. Refresh the list.",
   "extra.shared_friends_auth": "The shared friends connection needs the operator's attention. Do not replace this Client's key.",
   "extra.shared_friends_auto_team": "This matchmaker also creates an online tag team for you.",

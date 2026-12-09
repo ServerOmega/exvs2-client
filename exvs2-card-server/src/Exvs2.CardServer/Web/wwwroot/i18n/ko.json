@@ -2372,7 +2372,7 @@
   "extra.friends_cache_saved": "저장 시간: {0}",
   "extra.friends_cache_list": "저장된 목록: {0}",
   "extra.friends_cache_empty": "이 저장된 페이지에는 항목이 없습니다.",
-  "extra.friends_identity_unseeded": "이 카드는 공유 친구 서비스에 등록되지 않았습니다. 운영자에게 오프라인 등록을 요청하고 대체 카드를 만들지 마세요.",
+  "extra.friends_identity_unseeded": "이 작업에 포함된 카드 또는 플레이어 ID가 공유 친구 서비스에 등록되지 않았습니다. 운영자에게 오프라인 등록 확인을 요청하고 대체 카드를 만들지 마세요.",
   "extra.friends_registry_changed": "친구 서버가 변경되었습니다. 목록을 새로 고치세요.",
   "extra.shared_friends_auth": "공유 친구 연결은 운영자의 확인이 필요합니다. 이 Client의 키를 바꾸지 마세요.",
   "extra.shared_friends_auto_team": "이 매치메이커는 온라인 태그 팀도 만듭니다.",
