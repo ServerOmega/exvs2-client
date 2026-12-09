@@ -95,47 +95,92 @@ public static class HookRelayGrant
     }
 }
 
+/// <summary>[2026-12-09 relay fallback] A relay grant fetched for one card (the card the matchmaker answered for).</summary>
+public sealed record CardGrant(long CardId, Parity.RelayGrantInfo Grant);
+
 /// <summary>
-/// [2026-12-09 relay fallback] Puts each card's relay grant into the game folder of the cab that card sits in (matched by
-/// the seat's per-room serial key, like the ping overlay) and clears grants whose room is over. Cabs with RelayFallback=0
-/// get nothing. Log lines name the cab only, never addresses or keys.
+/// [2026-12-09 relay fallback] Puts each card's relay grant into the game folder of the cab that card sits in and clears
+/// grants whose room is over. The cab is the one this Client already knows the card is in (the card-to-cab sessions), so
+/// a freshly started cab, whose hook has not seen a battle yet and so has no full serial, still gets its grant. The seat
+/// serial key is only a tie-breaker when more than one card maps to a folder; it never blocks delivery. Cabs with
+/// RelayFallback=0 get nothing. Log lines name the cab and the room only, never addresses or keys.
 /// </summary>
 public sealed class HookRelayFeed
 {
     private readonly Dictionary<string, (uint RoomId, int Relayed)> _have = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _failedOnce = new(StringComparer.Ordinal);
+    private readonly HashSet<uint> _unplaced = new();
     private readonly object _gate = new();
 
     /// <param name="folders">Game folders here (path, display name).</param>
-    /// <param name="grants">Grants of the cards in live rooms here.</param>
+    /// <param name="grants">Grants of the cards in live rooms here, each with the card it was fetched for.</param>
+    /// <param name="cardsIn">The cards this Client last saw in that game folder's cab (most likely first).</param>
     /// <returns>How many grant files were written or removed.</returns>
-    public int Update(IEnumerable<(string Path, string Name)> folders, IReadOnlyCollection<Parity.RelayGrantInfo> grants, Action<string>? log)
+    public int Update(IEnumerable<(string Path, string Name)> folders, IReadOnlyCollection<CardGrant> grants,
+        Func<string, IReadOnlyCollection<long>> cardsIn, Action<string>? log)
     {
         var n = 0;
         lock (_gate)
         {
+            var taken = new HashSet<long>();
             foreach (var (path, name) in folders)
             {
                 if (string.IsNullOrWhiteSpace(path)) continue;
-                Parity.RelayGrantInfo? mine = null;
-                if (grants.Count > 0 && HookLiveStats.FolderFullSerial(path) is { } serial)
-                    mine = grants.FirstOrDefault(g => string.Equals(Core.Play.SeatKeys.Serial(g.RoomId, serial), g.Sk, StringComparison.OrdinalIgnoreCase));
-                if (mine is not null && HookRelayGrant.Enabled(path))
+                try { n += UpdateOne(path, name, grants, cardsIn, taken, log); }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
-                    if (HookRelayGrant.Write(path, mine.Grant))
-                    {
-                        n++;
-                        log?.Invoke($"{name}: relay ready for this room (used only for a player this cab can't reach directly)");
-                    }
-                    var relayed = HookRelayGrant.ReadState(path)?.Relayed ?? 0;
-                    var was = _have.TryGetValue(path, out var h) && h.RoomId == mine.RoomId ? h.Relayed : 0;
-                    if (relayed > was) log?.Invoke($"{name}: {relayed} player(s) reached through the relay");
-                    _have[path] = (mine.RoomId, Math.Max(was, relayed));
-                    continue;
+                    // one folder going wrong must never stop the others (or the cleanup of old grants)
+                    if (_failedOnce.Add(path + "|" + ex.GetType().Name)) log?.Invoke($"{name}: relay grant hand-off failed ({ex.GetType().Name})");
                 }
-                if (HookRelayGrant.Remove(path)) n++;
-                _have.Remove(path);
             }
+            foreach (var g in grants)
+                if (!taken.Contains(g.CardId) && _unplaced.Add(g.Grant.RoomId))
+                    log?.Invoke($"Relay grant fetched for room {g.Grant.RoomId}, but no cab here has relay fallback on for that card, so none was written");
+            if (_unplaced.Count > 64) _unplaced.Clear();
         }
+        return n;
+    }
+
+    private int UpdateOne(string path, string name, IReadOnlyCollection<CardGrant> grants, Func<string, IReadOnlyCollection<long>> cardsIn,
+        HashSet<long> taken, Action<string>? log)
+    {
+        var n = 0;
+        CardGrant? mine = null;
+        if (grants.Count > 0)
+        {
+            IReadOnlyCollection<long> cards = Array.Empty<long>();
+            try { cards = cardsIn(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or InvalidOperationException) { }
+            var candidates = cards.SelectMany(c => grants.Where(g => g.CardId == c)).Where(g => !taken.Contains(g.CardId)).ToList();
+            if (candidates.Count > 1 && HookLiveStats.FolderFullSerial(path) is { } serial)
+                mine = candidates.FirstOrDefault(g => string.Equals(Core.Play.SeatKeys.Serial(g.Grant.RoomId, serial), g.Grant.Sk, StringComparison.OrdinalIgnoreCase));
+            mine ??= candidates.FirstOrDefault();
+            // nothing known about which card is here: fall back to the seat serial key (never the only way, only an extra)
+            if (mine is null && cards.Count == 0 && HookLiveStats.FolderFullSerial(path) is { } s2)
+                mine = grants.FirstOrDefault(g => !taken.Contains(g.CardId) && string.Equals(Core.Play.SeatKeys.Serial(g.Grant.RoomId, s2), g.Grant.Sk, StringComparison.OrdinalIgnoreCase));
+        }
+        if (mine is not null && HookRelayGrant.Enabled(path))
+        {
+            taken.Add(mine.CardId);
+            var was = _have.TryGetValue(path, out var h) && h.RoomId == mine.Grant.RoomId ? h.Relayed : 0;
+            if (!_have.TryGetValue(path, out var prev) || prev.RoomId != mine.Grant.RoomId)
+                log?.Invoke($"{name}: relay grant fetched for room {mine.Grant.RoomId}");
+            if (HookRelayGrant.Write(path, mine.Grant.Grant))
+            {
+                n++;
+                log?.Invoke($"{name}: relay ready for room {mine.Grant.RoomId} (written for this cab; used only for a player this cab can't reach directly)");
+            }
+            var relayed = HookRelayGrant.ReadState(path)?.Relayed ?? 0;
+            if (relayed > was) log?.Invoke($"{name}: {relayed} player(s) reached through the relay");
+            _have[path] = (mine.Grant.RoomId, Math.Max(was, relayed));
+            return n;
+        }
+        var hadRoom = _have.TryGetValue(path, out var old);
+        if (HookRelayGrant.Remove(path))
+        {
+            n++;
+            log?.Invoke(hadRoom ? $"{name}: relay grant for room {old.RoomId} removed (the room is over)" : $"{name}: removed an old relay grant left in the game folder");
+        }
+        _have.Remove(path);
         return n;
     }
 }
