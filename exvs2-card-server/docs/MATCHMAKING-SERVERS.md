@@ -35,6 +35,21 @@ Each saved matchmaking server has its own MatchUrl and its own tag secret. The s
 - This server hands cabinets the configured URL and uses the configured secret, as the existing licensed matchmaker already expects.
 - Private host addresses and real secrets are never examples in this repository. Labels such as "Server A", "EU", or "third-party test" are fine in docs and in stored metadata.
 
+## Saved match delay summaries
+
+A finished match can retain its hook delay range in the existing shared-report
+cache even after a later game or practice session overwrites the live hook file.
+If the current cab-to-seat lookup no longer supplies a range, the summary reuses
+only saved delay minimum/maximum/average, source and label for the exact same
+room, player, rematch number and nonzero game start time. It does not substitute
+the shared copy's game input delay, start delay, stall counters, battle stats or
+RTT links for the authoritative local result.
+
+This recovers already captured observations; it does not enable logging or add
+background sampling. Matches without a matching saved range retain their existing
+fallback behavior. This change does not establish that a "Hook off" fallback
+means the hook was actually disabled.
+
 ## Leaderboards
 
 There are two kinds of board, and they are not mixed.

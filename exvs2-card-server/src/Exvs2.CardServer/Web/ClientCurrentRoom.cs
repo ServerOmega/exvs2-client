@@ -637,7 +637,27 @@ public static class ClientCurrentRoom
         // [2026-12-06 room data] the other players' own numbers, shared by their Clients through the matchmaker
         IReadOnlyList<SharedReport> shared;
         try { shared = rt.Parity.Room.SharedReports.ForRoom(row.Report.RoomId); } catch (Exception) { shared = Array.Empty<SharedReport>(); }
-        return MatchNet.WithHookDelay(MatchNet.Summarize(row.Report, sib, NameOf, seats, shared), HookOverlays(rt, row.Report.RoomId, seats, all));
+        var overlays = HookOverlays(rt, row.Report.RoomId, seats, all);
+        foreach (var report in all)
+        {
+            if (report.PilotId == 0 || report.PlayedAt == 0) continue;
+            var pk = SeatKeys.Pilot(report.RoomId, report.PilotId);
+            if (overlays.TryGetValue(pk, out var current) && current.Min is not null && current.Max is not null) continue;
+            // A later hook snapshot can lose the serial prefix. Recover only this exact result's saved delay metadata,
+            // not the shared copy's game input delay, stalls, start delay, battle stats or links.
+            var saved = shared.LastOrDefault(s => s.Pk == pk && s.Revenge == report.Revenge
+                && s.PlayedAt > 0 && (ulong)s.PlayedAt == report.PlayedAt
+                && s.Net is { DelayMin: >= 0 and <= 32, DelayMax: >= 0 and <= 32, DelaySource: "adaptive" or "fixed" } n
+                && n.DelayMin <= n.DelayMax
+                && (n.DelayAvg is null || double.IsFinite(n.DelayAvg.Value) && n.DelayAvg >= n.DelayMin && n.DelayAvg <= n.DelayMax));
+            if (saved?.Net is not { DelaySource: { } source } delay) continue;
+            var label = delay.DelayLabel;
+            if (string.IsNullOrWhiteSpace(label))
+                label = HookDelayStats.Label(new HookDelay(delay.DelayMin, delay.DelayMax, delay.DelayAvg,
+                    null, null, null, null, null, null, null, source == "adaptive"));
+            overlays[pk] = new(delay.DelayMin, delay.DelayMax, delay.DelayAvg, label, source);
+        }
+        return MatchNet.WithHookDelay(MatchNet.Summarize(row.Report, sib, NameOf, seats, shared), overlays);
     }
 
     /// <summary>Hook / keyDelay delay labels for local cabs, keyed by the matchmaker's per-room pilot key.</summary>
