@@ -158,6 +158,7 @@ public static class HookPlayerOptions
         "VsyncOff",
         // [0.1.0-pre.9] testers turn it on in the cab ini by hand (not a player switch)
         "DesyncFinder",
+        "FramePacerAlways",       // [2026-12-09] from fix/fps-cap-hint: on by default on every cab, not a player switch
         // [2026-12-08] hidden from Hook settings (user decision); the key, its default and how the ini is written are unchanged
         "SharedIpReuseAddr",
         "PingStartDelay", "StartDelayFromPing", "LivePingOrdinal",
