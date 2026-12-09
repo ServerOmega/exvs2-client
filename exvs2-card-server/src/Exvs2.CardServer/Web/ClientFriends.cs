@@ -30,6 +30,13 @@ public static class ClientFriends
             ? throw new ApiException(403, "owner_only", "Friends belong to a card. Sign in with the card on My card.")
             : throw new ApiException(401, "signed_out", "Sign in with your card first."));
         var f = new Friends(ctx.Cards, ctx.Rooms, ctx.Rooms as IFriendsRegistry, pilot => rt.Parity.Room.Snapshots.KeyByPilot(pilot));
+        f.TeamsSync = async (cardId, ct) =>
+        {
+            if (rt.TeamSync is not { } sync) return;
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(3000);
+            try { await sync(new[] { cardId }, cts.Token); } catch (OperationCanceledException) { }
+        };
         f.Snippets = items => FriendSnippets.Collect(rt, ctx, items.Select(e => e.PilotId));
         f.SnippetsAsync = (items, ct) => FriendSnippets.CollectAsync(rt, ctx, items, ct);
 
@@ -101,6 +108,9 @@ public static class ClientFriends
             if (Index.CardOfPilot(e.PilotId) is { } local && Index.KeyOfCard(local.CardId) is { } k) return k;
             return e.ProfileKey ?? keyOfPilot?.Invoke(e.PilotId);
         }
+        /// <summary>[2026-12-09 auto team sync] Called after a friend became a friend while this card is out of a cab: the new online
+        /// tag team goes onto the card at once. (A card that is in a cab gets it when the session ends or at the next card read.)</summary>
+        public Func<long, CancellationToken, Task>? TeamsSync { get; set; }
         private CardRecord Card(OwnerSession s) => cards.FindById(s.CardId) ?? throw new ApiException(404, "card_gone", "This card is no longer on this server.");
         // [2026-11-22] 401/403 from /tag = wrong or missing tag secret, not "didn't answer"
         private bool HookRefused => HookReject.Remembered is { Length: > 0 };
@@ -117,7 +127,7 @@ public static class ClientFriends
             var c = Card(s);
             tab = (tab ?? "friends").ToLowerInvariant();
             if (!FriendOps.Tabs.Contains(tab)) throw new ApiException(400, "tab", "Tab is friends, incoming, outgoing, requests or blocked.");
-            var mine = new { friendId = c.PilotId, name = c.Name, ngCount = CardNgList.Get(c).Count };
+            var mine = new { friendId = c.PilotId, name = c.Name, ngCount = CardNgList.Get(c).Count, inCab = cards.ActiveCabinet(c.CardId) is not null };
             if (!registry.Configured || reg is null) return new { enabled = true, configured = false, me = mine };
             await ReportLocalNames(reg, ct);
             var p = await reg.Friends(c.PilotId, tab, q, Math.Max(1, page), 25, ct);
@@ -128,7 +138,7 @@ public static class ClientFriends
             IReadOnlyDictionary<uint, FriendSnippets.Public>? extras = null;
             try { extras = SnippetsAsync is not null ? await SnippetsAsync(p.Items, ct) : Snippets?.Invoke(p.Items); }
             catch (Exception) { /* a missed snippet must not fail the friends list */ }
-            return new { enabled = true, configured = true, down = false, me = new { friendId = c.PilotId, name = c.Name, ngCount = CardNgList.Get(Card(s)).Count }, page = Page(p, extras) };
+            return new { enabled = true, configured = true, down = false, me = new { friendId = c.PilotId, name = c.Name, ngCount = CardNgList.Get(Card(s)).Count, inCab = cards.ActiveCabinet(c.CardId) is not null }, page = Page(p, extras) };
         }
 
         public async Task<object> Request(OwnerSession s, string? friendId, CancellationToken ct)
@@ -142,6 +152,7 @@ public static class ClientFriends
             {
                 cards.Audit("owner", "friend.request", c.CardId, "friend request sent");
                 await ReportName(R, id, ct);
+                if (r.Result == FriendResult.BecameFriends && TeamsSync is { } ts && cards.ActiveCabinet(c.CardId) is null) await ts(c.CardId, ct);
             }
             return new { ok = r.Ok, result = r.Result.ToString(), message = Say(r.Result) };
         }
@@ -165,6 +176,7 @@ public static class ClientFriends
             if (free && deleteTagTeams && op is "remove" or "block")
                 cards.Update(c.CardId, x => ClientTeams.DropPartners(x, results.Where(r => r.Ok).Select(r => r.PilotId).ToHashSet()));
             cards.Audit("owner", "friend." + op, c.CardId, $"{results.Count(r => r.Ok)} player(s)");
+            if (free && op == "accept" && results.Any(r => r.Ok) && TeamsSync is { } teamsSync) await teamsSync(c.CardId, ct);
             return new { ok = results.All(r => r.Ok), results = results.Select(r => new { friendId = r.PilotId, ok = r.Ok, result = r.Result.ToString(), message = Say(r.Result) }) };
         }
 

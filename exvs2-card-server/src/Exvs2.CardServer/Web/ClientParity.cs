@@ -374,6 +374,8 @@ public sealed partial class ClientParity : IAsyncDisposable
         ctx.Game.CardSessionsEnded += ids =>
         {
             foreach (var id in ids) { Here.Drop(id); Activity.Forget(id); }
+            // [2026-12-09 auto team sync] the card is out of the cab: teams made during the session reach it now
+            if (ids.Count > 0 && _rt.TeamSync is { } teamSync) _ = Task.Run(() => teamSync(ids.ToList(), _cts.Token));
             if (ids.Count > 0 && _rt.Server?.Context is { } outCtx)
                 _ = Task.Run(() => LeaveCardsAsync(ids, outCtx, _cts.Token));
         };
