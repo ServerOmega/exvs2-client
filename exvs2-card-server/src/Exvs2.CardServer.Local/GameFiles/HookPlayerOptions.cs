@@ -39,6 +39,8 @@ public static class HookPlayerOptions
             "If Team Up practice gets stuck loading, hold the partner-lost countdown so the pair keeps searching (gives up after 120 s). Off by default; set it on every cab.", "onoff", "0"),
         new("TeamUpLanRedirect", "fixes", "Team Up: same-router fix",
             "For two cabs behind the same router: packets sent to this cab's public address go to the partner's LAN address instead. On by default; set it on both cabs of the pair.", "onoff", "1"),
+        new("RelayFallback", "fixes", "Relay when a player can't be reached",
+            "If this cab can't reach another player directly, the match goes through your matchmaking server's relay for that player only. On by default.", "onoff", "1"),
         new("ClearRentalOnTestReset", "fixes", "Clear rental after a test-menu reset",
             "After a test-menu reset, skip the resume interrupted time rental screen and go to the normal card login. On by default.", "onoff", "1"),
         new("ResultCapture", "fixes", "Save the result screen",
@@ -158,6 +160,8 @@ public static class HookPlayerOptions
         "VsyncOff",
         // [0.1.0-pre.9] testers turn it on in the cab ini by hand (not a player switch)
         "DesyncFinder",
+        "RelayTestBlockDirect",   // test only: drops direct packets to the listed seats
+        "HolePunch",              // [2026-12-09] being tested; set by hand in the cab ini for now
         // [2026-12-08] hidden from Hook settings (user decision); the key, its default and how the ini is written are unchanged
         "SharedIpReuseAddr",
         "PingStartDelay", "StartDelayFromPing", "LivePingOrdinal",

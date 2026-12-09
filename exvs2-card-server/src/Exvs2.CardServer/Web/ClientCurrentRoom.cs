@@ -45,6 +45,11 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
     public HookDelaySampler Delays { get; } = new();
     public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
     private readonly ConcurrentDictionary<uint, DateTimeOffset> _lastPingReport = new();
+    // [2026-12-09 relay fallback] each card's relay grant for its live room (never stored with the room snapshot)
+    private readonly ConcurrentDictionary<long, RelayGrantInfo> _relay = new();
+    private readonly HookRelayFeed _relayFeed = new();
+    /// <summary>Tests: the relay grant that comes with a FetchOverride answer (card id), or null.</summary>
+    public Func<long, RelayGrantInfo?>? RelayOverride { get; set; }
     /// <summary>Tests: called instead of posting pings to a matchmaker (url, room id, seat count).</summary>
     public Action<string, uint, int>? PingReportOverride { get; set; }
 
@@ -216,18 +221,25 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
             var card = ctx?.Cards.FindById(id);
             if (card is null || card.PilotId == 0) continue;
             (RoomAnswer Answer, RoomSnap? Room) got;
-            if (FetchOverride is { } f) got = await f(id, card.PilotId, ct);
+            RelayGrantInfo? relay = null;
+            if (FetchOverride is { } f) { got = await f(id, card.PilotId, ct); relay = RelayOverride?.Invoke(id); }
             else
             {
                 if (_p.PresenceTarget(id) is not { } t) continue;
                 if (_unsupported.TryGetValue(t.Url, out var until) && until > now) continue;
-                got = await Client.FetchAsync(t.Url, t.Secret, card.PilotId, ct);
+                var full = await Client.FetchWithRelayAsync(t.Url, t.Secret, card.PilotId, ct);
+                got = (full.Answer, full.Room); relay = full.Relay;
                 if (got.Answer == RoomAnswer.Refused) _rt.TagKeys.NoteTagRefused(t.Url);
                 if (got.Answer == RoomAnswer.Unsupported) _unsupported[t.Url] = now + UnsupportedBackoff;
                 else if (got.Answer != RoomAnswer.Refused) _unsupported.TryRemove(t.Url, out _);
             }
             Apply(id, got.Answer, got.Room, now);
+            // [2026-12-09 relay fallback] keep the grant while the card is in that live room; a failed fetch keeps the last one
+            if (got.Answer == RoomAnswer.InRoom && relay is not null && got.Room is { Ended: null } lr && lr.RoomId == relay.RoomId) _relay[id] = relay;
+            else if (got.Answer is RoomAnswer.InRoom or RoomAnswer.NotInRoom or RoomAnswer.Unsupported) _relay.TryRemove(id, out _);
         }
+        foreach (var k in _relay.Keys) if (!active.Contains(k)) _relay.TryRemove(k, out _);
+        try { UpdateRelayGrants(); } catch (Exception) { }
         // [2026-12-06 room data] other players' shared reports, and suit names from the servers
         try { await FetchWantedReportsAsync(ct); } catch (Exception ex) when (ex is not OperationCanceledException) { }
         if (FetchOverride is null) try { await LearnSuitNamesAsync(ct); } catch (Exception ex) when (ex is not OperationCanceledException) { }
@@ -243,6 +255,11 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
     /// xinput-hook-overlay.ini (teammate / opponent labels and the matchmaker's ping) for the hook's in-game overlay. Cabs with
     /// the overlay off get nothing written. Returns how many files were written.
     /// </summary>
+    /// <summary>[2026-12-09 relay fallback] Writes / clears each cab's relay grant (HookRelayFeed). Returns files changed.</summary>
+    internal int UpdateRelayGrants() =>
+        _relayFeed.Update(_rt.Games.List().Select(g => (g.Path, ClientCardSwitch.CabDisplayName(_rt, g.Id, g.Name))), _relay.Values.ToList(),
+            m => _rt.Log.Info("relay", m));
+
     internal int UpdateOverlayFeeds(DateTimeOffset now)
     {
         var rooms = new List<RoomSnap>();

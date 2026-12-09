@@ -100,22 +100,31 @@ public sealed class CurrentRoomClient
 
     public async Task<(RoomAnswer Answer, RoomSnap? Room)> FetchAsync(string? matchUrl, string? secret, uint pilotId, CancellationToken ct)
     {
+        var (a, r, _) = await FetchWithRelayAsync(matchUrl, secret, pilotId, ct);
+        return (a, r);
+    }
+
+    /// <summary>[2026-12-09 relay fallback] The room view plus the asking card's relay grant, when the matchmaker sent one
+    /// (field <c>relay</c>; older matchmakers send none). The grant is never kept with the room snapshot.</summary>
+    public async Task<(RoomAnswer Answer, RoomSnap? Room, RelayGrantInfo? Relay)> FetchWithRelayAsync(string? matchUrl, string? secret, uint pilotId, CancellationToken ct)
+    {
         var b = PlayerListClient.BaseUrl(matchUrl);
-        if (b is null || string.IsNullOrWhiteSpace(secret) || pilotId == 0) return (RoomAnswer.Failed, null);
+        if (b is null || string.IsNullOrWhiteSpace(secret) || pilotId == 0) return (RoomAnswer.Failed, null, null);
         using var req = new HttpRequestMessage(HttpMethod.Get, b + "/tag/room/" + pilotId.ToString(CultureInfo.InvariantCulture));
         req.Headers.Add("X-Tag-Secret", secret.Trim());
         try
         {
             using var resp = await _http.SendAsync(req, ct);
             // matchmakers from before 2026-11-20 don't have the route
-            if (resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed) return (RoomAnswer.Unsupported, null);
-            if (resp.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden) return (RoomAnswer.Refused, null);
-            if (!resp.IsSuccessStatusCode) return (RoomAnswer.Failed, null);
+            if (resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed) return (RoomAnswer.Unsupported, null, null);
+            if (resp.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden) return (RoomAnswer.Refused, null, null);
+            if (!resp.IsSuccessStatusCode) return (RoomAnswer.Failed, null, null);
             JsonObject? o;
-            try { o = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)) as JsonObject; } catch (JsonException) { return (RoomAnswer.Failed, null); }
-            return Parse(o);
+            try { o = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)) as JsonObject; } catch (JsonException) { return (RoomAnswer.Failed, null, null); }
+            var (answer, room) = Parse(o);
+            return (answer, room, answer == RoomAnswer.InRoom ? RelayGrantParse.Parse(o?["relay"]) : null);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { return (RoomAnswer.Failed, null); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { return (RoomAnswer.Failed, null, null); }
     }
 
     /// <summary>
