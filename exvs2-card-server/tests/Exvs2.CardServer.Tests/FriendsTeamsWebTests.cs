@@ -391,6 +391,7 @@ public class FriendsTeamsWebTests
     [InlineData("friends-forwarding-loop", 508)]
     [InlineData("friends-authority-auth", 503)]
     [InlineData("friends-authority-busy", 429)]
+    [InlineData("friends-authority-required", 503)]
     public async Task Typed_friends_failures_survive_list_request_and_bulk_without_success_or_local_writes(string code, int status)
     {
         var mm = new FakeMatchmaker();
@@ -407,13 +408,16 @@ public class FriendsTeamsWebTests
         })
         {
             var error = await Assert.ThrowsAsync<ApiException>(call);
-            Assert.Equal(status, error.Status);
+            // the matchmaker's "routing missing" 503 is reported as a bad upstream (502)
+            Assert.Equal(code == "friends-authority-required" ? 502 : status, error.Status);
             Assert.Equal(code, error.Code);
             Assert.DoesNotContain("untrusted upstream detail", error.Message);
             Assert.DoesNotContain("didn't answer", error.Message);
             Assert.DoesNotContain("Try again", error.Message);
             if (code is "friends-storage-unavailable" or "friends-authority-unavailable" or "friends-authority-timeout")
                 Assert.Contains("Refresh the list before", error.Message);
+            if (code == "friends-authority-required")
+                Assert.Contains("nothing was changed", error.Message);
         }
         Assert.Empty(CardNgList.Get(s.Ctx.Cards.FindById(a)!));
         Assert.Empty(mm.Blocked);

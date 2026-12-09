@@ -8,7 +8,7 @@ namespace Exvs2.CardServer.Tests;
 public class FriendsIntroWordingTests
 {
     [Fact]
-    public void Friends_intro_keeps_old_wording_unless_server_says_no_auto_team()
+    public async Task Friends_intro_keeps_old_wording_unless_server_says_no_auto_team()
     {
         var node = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
             .SelectMany(d => new[] { Path.Combine(d, "node"), Path.Combine(d, "node.exe") })
@@ -25,9 +25,15 @@ public class FriendsIntroWordingTests
         using var p = Process.Start(psi)!;
         var outputTask = p.StandardOutput.ReadToEndAsync();
         var errorTask = p.StandardError.ReadToEndAsync();
-        Assert.True(p.WaitForExit(20000), "Friends intro harness timed out");
-        var output = outputTask.Result;
-        var error = errorTask.Result;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        try { await p.WaitForExitAsync(timeout.Token); }
+        catch (OperationCanceledException)
+        {
+            p.Kill(true);
+            Assert.Fail("Friends intro harness timed out");
+        }
+        var output = await outputTask;
+        var error = await errorTask;
         Assert.True(p.ExitCode == 0, error + output);
         Assert.Equal("ok\n", output.Replace("\r", ""));
     }
@@ -118,6 +124,18 @@ public class FriendsIntroWordingTests
           }
           const en = JSON.parse(fs.readFileSync(require("node:path").join(i18n, "en.json"), "utf8"));
           assert.equal(en["social.friend_requests_you_send_from"], OLD, "English table must hold the old combined intro exactly");
+          // The page translates sentence by sentence, so every sentence of the separate-teams wording and the routing error
+          // needs its own key in all five tables (an untranslated sentence would show up in English).
+          const sentences = SEPARATE.split(/(?<=[.!?\u2026:])\s+(?=[A-Z(\u201c"])/).concat(
+            ["Shared friends are not set up on this server, so nothing was changed. Ask the operator to check its friends configuration."]);
+          for (const sentence of sentences) {
+            const keys = Object.keys(en).filter(k => en[k] === sentence);
+            assert.equal(keys.length >= 1, true, "English table has no key for: " + sentence);
+            for (const loc of ["ja", "ko", "zh-Hans", "zh-Hant"]) {
+              const tbl = JSON.parse(fs.readFileSync(require("node:path").join(i18n, loc + ".json"), "utf8"));
+              assert.ok(tbl[keys[0]] && tbl[keys[0]] !== sentence, loc + " is missing a translation for " + keys[0]);
+            }
+          }
           console.log("ok");
         })().catch(e => { console.error(e && e.stack || e); process.exitCode = 1; });
         """;

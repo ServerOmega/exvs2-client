@@ -221,10 +221,15 @@ public sealed partial class RoomRegistryClient : IFriendsRegistry
                 "The friends service could not confirm the outcome. It may have changed. Refresh the list before sending another action.",
             "friends-forwarding-loop" =>
                 "The shared friends connection has a routing error. Ask the operator to check its authority configuration.",
+            "friends-authority-required" =>
+                "Shared friends are not set up on this server, so nothing was changed. Ask the operator to check its friends configuration.",
             _ => null,
         };
         if (message is null || code is null) return;
         _log.LogWarning("friend registry refused request: {Code} (HTTP {Status})", code, (int)response.StatusCode);
-        throw new FriendRegistryException(code, message, response.StatusCode);
+        // The matchmaker answers 503 when its routing is missing. Report it as a bad upstream (502), not as this Client being unavailable.
+        var status = code == "friends-authority-required" && response.StatusCode == HttpStatusCode.ServiceUnavailable
+            ? HttpStatusCode.BadGateway : response.StatusCode;
+        throw new FriendRegistryException(code, message, status);
     }
 }
