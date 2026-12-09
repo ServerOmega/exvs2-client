@@ -644,8 +644,11 @@ public static class ClientCurrentRoom
             var pk = SeatKeys.Pilot(report.RoomId, report.PilotId);
             if (overlays.TryGetValue(pk, out var current) && current.Min is not null && current.Max is not null) continue;
             // A later hook snapshot can lose the serial prefix. Recover only this exact result's saved delay metadata,
-            // not the shared copy's game input delay, stalls, start delay, battle stats or links.
-            var saved = shared.LastOrDefault(s => s.Pk == pk && s.Revenge == report.Revenge
+            // not the shared copy's game input delay, stalls, start delay, battle stats or links. The saved copy must
+            // come from this seat's own cab (same player key and same cab key), so another cab's range is never borrowed.
+            var ownSk = seats.FirstOrDefault(x => x.PilotKey == pk)?.SerialKey;
+            if (string.IsNullOrEmpty(ownSk)) continue;
+            var saved = shared.LastOrDefault(s => s.Pk == pk && s.Sk == ownSk && s.Revenge == report.Revenge
                 && s.PlayedAt > 0 && (ulong)s.PlayedAt == report.PlayedAt
                 && s.Net is { DelayMin: >= 0 and <= 32, DelayMax: >= 0 and <= 32, DelaySource: "adaptive" or "fixed" } n
                 && n.DelayMin <= n.DelayMax

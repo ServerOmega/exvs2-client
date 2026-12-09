@@ -287,15 +287,18 @@ public class HookDelayStatsTests
     }
 
     [Theory]
-    [InlineData("pilot")]
-    [InlineData("room")]
-    [InlineData("rematch")]
-    [InlineData("start")]
-    [InlineData("unknown-start")]
-    [InlineData("range")]
-    [InlineData("average")]
-    [InlineData("source")]
-    public async Task Historical_own_delay_rejects_mismatched_results_or_invalid_metadata(string mismatch)
+    [InlineData("same-result", true)]
+    [InlineData("pilot", false)]
+    [InlineData("room", false)]
+    [InlineData("rematch", false)]
+    [InlineData("start", false)]
+    [InlineData("unknown-start", false)]
+    [InlineData("other-cab", false)]
+    [InlineData("no-cab-key", false)]
+    [InlineData("range", false)]
+    [InlineData("average", false)]
+    [InlineData("source", false)]
+    public async Task Historical_own_delay_needs_the_same_result_and_cab_with_valid_metadata(string variant, bool recovered)
     {
         await using var c = await TestClient.Start();
         var card = await CurrentRoomTests.MakeCard(c, 821, "Amuro");
@@ -308,23 +311,47 @@ public class HookDelayStatsTests
         ctx.Cards.RecordResult(card.Id, card.Uid, "vsm-on", payload, at, 2, true, "Sample Arcade", apply: null);
         var store = new MatchNetStore(ctx.Db);
         var row = store.Latest(card.Id, at.ToUnixTimeSeconds() - 1)!;
-        var saved = MatchShare.Build(row.Report, null, null,
-            new MatchNet.HookDelayOverlay(4, 9, 7.43, "Adaptive (4–9f, avg 7.4)", "adaptive", 9));
-        saved = mismatch switch
+        // The room view remembered for this match gives the seat its player key and its cab key, so each variant below
+        // differs from the matching saved copy in exactly one way.
+        var pk = SeatKeys.Pilot(room, card.Pilot);
+        var sk = SeatKeys.Serial(room, "SELF-SERIAL");
+        var snap = new RoomSnap(room, "free", false, "Sample Arcade", 1, new[]
         {
+            new RoomSeat(1, true, false, "self", "Sample Arcade", "Amuro", false, "NA", 5, "wired", "stable",
+                1, 0, 0, pk, sk),
+        });
+        c.Rt.Parity.Room.Apply(card.Id, RoomAnswer.InRoom, snap, at);
+        c.Rt.Parity.Room.Apply(card.Id, RoomAnswer.NotInRoom, null, at.AddMinutes(3));
+        var saved = MatchShare.Build(row.Report, sk, null,
+            new MatchNet.HookDelayOverlay(4, 9, 7.43, "Adaptive (4–9f, avg 7.4)", "adaptive", 9));
+        Assert.Equal(sk, saved.Sk);
+        saved = variant switch
+        {
+            "same-result" => saved,
             "pilot" => saved with { Pk = SeatKeys.Pilot(room, 999) },
             "rematch" => saved with { Revenge = saved.Revenge + 1 },
             "start" => saved with { PlayedAt = saved.PlayedAt + 1 },
             "unknown-start" => saved with { PlayedAt = 0 },
+            "other-cab" => saved with { Sk = SeatKeys.Serial(room, "OTHER-SERIAL") },
+            "no-cab-key" => saved with { Sk = null },
             "range" => saved with { Net = saved.Net! with { DelayMin = 10 } },
             "average" => saved with { Net = saved.Net! with { DelayAvg = 30 } },
             "source" => saved with { Net = saved.Net! with { DelaySource = "unknown" } },
-            _ => saved,
+            "room" => saved,
+            _ => throw new ArgumentOutOfRangeException(nameof(variant)),
         };
-        c.Rt.Parity.Room.SharedReports.Note(mismatch == "room" ? room + 1 : room, new[] { saved }, at);
+        c.Rt.Parity.Room.SharedReports.Note(variant == "room" ? room + 1 : room, new[] { saved }, at);
         var result = ClientCurrentRoom.Summary(ctx, store, c.Rt, row, _ => false, true);
         var actual = Assert.Single(result.Players, p => p.You);
         Assert.Equal(7u, actual.Net!.InputDelay);
+        if (recovered)
+        {
+            Assert.Equal(4, actual.Net.DelayMin);
+            Assert.Equal(9, actual.Net.DelayMax);
+            Assert.Equal(7.43, actual.Net.DelayAvg);
+            Assert.Equal("adaptive", actual.Net.DelaySource);
+            return;
+        }
         Assert.Null(actual.Net.DelayMin);
         Assert.Null(actual.Net.DelayMax);
         Assert.Null(actual.Net.DelayAvg);
