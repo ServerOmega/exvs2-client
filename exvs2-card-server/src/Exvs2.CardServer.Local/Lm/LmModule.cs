@@ -285,6 +285,8 @@ public sealed partial class LmModule : IAsyncDisposable
     private readonly LogFeed _log;
     private readonly SemaphoreSlim _switch = new(1, 1);
     private RelayNode? _node;
+    /// <summary>[2026-12-09] Windows timer / power-throttling request held while this LM runs (see <see cref="LmTimerBoost"/>).</summary>
+    private IDisposable? _boost;
     private FileStream? _lock;
     private LmSettings _settings = new();
     private volatile LmState _state = LmState.Off;
@@ -986,6 +988,8 @@ public sealed partial class LmModule : IAsyncDisposable
                 return;
             }
             _node = node;
+            _boost?.Dispose();
+            _boost = LmTimerBoost.Shared.Acquire(m => _log.Info("lm", m));   // [2026-12-09] keep the link frames steady behind a fullscreen game
             SharesCabAddress = shared;
             _log.Info("lm", shared
                 ? $"LM mode: shared address - one cab (ticked for Play) and the LM both use {lan}; discovery {(altPort != 0 ? "on port " + altPort + " (hook copy)" : "shared with the cab")}."
@@ -1031,6 +1035,7 @@ public sealed partial class LmModule : IAsyncDisposable
         foreach (var member in fleet) await member.Lm.DisposeAsync();
         var n = _node; _node = null;
         if (n is not null) await n.DisposeAsync();
+        _boost?.Dispose(); _boost = null;
         StopExe();
         ReleaseLock();
     }
