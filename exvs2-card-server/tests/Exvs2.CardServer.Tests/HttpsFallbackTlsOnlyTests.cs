@@ -168,7 +168,9 @@ public sealed class HttpsFallbackTlsOnlyTests
         var san = new SubjectAlternativeNameBuilder();
         san.AddDnsName(cn);
         req.CertificateExtensions.Add(san.Build());
-        return req.CreateSelfSigned(from, to);
+        using var ephemeral = req.CreateSelfSigned(from, to);
+        // [0.1.0-pre.9] Windows (SChannel) cannot serve TLS with an in-memory key, so the test server certificate goes through a PFX copy
+        return new X509Certificate2(ephemeral.Export(X509ContentType.Pfx));
     }
 
     private static Func<TcpClient, Task> Tls(X509Certificate2 cert, string reply) => async c =>
