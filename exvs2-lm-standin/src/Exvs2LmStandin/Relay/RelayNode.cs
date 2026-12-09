@@ -127,6 +127,10 @@ public sealed class RelayNode : IAsyncDisposable
         public ushort Key { get; set; }
         public bool Up { get; set; }
         public required LmApplication Local { get; set; }
+        /// <summary>[2026-12-09] The quiet-cab note was logged for the current silence (see <see cref="StallNotes"/>).</summary>
+        public bool QuietSaid { get; set; }
+        /// <summary>[2026-12-09] When the current silence began (the cab's last packet), for the "sending again" note.</summary>
+        public long QuietSinceMs { get; set; }
         /// <summary>The hub gave this cab no seat: answer it locally.</summary>
         public bool Refused { get; set; }
         /// <summary>Sent to the hub but not answered yet; replayed locally if the hub refuses the cab.</summary>
@@ -821,16 +825,27 @@ public sealed class RelayNode : IAsyncDisposable
     private async Task TickLoop()
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(_o.TickMs));
+        var stalls = new StallNotes(_o.TickMs);
         try
         {
             while (await timer.WaitForNextTickAsync(_cts.Token))
             {
                 var batch = new List<(byte[] Data, IPEndPoint To)>();
                 var gone = new List<TunnelMessage>();
+                if (stalls.OnTick(Now) is { } late) _o.Info(late);
                 lock (_lock)
                 {
                     foreach (var (key, cab) in _cabs.ToList())
                     {
+                        // [2026-12-09] Say, once per silence, that a cab went quiet and when it came back, so a log export
+                        // shows how long a paused game (minimized, alt-tabbed, switching display mode) stopped talking.
+                        var quietMs = Now - cab.Link.LastActivityMs;
+                        if (StallNotes.QuietNote(quietMs, cab.QuietSaid, Now - cab.QuietSinceMs - quietMs, out var said) is { } qn)
+                        {
+                            cab.QuietSaid = said;
+                            if (said) cab.QuietSinceMs = cab.Link.LastActivityMs;
+                            _o.Info($"cab {cab.Link.Peer.Address}: {qn}");
+                        }
                         if (Now - cab.Link.LastActivityMs > _o.IdleSeconds * 1000L)
                         {
                             _watch?.CabDown(EpKey(cab.Link.Peer));
