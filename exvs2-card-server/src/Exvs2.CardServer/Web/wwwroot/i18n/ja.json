@@ -4886,5 +4886,17 @@
   "room.match_didnt_start_no_battle": "対戦は始まりませんでした。バトルは行われていません。",
   "room.earlier_room": "以前のルーム",
   "room.searching_n_of_m": "検索中 · {0}/{1} 人のプレイヤー",
-  "room.match_didnt_start_no_show": "対戦は始まりませんでした。参加しなかったプレイヤーがいます。"
+  "room.match_didnt_start_no_show": "対戦は始まりませんでした。参加しなかったプレイヤーがいます。",
+  "extra.update_banner_text": "クライアントの新しいバージョンがあります (v{0})",
+  "extra.update_banner_button": "更新",
+  "extra.update_banner_updating": "更新中…",
+  "extra.update_banner_downloading": "ダウンロード中…",
+  "extra.update_banner_installing": "更新しています。クライアントは再起動します…",
+  "extra.update_banner_confirm": "今すぐ v{0} に更新しますか? クライアントは再起動します。筐体、LM、他のクライアントは閉じておく必要があります。",
+  "extra.update_banner_confirm_download": "v{0} をダウンロードしてインストールしますか? インストールされるとクライアントは再起動します。筐体、LM、他のクライアントは閉じておく必要があります。",
+  "extra.update_banner_not_ready": "更新はまだダウンロードされていません。少ししてからもう一度お試しください。",
+  "extra.update_banner_release_page": "リリースページを開く",
+  "extra.update_banner_dev": "このコピーは自分自身を更新できません。リリースページから新しいバージョンを入手してください。",
+  "extra.update_banner_dismiss": "閉じる",
+  "extra.update_banner_dismiss_title": "クライアントを次に起動するまで非表示にします"
 }

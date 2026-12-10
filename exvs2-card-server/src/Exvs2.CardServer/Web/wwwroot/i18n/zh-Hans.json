@@ -4886,5 +4886,17 @@
   "room.match_didnt_start_no_battle": "对战没有开始，没有进行战斗。",
   "room.earlier_room": "之前的房间",
   "room.searching_n_of_m": "搜索中 · {0}/{1} 名玩家",
-  "room.match_didnt_start_no_show": "对战没有开始，有玩家没有加入。"
+  "room.match_didnt_start_no_show": "对战没有开始，有玩家没有加入。",
+  "extra.update_banner_text": "客户端有新版本可用 (v{0})",
+  "extra.update_banner_button": "更新",
+  "extra.update_banner_updating": "正在更新…",
+  "extra.update_banner_downloading": "正在下载…",
+  "extra.update_banner_installing": "正在更新，客户端将重新启动…",
+  "extra.update_banner_confirm": "现在更新到 v{0}？客户端会重新启动。机台、LM 和其他客户端必须先关闭。",
+  "extra.update_banner_confirm_download": "下载并安装 v{0}？安装后客户端会重新启动。机台、LM 和其他客户端必须先关闭。",
+  "extra.update_banner_not_ready": "更新尚未下载。请稍后再试。",
+  "extra.update_banner_release_page": "打开发布页面",
+  "extra.update_banner_dev": "此副本无法自行更新。请从发布页面获取新版本。",
+  "extra.update_banner_dismiss": "关闭",
+  "extra.update_banner_dismiss_title": "隐藏此提示，直到客户端再次启动"
 }

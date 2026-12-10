@@ -4886,5 +4886,17 @@
   "room.match_didnt_start_no_battle": "대전이 시작되지 않았습니다. 배틀이 진행되지 않았습니다.",
   "room.earlier_room": "이전 룸",
   "room.searching_n_of_m": "검색 중 · 플레이어 {0}/{1}명",
-  "room.match_didnt_start_no_show": "대전이 시작되지 않았습니다. 참여하지 않은 플레이어가 있습니다."
+  "room.match_didnt_start_no_show": "대전이 시작되지 않았습니다. 참여하지 않은 플레이어가 있습니다.",
+  "extra.update_banner_text": "클라이언트의 새 버전이 있습니다 (v{0})",
+  "extra.update_banner_button": "업데이트",
+  "extra.update_banner_updating": "업데이트 중…",
+  "extra.update_banner_downloading": "다운로드 중…",
+  "extra.update_banner_installing": "업데이트 중입니다. 클라이언트가 다시 시작됩니다…",
+  "extra.update_banner_confirm": "지금 v{0}(으)로 업데이트할까요? 클라이언트가 다시 시작됩니다. 기체, LM, 다른 클라이언트는 닫혀 있어야 합니다.",
+  "extra.update_banner_confirm_download": "v{0}을(를) 다운로드하고 설치할까요? 설치되면 클라이언트가 다시 시작됩니다. 기체, LM, 다른 클라이언트는 닫혀 있어야 합니다.",
+  "extra.update_banner_not_ready": "업데이트가 아직 다운로드되지 않았습니다. 잠시 후 다시 시도하세요.",
+  "extra.update_banner_release_page": "릴리스 페이지 열기",
+  "extra.update_banner_dev": "이 사본은 스스로 업데이트할 수 없습니다. 릴리스 페이지에서 새 버전을 받으세요.",
+  "extra.update_banner_dismiss": "닫기",
+  "extra.update_banner_dismiss_title": "클라이언트를 다시 시작할 때까지 숨깁니다"
 }

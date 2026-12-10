@@ -842,6 +842,20 @@ label.hookopt{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:flex-
 .oodlg{width:min(520px,94vw)}.oodlg p{margin:0 0 12px}
 
 /* [2026-12-06 integrity gate] big red banner across the top; a plain Dismiss button, no motion, no shine */
+/* [2026-12-10 update banner] Big "new version" banner across the very top of every page (above the header). Default look: dark
+   blue panel, teal edge and button, M PLUS 1p. Flat: no shine or tilt. */
+.top-update-banner{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px 28px;background:var(--brand);color:var(--brand-ink);border-bottom:4px solid var(--accent)}
+.top-update-banner .top-update-lines{flex:1 1 320px;min-width:0}
+.top-update-banner p{margin:0;overflow-wrap:anywhere}
+.top-update-banner .top-update-text{font:800 20px/1.35 "M PLUS 1p",system-ui,sans-serif}
+.top-update-banner .top-update-how{margin-top:4px;font:600 15px/1.4 "M PLUS 1p",system-ui,sans-serif;opacity:.95}
+.top-update-banner .top-update-acts{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-left:auto}
+.top-update-banner .top-update-go{display:inline-block;background:var(--accent);color:#01131a;border:2px solid var(--accent);border-radius:8px;padding:8px 26px;font:800 17px/1.3 "M PLUS 1p",system-ui,sans-serif;cursor:pointer;text-decoration:none}
+.top-update-banner .top-update-go:hover{filter:brightness(1.08)}
+.top-update-banner .top-update-go:disabled{opacity:.6;cursor:default}
+.top-update-banner .top-update-dismiss{background:transparent;color:var(--brand-ink);border:1px solid rgba(255,255,255,.45);border-radius:6px;padding:4px 10px;font:600 13px/1.3 "M PLUS 1p",system-ui,sans-serif;cursor:pointer;opacity:.85}
+.top-update-banner .top-update-dismiss:hover{opacity:1}
+html.embed .top-update-banner{display:none}
 .integrity-banner{position:sticky;top:0;z-index:60;background:#b3202a;color:#fff;border-bottom:3px solid #ff8a8a;padding:12px 28px;display:flex;align-items:flex-start;gap:16px}
 .integrity-banner .integrity-lines{flex:1 1 auto;min-width:0}
 .integrity-banner .integrity-dismiss{flex:0 0 auto;background:#7d141b;color:#fff;border:2px solid #ff8a8a;border-radius:6px;padding:6px 16px;font:700 15px/1.3 "M PLUS 1p",system-ui,sans-serif;cursor:pointer}

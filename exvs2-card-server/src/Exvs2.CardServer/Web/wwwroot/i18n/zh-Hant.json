@@ -4886,5 +4886,17 @@
   "room.match_didnt_start_no_battle": "對戰沒有開始，沒有進行戰鬥。",
   "room.earlier_room": "之前的房間",
   "room.searching_n_of_m": "搜尋中 · {0}/{1} 名玩家",
-  "room.match_didnt_start_no_show": "對戰沒有開始，有玩家沒有加入。"
+  "room.match_didnt_start_no_show": "對戰沒有開始，有玩家沒有加入。",
+  "extra.update_banner_text": "用戶端有新版本可用 (v{0})",
+  "extra.update_banner_button": "更新",
+  "extra.update_banner_updating": "正在更新…",
+  "extra.update_banner_downloading": "正在下載…",
+  "extra.update_banner_installing": "正在更新，用戶端將重新啟動…",
+  "extra.update_banner_confirm": "現在更新到 v{0}？用戶端會重新啟動。機台、LM 和其他用戶端必須先關閉。",
+  "extra.update_banner_confirm_download": "下載並安裝 v{0}？安裝後用戶端會重新啟動。機台、LM 和其他用戶端必須先關閉。",
+  "extra.update_banner_not_ready": "更新尚未下載。請稍後再試。",
+  "extra.update_banner_release_page": "開啟發布頁面",
+  "extra.update_banner_dev": "此副本無法自行更新。請從發布頁面取得新版本。",
+  "extra.update_banner_dismiss": "關閉",
+  "extra.update_banner_dismiss_title": "隱藏此提示，直到用戶端再次啟動"
 }

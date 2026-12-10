@@ -60,8 +60,11 @@ public sealed class Updater
     public HttpClient Http => _http;
     public long MaxDownloadBytes { get; init; } = 400L * 1024 * 1024;
 
+    /// <summary>[2026-12-10 update banner] <paramref name="checkOnly"/>: a copy that can't replace its own files (AppImage, Flatpak,
+    /// AUR / distro package, a developer build) only looks for a newer release to show the banner. It never repairs, finishes or
+    /// clears an update swap, so it doesn't touch the program folder or an update plan.</summary>
     public Updater(string appDir, string dataDir, IUpdateGuard guard, LogFeed? log = null, AppVersion? current = null, string? rid = null,
-        HttpMessageHandler? handler = null, IReadOnlyList<string>? trustedKeys = null)
+        HttpMessageHandler? handler = null, IReadOnlyList<string>? trustedKeys = null, bool checkOnly = false)
     {
         _appDir = Path.GetFullPath(appDir); _work = Path.Combine(dataDir, "updates"); _guard = guard; _log = log;
         Current = current ?? AppVersion.Current(); Rid = rid ?? ReleaseFeed.CurrentRid(); _keys = trustedKeys;
@@ -69,18 +72,18 @@ public sealed class Updater
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("exvs2-client/" + Current);
         _http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         // [2026-12-04] finish or undo a swap that was stopped part way, and show what a failed start put back
-        if (UpdateRecovery.RepairInterruptedSwap(_appDir, dataDir, Environment.ProcessPath) is { } repaired) _log?.Warn("update", repaired);
+        if (!checkOnly && UpdateRecovery.RepairInterruptedSwap(_appDir, dataDir, Environment.ProcessPath) is { } repaired) _log?.Warn("update", repaired);
         // [2026-12-04] a plan the helper never carried out (older than a couple of minutes) and helper copies that have finished
-        if (UpdateApply.ReadPlan(dataDir) is { } stale && DateTimeOffset.Now - stale.At > TimeSpan.FromMinutes(2))
+        if (!checkOnly && UpdateApply.ReadPlan(dataDir) is { } stale && DateTimeOffset.Now - stale.At > TimeSpan.FromMinutes(2))
         { UpdateApply.ClearPlan(dataDir); _log?.Warn("update", $"Version {stale.Version} was ready to install but wasn't installed. Check for updates to try again."); }
         try
         {
-            if (Directory.Exists(_work))
+            if (!checkOnly && Directory.Exists(_work))
                 foreach (var h in Directory.GetDirectories(_work, UpdateApply.HelperPrefix + "*"))
                     try { Directory.Delete(h, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }   // still running: next start
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        var note = UpdateRecovery.TakeNote(dataDir);
+        var note = checkOnly ? null : UpdateRecovery.TakeNote(dataDir);
         if (note is not null) _log?.Warn("update", note);
         _status = new(UpdateState.Idle, note ?? "Not checked yet.", Current.ToString(), null, null, false, null, null, PreviousVersion());
         if (ReadyVersion() is { } rv && AppVersion.TryParse(rv, out var v) && v > Current)

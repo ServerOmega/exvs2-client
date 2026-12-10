@@ -4886,5 +4886,17 @@
   "room.match_didnt_start_no_battle": "Match didn't start: no battle was played.",
   "room.earlier_room": "Earlier room",
   "room.searching_n_of_m": "Searching · {0} of {1} players",
-  "room.match_didnt_start_no_show": "Match didn't start: a player never joined."
+  "room.match_didnt_start_no_show": "Match didn't start: a player never joined.",
+  "extra.update_banner_text": "A new version of the Client is available (v{0})",
+  "extra.update_banner_button": "Update",
+  "extra.update_banner_updating": "Updating…",
+  "extra.update_banner_downloading": "Downloading…",
+  "extra.update_banner_installing": "Updating, the Client will restart…",
+  "extra.update_banner_confirm": "Update to v{0} now? The Client restarts. Cabs, the LM and other Clients must be closed.",
+  "extra.update_banner_confirm_download": "Download and install v{0}? The Client restarts when it is installed. Cabs, the LM and other Clients must be closed.",
+  "extra.update_banner_not_ready": "The update isn't downloaded yet. Try again in a moment.",
+  "extra.update_banner_release_page": "Open the release page",
+  "extra.update_banner_dev": "This copy can't update itself. Get the new version from the release page.",
+  "extra.update_banner_dismiss": "Dismiss",
+  "extra.update_banner_dismiss_title": "Hide this until the Client starts again"
 }
