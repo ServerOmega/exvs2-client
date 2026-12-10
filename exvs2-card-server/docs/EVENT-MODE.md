@@ -58,6 +58,39 @@ Set `mode` to `weekly` to use the weekday rotation shown above.
 Unknown names fall back to attackScoreBattle. The web page saves only the `event` section and applies it to the
 running server at once; a cab picks it up at its next boot. `enabled: false` hides EVENT.
 
+## Debugging a missing EVENT button
+
+Ordinary game-request logs record the method, status and duration, not entire
+protobuf replies: other replies can contain private card/player data. A successful
+`LoadGameData` line alone does not say which EVENT window was generated.
+
+New builds also write one Information-level **Generated LoadGameData event
+schedule (not receipt)** line at the final response-generation boundary, after
+required fields are filled. Its structured fields come from that response:
+`FesPresent`, `RuleType`, `StartDate`, `EndDate`, `PlayableStartDate`,
+`PlayableEndDate` and `LoadGameDataVersion`. Absent EVENT settings have
+`FesPresent=false` and null schedule fields. Dates are UTC Unix seconds.
+`GeneratedUtc`, the effective `TimeZone` resolved from configuration, and
+offset-bearing `LocalTime` provide the server's clock context. The existing
+exported configuration retains the configured zone name, including any alias;
+the log uses the resolved zone rather than copying arbitrary config text.
+
+If the game makes a `CheckTime` request, a separate **Generated CheckTime
+response (not receipt)** line records its actual `CheckTimeAt` Unix-seconds value
+with the same clock context. It does not generate extra requests or log frequent
+Ping replies. Neither line includes request IDs, cabinet serials, addresses,
+credentials, card/profile fields, suit lists or a full protobuf body.
+
+After updating to a build with these diagnostics, boot the game normally and use
+**Settings > Export logs**, choosing a range that includes that boot. The normal
+client log feed and card-server logs include the schedule evidence, with the
+existing export redaction and size limits. No trace/packet capture switch is
+needed. These are **server-generated values**, not proof that bytes reached the
+game or that its mode selector accepted them. Compare them with the time and
+timezone of the missing-menu observation. Older exports cannot recover fields
+that were never logged; this change does not repair event scheduling or game
+clock behavior.
+
 ## Card starting values
 
 A card created here starts like a card created by the previous server: class 1 (solo and team), 10000 GP, gamepad
