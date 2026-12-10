@@ -413,9 +413,10 @@ public sealed class HookDllSettings
         var doc = IniText.Parse(File.ReadAllBytes(path));
         var movedEarlier = ApplyDefaults20261208(doc, out var changes);
         var movedDelay = ApplyInputDelayDefaults(doc, out var delayChanges);   // [2026-12-08] input delay defaults, its own marker
-        if (!movedEarlier && !movedDelay) return null;
+        var movedFrf = ApplyFastRoomFailDefaultOn(doc, out var frfChange);   // [2026-12-10] FastRoomFail on once, its own marker
+        if (!movedEarlier && !movedDelay && !movedFrf) return null;
         if (Busy(folder) is not null) return null;   // started while we read: leave it for the next chance
-        Catalog?.Snapshot(folder, path, force: false, move: false, note: "Before the 2026-12-08 hook defaults");
+        Catalog?.Snapshot(folder, path, force: false, move: false, note: movedEarlier || movedDelay ? "Before the 2026-12-08 hook defaults" : "Before the 2026-12-10 FastRoomFail default");
         File.Copy(path, BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
         var tmp = path + ".tmp-defaults";
         File.WriteAllBytes(tmp, doc.ToBytes());
@@ -430,6 +431,10 @@ public sealed class HookDllSettings
             notes.Add(delayChanges.Count == 0
                 ? $"{name}: input delay settings were already at the new defaults (MinInputDelay=2, EarlyInputSend=1, EarlySendDelayCredit=1); marked as done so they are not changed again."
                 : $"{name}: switched input delay settings to the new defaults once ({string.Join(", ", delayChanges)}).");
+        if (movedFrf)
+            notes.Add(frfChange is null
+                ? $"{name}: FastRoomFail was already on (or not in the ini yet); marked as done so it is not changed again."
+                : $"{name}: turned FastRoomFail on once ({frfChange}).");
         return string.Join(" ", notes);
     }
 
@@ -473,6 +478,33 @@ public sealed class HookDllSettings
         }
         doc.AddMissing(Section, InputDelayDefaultsMarker, "1", InputDelayDefaultsMarkerNote);
         return true;
+    }
+
+    /// <summary>[2026-12-10] Marker the Client writes into a cab's xinput-hook.ini once it has turned FastRoomFail on once (its new
+    /// default, in the template and in the hook). The hook ignores it. With the marker present, a player who sets FastRoomFail=0
+    /// afterwards is left alone.</summary>
+    public const string FastRoomFailDefaultMarker = "ClientFastRoomFailDefaultOn";
+    const string FastRoomFailDefaultMarkerNote = "Set by the EXVS2 Client after it turned FastRoomFail on once (its new default). Turning FastRoomFail off again stays off.";
+
+    /// <summary>
+    /// [2026-12-10] One-time move to FastRoomFail's new default: an ini without <see cref="FastRoomFailDefaultMarker"/> gets
+    /// FastRoomFail=1 where it is off (0), then the marker is added so this never runs again for that ini. A missing key is left to
+    /// the key backfill, which adds it at 1. <paramref name="change"/> is "FastRoomFail 0 -> 1" when the value was raised, else null.
+    /// True when the document changed.
+    /// </summary>
+    public static bool ApplyFastRoomFailDefaultOn(IniText doc, out string? change)
+    {
+        change = null;
+        if (doc.Get(Section, FastRoomFailDefaultMarker) is not null) return false;
+        var changed = false;
+        if (doc.Get(Section, "FastRoomFail") is { } have && !Truthy(have.Trim()))
+        {
+            var cur = have.Trim();
+            changed |= doc.Set(Section, "FastRoomFail", "1");
+            if (changed) change = $"FastRoomFail {(cur.Length == 0 ? "(blank)" : cur)} -> 1";
+        }
+        changed |= doc.AddMissing(Section, FastRoomFailDefaultMarker, "1", FastRoomFailDefaultMarkerNote);
+        return changed;
     }
 
     /// <summary>Hook ini keys of the old separate overlay window. The hook no longer reads them; the Client removes them (with their
@@ -801,6 +833,7 @@ public sealed class HookDllSettings
         ApplyPingOverlayDefaultOn(doc);   // before the player's own value, so turning the overlay off here stays off
         ApplyDefaults20261208(doc, out _);   // [2026-12-08] same rule: the one-time move first, then the player's own value below wins
         ApplyInputDelayDefaults(doc, out _);   // [2026-12-08] input delay defaults: same rule
+        ApplyFastRoomFailDefaultOn(doc, out _);   // [2026-12-10] FastRoomFail: same rule
         var firstTesterMove = before is not null && doc.Get(Section, TesterDefaultsMarker) is null;
         if (before is not null) ApplyTesterDefaults(doc);   // same rule for the spike hold: the player's own value written below wins
         doc.Set(Section, key, value);
@@ -981,6 +1014,7 @@ public sealed class HookDllSettings
         updated |= ApplyPingOverlayDefaultOn(doc);
         updated |= ApplyDefaults20261208(doc, out _);   // [2026-12-08] one-time move; callers reach here only for a closed cab
         updated |= ApplyInputDelayDefaults(doc, out _);   // [2026-12-08] input delay defaults, one-time move
+        updated |= ApplyFastRoomFailDefaultOn(doc, out _);   // [2026-12-10] FastRoomFail on once, one-time move
         if (LockNetcode)
             foreach (var (k, v) in NetcodeProfile)
                 if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) updated |= doc.Set(Section, k, v);
@@ -1227,6 +1261,8 @@ public sealed class HookDllSettings
         sb.Append($"{Defaults20261208Marker}=1\r\n");
         sb.Append($"; {InputDelayDefaultsMarker}: {InputDelayDefaultsMarkerNote}\r\n");
         sb.Append($"{InputDelayDefaultsMarker}=1\r\n");
+        sb.Append($"; {FastRoomFailDefaultMarker}: {FastRoomFailDefaultMarkerNote}\r\n");
+        sb.Append($"{FastRoomFailDefaultMarker}=1\r\n");
         return sb.ToString();
     }
 }
