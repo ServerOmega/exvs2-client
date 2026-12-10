@@ -6,11 +6,28 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+## [0.1.0-pre.10] - 2026-12-09
+
+### Added
+
+- **Hook 1.3.9:** bundled in place of 1.3.8. It holds the game at a steady 60 fps (FramePacerAlways, on by default) and can reach a player you can't connect to directly through the matchmaker's relay (RelayFallback, on by default). It also has a few tester switches, all off unless the ini turns them on. Play replaces 1.3.8 with 1.3.9 when the cab is closed.
+- **Relay fallback:** when a player in your room is behind a strict router or a carrier-shared address and your cab can't reach them directly, the Client hands your cab a relay pass for that room and the game data goes through the matchmaker's relay. Everyone you can reach directly stays direct. The pass goes to the cab your card is in, and it is cleared when the room is over. This needs a matchmaking server with the matching update; until then matches connect directly as before.
+- **Relay tag in Current room and Players:** a small "Relay" tag shows next to a player whose game data goes through the server relay. Your Client also tells the matchmaker which of its cabs use the relay, so other players see the tag too.
+
 ### Changed
 
 - **Online tag teams update on their own:** when you put your card in a cab, and right after your card comes out or the cab closes, the Client brings your card's online tag teams up to date. Friends you add during a session show up as Online Tag partners the next time you put your card in, with no need to open the Teams tab. The in-cab note on Friends and Teams now says so in plain words.
 - **No VPN address for the cab or LM:** the Client never picks a Radmin VPN, Hamachi or Tailscale address for a cab or the LM. A copied game folder that already holds one is moved to your real network address by itself (the cab's config.ini is backed up first), and Home says so in one line. A PC that has only a VPN address says that in one line instead.
 - **Plain line when a cab can't reach the online matchmaker:** after a cab starts, the Client checks from the cab's own address that it can reach the matchmaker's network check, and Home shows one plain line if it can't. The log also names the status code and reason when a matchmaker refuses a call, never a player, card or key.
+- **Cab rows show the seat and folder:** cabs are listed in one order everywhere (the main game folder first, then _P2, _P3 and so on), so the top row and "Cab 1" always agree. Cab rows and pickers say "Seat N · folder", the save preview names the cab, and Setup starts on cab 1.
+- **Frame limit hint:** the Graphics tab says that the game reads the frame limit only in a window or borderless, once at start, and the save note says so when you turn it on for a full screen cab.
+- **Port mapping message:** when no router method works, the message names UPnP, PCP and NAT-PMP and what each one said, instead of only the last one tried.
+- **Hook settings file:** new xinput-hook.ini files list every setting the bundled hook knows, each with a one-line comment. The new tester switches are off and are not shown in the player options.
+
+### Compatibility
+
+- Players on 0.1.0-pre.10 can still match with players on earlier pre-releases. The netcode settings fingerprint is the same as in 0.1.0-pre.7 through 0.1.0-pre.9.
+- The relay and the Relay tag need a matchmaking server with the matching update. Servers you run yourself need that update too. Without it, matches connect directly as before and no Relay tag is shown.
 
 ## [0.1.0-pre.9] - 2026-12-08
 
