@@ -1362,6 +1362,60 @@ function integrityLoop() {
   }, 5000);
 }
 
+// [2026-12-10 team-up status] One plain line per card that waits for its tag-team partner, and one "please update" line when the
+// matchmaker says this cab can't take part in every room. Fed by GET /api/op/teamup (every few seconds while the tab shows).
+// Nothing is shown (and nothing is polled for players who aren't the operator) when there is nothing to say.
+const TEAMUP_TEXT = {
+  partner_in_team_up: ["extra.teamup_partner_in_team_up", "Your partner is waiting in Team Up. Leave this search and join them there."],
+  partner_not_searching: ["extra.teamup_waiting_partner", "Waiting for your partner to start searching"],
+  partner_other_mode: ["extra.teamup_other_mode", "Your partner is searching in a different mode. Pick the same mode to pair up."],
+  paired: ["extra.teamup_paired", "Partner found. You're paired up."],
+};
+function teamUpLineText(state, card, many) {
+  const row = TEAMUP_TEXT[state];
+  if (!row) return "";
+  const line = tx(row[0], row[1]);
+  return many && card ? tx("extra.teamup_card_line", "{0}: {1}", card, line) : line;
+}
+function showTeamUpStatus(view) {
+  const lines = view && Array.isArray(view.lines) ? view.lines : [];
+  const many = lines.length > 1;
+  const texts = lines.map(l => teamUpLineText(l.state, l.card, many)).filter(Boolean);
+  const id = "teamup-status";
+  if (!texts.length) { document.getElementById(id)?.remove(); }
+  else {
+    let box = document.getElementById(id);
+    if (!box) {
+      box = el("section", { id, class: "banner", role: "status", "aria-live": "polite" });
+      const bannerEl = document.getElementById("banner");
+      (bannerEl?.parentElement || document.querySelector("main") || document.body).insertBefore(box, bannerEl ? bannerEl.nextSibling : null);
+    }
+    const sig = texts.join("\n");
+    if (box.dataset.sig !== sig) { box.dataset.sig = sig; box.replaceChildren(...texts.map(t => el("p", { text: t }))); }
+  }
+  const uid = "update-needed-warn";
+  if (!view || !view.update) { document.getElementById(uid)?.remove(); return; }
+  let ub = document.getElementById(uid);
+  if (!ub) {
+    ub = el("section", { id: uid, class: "banner warn", role: "status" });
+    const go = el("button", { type: "button", class: "ghost", text: tx("extra.teamup_update_button", "Update") });
+    go.addEventListener("click", () => { location.href = "/updates.html"; });
+    ub.append(el("p", { text: tx("extra.teamup_update_needed", "Your setup is out of date and can't connect to some players. Please update the Client.") }), el("div", { class: "row" }, go));
+    const bannerEl = document.getElementById("banner");
+    (bannerEl?.parentElement || document.querySelector("main") || document.body).insertBefore(ub, bannerEl ? bannerEl.nextSibling : null);
+  }
+}
+let teamUpTimer = 0;
+function teamUpLoop() {
+  if (teamUpTimer || !status?.operatorAccess) return;
+  teamUpTimer = 1;
+  window.pollVisible(async () => {
+    if (!status?.operatorAccess) { showTeamUpStatus(null); return; }
+    try { showTeamUpStatus(await api("/api/op/teamup")); } catch { }
+  }, 5000, 15000);
+  api("/api/op/teamup").then(showTeamUpStatus).catch(() => { });
+}
+
 function showHookRequiredWarning(message) {
   const text = (message || "").trim();
   if (!text) { document.getElementById("hook-required-warn")?.remove(); return; }
@@ -5112,6 +5166,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   notifyLoop();
   integrityLoop();
+  teamUpLoop();
   roomAutoOpenLoop();
   if (status?.operatorAccess) watchHttpsFallbackAsk();
   try { await (pages[document.body.dataset.page] || (() => { }))(); } catch (e) { banner(e.message, "bad"); }

@@ -4874,5 +4874,12 @@
   "cab.tag_seat": "座位 {0}",
   "cab.tag_folder": "文件夹 {0}",
   "cab.save_title": "保存对 {0} 的更改",
-  "cab.save_title_all": "保存对所有机台的更改"
+  "cab.save_title_all": "保存对所有机台的更改",
+  "extra.teamup_partner_in_team_up": "你的搭档正在组队等候。请离开这个搜索，到组队与他会合。",
+  "extra.teamup_waiting_partner": "正在等待搭档开始搜索",
+  "extra.teamup_other_mode": "你的搭档正在其他模式搜索。请选择相同的模式来匹配。",
+  "extra.teamup_paired": "已找到搭档，你们已配对成功。",
+  "extra.teamup_card_line": "{0}：{1}",
+  "extra.teamup_update_needed": "你的环境已过时，无法连接到部分玩家。请更新客户端。",
+  "extra.teamup_update_button": "更新"
 }

@@ -396,6 +396,10 @@ public sealed record ConnReply(bool Enabled, int ProbePort, string? ProbeSession
     public ConnSearch? Search { get; init; }
     /// <summary>[2026-12-02] The server's hook-compatibility verdict for this card (null = the server doesn't check, or is too old to say).</summary>
     public HookCompatReply? HookCompat { get; init; }
+    /// <summary>[2026-12-10 team-up status] One of <see cref="TeamUpWire.States"/> while this card waits for its tag-team partner, else null.</summary>
+    public string? TeamUp { get; init; }
+    /// <summary>[2026-12-10] Set when the matchmaker asks for an update: <see cref="TeamUpWire.ReasonRelayUnsupported"/> or "update".</summary>
+    public string? UpdateNeeded { get; init; }
 }
 
 public sealed record ConnSearch(double WaitedSeconds, int Level, int Steps, double? NextStepSeconds);
@@ -725,6 +729,8 @@ public sealed class PlayerListClient
     {
         var r = ParseConnCore(o);
         if (r is null || o is null) return r;
+        // [2026-12-10 team-up status] top-level words, read even when the server uses no connection filters
+        r = r with { TeamUp = TeamUpWire.ParseTeamUp(o[TeamUpWire.Field]), UpdateNeeded = TeamUpWire.ParseUpdateNeeded(o[TeamUpWire.UpdateField]) };
         return o["hookCompat"] is JsonObject hc ? r with { HookCompat = ParseHookCompat(hc) } : r;
     }
 

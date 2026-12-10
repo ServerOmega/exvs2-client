@@ -4874,5 +4874,12 @@
   "cab.tag_seat": "席 {0}",
   "cab.tag_folder": "フォルダー {0}",
   "cab.save_title": "{0} への変更を保存",
-  "cab.save_title_all": "すべての筐体への変更を保存"
+  "cab.save_title_all": "すべての筐体への変更を保存",
+  "extra.teamup_partner_in_team_up": "パートナーがチームアップで待っています。この検索をやめて、そちらに参加してください。",
+  "extra.teamup_waiting_partner": "パートナーが検索を始めるのを待っています",
+  "extra.teamup_other_mode": "パートナーは別のモードで検索中です。同じモードを選んでペアになってください。",
+  "extra.teamup_paired": "パートナーが見つかりました。ペアになりました。",
+  "extra.teamup_card_line": "{0}: {1}",
+  "extra.teamup_update_needed": "お使いの環境が古く、一部のプレイヤーに接続できません。クライアントを更新してください。",
+  "extra.teamup_update_button": "更新"
 }

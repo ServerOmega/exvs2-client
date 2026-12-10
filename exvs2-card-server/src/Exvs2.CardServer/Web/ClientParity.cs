@@ -41,6 +41,21 @@ public sealed class ParitySettings
 public sealed partial class ClientParity : IAsyncDisposable
 {
     public static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(30);
+    /// <summary>[2026-12-10 team-up status] While a card is searching (or waiting for a partner) the heartbeat is shorter, so the
+    /// "waiting for your partner" line follows what the matchmaker sees within a few seconds instead of up to 30.</summary>
+    public static readonly TimeSpan SearchHeartbeat = TimeSpan.FromSeconds(8);
+
+    /// <summary>The wait before the next presence report: <see cref="SearchHeartbeat"/> while any card here was last seen searching.</summary>
+    internal TimeSpan NextHeartbeat()
+    {
+        try
+        {
+            foreach (var id in Here.Active())
+                if (ConnStatus.TryGetValue(id, out var r) && (r.Search is not null || r.TeamUp is not null)) return SearchHeartbeat;
+        }
+        catch (Exception) { }
+        return Heartbeat;
+    }
     private readonly ClientRuntime _rt;
     private readonly CancellationTokenSource _cts = new();
     private Task? _loop;
@@ -464,7 +479,7 @@ public sealed partial class ClientParity : IAsyncDisposable
     {
         while (!_cts.IsCancellationRequested)
         {
-            try { await Task.Delay(Heartbeat, _cts.Token); } catch (OperationCanceledException) { break; }
+            try { await Task.Delay(NextHeartbeat(), _cts.Token); } catch (OperationCanceledException) { break; }
             try { KeepPlayingCardsActive(); } catch (Exception) { }
             var ids = Here.Active();
             if (Sending(ids)) try { await SendAsync(ids, _cts.Token); } catch (Exception) { }
@@ -793,6 +808,30 @@ public sealed partial class ClientParity : IAsyncDisposable
             if (!reply.Enabled) { _sessionByCard.TryRemove(id, out _); continue; }
             if (host is not null) UseProbe(id, host, reply);
         }
+    }
+
+    /// <summary>[2026-12-10 team-up status] One card that is waiting for its tag-team partner: its name and a <see cref="TeamUpWire"/> state.</summary>
+    public sealed record TeamUpLine(string Card, string State);
+
+    /// <summary>[2026-12-10 team-up status] What the matchmaker said last about the cards in a cab here: who waits for a partner
+    /// (most useful first) and whether it asked for an update (<see cref="TeamUpWire.ReasonRelayUnsupported"/> or "update").
+    /// Cards that are not in a cab any more are skipped. Never throws.</summary>
+    public (IReadOnlyList<TeamUpLine> Lines, string? Update) TeamUpView()
+    {
+        var lines = new List<TeamUpLine>();
+        string? update = null;
+        try
+        {
+            var ctx = _rt.Server?.Context;
+            foreach (var id in Here.Active())
+            {
+                if (!ConnStatus.TryGetValue(id, out var r)) continue;
+                if (r.UpdateNeeded is { } u && (update is null || u == TeamUpWire.ReasonRelayUnsupported)) update = u;
+                if (r.TeamUp is { } st) lines.Add(new TeamUpLine(ctx?.Cards.FindById(id)?.Name ?? "", st));
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException) { }
+        return (lines.OrderBy(l => TeamUpWire.Rank(l.State)).ToList(), update);
     }
 
     /// <summary>Card id → netcode settings fingerprint of the game folder that card was last seen at (folders with an official or

@@ -324,6 +324,13 @@ public static class ClientWeb
 
         // [2026-12-06 integrity gate] light poll for the red banner (every page asks every few seconds)
         app.MapGet("/api/op/integrity", (HttpContext h) => { Op(h); return Ok(rt.Parity.IntegrityView()); });
+        // [2026-12-10 team-up status] light poll for the one-line "waiting for your partner" note and the "please update" note
+        app.MapGet("/api/op/teamup", (HttpContext h) =>
+        {
+            Op(h);
+            var (lines, update) = rt.Parity.TeamUpView();
+            return Ok(new { lines = lines.Select(l => new { card = l.Card, state = l.State }), update });
+        });
         // [2026-12-06] "Dismiss" on the red banner: hides those lines (UI state in this process only); the next fresh check brings them back
         app.MapPost("/api/op/integrity/dismiss", async (HttpContext h) =>
         {
