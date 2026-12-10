@@ -420,6 +420,13 @@ public sealed partial class ClientParity : IAsyncDisposable
             if (route is null) _routeByCard.TryRemove(id, out _);
             else _routeByCard[id] = route;
         };
+        ctx.Game.CabinetMatchmakingRegistered += (ip, url) =>
+        {
+            if (Match.FolderOfIp(ip) is not { } folder) return;
+            CabPins.Registered(folder.Path, url, url is null ? null : SecretForMatchUrl(url));
+            var ids = CardsInFolder(folder.Path);
+            if (Sending(ids)) _ = Task.Run(() => SendAsync(ids, _cts.Token));
+        };
         // [2026-11-22 drops] the game says a match failed (a disconnect or a failed load): end the room view and tell the matchmaker
         ctx.Game.FailedBattle += f => Room.FailedBattle(f);
         // [2026-11-23 confirmed leaderboard] every online result (and every drop) is confirmed to that match's matchmaker
@@ -731,7 +738,6 @@ public sealed partial class ClientParity : IAsyncDisposable
         var ctx = _rt.Server?.Context;
         if (ctx is null) return;
         CabPins.Release(CabRunning);
-        await LeaveStaleAsync(ids, ctx, ct);
         string? q = null, game = null;
         var connByUrl = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var hookNet = _rt.HookNet();
@@ -747,8 +753,10 @@ public sealed partial class ClientParity : IAsyncDisposable
         foreach (var id in ids)
         {
             // [2026-11-20 split cabs] a card at a routed cab reports to that cab's server with its own secret
-            if (PresenceTarget(id) is not { } target) continue;
-            var (url, secret) = target;
+            var target = PresenceTarget(id);
+            await LeaveStaleAsync(new[] { id }, ctx, ct, destination: target);
+            if (target is not { } destination) continue;
+            var (url, secret) = destination;
             var host = Uri.TryCreate(url, UriKind.Absolute, out var mu) ? mu.Host : null;
             var c = ctx.Cards.FindById(id);
             if (c is null || c.PilotId == 0) continue;
@@ -970,18 +978,23 @@ public sealed partial class ClientParity : IAsyncDisposable
     /// <summary>[2026-11-21] After a live server switch: leave the previous matchmaker immediately, then report to the new one.</summary>
     public async Task AfterLiveSwitchAsync(string? oldUrl, string? oldSecret, CancellationToken ct = default)
     {
-        var ids = Here.Active();
-        var ctx = _rt.Server?.Context;
-        if (ctx is not null) await LeaveStaleAsync(ids, ctx, ct, oldUrl, oldSecret);
-        if (Sending(ids)) await SendAsync(ids, ct);
+        await _sendGate.WaitAsync(ct);
+        try
+        {
+            var ids = Here.Active();
+            var ctx = _rt.Server?.Context;
+            if (ctx is not null) await LeaveStaleAsync(ids, ctx, ct, oldUrl, oldSecret);
+            if (Sending(ids)) await SendCoreAsync(ids, ct);
+        }
+        finally { _sendGate.Release(); }
     }
 
     private async Task LeaveStaleAsync(IEnumerable<long> ids, ServerContext ctx, CancellationToken ct,
-        string? extraUrl = null, string? extraSecret = null)
+        string? extraUrl = null, string? extraSecret = null, (string Url, string Secret)? destination = null)
     {
         foreach (var id in ids.Distinct())
         {
-            var now = PresenceTarget(id);
+            var now = destination ?? PresenceTarget(id);
             var prevs = new List<(string Url, string Secret)>();
             if (_sentTo.TryGetValue(id, out var s)) prevs.Add(s);
             if (!string.IsNullOrWhiteSpace(extraUrl) && !string.IsNullOrWhiteSpace(extraSecret))

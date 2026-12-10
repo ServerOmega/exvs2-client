@@ -11,7 +11,12 @@ namespace Exvs2.CardServer.Local.Parity;
 /// </summary>
 public sealed class CabMatchPins
 {
-    private readonly ConcurrentDictionary<string, (string Url, string Secret)> _byFolder = new(StringComparer.OrdinalIgnoreCase);
+    // Reference identity keeps a delayed process-down check from removing a newer boot's binding.
+    private sealed class Binding(string url, string secret)
+    {
+        public readonly (string Url, string Secret) Target = (url, secret);
+    }
+    private readonly ConcurrentDictionary<string, Binding> _byFolder = new(StringComparer.OrdinalIgnoreCase);
 
     public int Count => _byFolder.Count;
 
@@ -19,17 +24,26 @@ public sealed class CabMatchPins
     public void Pin(string folder, string? url, string? secret)
     {
         if (string.IsNullOrWhiteSpace(folder) || string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(secret)) return;
-        _byFolder.TryAdd(folder, (url, secret));
+        _byFolder.TryAdd(folder, new(url, secret));
+    }
+
+    /// <summary>A new cabinet registration supersedes its previous boot even if no process-down poll ran between them.</summary>
+    public void Registered(string folder, string? url, string? secret)
+    {
+        if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(secret))
+            _byFolder.TryRemove(folder, out _);
+        else
+            _byFolder[folder] = new(url, secret);
     }
 
     /// <summary>Drops the pin of every folder whose cab is no longer running (a new start reads the current server).</summary>
     public void Release(Func<string, bool> isRunning)
     {
-        foreach (var f in _byFolder.Keys.ToList())
+        foreach (var pin in _byFolder.ToList())
         {
             bool running;
-            try { running = isRunning(f); } catch (Exception) { running = true; }   // can't tell: keep it, the next check decides
-            if (!running) _byFolder.TryRemove(f, out _);
+            try { running = isRunning(pin.Key); } catch (Exception) { running = true; }   // can't tell: keep it, the next check decides
+            if (!running) _byFolder.TryRemove(pin);
         }
     }
 
@@ -37,7 +51,7 @@ public sealed class CabMatchPins
     public (string Url, string Secret)? For(IEnumerable<string> foldersOfCard)
     {
         foreach (var f in foldersOfCard)
-            if (_byFolder.TryGetValue(f, out var t)) return t;
+            if (_byFolder.TryGetValue(f, out var t)) return t.Target;
         return null;
     }
 

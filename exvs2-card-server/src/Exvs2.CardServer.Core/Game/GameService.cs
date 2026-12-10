@@ -69,6 +69,8 @@ public sealed class GameService
     /// <summary>[2026-11-19] Same as <see cref="CardSeen"/>, with the cab's address (seat map: which card is on which seat).
     /// The address stays in this process; it is never logged or sent to a page.</summary>
     public event Action<long, System.Net.IPAddress?>? CardSeenAt;
+    /// <summary>The actual matchmaking URI generated for a cabinet boot, after its online checks; not a receipt acknowledgement.</summary>
+    public event Action<System.Net.IPAddress?, string?>? CabinetMatchmakingRegistered;
     /// <summary>[2026-12-05] A cab booted, loaded game data, or had a card request answered (redacted PCB tag, no card values).
     /// Feeds the Cabs page's card line. Observers cannot break game requests.</summary>
     public event Action<string, CardEventKind>? CardEvent;
@@ -426,6 +428,9 @@ public sealed class GameService
         if (Exvs2.CardServer.Core.Matchmaking.AdvertisedStun.CabStun(mm) is { } cabStun)
             r.ServerInfo.Add(new Rsp.RegisterPcb.Types.ServerInfo { ServerType = ServerType.SrvStun, Uri = cabStun.Host, Port = (uint)cabStun.Port });
         resp.RegisterPcb = r;
+        if (type == PcbType.PcbCabinet)
+            try { CabinetMatchmakingRegistered?.Invoke(RemoteAddress.Value, r.ServerInfo.FirstOrDefault(s => s.ServerType == ServerType.SrvMatch)?.Uri); }
+            catch (Exception ex) { _log.LogWarning("cab presence boot notification failed ({Why})", ex.GetType().Name); }
         _log.LogInformation("cabinet registered {Pcb} type={Type} matchmaker={Label}", pcb, type.ToString(), cutOff ? "none (files failed the check)" : mm.Label);
     }
 
