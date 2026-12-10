@@ -120,4 +120,13 @@ public class RelayGrantTests
         Assert.Contains("\r\nHolePunch=0\r\n", ini);
         Assert.Contains("; HolePunch: ", ini);
     }
+
+    [Fact]
+    public void Ipv6Direct_IsInTheTemplateOffWithAComment_AndNotAPlayerSwitch()
+    {
+        var ini = HookDllSettings.DefaultIni();
+        Assert.Contains("\r\nIpv6Direct=0\r\n", ini);
+        Assert.Contains("; Ipv6Direct: ", ini);
+        Assert.True(ini.IndexOf("\r\nHolePunch=0\r\n", StringComparison.Ordinal) < ini.IndexOf("\r\nIpv6Direct=0\r\n", StringComparison.Ordinal));
+    }
 }
