@@ -26,7 +26,7 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ### Compatibility
 
-- Players on 0.1.0-pre.10 can still match with players on earlier pre-releases. The netcode settings fingerprint is the same as in 0.1.0-pre.7 through 0.1.0-pre.9.
+- Once your matchmaking server has the matching update, everyone needs 0.1.0-pre.10 to be matched together. The server only puts players in a room when their cabs run the same hook build, and this release ships hook 1.3.9. Players on earlier pre-releases can still play, but they are not matched with players on 0.1.0-pre.10 until they update, and their in-app updater offers this release. Until your server updates, matches work as before. Servers you run yourself choose whether to turn the hook lock on (the HookLock setting).
 - The relay and the Relay tag need a matchmaking server with the matching update. Servers you run yourself need that update too. Without it, matches connect directly as before and no Relay tag is shown.
 
 ## [0.1.0-pre.9] - 2026-12-08
