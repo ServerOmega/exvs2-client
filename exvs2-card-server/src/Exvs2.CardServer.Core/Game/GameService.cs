@@ -762,7 +762,7 @@ public sealed class GameService
     /// <summary>
     /// [2026-11-25] End-of-play charge: acknowledge each item and close this cab's card session so a later swipe
     /// (including on another cab) is not blocked as "card in use". Same-cab re-swipe already cleared the lock in
-    /// PreLoadCard; this covers ending the play. Sessions also expire after the configured session minutes (default 30).
+    /// PreLoadCard; this covers ending the play. Sessions also expire after the configured session minutes (default 30) without a request that carries them (each one renews it).
     /// The game can still show "card in use" from its own local lock after an abnormal end; a test reset or relaunch clears that.
     /// </summary>
     private void SaveCharge(Request req, Response resp, string pcb)
@@ -790,6 +790,7 @@ public sealed class GameService
         if (Uploads is not { Enabled: true } up || UploadHost.Value is not { } host) return;
         var s = _cards.GetSession(r.SessionId);
         if (s?.CardId is not { } id || _cards.FindById(id) is not { } card || card.PilotId != r.PilotId) return;
+        _cards.RenewSession(s.SessionId, SessionTtl);
         if (up.Grant(CabUploads.Captures, card.CardId, r.PlayedAt) is { } token)
             resp.SaveResultCapture.Url.Add($"http://{host}/upload/{CabUploads.Captures}/{token}");
     }
@@ -798,7 +799,11 @@ public sealed class GameService
     {
         var s = _cards.GetSession(sessionId);
         if (s?.CardId is not { } id) throw new GameRequestException(Error.ErrTokenExpire, "session expired");
-        return _cards.FindById(id) ?? throw new GameRequestException(Error.ErrTokenExpire, "session expired");
+        var card = _cards.FindById(id) ?? throw new GameRequestException(Error.ErrTokenExpire, "session expired");
+        // [2026-12-10] Sliding: every authenticated use keeps the card "in use" for another SessionMinutes. Before this the
+        // 30 minutes ran from the card read only, so a long evening of matches ended in ErrTokenExpire mid-session.
+        _cards.RenewSession(s.SessionId, SessionTtl);
+        return card;
     }
 
     private void LoadCard(Request req, Response resp)
@@ -1025,6 +1030,7 @@ public sealed class GameService
         if (d is null || string.IsNullOrEmpty(d.SessionId)) return;
         var s = _cards.GetSession(d.SessionId);
         if (s?.CardId is not { } id || _cards.FindById(id) is not { } card || (d.PilotId != 0 && d.PilotId != card.PilotId)) return;
+        _cards.RenewSession(s.SessionId, SessionTtl);
         // no badge (0): never clears one, and there is nothing to remember
         if (d.BadgeId == 0) return;
         var before = card.User?.BadgeId ?? 0;
@@ -1112,6 +1118,7 @@ public sealed class GameService
         if (sessionField?.FieldType != FieldType.String) return;
         var s = _cards.GetSession((string)sessionField.Accessor.GetValue(body));
         if (s?.CardId is not { } id || _cards.FindById(id) is not { } card) return;
+        _cards.RenewSession(s.SessionId, SessionTtl);
         var outcome = _cards.RecordResult(id, card.Uid, kind, Canonical(body), Now, null, null, Mm.Label, apply: null);
         _log.LogInformation("result stored kind={Kind} card={Card} outcome={Outcome}", kind, card.Uid[..6], outcome.ToString());
     }
