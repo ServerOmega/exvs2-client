@@ -107,8 +107,8 @@
     return img;
   };
   const idRow = (id, label) => el("div", { class: "ft-id" },
-    el("span", { class: "ft-id-k", text: "Pilot ID" }), el("code", { text: String(id), translate: "no" }),
-    el("button", { type: "button", class: "oe-text", text: "Copy", "aria-label": "Copy " + (label || "pilot ID"), onclick: () => copy(String(id), "Pilot ID") }));
+    el("span", { class: "ft-id-k", text: "Friend ID" }), el("code", { text: String(id), translate: "no" }),
+    el("button", { type: "button", class: "oe-text", text: "Copy", "aria-label": "Copy " + (label || "Friend ID"), onclick: () => copy(String(id), "Friend ID") }));
 
   const personCard = (x, kind, cached = false) => {
     const pub = x;
@@ -121,8 +121,8 @@
     const who = el("div", { class: "ft-who" },
       friendName(x),
       x.title ? el("span", { class: "ft-title", text: x.title }) : null,
-      el("span", { class: "ft-id" }, el("span", { class: "ft-id-k", text: "Pilot ID" }), el("code", { text: String(x.pilotId), translate: "no" }),
-        el("button", { type: "button", class: "oe-text", text: "Copy", "aria-label": "Copy " + (x.name || "pilot ID"), onclick: () => copy(String(x.pilotId), "Pilot ID") })));
+      el("span", { class: "ft-id" }, el("span", { class: "ft-id-k", text: "Friend ID" }), el("code", { text: String(x.pilotId), translate: "no" }),
+        el("button", { type: "button", class: "oe-text", text: "Copy", "aria-label": "Copy " + (x.name || "Friend ID"), onclick: () => copy(String(x.pilotId), "Friend ID") })));
     const meta = el("div", { class: "ft-meta", title: dateTitle },
       classChip(pub, true), levelChip(pub, true), badgePic(pub),
       kind === "friends" ? (x.hasTagTeam ? el("span", { class: "ft-chip team", text: "Tag team" }) : null) : null,
@@ -175,16 +175,16 @@
     if (msg) { msg.hidden = false; msg.textContent = err.message; }
     const p = d.cachedPage;
     O.put(fsec,
-      el("h2", { text: "Cached friends: read-only" }),
-      el("p", { class: "banner warn", role: "status", text: "The friends service is unavailable. This saved page may be outdated. Friend actions are disabled." }),
+      el("h2", { text: "Saved friends: view only" }),
+      el("p", { class: "banner warn", role: "status", text: "We can't reach the friends service right now. This is a saved copy and may be out of date. You can't change friends until it's back." }),
       el("p", { text: "Saved at: " + new Date(d.cachedAtUtc).toLocaleString() }),
-      el("p", { text: "Cached list: " + ({ friends: "Friends", incoming: "Incoming", outgoing: "Outgoing", requests: "Requests", blocked: "Blocked" }[p.tab] || p.tab) }),
+      el("p", { text: "Saved list: " + ({ friends: "Friends", incoming: "Incoming", outgoing: "Outgoing", requests: "Requests", blocked: "Blocked" }[p.tab] || p.tab) }),
       el("p", { text: `Page ${p.page} of ${p.totalPages}` }),
-      el("p", { text: "Pilot ID: " + d.me.friendId, translate: "no" }),
+      el("p", {}, el("span", { text: "Friend ID" }), ": ", el("code", { text: String(d.me.friendId), translate: "no" })),
       el("button", { type: "button", text: "Refresh", onclick: () => loadFriends() }),
       el("div", { class: "ft-list" }, ...(p.items.length
         ? p.items.map(x => personCard(x, p.tab, true))
-        : [el("p", { text: "No entries in this cached page." })])));
+        : [el("p", { text: "No friends or requests in this saved page." })])));
     fsec.hidden = false;
     return true;
   };
@@ -226,8 +226,8 @@
     O.put(fsec,
       el("div", { class: "ft-me" },
         el("div", {}, el("div", { class: "ft-me-label", text: "Your information" }), el("div", { text: d.me.name || "Your card" })),
-        el("div", { class: "ft-me-id" }, el("span", { text: "Your pilot ID" }), el("code", { text: String(d.me.friendId), translate: "no" }),
-          O.iconBtn("copy", "Copy your pilot ID", () => copy(String(d.me.friendId), "Pilot ID"), true))),
+        el("div", { class: "ft-me-id" }, el("span", { text: "Your Friend ID" }), el("code", { text: String(d.me.friendId), translate: "no" }),
+          O.iconBtn("copy", "Copy your Friend ID", () => copy(String(d.me.friendId), "Friend ID"), true))),
       el("p", { class: "ft-intro", text: d.capabilities?.autoCreateTagTeam === false
         ? "Friend requests you send from the results screen (hold Start → Friend Request) show up here. When both players ask, or one accepts here, you become friends. Manage online tag teams separately in Teams. Players you block cannot send you requests and are kept out of your partner-recruit matches."
         : "Friend requests you send from the results screen (hold Start → Friend Request) show up here. When both players ask, or one accepts here, you become friends and an online tag team is made for you. Players you block cannot send you requests and are kept out of your partner-recruit matches." }),
@@ -248,7 +248,7 @@
     }
     const key = sorters[fsort] || sorters.added;
     items.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (fdir === "asc" ? 1 : -1));
-    const search = el("input", { type: "search", value: fq, placeholder: "Name or pilot ID", "aria-label": "Search" });
+    const search = el("input", { type: "search", value: fq, placeholder: "Name or Friend ID", "aria-label": "Search" });
     let deb; search.addEventListener("input", () => { clearTimeout(deb); deb = setTimeout(() => { fq = search.value.trim(); fpage = 1; loadFriends(); }, 350); });
     const sort = el("select", { "aria-label": "Sort by", onchange: () => { fsort = sort.value; loadFriends(); } },
       ...[["added", "Date added"], ["name", "Name"]].concat(ftab === "blocked" ? [] : [["lastPlayed", "Last played"]]).map(([v, t]) => el("option", { value: v, text: t, selected: v === fsort })));
@@ -256,7 +256,7 @@
       el("label", { class: "oe-field oe-grow" }, el("span", { class: "oe-legend", text: "Search" }), el("div", { class: "oe-search" }, O.svg(O.ICON.search), search)),
       el("label", { class: "oe-field" }, el("span", { class: "oe-legend", text: "Sort by" }), sort),
       el("button", { type: "button", class: "oe-icon small", title: fdir === "asc" ? "Ascending" : "Descending", "aria-label": fdir === "asc" ? "Ascending" : "Descending", text: fdir === "asc" ? "↑" : "↓", onclick: () => { fdir = fdir === "asc" ? "desc" : "asc"; loadFriends(); } }));
-    const emptyText = { friends: "No friends yet. Send a request from the results screen after playing as partners, or add a pilot ID below.", requests: "No requests.", blocked: "Nobody is blocked." }[ftab];
+    const emptyText = { friends: "No friends yet. Send a request from the results screen after playing as partners, or add a Friend ID below.", requests: "No requests.", blocked: "Nobody is blocked." }[ftab];
     const emptyTitle = { friends: "No friends yet", requests: "No requests.", blocked: "Nobody is blocked." }[ftab];
     const cards = items.length ? items.map(x => personCard(x, ftab)) : [el("div", { class: "ft-empty" }, el("strong", { text: emptyTitle }), el("span", { text: emptyText }))];
     const pick = items.filter(x => selected.has(x.pilotId));
@@ -279,11 +279,11 @@
         el("button", { type: "button", text: "›", "aria-label": "Next page", disabled: fpage >= tp, onclick: () => { fpage++; loadFriends(); } })) : null);
     window.exvs2DecorateNames?.(body);
     if (ftab === "friends") {
-      const fid = el("input", { inputmode: "numeric", autocomplete: "off", placeholder: "Pilot ID", "aria-label": "Pilot ID" });
+      const fid = el("input", { inputmode: "numeric", autocomplete: "off", placeholder: "Friend ID", "aria-label": "Friend ID" });
       body.after(el("section", { class: "ft-send oe-panel oe-sendreq" }, el("h3", { text: "Send a friend request" }),
         el("p", { class: "oe-note", text: d.capabilities?.sharedAuthority === true
-          ? "Ask your friend for the pilot ID shown on their Friends page. It works across servers configured to use the same shared friends service."
-          : "Ask your friend for the pilot ID shown at the top of their Friends page. It works across card servers that share a matchmaker." }),
+          ? "Ask your friend for the Friend ID shown on their Friends page. It works across servers configured to use the same shared friends service."
+          : "Ask your friend for the Friend ID shown at the top of their Friends page. It works across card servers that share a matchmaker." }),
         el("form", { class: "oe-row", onsubmit: e => { e.preventDefault(); busy(e.submitter, async () => { if (readOnly || version !== loadVersion) return; const r = await api("/api/card/friends/request", { friendId: fid.value }); banner(r.message, r.ok ? undefined : "warn"); if (r.ok) fid.value = ""; await loadFriends(); }); } },
           fid, el("button", { class: "oe-btn", text: "Send request" }))));
     }

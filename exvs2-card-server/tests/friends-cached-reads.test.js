@@ -56,8 +56,11 @@ const fresh = () => ({ enabled: true, configured: true, me: { friendId: 7, name:
 test("cached errors show timestamp/outage and no friend or team mutation controls", async () => {
   const h = harness([fail(outage())]);
   await h.loadFriends();
-  assert.match(h.text(), /Cached friends: read-only/);
+  assert.match(h.text(), /Saved friends: view only/);
   assert.match(h.text(), /Saved at:/);
+  assert.match(h.text(), /Friend ID/);
+  assert.match(h.text(), /We can't reach the friends service right now\. This is a saved copy and may be out of date\. You can't change friends until it's back\./);
+  assert.doesNotMatch(h.text(), /pilot ID|enroll|offline/i);
   assert.equal(h.message.textContent, "Service unavailable");
   assert.equal(h.section.hidden, false);
   assert.equal(h.isReadOnly(), true);
@@ -73,7 +76,7 @@ test("unbound or malformed metadata is not shown as a cached page", async () => 
     const h = harness([fail(outage(change))]);
     await h.loadFriends();
     assert.equal(h.section.hidden, true);
-    assert.doesNotMatch(h.text(), /Cached friends: read-only/);
+    assert.doesNotMatch(h.text(), /Saved friends: view only/);
     assert.equal(h.message.textContent, "Service unavailable");
   }
 });
@@ -97,8 +100,10 @@ test("refresh returning a fresh list restores normal controls without retrying w
   await h.loadFriends();
   await h.loadFriends();
   assert.equal(h.isReadOnly(), false);
-  assert.doesNotMatch(h.text(), /Cached friends: read-only/);
+  assert.doesNotMatch(h.text(), /Saved friends: view only/);
   assert.match(h.text(), /Send a friend request/);
+  assert.match(h.text(), /Your Friend ID/);
+  assert.doesNotMatch(h.text(), /pilot ID/i);
   assert.equal(h.calls.filter(c => c.body).length, 0);
 });
 
@@ -108,7 +113,7 @@ test("a stale outgoing page replaces the mixed requests view entirely", async ()
   const h = harness([fresh, fail(error)]);
   h.setTab("requests");
   await h.loadFriends();
-  assert.match(h.text(), /Cached list: Outgoing/);
+  assert.match(h.text(), /Saved list: Outgoing/);
   assert.doesNotMatch(h.text(), /Send a friend request|Accept/);
   assert.equal(h.isReadOnly(), true);
 });
@@ -123,7 +128,7 @@ test("an older in-flight response cannot replace the returned fresh list", async
   await old;
   assert.equal(h.isReadOnly(), false);
   assert.match(h.text(), /Send a friend request/);
-  assert.doesNotMatch(h.text(), /Cached friends: read-only/);
+  assert.doesNotMatch(h.text(), /Saved friends: view only/);
 });
 
 test("callbacks captured before the outage cannot mutate during cache display or after recovery", async () => {

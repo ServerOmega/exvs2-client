@@ -212,13 +212,13 @@ public sealed partial class RoomRegistryClient : IFriendsRegistry
         var message = code switch
         {
             "pilot-claimed" =>
-                "This pilot ID is claimed by another card or Client. Ask the operator to review the claim; do not create a replacement card.",
+                "This Friend ID belongs to another card. Ask the server operator to check it. Don't create a new card.",
             "friends-identity-conflict" or "friends-identity-diverged" =>
-                "This card and pilot ID do not match the shared friends identity. Ask the operator to review the mapping or migration; do not create a replacement card.",
+                "This card and Friend ID don't match. Ask the server operator to check them. Don't create a new card.",
             "friends-identity-unseeded" =>
-                "One of the cards or pilot IDs in this action is not enrolled in the shared friends service. Ask the operator to review offline enrollment; do not create a replacement card.",
+                "One of these cards or Friend IDs isn't ready for shared friends yet. Ask the server operator for help. Don't create a new card.",
             "friends-proof-required" or "pilot-proof-mismatch" =>
-                "The friends service requires a valid proof for this card and pilot ID. Sign in with the correct card, or ask the operator to review its identity.",
+                "We couldn't confirm this card's Friend ID. Sign in with the correct card, or ask the server operator for help.",
             "friends-restricted-key-required" or "friends-authority-auth" =>
                 "The shared friends connection needs the operator's attention. Do not replace this Client's key.",
             "friends-tags-local" =>
@@ -227,6 +227,8 @@ public sealed partial class RoomRegistryClient : IFriendsRegistry
                 "This friends action was already submitted. Refresh the list before choosing another action.",
             "friends-identity-limit" or "friends-proof-limit" or "friends-authority-busy" =>
                 "The friends service is at its limit. Refresh the list before another action; ask the operator if this continues.",
+            "friends-card-proof-limit" =>
+                "This card has sent too many friend changes for now. Wait a few minutes, then refresh the list before making another change.",
             "friends-storage-unavailable" or "friends-authority-unavailable" or "friends-authority-timeout" =>
                 "The friends service could not confirm the outcome. It may have changed. Refresh the list before sending another action.",
             "friends-forwarding-loop" =>

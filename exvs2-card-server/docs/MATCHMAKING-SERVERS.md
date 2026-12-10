@@ -205,6 +205,11 @@ list, report names, or enrich profiles from a cached response. Missing or invali
 outage error. The gateway must authenticate the current card, isolate cached entries by verified identity and authority,
 and invalidate old entries and in-flight fills on mutation attempts; this UI does not replace those server protections.
 
+Legacy servers and servers with shared friends off keep the original order: local names are reported before the friends
+list is fetched. Only a complete capability response explicitly confirming shared friends enables the read-first path;
+it reports names after a fresh read and performs no such writes on a saved view. If capabilities are missing or unavailable,
+the legacy order remains and a cached page is not displayed.
+
 ## Netcode settings fingerprint
 
 The hook's delay netcode (SmartDelay, AgreedStartDelay, ping profiles, FramePacer, TimeSync, input redundancy and the
