@@ -25,7 +25,7 @@ public class TeamUpStatusTests
     {
         Assert.Equal(expect, Parse(json)!.TeamUp);
         // the same words next to an enabled filter block
-        var withFilter = json.TrimEnd('}') + ",\"connFilter\":{\"enabled\":true}}";
+        var withFilter = json[..^1] + ",\"connFilter\":{\"enabled\":true}}";
         Assert.Equal(expect, Parse(withFilter)!.TeamUp);
     }
 
