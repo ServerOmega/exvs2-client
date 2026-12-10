@@ -76,8 +76,14 @@ public class IntegrityGateTests : IDisposable
         File.WriteAllText(Path.Combine(Data, GameExeTrust.OverrideFileName), "[\"" + Sha(Odd) + "\"]");
         Assert.DoesNotContain(c.Evaluate(d).Problems, p => p.Part == IntegrityPart.Exe);
         File.WriteAllText(Path.Combine(Data, HookTrust.OverrideFileName), "[\"" + Sha(Odd) + "\"]");
-        Assert.DoesNotContain(c.Evaluate(d).Problems, p => p.Part == IntegrityPart.Hook);
         File.WriteAllText(Path.Combine(Data, CardReaderTrust.OverrideFileName), "[\"" + Sha(Odd) + "\"]");
+        if (!DevOverrides.HonoredInThisBuild)
+        {
+            // [2026-12-10] a Release build ignores the hook and bngrw.dll override files: only the exe override (left as is) counts
+            Assert.Equal(new[] { IntegrityPart.Hook, IntegrityPart.Reader }, c.Evaluate(d).Problems.Select(p => p.Part));
+            return;
+        }
+        Assert.DoesNotContain(c.Evaluate(d).Problems, p => p.Part == IntegrityPart.Hook);
         Assert.True(c.Evaluate(d).Ok);
     }
 

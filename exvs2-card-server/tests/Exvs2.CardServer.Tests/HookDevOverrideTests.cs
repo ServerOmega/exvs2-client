@@ -81,6 +81,14 @@ public class HookDevOverrideTests : IDisposable
         var cab = Cab("TEST", hook);
         WriteOverride(JsonSerializer.Serialize(new[] { sha.ToUpperInvariant() }));
         var trust = new HookTrust(Data());
+        if (!DevOverrides.HonoredInThisBuild)
+        {
+            // [2026-12-10] a Release build ignores the file: the listed hook is treated like any unapproved hook
+            Assert.False(trust.OverrideActiveNow());
+            Assert.False(trust.DevOverride(sha));
+            Assert.Equal(HookTrust.Kind.Block, trust.Evaluate(cab, requireOfficial: true).Kind);
+            return;
+        }
         Assert.True(trust.OverrideActiveNow());
         Assert.True(trust.DevOverride(sha));
         Assert.True(trust.Trusted(sha));
@@ -101,7 +109,7 @@ public class HookDevOverrideTests : IDisposable
         var sha = Sha(hook);
         WriteOverride(JsonSerializer.Serialize(new { sha256 = new[] { "not-hex", "abcd", sha, "  " + sha + "  ", sha } }));
         var trust = new HookTrust(Data());
-        Assert.Equal(new[] { sha }, trust.DevOverrides());
+        Assert.Equal(DevOverrides.HonoredInThisBuild ? new[] { sha } : Array.Empty<string>(), trust.DevOverrides());
     }
 
     [Fact]
@@ -129,6 +137,14 @@ public class HookDevOverrideTests : IDisposable
         var trust = new HookTrust(Data());
 
         var kept = installer.AutoInstall(keepCab, trust: trust);
+        if (!DevOverrides.HonoredInThisBuild)
+        {
+            // [2026-12-10] a Release build ignores the file, so AutoInstall replaces the listed hook like any unapproved one
+            Assert.Equal("replaced", kept.State);
+            var replacedAnyway = installer.AutoInstall(otherCab, trust: trust);
+            Assert.Equal("replaced", replacedAnyway.State);
+            return;
+        }
         Assert.Equal("kept-test", kept.State);
         Assert.Equal(keep, File.ReadAllBytes(Path.Combine(keepCab, ExeFingerprints.HookDllName)));
         Assert.Empty(Directory.GetFiles(keepCab, ExeFingerprints.HookDllName + HookDllSettings.BackupTag + "*"));
@@ -151,6 +167,11 @@ public class HookDevOverrideTests : IDisposable
         var cab = Cab("ONLINE", hook);
         WriteOverride(JsonSerializer.Serialize(new[] { Sha(hook) }));
         var trust = new HookTrust(Data(), () => installer.ShippedDll);
+        if (!DevOverrides.HonoredInThisBuild)
+        {
+            Assert.NotNull(HookPolicy.BlocksOnline(installer, trust, new[] { ("ONLINE", cab) }));   // [2026-12-10] Release builds ignore the file
+            return;
+        }
         Assert.Null(HookPolicy.BlocksOnline(installer, trust, new[] { ("ONLINE", cab) }));
         Assert.Equal(hook, File.ReadAllBytes(Path.Combine(cab, ExeFingerprints.HookDllName)));
         Assert.Equal(Sha(hook), HookPolicy.OfficialFingerprints(trust, new[] { cab }));
