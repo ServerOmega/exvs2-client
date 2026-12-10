@@ -238,11 +238,13 @@ public sealed class PresenceStatusTests
         game.CabOnlineGate = (_, _) => false;
         var notified = false;
         string? actual = "not called";
-        game.CabinetMatchmakingRegistered += (_, url) => { notified = true; actual = url; };
+        var heldBoot = false;
+        game.CabinetMatchmakingRegistered += (_, url, held) => { notified = true; actual = url; heldBoot = held; };
         var response = await game.HandleAsync(new FakeCab().RegisterPcb(), IPAddress.Loopback, default);
         Assert.DoesNotContain(response.RegisterPcb.ServerInfo, x => x.ServerType == ServerType.SrvMatch);
         Assert.True(notified);
         Assert.Null(actual);
+        Assert.True(heldBoot);
     }
 
     [Fact]

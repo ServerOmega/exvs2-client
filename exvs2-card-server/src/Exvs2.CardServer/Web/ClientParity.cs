@@ -420,8 +420,10 @@ public sealed partial class ClientParity : IAsyncDisposable
             if (route is null) _routeByCard.TryRemove(id, out _);
             else _routeByCard[id] = route;
         };
-        ctx.Game.CabinetMatchmakingRegistered += (ip, url) =>
+        ctx.Game.CabinetMatchmakingRegistered += (ip, url, held) =>
         {
+            // A boot held offline by a gate reached no server: keep the cab's current pin, do not move it to the new server.
+            if (held) return;
             if (Match.FolderOfIp(ip) is not { } folder) return;
             CabPins.Registered(folder.Path, url, url is null ? null : SecretForMatchUrl(url));
             var ids = CardsInFolder(folder.Path);
