@@ -4881,5 +4881,8 @@
   "extra.teamup_paired": "已找到搭檔，你們已配對成功。",
   "extra.teamup_card_line": "{0}：{1}",
   "extra.teamup_update_needed": "你的環境已過時，無法連線到部分玩家。請更新用戶端。",
-  "extra.teamup_update_button": "更新"
+  "extra.teamup_update_button": "更新",
+  "room.match_didnt_start": "對戰沒有開始",
+  "room.match_didnt_start_no_battle": "對戰沒有開始，沒有進行戰鬥。",
+  "room.earlier_room": "之前的房間"
 }

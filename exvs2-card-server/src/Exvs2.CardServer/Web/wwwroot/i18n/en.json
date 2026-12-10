@@ -4881,5 +4881,8 @@
   "extra.teamup_paired": "Partner found. You're paired up.",
   "extra.teamup_card_line": "{0}: {1}",
   "extra.teamup_update_needed": "Your setup is out of date and can't connect to some players. Please update the Client.",
-  "extra.teamup_update_button": "Update"
+  "extra.teamup_update_button": "Update",
+  "room.match_didnt_start": "Match didn't start",
+  "room.match_didnt_start_no_battle": "Match didn't start: no battle was played.",
+  "room.earlier_room": "Earlier room"
 }
