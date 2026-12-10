@@ -793,6 +793,9 @@ public sealed partial class ClientParity : IAsyncDisposable
                         ExeKey = netByCard.TryGetValue(id, out var nb) ? nb.ExeKey : null,
                         ExeOk = netByCard.TryGetValue(id, out nb) ? nb.ExeOk : null,
                         NetActive = netByCard.TryGetValue(id, out nb) ? nb.NetActive : null,
+                        // [2026-12-10 file checks] the same for the cab's hook DLL and bngrw.dll (a failing cab sends no presence at all; this is the matchmaker's own second check)
+                        HookOk = netByCard.TryGetValue(id, out nb) ? nb.HookOk : null,
+                        ReaderOk = netByCard.TryGetValue(id, out nb) ? nb.ReaderOk : null,
                         // [2026-12-08 presence] main menu / practice / offline, for the player list status
                         Activity = Activity.Of(id).Word, ActivityAgeSeconds = Activity.Of(id).AgeSeconds,
                     }, ct);
@@ -849,8 +852,9 @@ public sealed partial class ClientParity : IAsyncDisposable
         return map;
     }
 
-    /// <summary>[2026-12-06 netcode active] Per cab: the game exe hash and verdict, and whether its netcode is on (null = not known).</summary>
-    internal readonly record struct CabNetKeys(string? ExeKey, bool? ExeOk, bool? NetActive);
+    /// <summary>[2026-12-06 netcode active] Per cab: the game exe hash and verdict, and whether its netcode is on (null = not known).
+    /// [2026-12-10] Also whether its hook DLL and bngrw.dll pass (<see cref="CabIntegrityGate.FileFlags"/>).</summary>
+    internal readonly record struct CabNetKeys(string? ExeKey, bool? ExeOk, bool? NetActive, bool? HookOk = null, bool? ReaderOk = null);
 
     /// <summary>[2026-12-06 netcode active] Card id → its cab's <see cref="CabNetKeys"/>. Never throws; hashes and flags only.</summary>
     internal Dictionary<long, CabNetKeys> NetByCard()
@@ -864,8 +868,9 @@ public sealed partial class ClientParity : IAsyncDisposable
                 try { exe = GameExeTrust.HashOf(GameExeTrust.CabPath(g.Path))?.ToLowerInvariant(); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
                 var c = NetGate.Check(g);
-                if (exe is null && c.ExeOk is null && c.NetActive is null) continue;
-                foreach (var id in CardsInFolder(g.Path)) map[id] = new(exe, c.ExeOk, c.NetActive);
+                var (hookOk, readerOk) = Integrity.FileFlags(g);
+                if (exe is null && c.ExeOk is null && c.NetActive is null && hookOk is null && readerOk is null) continue;
+                foreach (var id in CardsInFolder(g.Path)) map[id] = new(exe, c.ExeOk, c.NetActive, hookOk, readerOk);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { }

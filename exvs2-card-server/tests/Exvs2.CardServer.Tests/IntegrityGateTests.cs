@@ -164,6 +164,52 @@ public class IntegrityGateTests : IDisposable
         Assert.Empty(g.Problems());
     }
 
+    // ------------------------------------------------------------------ what presence says (hook DLL and bngrw.dll, like the exe)
+
+    static (bool?, bool?) Flags(bool? hook, bool? reader) => (hook, reader);
+
+    [Fact]
+    public void File_flags_say_false_for_a_failing_hook_or_bngrw_and_true_for_a_passing_one()
+    {
+        var good = new Rig(this, Good("FG")) { Running = false };
+        Assert.Equal(Flags(true, true), good.Gate().FileFlags(good.Folders[0]));
+        var hook = new Rig(this, Cab("FH", ExeB, Odd, ReaderB)) { Running = false };
+        Assert.Equal(Flags(false, true), hook.Gate().FileFlags(hook.Folders[0]));
+        var missingHook = new Rig(this, Cab("FM", ExeB, null, ReaderB)) { Running = false };
+        Assert.Equal(Flags(false, true), missingHook.Gate().FileFlags(missingHook.Folders[0]));
+        var reader = new Rig(this, Cab("FR", ExeB, HookB, Odd)) { Running = false };
+        Assert.Equal(Flags(true, false), reader.Gate().FileFlags(reader.Folders[0]));
+        var noReader = new Rig(this, Cab("FN", ExeB, HookB, null)) { Running = false };
+        Assert.Equal(Flags(true, false), noReader.Gate().FileFlags(noReader.Folders[0]));
+        var both = new Rig(this, Cab("FB", ExeB, Odd, Odd)) { Running = false };
+        Assert.Equal(Flags(false, false), both.Gate().FileFlags(both.Folders[0]));
+        // a bad game exe alone says nothing about the other two files
+        var exe = new Rig(this, Cab("FX", Odd, HookB, ReaderB)) { Running = false };
+        Assert.Equal(Flags(true, true), exe.Gate().FileFlags(exe.Folders[0]));
+    }
+
+    [Fact]
+    public void File_flags_are_null_for_a_folder_that_is_not_a_game_folder()
+    {
+        var r = new Rig(this, Cab("FE", null, Odd, Odd)) { Running = false };
+        Assert.Equal(Flags(null, null), r.Gate().FileFlags(r.Folders[0]));
+    }
+
+    [Fact]
+    public void A_running_cab_keeps_its_boot_verdict_in_the_flags_and_a_later_change_does_not_flip_them()
+    {
+        var d = Cab("FL", ExeB, HookB, ReaderB);
+        var r = new Rig(this, d); var g = r.Gate();
+        Assert.True(g.AllowBoot(Tag, null));
+        File.WriteAllBytes(Path.Combine(d, ExeFingerprints.HookDllName), Odd);   // swapped while the cab runs: takes effect at its next start
+        Assert.Equal(Flags(true, true), g.FileFlags(r.Folders[0]));
+        var bad = Cab("FW", ExeB, Odd, ReaderB);
+        var r2 = new Rig(this, bad); var g2 = r2.Gate();
+        Assert.False(g2.AllowBoot(Tag, null));
+        File.WriteAllBytes(Path.Combine(bad, ExeFingerprints.HookDllName), HookB);   // fixed while the cab runs: still cut off until it restarts
+        Assert.Equal(Flags(false, true), g2.FileFlags(r2.Folders[0]));
+    }
+
     // ------------------------------------------------------------------ dismissing the banner
 
     static List<string> Keys(CabIntegrityGate g, Rig r) => g.VisibleItems(g.Problems()).Select(i => i.Key).ToList();

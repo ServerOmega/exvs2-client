@@ -300,6 +300,11 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     public string? ExeKey { get; init; }
     public bool? ExeOk { get; init; }
     public bool? NetActive { get; init; }
+    /// <summary>[2026-12-10 file checks] Whether this card's cab passes the hook DLL check (<see cref="HookOk"/>) and the bngrw.dll check
+    /// (<see cref="ReaderOk"/>), the same way <see cref="ExeOk"/> says it for the game exe (null = not known). Flags only, never a hash or
+    /// path. A matchmaker can refuse to queue a card where either is false; older matchmakers ignore both.</summary>
+    public bool? HookOk { get; init; }
+    public bool? ReaderOk { get; init; }
     /// <summary>[2026-12-08 presence] What this card's cab is doing when it isn't searching or in a match: "menu", "offline" or
     /// "practice" (null = not known). Older matchmakers ignore it; newer ones show it on the player list.</summary>
     public string? Activity { get; init; }
@@ -685,6 +690,9 @@ public sealed class PlayerListClient
                 exeKey = CleanHashes(r.ExeKey),
                 exeOk = r.ExeOk,
                 netActive = r.NetActive,
+                // [2026-12-10 file checks] the cab's hook DLL and bngrw.dll verdicts, like exeOk; older matchmakers ignore them
+                hookOk = r.HookOk,
+                readerOk = r.ReaderOk,
                 // [2026-11-20 status] a counter, not a time: it rising tells the matchmaker this card's match is over
                 matchesDone = Math.Max(0, r.MatchesDone),
                 // [2026-11-22 profiles] off (or hidden) = the matchmaker drops any shared profile now; older matchmakers ignore both
