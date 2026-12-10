@@ -139,11 +139,13 @@ public sealed class FakeMatchmaker : HttpMessageHandler
                 if (CapabilitiesUnreachable) throw new HttpRequestException("synthetic capabilities outage");
                 return FriendsCapabilities is null ? new HttpResponseMessage(HttpStatusCode.NotFound) : Json(FriendsCapabilities.DeepClone());
             }
+            if (req.Method == HttpMethod.Get && parts.Length == 3 && BeforeFriendRead is { } before)
+                await before();
             if (FriendsErrorCode is { } error)
-                return new HttpResponseMessage(FriendsErrorStatus) { Content = new StringContent(new JsonObject
+                return new HttpResponseMessage(FriendsErrorStatus) { Content = new StringContent((FriendsErrorBody ?? new JsonObject
                 {
                     ["ok"] = false, ["error"] = error, ["message"] = "untrusted upstream detail",
-                }.ToJsonString()) };
+                }).ToJsonString()) };
             if (req.Method == HttpMethod.Get && parts.Length >= 3 && uint.TryParse(parts[2], out var me))
             {
                 if (parts.Length == 4 && parts[3] == "blocked") return Json(new JsonArray(Blocked.Where(b => b.By == me).Select(b => (JsonNode)b.Whom).ToArray()));
@@ -252,6 +254,8 @@ public sealed class FakeMatchmaker : HttpMessageHandler
     public JsonObject? FriendsCapabilities { get; set; }
     public bool CapabilitiesUnreachable { get; set; }
     public string? FriendsErrorCode { get; set; }
+    public JsonObject? FriendsErrorBody { get; set; }
+    public Func<Task>? BeforeFriendRead { get; set; }
     public HttpStatusCode FriendsErrorStatus { get; set; } = HttpStatusCode.Conflict;
     /// <summary>403 + X-Tag-Key: pilot-claimed on friend writes (this Client's key does not own the pilot).</summary>
     public bool PilotClaimed { get; set; }

@@ -193,6 +193,23 @@ Shared friends do not imply shared tag teams. Older servers continue to work wit
 Identity, migration, proof and authority-connection failures are shown explicitly. An authority timeout can leave
 the outcome unknown: refresh the list before choosing another action. The Client does not automatically retry those mutations.
 
+An operator can opt into a short, bounded list-read cache on the gateway. During an authority outage, only a
+`502`/`504` response with explicit read-only/stale metadata, a UTC save time, an age within the advertised maximum
+(at most 300 seconds), and matching card/pilot and request parameters can expose its cached page. The Client keeps
+the outage status and displays that one page as a saved, read-only snapshot with its timestamp. It does not merge
+an outgoing-request snapshot with fresh incoming requests, and it offers no friend or team actions in the saved view.
+A refresh returning a fresh list restores the normal view.
+
+The Client does not cache contact lists locally, replay mutations, use cached blocked IDs, synchronize the card's NG
+list, report names, or enrich profiles from a cached response. Missing or invalid cache metadata remains an ordinary
+outage error. The gateway must authenticate the current card, isolate cached entries by verified identity and authority,
+and invalidate old entries and in-flight fills on mutation attempts; this UI does not replace those server protections.
+
+Legacy servers and servers with shared friends off keep the original order: local names are reported before the friends
+list is fetched. Only a complete capability response explicitly confirming shared friends enables the read-first path;
+it reports names after a fresh read and performs no such writes on a saved view. If capabilities are missing or unavailable,
+the legacy order remains and a cached page is not displayed.
+
 ## Netcode settings fingerprint
 
 The hook's delay netcode (SmartDelay, AgreedStartDelay, ping profiles, FramePacer, TimeSync, input redundancy and the

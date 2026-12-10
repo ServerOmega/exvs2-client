@@ -25,8 +25,10 @@
   const fsec = el("section", { class: "oe oe-friends", id: "friends", hidden: true });
   let ftab = "friends", fpage = 1, fq = "", fsort = "added", fdir = "desc", reqView = "requests", editTeam = null;
   const selected = new Set();
+  let loadVersion = 0, readOnly = true;
   const fdate = t => t ? new Date(t).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : "—";
-  const act = (op, ids, extra) => busy(null, async () => {
+  const act = (op, ids, extra, version = loadVersion) => busy(null, async () => {
+    if (readOnly || version !== loadVersion) return;
     const r = await api("/api/card/friends/act", Object.assign({ op, pilotIds: ids }, extra || {}));
     const bad = r.results.filter(x => !x.ok);
     banner(bad.length ? bad.map(x => `#${x.friendId}: ${x.message}`).join(" ") : "Done.", bad.length ? "warn" : undefined);
@@ -41,17 +43,22 @@
       "data-pname": real || null, "data-plabel": real || fallback });
   };
   const rowActs = (x, kind) => {
+    const version = loadVersion;
     const b = (t, cls, f) => el("button", { type: "button", class: "oe-text" + (cls ? " " + cls : ""), text: t, onclick: f });
     const k = kind === "incoming" || kind === "outgoing" || kind === "blocked" || kind === "friends" ? kind : ftab;
-    if (k === "friends") return [b("Remove", "", async () => { if (await ask("Remove friend", `Remove ${x.name || ("Pilot " + x.pilotId)} from your friends?`)) act("remove", [x.pilotId], { deleteTagTeams: false }); }),
-      b("Block", "bad", async () => { if (await ask("Block player", `Block ${x.name || ("Pilot " + x.pilotId)}? They can't send you requests and are kept out of your partner-recruit matches.`)) act("block", [x.pilotId], { deleteTagTeams: false }); })];
-    if (k === "incoming") return [b("Accept", "", () => act("accept", [x.pilotId])), b("Decline", "", () => act("decline", [x.pilotId])), b("Block", "bad", () => act("block", [x.pilotId], { deleteTagTeams: false }))];
-    if (k === "outgoing") return [b("Cancel", "", () => act("remove", [x.pilotId], { deleteTagTeams: false }))];
-    if (k === "blocked") return [b("Unblock", "", () => act("unblock", [x.pilotId]))];
+    if (k === "friends") return [b("Remove", "", async () => { if (await ask("Remove friend", `Remove ${x.name || ("Pilot " + x.pilotId)} from your friends?`)) act("remove", [x.pilotId], { deleteTagTeams: false }, version); }),
+      b("Block", "bad", async () => { if (await ask("Block player", `Block ${x.name || ("Pilot " + x.pilotId)}? They can't send you requests and are kept out of your partner-recruit matches.`)) act("block", [x.pilotId], { deleteTagTeams: false }, version); })];
+    if (k === "incoming") return [b("Accept", "", () => act("accept", [x.pilotId], undefined, version)), b("Decline", "", () => act("decline", [x.pilotId], undefined, version)), b("Block", "bad", () => act("block", [x.pilotId], { deleteTagTeams: false }, version))];
+    if (k === "outgoing") return [b("Cancel", "", () => act("remove", [x.pilotId], { deleteTagTeams: false }, version))];
+    if (k === "blocked") return [b("Unblock", "", () => act("unblock", [x.pilotId], undefined, version))];
     return [];
   };
   const sorters = { added: x => x.added || "", name: x => (x.name || "").toLowerCase(), lastPlayed: x => x.lastPlayed || "" };
-  const fetchTab = async tab => api(`/api/card/friends?tab=${tab}&page=${fpage}` + (fq ? "&q=" + encodeURIComponent(fq) : ""));
+  const fetchTab = async tab => {
+    const query = fq, page = fpage;
+    try { return await api(`/api/card/friends?tab=${tab}&page=${page}` + (query ? "&q=" + encodeURIComponent(query) : "")); }
+    catch (err) { err.requestedTab = tab; err.requestedQuery = query; err.requestedPage = page; throw err; }
+  };
   let teamsCount = null;
 
   const initials = (name, id) => {
@@ -100,10 +107,10 @@
     return img;
   };
   const idRow = (id, label) => el("div", { class: "ft-id" },
-    el("span", { class: "ft-id-k", text: "Pilot ID" }), el("code", { text: String(id), translate: "no" }),
-    el("button", { type: "button", class: "oe-text", text: "Copy", "aria-label": "Copy " + (label || "pilot ID"), onclick: () => copy(String(id), "Pilot ID") }));
+    el("span", { class: "ft-id-k", text: "Friend ID" }), el("code", { text: String(id), translate: "no" }),
+    el("button", { type: "button", class: "oe-text", text: "Copy", "aria-label": "Copy " + (label || "Friend ID"), onclick: () => copy(String(id), "Friend ID") }));
 
-  const personCard = (x, kind) => {
+  const personCard = (x, kind, cached = false) => {
     const pub = x;
     const box = el("article", { class: "ft-card" + (selected.has(x.pilotId) ? " sel" : "") });
     const check = el("input", { type: "checkbox", class: "ft-check", "aria-label": "Select " + (x.name || ("Pilot " + x.pilotId)), checked: selected.has(x.pilotId),
@@ -114,16 +121,16 @@
     const who = el("div", { class: "ft-who" },
       friendName(x),
       x.title ? el("span", { class: "ft-title", text: x.title }) : null,
-      el("span", { class: "ft-id" }, el("span", { class: "ft-id-k", text: "Pilot ID" }), el("code", { text: String(x.pilotId), translate: "no" }),
-        el("button", { type: "button", class: "oe-text", text: "Copy", "aria-label": "Copy " + (x.name || "pilot ID"), onclick: () => copy(String(x.pilotId), "Pilot ID") })));
+      el("span", { class: "ft-id" }, el("span", { class: "ft-id-k", text: "Friend ID" }), el("code", { text: String(x.pilotId), translate: "no" }),
+        el("button", { type: "button", class: "oe-text", text: "Copy", "aria-label": "Copy " + (x.name || "Friend ID"), onclick: () => copy(String(x.pilotId), "Friend ID") })));
     const meta = el("div", { class: "ft-meta", title: dateTitle },
       classChip(pub, true), levelChip(pub, true), badgePic(pub),
       kind === "friends" ? (x.hasTagTeam ? el("span", { class: "ft-chip team", text: "Tag team" }) : null) : null,
       kind === "requests" ? el("span", { class: "ft-chip", text: x.kind === "incoming" ? "Incoming" : "Outgoing" }) : null);
     const body = el("div", { class: "ft-body" }, who, meta);
-    const acts = el("div", { class: "ft-acts" }, ...rowActs(x, x.kind || kind));
+    const acts = cached ? null : el("div", { class: "ft-acts" }, ...rowActs(x, x.kind || kind));
     box.title = dateTitle;
-    box.append(check, face(x, pub), body, acts);
+    box.append(...(cached ? [] : [check]), face(x, pub), body, ...(acts ? [acts] : []));
     return box;
   };
 
@@ -144,17 +151,59 @@
     else gate.replaceChildren(...body);
   };
   const hideSignInPanel = () => { const gate = $("#friends-signin"); if (gate) gate.hidden = true; };
+  const cachedView = async (err, version) => {
+    if (version !== loadVersion) return true;
+    const receivedAt = Date.now();
+    const d = err.payload;
+    if ((err.status !== 502 && err.status !== 504) || d?.ok !== false || d.stale !== true || d.readOnly !== true
+      || (err.code !== "friends-authority-unavailable" && err.code !== "friends-authority-timeout")
+      || !d.me?.friendId || !d.cachedPage || !Array.isArray(d.cachedPage.items)
+      || d.cachedFor?.pilotId !== d.me.friendId || d.cachedFor.tab !== err.requestedTab
+      || d.cachedPage.tab !== err.requestedTab || d.cachedFor.q !== err.requestedQuery
+      || d.cachedFor.page !== err.requestedPage || d.cachedFor.pageSize !== 25
+      || d.cachedFor.sort !== "" || d.cachedFor.dir !== ""
+      || !Number.isInteger(d.cacheAgeSeconds) || !Number.isInteger(d.cacheMaxAgeSeconds)
+      || d.cacheAgeSeconds < 0 || d.cacheAgeSeconds > d.cacheMaxAgeSeconds || d.cacheMaxAgeSeconds < 1 || d.cacheMaxAgeSeconds > 300
+      || typeof d.cachedAtUtc !== "string" || !Number.isFinite(Date.parse(d.cachedAtUtc))) return false;
+    let owner;
+    try { owner = await api("/api/card/me"); } catch { return false; }
+    if (version !== loadVersion) return true;
+    if (owner?.pilotId !== d.me.friendId || d.cacheAgeSeconds + (Date.now() - receivedAt) / 1000 > d.cacheMaxAgeSeconds) return false;
+    readOnly = true; selected.clear();
+    hideSignInPanel();
+    const msg = $("#friendsmsg");
+    if (msg) { msg.hidden = false; msg.textContent = err.message; }
+    const p = d.cachedPage;
+    O.put(fsec,
+      el("h2", { text: "Saved friends: view only" }),
+      el("p", { class: "banner warn", role: "status", text: "We can't reach the friends service right now. This is a saved copy and may be out of date. You can't change friends until it's back." }),
+      el("p", { text: "Saved at: " + new Date(d.cachedAtUtc).toLocaleString() }),
+      el("p", { text: "Saved list: " + ({ friends: "Friends", incoming: "Incoming", outgoing: "Outgoing", requests: "Requests", blocked: "Blocked" }[p.tab] || p.tab) }),
+      el("p", { text: `Page ${p.page} of ${p.totalPages}` }),
+      el("p", {}, el("span", { text: "Friend ID" }), ": ", el("code", { text: String(d.me.friendId), translate: "no" })),
+      el("button", { type: "button", text: "Refresh", onclick: () => loadFriends() }),
+      el("div", { class: "ft-list" }, ...(p.items.length
+        ? p.items.map(x => personCard(x, p.tab, true))
+        : [el("p", { text: "No friends or requests in this saved page." })])));
+    fsec.hidden = false;
+    return true;
+  };
   const loadFriends = async () => {
+    const version = ++loadVersion;
+    readOnly = true; fsec.hidden = true;
     let d;
     const msg = $("#friendsmsg");
     try { d = await fetchTab(ftab === "requests" ? "incoming" : ftab === "teams" ? "friends" : ftab); }
     catch (err) {
+      if (await cachedView(err, version)) return;
+      selected.clear();
       fsec.hidden = true;
       const needSignIn = err.code === "signed_out" || err.code === "owner_only" || (!err.code && (err.status === 401 || err.status === 403));
       if (needSignIn) {
         signInPanel("Sign in to see Friends and Teams", "Only the card's owner can see or change friends, teams, requests and blocked players. The operator can't open someone else's list.", "");
         return;
       }
+      if (version !== loadVersion) return;
       hideSignInPanel();
       if (msg) { msg.hidden = false; msg.textContent = err.message || String(err); }
       else banner(err.message || String(err), "warn");
@@ -167,16 +216,18 @@
     if (!O || !O.put) { fsec.hidden = true; signInPanel("Couldn't draw Friends and Teams", "Refresh this page. If it happens again, the card editor script failed to load.", ""); return; }
     try {
     await window.exvs2LoadSuitNames?.();
+    if (version !== loadVersion) return;
     const c = d.page?.counts || {};
     if (teamsCount == null) { try { const t = await api("/api/card/teams"); teamsCount = (t.teams || []).length; } catch { teamsCount = 0; } }
+    if (version !== loadVersion) return;
     const note = !d.configured ? "This Client has no matchmaker set, so friends can't be added here." : d.down ? (d.rejected ? (d.rejectedMessage || "This matchmaker rejected your key. Pick the server again on the Servers page or re-save its key.") : "The matchmaker's friend list didn't answer. Try again in a moment.") : "";
     const tabs = [["friends", `Friends (${c.friends ?? 0})`], ["teams", `Teams (${teamsCount})`], ["requests", `Requests (${(c.incoming ?? 0) + (c.outgoing ?? 0)})`], ["blocked", `Blocked (${c.blocked ?? 0})`]];
     const body = el("div", { class: "oe-body" });
     O.put(fsec,
       el("div", { class: "ft-me" },
         el("div", {}, el("div", { class: "ft-me-label", text: "Your information" }), el("div", { text: d.me.name || "Your card" })),
-        el("div", { class: "ft-me-id" }, el("span", { text: "Your pilot ID" }), el("code", { text: String(d.me.friendId), translate: "no" }),
-          O.iconBtn("copy", "Copy your pilot ID", () => copy(String(d.me.friendId), "Pilot ID"), true))),
+        el("div", { class: "ft-me-id" }, el("span", { text: "Your Friend ID" }), el("code", { text: String(d.me.friendId), translate: "no" }),
+          O.iconBtn("copy", "Copy your Friend ID", () => copy(String(d.me.friendId), "Friend ID"), true))),
       el("p", { class: "ft-intro", text: d.capabilities?.autoCreateTagTeam === false
         ? "Friend requests you send from the results screen (hold Start → Friend Request) show up here. When both players ask, or one accepts here, you become friends. Manage online tag teams separately in Teams. Players you block cannot send you requests and are kept out of your partner-recruit matches."
         : "Friend requests you send from the results screen (hold Start → Friend Request) show up here. When both players ask, or one accepts here, you become friends and an online tag team is made for you. Players you block cannot send you requests and are kept out of your partner-recruit matches." }),
@@ -192,11 +243,12 @@
     let items = (d.page?.items || []).map(x => Object.assign({}, x, { kind: tabKind }));
     if (ftab === "requests") {
       const out = reqView === "incoming" ? [] : ((await fetchTab("outgoing")).page?.items || []).map(x => Object.assign({}, x, { kind: "outgoing" }));
+      if (version !== loadVersion) return;
       if (reqView === "outgoing") items = []; items = items.concat(out);
     }
     const key = sorters[fsort] || sorters.added;
     items.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (fdir === "asc" ? 1 : -1));
-    const search = el("input", { type: "search", value: fq, placeholder: "Name or pilot ID", "aria-label": "Search" });
+    const search = el("input", { type: "search", value: fq, placeholder: "Name or Friend ID", "aria-label": "Search" });
     let deb; search.addEventListener("input", () => { clearTimeout(deb); deb = setTimeout(() => { fq = search.value.trim(); fpage = 1; loadFriends(); }, 350); });
     const sort = el("select", { "aria-label": "Sort by", onchange: () => { fsort = sort.value; loadFriends(); } },
       ...[["added", "Date added"], ["name", "Name"]].concat(ftab === "blocked" ? [] : [["lastPlayed", "Last played"]]).map(([v, t]) => el("option", { value: v, text: t, selected: v === fsort })));
@@ -204,13 +256,14 @@
       el("label", { class: "oe-field oe-grow" }, el("span", { class: "oe-legend", text: "Search" }), el("div", { class: "oe-search" }, O.svg(O.ICON.search), search)),
       el("label", { class: "oe-field" }, el("span", { class: "oe-legend", text: "Sort by" }), sort),
       el("button", { type: "button", class: "oe-icon small", title: fdir === "asc" ? "Ascending" : "Descending", "aria-label": fdir === "asc" ? "Ascending" : "Descending", text: fdir === "asc" ? "↑" : "↓", onclick: () => { fdir = fdir === "asc" ? "desc" : "asc"; loadFriends(); } }));
-    const emptyText = { friends: "No friends yet. Send a request from the results screen after playing as partners, or add a pilot ID below.", requests: "No requests.", blocked: "Nobody is blocked." }[ftab];
+    const emptyText = { friends: "No friends yet. Send a request from the results screen after playing as partners, or add a Friend ID below.", requests: "No requests.", blocked: "Nobody is blocked." }[ftab];
     const emptyTitle = { friends: "No friends yet", requests: "No requests.", blocked: "Nobody is blocked." }[ftab];
     const cards = items.length ? items.map(x => personCard(x, ftab)) : [el("div", { class: "ft-empty" }, el("strong", { text: emptyTitle }), el("span", { text: emptyText }))];
     const pick = items.filter(x => selected.has(x.pilotId));
     const bulk = pick.length ? el("div", { class: "ft-bulk oe-bulk", role: "region", "aria-label": "Selected players" }, el("span", { text: `${pick.length} selected` }),
       ...(ftab === "friends" ? [["Remove", "remove", "warnb"], ["Block", "block", "bad"]] : ftab === "requests" ? (pick.some(x => x.kind === "incoming") ? [["Accept", "accept", "okb"]] : []).concat([["Decline", "decline", "warnb"], ["Block", "block", "bad"]]) : [["Unblock", "unblock", ""]])
         .map(([t, op, cls]) => el("button", { type: "button", class: "oe-btn " + cls, text: t, onclick: async () => { if (op !== "accept" && op !== "unblock" && !(await ask(t, `${t} ${pick.length} player(s)?`))) return;
+          if (readOnly || version !== loadVersion) return;
           act(op, pick.map(x => x.pilotId), op === "remove" || op === "block" ? { deleteTagTeams: false } : {}); } })),
       el("button", { type: "button", class: "oe-text", text: "Clear selection", onclick: () => { selected.clear(); loadFriends(); } })) : null;
     const tp = d.page?.totalPages || 1;
@@ -226,15 +279,18 @@
         el("button", { type: "button", text: "›", "aria-label": "Next page", disabled: fpage >= tp, onclick: () => { fpage++; loadFriends(); } })) : null);
     window.exvs2DecorateNames?.(body);
     if (ftab === "friends") {
-      const fid = el("input", { inputmode: "numeric", autocomplete: "off", placeholder: "Pilot ID", "aria-label": "Pilot ID" });
+      const fid = el("input", { inputmode: "numeric", autocomplete: "off", placeholder: "Friend ID", "aria-label": "Friend ID" });
       body.after(el("section", { class: "ft-send oe-panel oe-sendreq" }, el("h3", { text: "Send a friend request" }),
         el("p", { class: "oe-note", text: d.capabilities?.sharedAuthority === true
-          ? "Ask your friend for the pilot ID shown on their Friends page. It works across servers configured to use the same shared friends service."
-          : "Ask your friend for the pilot ID shown at the top of their Friends page. It works across card servers that share a matchmaker." }),
-        el("form", { class: "oe-row", onsubmit: e => { e.preventDefault(); busy(e.submitter, async () => { const r = await api("/api/card/friends/request", { friendId: fid.value }); banner(r.message, r.ok ? undefined : "warn"); if (r.ok) fid.value = ""; await loadFriends(); }); } },
+          ? "Ask your friend for the Friend ID shown on their Friends page. It works across servers configured to use the same shared friends service."
+          : "Ask your friend for the Friend ID shown at the top of their Friends page. It works across card servers that share a matchmaker." }),
+        el("form", { class: "oe-row", onsubmit: e => { e.preventDefault(); busy(e.submitter, async () => { if (readOnly || version !== loadVersion) return; const r = await api("/api/card/friends/request", { friendId: fid.value }); banner(r.message, r.ok ? undefined : "warn"); if (r.ok) fid.value = ""; await loadFriends(); }); } },
           fid, el("button", { class: "oe-btn", text: "Send request" }))));
     }
+    readOnly = false;
     } catch (err) {
+      if (await cachedView(err, version)) return;
+      selected.clear();
       fsec.hidden = true;
       const m = $("#friendsmsg");
       if (m) { m.hidden = false; m.textContent = err.message || String(err); }
