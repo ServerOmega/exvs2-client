@@ -491,12 +491,13 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (!string.IsNullOrWhiteSpace(version)) _bannerDismissed = version.Trim();
     }
 
-    public Exvs2.CardServer.Local.Update.UpdateBannerState UpdateBanner()
+    /// <param name="includeDismissed">True for viewers who aren't the operator: the operator's Dismiss doesn't hide it for them.</param>
+    public Exvs2.CardServer.Local.Update.UpdateBannerState UpdateBanner(bool includeDismissed = false)
     {
         var src = BannerSource;
         var b = Exvs2.CardServer.Local.Update.UpdateBanner.Compute(src?.Status, src?.Current ?? Exvs2.CardServer.Local.Update.AppVersion.Current(),
             Settings.Update.Notify, Settings.Update.Mode == Exvs2.CardServer.Local.Update.UpdateMode.Off, Updater is not null, Install);
-        return b.Show && b.Version == _bannerDismissed ? b with { Show = false } : b;
+        return !includeDismissed && b.Show && b.Version == _bannerDismissed ? b with { Show = false } : b;
     }
 
     private async Task UpdateTickAsync()

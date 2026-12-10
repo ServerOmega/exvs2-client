@@ -295,8 +295,9 @@ public static class ClientWeb
                     perCab = lm.Instances?.Select(i => new { folder = i.Folder, cabIp = op ? i.CabIp : null, lmIp = op ? i.LmIp : null, state = i.State, message = op ? i.Message : Exvs2.CardServer.Local.Lm.LmModule.NoAddresses(i.Message), cabs = i.Cabs, hub = i.HubConnected }) },
                 matchmaking = new { label = ctx.Matchmaking.Label, state = mm.State, message = mm.Message, online = mm.Online, searching = mm.Searching, inMatch = mm.InMatch, version = mm.Version },
                 update = ClientUpdateView.Update(rt, op),
-                // [2026-12-10 update banner] the big "new version" banner at the top (operator only: only they can update)
-                updateBanner = op && !rt.ServerProfile ? rt.UpdateBanner() : null,
+                // [2026-12-10 update banner] the big "new version" banner at the top, for everyone who opens the web UI. The operator's
+                // Dismiss is kept in the Client and only hides it for the operator; others can hide it for their own browser tab only.
+                updateBanner = !rt.ServerProfile ? rt.UpdateBanner(includeDismissed: !op) : null,
                 // [2026-12-02] the matchmaker's "update required to match" verdict (or a hook conflict between this PC's cabs)
                 hookCompat = ClientUpdateView.HookCompat(rt, op),
                 // [2026-12-05 hook lock] a game folder still on an older hook: one line and a one-click Update (operator only)

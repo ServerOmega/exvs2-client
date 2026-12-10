@@ -4898,5 +4898,6 @@
   "extra.update_banner_release_page": "リリースページを開く",
   "extra.update_banner_dev": "このコピーは自分自身を更新できません。リリースページから新しいバージョンを入手してください。",
   "extra.update_banner_dismiss": "閉じる",
-  "extra.update_banner_dismiss_title": "クライアントを次に起動するまで非表示にします"
+  "extra.update_banner_dismiss_title": "クライアントを次に起動するまで非表示にします",
+  "extra.update_banner_dismiss_tab_title": "このブラウザのタブで非表示にします"
 }

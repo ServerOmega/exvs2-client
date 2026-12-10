@@ -4898,5 +4898,6 @@
   "extra.update_banner_release_page": "Open the release page",
   "extra.update_banner_dev": "This copy can't update itself. Get the new version from the release page.",
   "extra.update_banner_dismiss": "Dismiss",
-  "extra.update_banner_dismiss_title": "Hide this until the Client starts again"
+  "extra.update_banner_dismiss_title": "Hide this until the Client starts again",
+  "extra.update_banner_dismiss_tab_title": "Hide this in this browser tab"
 }

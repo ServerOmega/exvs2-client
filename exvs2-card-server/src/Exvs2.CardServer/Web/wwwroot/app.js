@@ -1277,13 +1277,17 @@ function renderUpdateUi(st) {
 // The slim update bar below the top bar leaves the Client out while this banner shows it, so it isn't said twice.
 let topUpdateShown = "";
 // [2026-12-10 update banner] the start-up check finishes a few seconds after the page opens: refresh the status every 15 s (only
-// while the tab shows, operator only) so the banner appears on pages that don't poll the status themselves.
+// while the tab shows) so the banner appears on pages that don't poll the status themselves.
 let topUpdateTimer = 0;
 function topUpdateLoop() {
-  if (topUpdateTimer || !status?.operatorAccess || window.top !== window.self) return;
+  if (topUpdateTimer || !status || window.top !== window.self) return;
   topUpdateTimer = 1;
-  window.pollVisible(async () => { if (status?.operatorAccess) { try { await loadStatus(); } catch { } } }, 15000, 60000);
+  window.pollVisible(async () => { try { await loadStatus(); } catch { } }, 15000, 60000);
 }
+// [2026-12-10] a viewer's own Dismiss: kept in sessionStorage, so it lasts for this browser tab only and is gone when the tab closes
+const TOP_UPDATE_LOCAL = "exvs2.update.banner.tab-dismissed";
+function topUpdateLocalDismissed(version) { try { return sessionStorage.getItem(TOP_UPDATE_LOCAL) === version; } catch { return false; } }
+function topUpdateLocalDismiss(version) { try { sessionStorage.setItem(TOP_UPDATE_LOCAL, version); } catch { } }
 function topUpdateHowTo(b) {
   if (b.how === "flatpak") return tx("updates.package_flatpak", "This copy is a Flatpak. Update it with: {0}", b.command || "flatpak update org.serveromega.Exvs2Client");
   if (b.how === "appimage") return tx("updates.package_appimage", "This copy is an AppImage. Download a new AppImage to update it; this file can't replace itself.");
@@ -1298,22 +1302,24 @@ function placeTopUpdateBanner(box) {
   if (want !== box && (box.parentNode !== document.body || box.nextSibling !== want)) document.body.insertBefore(box, want);
 }
 function showTopUpdateBanner(st) {
-  const b = st && st.operatorAccess ? st.updateBanner : null;
+  // [2026-12-10] everyone who opens the web UI sees the banner; only the operator gets Update and the Client-side Dismiss
+  const b = st ? st.updateBanner : null;
+  const op = !!(st && st.operatorAccess);
   let box = document.getElementById("top-update-banner");
   const page = document.body.dataset.page || "";
-  if (!b || !b.show || !b.version || window.top !== window.self || page === "anim-preview") {
+  if (!b || !b.show || !b.version || window.top !== window.self || page === "anim-preview" || (!op && topUpdateLocalDismissed(b.version))) {
     box?.remove(); topUpdateShown = ""; return;
   }
   if (!box) box = el("section", { id: "top-update-banner", class: "top-update-banner", role: "status", "aria-live": "polite", "data-nodirty": "" });
   placeTopUpdateBanner(box);
   const u = st.update;
-  const sig = JSON.stringify([b, u && u.blockers, u && u.waiting, clientUpdating]);
+  const sig = JSON.stringify([b, op, u && u.blockers, u && u.waiting, clientUpdating]);
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
   const text = el("p", { class: "top-update-text", text: tx("extra.update_banner_text", "A new version of the Client is available (v{0})", b.version) });
   const acts = el("div", { class: "top-update-acts" });
   const lines = [text];
-  if (b.action === "update") {
+  if (b.action === "update" && op) {
     const go = el("button", { type: "button", class: "top-update-go", text: clientUpdating ? tx("extra.update_banner_updating", "Updating…") : tx("extra.update_banner_button", "Update"), disabled: clientUpdating });
     go.addEventListener("click", async () => {
       if (go.disabled || clientUpdating) return;
@@ -1334,17 +1340,25 @@ function showTopUpdateBanner(st) {
     acts.append(go);
   } else if (b.action === "wait") {
     lines.push(el("p", { class: "top-update-how", text: tx("extra.update_banner_installing", "Updating, the Client will restart…") }));
-  } else {
+  } else if (b.action === "instructions") {
     lines.push(el("p", { class: "top-update-how", text: topUpdateHowTo(b) }));
     if (b.page) acts.append(el("a", { class: "top-update-go", href: b.page, target: "_blank", rel: "noopener noreferrer", text: tx("extra.update_banner_release_page", "Open the release page") }));
   }
-  const x = el("button", { type: "button", class: "top-update-dismiss", text: tx("extra.update_banner_dismiss", "Dismiss"), title: tx("extra.update_banner_dismiss_title", "Hide this until the Client starts again") });
-  x.addEventListener("click", async () => {
-    x.disabled = true;
-    try { const r = await api("/api/op/update/banner/dismiss", { version: b.version }); if (status) { status.updateBanner = r.updateBanner; renderUpdateUi(status); } }
-    catch { x.disabled = false; }
-  });
-  acts.append(x);
+  // (action "update" seen by someone who isn't the operator: just the text and their own Dismiss)
+  if (op) {
+    const x = el("button", { type: "button", class: "top-update-dismiss", text: tx("extra.update_banner_dismiss", "Dismiss"), title: tx("extra.update_banner_dismiss_title", "Hide this until the Client starts again") });
+    x.addEventListener("click", async () => {
+      x.disabled = true;
+      try { const r = await api("/api/op/update/banner/dismiss", { version: b.version }); if (status) { status.updateBanner = r.updateBanner; renderUpdateUi(status); } }
+      catch { x.disabled = false; }
+    });
+    acts.append(x);
+  } else {
+    // not the operator: Dismiss only hides it in this browser tab (sessionStorage, never localStorage), and never calls the Client
+    const x = el("button", { type: "button", class: "top-update-dismiss", text: tx("extra.update_banner_dismiss", "Dismiss"), title: tx("extra.update_banner_dismiss_tab_title", "Hide this in this browser tab") });
+    x.addEventListener("click", () => { topUpdateLocalDismiss(b.version); box.remove(); topUpdateShown = ""; });
+    acts.append(x);
+  }
   box.replaceChildren(el("div", { class: "top-update-lines" }, ...lines), acts);
   topUpdateShown = b.version;
 }

@@ -4898,5 +4898,6 @@
   "extra.update_banner_release_page": "開啟發布頁面",
   "extra.update_banner_dev": "此副本無法自行更新。請從發布頁面取得新版本。",
   "extra.update_banner_dismiss": "關閉",
-  "extra.update_banner_dismiss_title": "隱藏此提示，直到用戶端再次啟動"
+  "extra.update_banner_dismiss_title": "隱藏此提示，直到用戶端再次啟動",
+  "extra.update_banner_dismiss_tab_title": "在此瀏覽器分頁中隱藏"
 }

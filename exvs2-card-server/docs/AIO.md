@@ -56,7 +56,13 @@ window, and the operator commands (`import-legacy`, `admin`, ...).
   download, verify and install flow) and a small **Dismiss** that hides it until the Client starts again (kept in memory
   only). Copies that can't replace themselves (AppImage, Flatpak, AUR / distro package, developer builds) also check, but
   never download or install; their banner shows one plain line on how to update (and "Open the release page" when the feed
-  gives one). It follows the existing "Show a banner when a new version is out" setting and is shown to the operator only.
+  gives one). It follows the existing "Show a banner when a new version is out" setting. Everyone who opens the web UI
+  sees the banner text (and the Linux how-to line or release link where it applies). **Update** and the Client-side
+  **Dismiss** are operator-only, in the page and on the server (`POST /api/op/update/banner/dismiss` and
+  `/api/op/update/install` refuse anyone who isn't the operator). The operator's Dismiss is kept in the Client's memory and
+  hides the banner for the operator only. Someone who isn't the operator can Dismiss it for their own browser tab only
+  (sessionStorage, never localStorage; it never reaches the Client). The team-up "out of date" line and this banner can
+  both show.
   The older slim update bar under the top bar leaves the Client out while the big banner shows it.
 - Exe patches (operator web page): applies private patch files the operator keeps on this PC. No patch data is
   shipped. The cab-is-running check uses the same exact-path rule as cab launching. See [EXE-PATCHES.md](EXE-PATCHES.md).

@@ -127,7 +127,14 @@ public class UpdateBannerPageTests
         Assert.Contains("A new version of the Client is available (v{0})", block);
         Assert.Contains("/api/op/update/install", block);
         Assert.Contains("/api/op/update/banner/dismiss", block);
-        Assert.DoesNotContain("localStorage", block);          // dismiss is kept by the Client in memory, not in the browser
+        Assert.DoesNotContain("localStorage", block.replace("sessionStorage", ""));   // only the viewer's own tab dismiss uses sessionStorage
+        // everyone sees the banner: it is no longer gated on operatorAccess
+        Assert.Contains("const b = st ? st.updateBanner : null;", block);
+        Assert.DoesNotContain("st.operatorAccess ? st.updateBanner", block);
+        // Update only for the operator; a non-operator's Dismiss is local to the tab and never calls the Client
+        Assert.Contains("if (b.action === \"update\" && op) {", block);
+        Assert.Contains("sessionStorage.setItem(TOP_UPDATE_LOCAL, version)", block);
+        Assert.Contains("(!op && topUpdateLocalDismissed(b.version))", block);
         Assert.DoesNotContain("innerHTML", block);
         foreach (var bad in new[] { "rollback", "fixes" })
             Assert.DoesNotContain(bad, block, StringComparison.OrdinalIgnoreCase);
@@ -147,8 +154,48 @@ public class UpdateBannerPageTests
         foreach (var loc in new[] { "en", "ja", "ko", "zh-Hant", "zh-Hans" })
         {
             var t = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Find("i18n/" + loc + ".json")))!.AsObject();
-            foreach (var k in new[] { "text", "button", "updating", "downloading", "installing", "confirm", "confirm_download", "not_ready", "release_page", "dev", "dismiss", "dismiss_title" })
+            foreach (var k in new[] { "text", "button", "updating", "downloading", "installing", "confirm", "confirm_download", "not_ready", "release_page", "dev", "dismiss", "dismiss_title", "dismiss_tab_title" })
                 Assert.False(string.IsNullOrWhiteSpace(t["extra.update_banner_" + k]?.GetValue<string>()), loc + " " + k);
         }
+    }
+}
+
+/// <summary>[2026-12-10] The banner is for everyone who opens the web UI; Update and the Client-side Dismiss stay operator-only.</summary>
+public class UpdateBannerEveryoneTests
+{
+    [Fact]
+    public async Task Status_carries_the_banner_for_non_operators_and_dismiss_and_install_refuse_them()
+    {
+        await using var c = await TestClient.Start();
+        // Not this PC (foreign Host = not operator) and no CSRF header.
+        foreach (var path in new[] { "api/op/update/banner/dismiss", "api/op/update/install" })
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, path) { Content = new StringContent("{\"version\":\"0.1.0-pre.11\"}", System.Text.Encoding.UTF8, "application/json") };
+            req.Headers.Host = "evil.example";
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await c.Http.SendAsync(req)).StatusCode);
+            using var bare = new HttpClient { BaseAddress = c.Http.BaseAddress };
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await bare.PostAsync(path, new StringContent("{}", System.Text.Encoding.UTF8, "application/json"))).StatusCode);
+        }
+        var st = new HttpRequestMessage(HttpMethod.Get, "api/status"); st.Headers.Host = "evil.example";
+        var stj = System.Text.Json.Nodes.JsonNode.Parse(await (await c.Http.SendAsync(st)).Content.ReadAsStringAsync())!.AsObject();
+        Assert.False(stj["operatorAccess"]!.GetValue<bool>());
+        Assert.True(stj.ContainsKey("updateBanner"), "non-operators get the banner field too");
+    }
+
+    [Fact]
+    public void The_operators_dismiss_hides_the_banner_for_the_operator_only()
+    {
+        // The status endpoint asks for the dismissed banner back for viewers who aren't the operator.
+        var web = File.ReadAllText(FindSrc("src", "Exvs2.CardServer", "Web", "ClientWeb.cs"));
+        Assert.Contains("updateBanner = !rt.ServerProfile ? rt.UpdateBanner(includeDismissed: !op) : null,", web);
+        var rt = File.ReadAllText(FindSrc("src", "Exvs2.CardServer", "Web", "ClientRuntime.cs"));
+        Assert.Contains("return !includeDismissed && b.Show && b.Version == _bannerDismissed ? b with { Show = false } : b;", rt);
+    }
+
+    static string FindSrc(params string[] parts)
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        while (d is not null) { var p = Path.Combine(new[] { d.FullName }.Concat(parts).ToArray()); if (File.Exists(p)) return p; d = d.Parent; }
+        throw new FileNotFoundException(string.Join("/", parts));
     }
 }
