@@ -207,3 +207,18 @@ ini can be edited by hand. So the Client also reports what its cabs actually run
 - Link info is read from the last good list and is not shown once it is older than ten minutes.
 - `GET /api/op/crossmatch` says, for each saved server, whether it is `active` (the one in use), `linked` to it, `not-linked`
   or `unknown`. Code: `Web/CrossMatchView.cs`.
+
+## Team Up status and "please update" (presence reply)
+
+Two optional, additive words at the top level of the `POST /tag/presence` reply (next to `search`). A matchmaker that doesn't send
+them shows nothing in the Client; the Client reads them even when the server uses no connection filters.
+
+- `teamUp`: `{ "state": "<word>" }` while this card waits for its tag-team partner. Words: `partner_not_searching`,
+  `partner_in_team_up` (this card searches a match alone while the partner waits in Team Up), `partner_other_mode` (the partner
+  searches, but in a search this card can't pair with) and `paired`. Unknown words are ignored.
+- `updateNeeded`: `{ "reason": "relay_unsupported" }` when this cab can't take part in rooms that need the relay. Any other reason,
+  or plain `true`, asks for an update too. The Client always writes its own words; it never shows server text for either field.
+
+The Client shows one plain line per waiting card on every page (`GET /api/op/teamup`, polled every few seconds) and, for
+`updateNeeded`, one line with an Update button. While a card is searching or waiting for a partner, its presence goes out every
+8 seconds instead of every 30. Code: `Local/Parity/TeamUpStatus.cs`, `Web/ClientParity.cs` (`TeamUpView`), `wwwroot/app.js`.
