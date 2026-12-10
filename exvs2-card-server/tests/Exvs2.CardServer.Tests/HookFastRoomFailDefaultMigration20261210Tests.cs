@@ -58,7 +58,7 @@ public class HookFastRoomFailDefaultMigration20261210Tests
         Assert.DoesNotContain("FastRoomFail=0", text);
         Assert.Contains($"\r\n{Marker}=1\r\n", text);
         Assert.Contains("; FastRoomFail: old note\r\n", text);
-        Assert.Contains("\r\nHolePunch=0\r\n", text);   // other keys are not touched
+        Assert.Contains("\r\nHolePunch=1\r\n", text);   // HolePunch: its own one-time move (HookHolePunchIpv6DefaultMigration20261210Tests)
         Assert.Contains("\r\nMapGuard=0\r\n", text);
         AssertCrlfNoBom(Ini(cab));
         Assert.Single(Directory.GetFiles(cab, HookDllSettings.IniName + HookDllSettings.BackupTag + "*"));

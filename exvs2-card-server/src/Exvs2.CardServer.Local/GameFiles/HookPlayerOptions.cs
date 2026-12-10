@@ -161,8 +161,8 @@ public static class HookPlayerOptions
         // [0.1.0-pre.9] testers turn it on in the cab ini by hand (not a player switch)
         "DesyncFinder",
         "RelayTestBlockDirect",   // test only: drops direct packets to the listed seats
-        "HolePunch",              // [2026-12-09] being tested; set by hand in the cab ini for now
-        "Ipv6Direct",             // [2026-12-10] being tested; set by hand in the cab ini for now (no player switch)
+        "HolePunch",              // [2026-12-09] set by hand in the cab ini (not a player switch); [2026-12-10] on by default
+        "Ipv6Direct",             // [2026-12-10] set by hand in the cab ini (no player switch); on by default
         "FramePacerAlways",       // [2026-12-09] from fix/fps-cap-hint: on by default on every cab, not a player switch
         "FastRoomFail", "MapGuard", "RelayTestSilenceSeat", "SharedInputDelay",   // [2026-12-09] being tested; set by hand in the cab ini
         // [2026-12-08] hidden from Hook settings (user decision); the key, its default and how the ini is written are unchanged

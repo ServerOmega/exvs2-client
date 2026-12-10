@@ -125,9 +125,9 @@ public sealed class HookDllSettings
         // RelayFallback (older hooks ignore these keys). The matchmaker offers the relay; the Client passes it to the hook.
         ("RelayFallback", "Relay fallback", "When the Client passes a relay for the room, a player this cab can't reach directly (CGNAT or strict NAT) is reached through the matchmaker's relay; everyone else stays direct (needs LivePing=1). On by default.", "1", "onoff"),
         ("RelayTestBlockDirect", "Test: block direct packets to seats", "Test only. Seat numbers (for example 3 or 2,4) whose direct packets are dropped so the relay takes over; 0 = none. Keep 0 for normal play.", "0", "text"),
-        ("HolePunch", "Coordinated hole punch", "Before using the relay, both cabs send small punch packets to each other at the same moment (with port guessing for routers that change ports), so more players connect directly (needs RelayFallback=1). Off by default while it is tested.", "0", "onoff"),
+        ("HolePunch", "Coordinated hole punch", "Before using the relay, both cabs send small punch packets to each other at the same moment (with port guessing for routers that change ports), so more players connect directly (needs RelayFallback=1). On by default.", "1", "onoff"),
         // [2026-12-10] Hook v6d1 (older hooks ignore this key).
-        ("Ipv6Direct", "IPv6 direct", "When this PC and another player both have IPv6, the game's data to that player goes straight over IPv6 (no port forwarding, no relay; the game itself stays on IPv4); anything else stays as before (needs RelayFallback=1). Off by default while it is tested.", "0", "onoff"),
+        ("Ipv6Direct", "IPv6 direct", "When this PC and another player both have IPv6, the game's data to that player goes straight over IPv6 (no port forwarding, no relay; the game itself stays on IPv4); anything else stays as before (needs RelayFallback=1). On by default.", "1", "onoff"),
         // [2026-12-09] Hook frf (older hooks ignore these keys). [2026-12-10] FastRoomFail on by default (template and hook).
         ("FastRoomFail", "Fast room fail", "Before a battle starts, a player this cab cannot hear (on the relay 4 s with nothing back once the connection is 8 s old, or silent 3 s after being heard) ends the connection early through the game's own connection-failed path (back to matching in seconds instead of 15-30 s) and tells the matchmaker, which never hands out that room again; needs RelayFallback=1. Never acts after a battle starts. On by default.", "1", "onoff"),
         ("RelayTestSilenceSeat", "Test: silence seats", "Test only. Seat numbers (for example 3) this cab stops talking to 3 s into the connection, on every path, to act out a crashed cab; this cab's own seat = it acts as the crashed cab. 0 = none. Keep 0 for normal play.", "0", "text"),
@@ -416,12 +416,13 @@ public sealed class HookDllSettings
         var movedEarlier = ApplyDefaults20261208(doc, out var changes);
         var movedDelay = ApplyInputDelayDefaults(doc, out var delayChanges);   // [2026-12-08] input delay defaults, its own marker
         var movedFrf = ApplyFastRoomFailDefaultOn(doc, out var frfChange);   // [2026-12-10] FastRoomFail on once, its own marker
-        if (!movedEarlier && !movedDelay && !movedFrf) return null;
+        var movedHpV6 = ApplyHolePunchIpv6DefaultOn(doc, out var hpV6Changes);   // [2026-12-10] HolePunch and Ipv6Direct on once, its own marker
+        if (!movedEarlier && !movedDelay && !movedFrf && !movedHpV6) return null;
         if (Busy(folder) is not null) return null;   // started while we read: leave it for the next chance
-        Catalog?.Snapshot(folder, path, force: false, move: false, note: movedEarlier || movedDelay ? "Before the 2026-12-08 hook defaults" : "Before the 2026-12-10 FastRoomFail default");
+        Catalog?.Snapshot(folder, path, force: false, move: false, note: movedEarlier || movedDelay ? "Before the 2026-12-08 hook defaults" : movedFrf ? "Before the 2026-12-10 FastRoomFail default" : "Before the 2026-12-10 hole punch and IPv6 defaults");
         File.Copy(path, BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
         var tmp = path + ".tmp-defaults";
-        File.WriteAllBytes(tmp, doc.ToBytes());
+        File.WriteAllBytes(tmp, CrlfNoBom(doc.ToBytes()));   // [2026-12-08] a saved hook ini is always CRLF without BOM
         File.Move(tmp, path, true);
         var name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
         var notes = new List<string>();
@@ -437,6 +438,10 @@ public sealed class HookDllSettings
             notes.Add(frfChange is null
                 ? $"{name}: FastRoomFail was already on (or not in the ini yet); marked as done so it is not changed again."
                 : $"{name}: turned FastRoomFail on once ({frfChange}).");
+        if (movedHpV6)
+            notes.Add(hpV6Changes.Count == 0
+                ? $"{name}: HolePunch and Ipv6Direct were already on (or not in the ini yet); marked as done so they are not changed again."
+                : $"{name}: turned hole punching and IPv6 direct on once ({string.Join(", ", hpV6Changes)}).");
         return string.Join(" ", notes);
     }
 
@@ -506,6 +511,41 @@ public sealed class HookDllSettings
             if (changed) change = $"FastRoomFail {(cur.Length == 0 ? "(blank)" : cur)} -> 1";
         }
         changed |= doc.AddMissing(Section, FastRoomFailDefaultMarker, "1", FastRoomFailDefaultMarkerNote);
+        return changed;
+    }
+
+    /// <summary>[2026-12-10] Marker the Client writes into a cab's xinput-hook.ini once it has turned HolePunch and Ipv6Direct on once
+    /// (their new default, in the template and in the hook, like RelayFallback). The hook ignores it. With the marker present, a
+    /// player who sets HolePunch=0 or Ipv6Direct=0 afterwards is left alone.</summary>
+    public const string HolePunchIpv6DefaultMarker = "ClientHolePunchIpv6DefaultOn";
+    const string HolePunchIpv6DefaultMarkerNote = "Set by the EXVS2 Client after it turned HolePunch and Ipv6Direct on once (their new default). Turning either off again stays off.";
+
+    /// <summary>The hole punch and IPv6 defaults: key and the value the one-time move writes.</summary>
+    public static readonly (string Key, string Value)[] HolePunchIpv6Defaults =
+    {
+        ("HolePunch", "1"),
+        ("Ipv6Direct", "1"),
+    };
+
+    /// <summary>
+    /// [2026-12-10] One-time move to the new HolePunch and Ipv6Direct default (on): an ini without
+    /// <see cref="HolePunchIpv6DefaultMarker"/> gets HolePunch=1 and Ipv6Direct=1 where a key is off (0, off, false, no), then the
+    /// marker is added so this never runs again for that ini. A missing key is left to the key backfill, which adds it at 1.
+    /// RelayTestBlockDirect and every other key are never touched. <paramref name="changes"/> lists what changed
+    /// ("HolePunch 0 -> 1"). True when the document changed.
+    /// </summary>
+    public static bool ApplyHolePunchIpv6DefaultOn(IniText doc, out List<string> changes)
+    {
+        changes = new List<string>();
+        if (doc.Get(Section, HolePunchIpv6DefaultMarker) is not null) return false;
+        var changed = false;
+        foreach (var (key, value) in HolePunchIpv6Defaults)
+        {
+            if (doc.Get(Section, key) is not { } have || Truthy(have.Trim())) continue;
+            var cur = have.Trim();
+            if (doc.Set(Section, key, value)) { changed = true; changes.Add($"{key} {(cur.Length == 0 ? "(blank)" : cur)} -> {value}"); }
+        }
+        changed |= doc.AddMissing(Section, HolePunchIpv6DefaultMarker, "1", HolePunchIpv6DefaultMarkerNote);
         return changed;
     }
 
@@ -836,6 +876,7 @@ public sealed class HookDllSettings
         ApplyDefaults20261208(doc, out _);   // [2026-12-08] same rule: the one-time move first, then the player's own value below wins
         ApplyInputDelayDefaults(doc, out _);   // [2026-12-08] input delay defaults: same rule
         ApplyFastRoomFailDefaultOn(doc, out _);   // [2026-12-10] FastRoomFail: same rule
+        ApplyHolePunchIpv6DefaultOn(doc, out _);   // [2026-12-10] HolePunch and Ipv6Direct: same rule
         var firstTesterMove = before is not null && doc.Get(Section, TesterDefaultsMarker) is null;
         if (before is not null) ApplyTesterDefaults(doc);   // same rule for the spike hold: the player's own value written below wins
         doc.Set(Section, key, value);
@@ -1017,6 +1058,7 @@ public sealed class HookDllSettings
         updated |= ApplyDefaults20261208(doc, out _);   // [2026-12-08] one-time move; callers reach here only for a closed cab
         updated |= ApplyInputDelayDefaults(doc, out _);   // [2026-12-08] input delay defaults, one-time move
         updated |= ApplyFastRoomFailDefaultOn(doc, out _);   // [2026-12-10] FastRoomFail on once, one-time move
+        updated |= ApplyHolePunchIpv6DefaultOn(doc, out _);   // [2026-12-10] HolePunch and Ipv6Direct on once, one-time move
         if (LockNetcode)
             foreach (var (k, v) in NetcodeProfile)
                 if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) updated |= doc.Set(Section, k, v);
@@ -1265,6 +1307,8 @@ public sealed class HookDllSettings
         sb.Append($"{InputDelayDefaultsMarker}=1\r\n");
         sb.Append($"; {FastRoomFailDefaultMarker}: {FastRoomFailDefaultMarkerNote}\r\n");
         sb.Append($"{FastRoomFailDefaultMarker}=1\r\n");
+        sb.Append($"; {HolePunchIpv6DefaultMarker}: {HolePunchIpv6DefaultMarkerNote}\r\n");
+        sb.Append($"{HolePunchIpv6DefaultMarker}=1\r\n");
         return sb.ToString();
     }
 }

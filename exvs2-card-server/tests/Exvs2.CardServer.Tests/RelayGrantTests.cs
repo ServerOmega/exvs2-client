@@ -112,21 +112,21 @@ public class RelayGrantTests
     }
 
     [Fact]
-    public void HolePunch_IsInTheTemplateOffWithAComment()
+    public void HolePunch_IsInTheTemplateOnWithAComment()
     {
         var ini = HookDllSettings.DefaultIni();
         Assert.Contains("\r\nRelayFallback=1\r\n", ini);
         Assert.Contains("\r\nRelayTestBlockDirect=0\r\n", ini);
-        Assert.Contains("\r\nHolePunch=0\r\n", ini);
+        Assert.Contains("\r\nHolePunch=1\r\n", ini);
         Assert.Contains("; HolePunch: ", ini);
     }
 
     [Fact]
-    public void Ipv6Direct_IsInTheTemplateOffWithAComment_AndNotAPlayerSwitch()
+    public void Ipv6Direct_IsInTheTemplateOnWithAComment_AndNotAPlayerSwitch()
     {
         var ini = HookDllSettings.DefaultIni();
-        Assert.Contains("\r\nIpv6Direct=0\r\n", ini);
+        Assert.Contains("\r\nIpv6Direct=1\r\n", ini);
         Assert.Contains("; Ipv6Direct: ", ini);
-        Assert.True(ini.IndexOf("\r\nHolePunch=0\r\n", StringComparison.Ordinal) < ini.IndexOf("\r\nIpv6Direct=0\r\n", StringComparison.Ordinal));
+        Assert.True(ini.IndexOf("\r\nHolePunch=1\r\n", StringComparison.Ordinal) < ini.IndexOf("\r\nIpv6Direct=1\r\n", StringComparison.Ordinal));
     }
 }
