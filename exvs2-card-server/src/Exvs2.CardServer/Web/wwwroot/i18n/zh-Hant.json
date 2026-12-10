@@ -4884,5 +4884,7 @@
   "extra.teamup_update_button": "更新",
   "room.match_didnt_start": "對戰沒有開始",
   "room.match_didnt_start_no_battle": "對戰沒有開始，沒有進行戰鬥。",
-  "room.earlier_room": "之前的房間"
+  "room.earlier_room": "之前的房間",
+  "room.searching_n_of_m": "搜尋中 · {0}/{1} 名玩家",
+  "room.match_didnt_start_no_show": "對戰沒有開始，有玩家沒有加入。"
 }

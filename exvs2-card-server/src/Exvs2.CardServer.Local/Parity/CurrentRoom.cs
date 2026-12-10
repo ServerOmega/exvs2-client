@@ -92,6 +92,11 @@ public sealed partial record RoomSnap
     public string? Ended { get; init; }
     [JsonPropertyName("endedAgoSeconds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? EndedAgoSeconds { get; init; }
+
+    /// <summary>[2026-12-10 room outcome] Why the room ended, from the matchmaker: played / failed / noshow / drop (null = the server
+    /// doesn't say; "ended" keeps its old meaning, "drop").</summary>
+    [JsonPropertyName("endReason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EndReason { get; init; }
 }
 
 /// <summary>What the matchmaker said about one card's room.</summary>
@@ -217,7 +222,7 @@ public sealed class CurrentRoomClient
             seats = seats.Select(s => s.Dropped ? s with { FirstDrop = true } : s).ToList();
         var ended = Str(r["ended"]) == "drop" ? "drop" : null;
         double? ago = ended is not null && r["endedAgoSeconds"] is JsonValue ev && ev.TryGetValue<double>(out var e) && double.IsFinite(e) ? Math.Round(Math.Clamp(e, 0, 86400), 1) : null;
-        return (answer, snap with { Seats = seats, Ended = ended, EndedAgoSeconds = ago });
+        return (answer, snap with { Seats = seats, Ended = ended, EndedAgoSeconds = ago, EndReason = RoomOutcomeWire.Reason(r[RoomOutcomeWire.EndReasonField]) });
     }
 
     internal static SeatLiveShared? ParseLive(JsonObject? o, string? sk)

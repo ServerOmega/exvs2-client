@@ -206,6 +206,8 @@
   // failed or a seat never showed up): say so instead of "Finished", which reads like a match that was played.
   let searchingNow = false;
   const neverStarted = r => r.state !== "live" && r.ended !== "drop" && !!r.neverStarted;
+  // [2026-12-10 room outcome] the matchmaker's reason: a player never joined
+  const noShowLine = r => r.endReason === "noshow" ? "Match didn't start: a player never joined." : "Match didn't start: no battle was played.";
   function roomBlock(r) {
     const live = r.state === "live";
     const box = el("section", { class: "card room " + (live ? "live" : "done") });
@@ -220,7 +222,7 @@
     head.append(el("span", { class: "pill " + (live ? "ok" : drop || notStarted ? "bad" : ""), text: pill }), " ", `${modeWord(r.mode)} · ${where}`);
     box.append(head,
       el("p", { class: "muted", "data-room-meta": "", text: roomMetaText(r, live) }));
-    if (notStarted) box.append(el("p", { class: "banner", "data-room-notstarted": "", text: "Match didn't start: no battle was played." }));
+    if (notStarted) box.append(el("p", { class: "banner", "data-room-notstarted": "", text: noShowLine(r) }));
     if (drop) {
       const first = (r.seats || []).find(s => s.firstDrop && !s.cpu);
       const firstName = first ? (first.hidden ? "Hidden player" : (first.name || "Player")) : null;
@@ -277,7 +279,9 @@
     // matchmaker, so the line is "Searching" alone.
     const searching = !!(r.you && r.you.state === "searching");
     if (searching) {
-      msg.push(el("p", { class: "banner", "data-room-searching": "", text: "Searching" }));
+      const q = r.you;
+      const counted = Number.isInteger(q.humans) && Number.isInteger(q.needed) && q.needed >= 2 && q.humans >= 0;
+      msg.push(el("p", { class: "banner", "data-room-searching": "", text: counted ? `Searching · ${Math.min(q.humans, q.needed)} of ${q.needed} players` : "Searching" }));
     }
     if (r.unsupported) msg.push(el("p", { class: "banner warn", text: "The matchmaking server is too old to share the room's players. Update it to see this page fill in." }));
     for (const label of (r.noKeyServers || [])) msg.push(el("p", { class: "banner warn", "data-room-nokey": "", text: `No key for ${label} yet, so its rooms can't show players. Open Servers to enter an invite.` }));

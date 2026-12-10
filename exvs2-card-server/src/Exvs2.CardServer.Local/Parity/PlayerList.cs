@@ -400,6 +400,11 @@ public sealed record ConnReply(bool Enabled, int ProbePort, string? ProbeSession
     public string? TeamUp { get; init; }
     /// <summary>[2026-12-10] Set when the matchmaker asks for an update: <see cref="TeamUpWire.ReasonRelayUnsupported"/> or "update".</summary>
     public string? UpdateNeeded { get; init; }
+    /// <summary>[2026-12-10 room outcome] The searching card's own queue count: compatible humans waiting, out of the humans a room needs
+    /// (null = not searching, or the server doesn't say).</summary>
+    public (int Humans, int Needed)? Queue { get; init; }
+    /// <summary>[2026-12-10 room outcome] This card's last room and why it ended: played / failed / noshow / drop (null = unknown).</summary>
+    public (uint RoomId, string Reason)? LastRoom { get; init; }
 }
 
 public sealed record ConnSearch(double WaitedSeconds, int Level, int Steps, double? NextStepSeconds);
@@ -731,6 +736,8 @@ public sealed class PlayerListClient
         if (r is null || o is null) return r;
         // [2026-12-10 team-up status] top-level words, read even when the server uses no connection filters
         r = r with { TeamUp = TeamUpWire.ParseTeamUp(o[TeamUpWire.Field]), UpdateNeeded = TeamUpWire.ParseUpdateNeeded(o[TeamUpWire.UpdateField]) };
+        // [2026-12-10 room outcome] top-level, optional
+        r = r with { Queue = RoomOutcomeWire.ParseQueue(o[RoomOutcomeWire.QueueField]), LastRoom = RoomOutcomeWire.ParseLastRoom(o[RoomOutcomeWire.LastRoomField]) };
         return o["hookCompat"] is JsonObject hc ? r with { HookCompat = ParseHookCompat(hc) } : r;
     }
 

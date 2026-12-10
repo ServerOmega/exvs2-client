@@ -4884,5 +4884,7 @@
   "extra.teamup_update_button": "更新",
   "room.match_didnt_start": "対戦は始まりませんでした",
   "room.match_didnt_start_no_battle": "対戦は始まりませんでした。バトルは行われていません。",
-  "room.earlier_room": "以前のルーム"
+  "room.earlier_room": "以前のルーム",
+  "room.searching_n_of_m": "検索中 · {0}/{1} 人のプレイヤー",
+  "room.match_didnt_start_no_show": "対戦は始まりませんでした。参加しなかったプレイヤーがいます。"
 }

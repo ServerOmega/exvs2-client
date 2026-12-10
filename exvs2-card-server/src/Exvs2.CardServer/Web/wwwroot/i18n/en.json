@@ -4884,5 +4884,7 @@
   "extra.teamup_update_button": "Update",
   "room.match_didnt_start": "Match didn't start",
   "room.match_didnt_start_no_battle": "Match didn't start: no battle was played.",
-  "room.earlier_room": "Earlier room"
+  "room.earlier_room": "Earlier room",
+  "room.searching_n_of_m": "Searching · {0} of {1} players",
+  "room.match_didnt_start_no_show": "Match didn't start: a player never joined."
 }

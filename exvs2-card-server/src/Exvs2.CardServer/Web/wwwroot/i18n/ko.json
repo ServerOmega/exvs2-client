@@ -4884,5 +4884,7 @@
   "extra.teamup_update_button": "업데이트",
   "room.match_didnt_start": "대전이 시작되지 않았습니다",
   "room.match_didnt_start_no_battle": "대전이 시작되지 않았습니다. 배틀이 진행되지 않았습니다.",
-  "room.earlier_room": "이전 룸"
+  "room.earlier_room": "이전 룸",
+  "room.searching_n_of_m": "검색 중 · 플레이어 {0}/{1}명",
+  "room.match_didnt_start_no_show": "대전이 시작되지 않았습니다. 참여하지 않은 플레이어가 있습니다."
 }
