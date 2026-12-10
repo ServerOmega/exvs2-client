@@ -44,6 +44,8 @@ public static class LmLanPick
     public const string BadManual = "The LM IP in Settings isn't a valid IPv4 address.";
     /// <summary>[2026-12-08] One plain line when the LM address saved in Settings isn't on this PC any more.</summary>
     public const string IgnoredGone = "The saved LM address isn't on this PC any more, so the Client picked the LM's address itself.";
+    /// <summary>[2026-12-09] One plain line when the only address this PC has belongs to a VPN program, so no cab or LM address can be picked.</summary>
+    public const string OnlyVpn = "This PC only has a VPN address (Radmin, Hamachi or similar), which a cab can't use. Connect it to your router and the Client sets the cab up by itself.";
     public const string WhyLmIni = "from a game folder's lmnfig.ini (the LM address those cabs already use)";
     public const string WhyShared = "this PC's network address, shared with this cab";
     public const string WhySubnet = "auto-picked a free address on the cab subnet (not used by any cab)";
@@ -59,11 +61,28 @@ public static class LmLanPick
     /// <summary>VPN / virtual adapters (N2N, TAP/TUN, ZeroTier, Tailscale, Hyper-V, VMware…) are only used when chosen in Settings.</summary>
     public static bool IsVirtual(LmLanCandidate c)
     {
-        if (LanAddress.IsLinkLocal(c.Address)) return true;
+        if (LanAddress.IsLinkLocal(c.Address) || LanAddress.IsVpnRange(c.Address)) return true;
         var s = (c.Interface + " " + c.Description).ToLowerInvariant();
         string[] marks = { "n2n", "tap", "tun", "vpn", "virtual", "vethernet", "hyper-v", "vmware", "virtualbox", "vbox", "zerotier", "tailscale", "wireguard", "wg", "hamachi", "radmin", "openvpn", "docker", "wsl", "loopback", "npcap" };
         return s.Split(new[] { ' ', '-', '_', '(', ')', '#', '.', ',' }, StringSplitOptions.RemoveEmptyEntries).Any(w => marks.Any(m => w == m || (m.Length > 3 && w.StartsWith(m, StringComparison.Ordinal))))
             || s.Contains("hyper-v") || s.Contains("tap-windows") || s.Contains("wintun");
+    }
+
+    /// <summary>[2026-12-09] A VPN address by its number (Radmin 26/8, Hamachi 25/8, Tailscale and CGNAT 100.64/10). A cab or LM never uses one.
+    /// Other VPNs (ZeroTier, WireGuard, OpenVPN) use any range, so they stay under <see cref="IsVirtual"/>'s older rule: last choice, used only when
+    /// picked in Settings or when the cabs already sit on them.</summary>
+    public static bool IsVpnAdapter(LmLanCandidate c) => LanAddress.IsVpnRange(c.Address);
+
+    /// <summary>[2026-12-09] The adapter list without VPN addresses, whenever this PC has any ordinary address. A PC that has only VPN
+    /// addresses keeps the list as it is (<see cref="OnlyVpn"/> says why nothing is picked).</summary>
+    public static IReadOnlyList<LmLanCandidate> WithoutVpn(IReadOnlyList<LmLanCandidate> adapters) =>
+        adapters.Any(c => Usable(c) && !IsVpnAdapter(c)) ? adapters.Where(c => !IsVpnAdapter(c)).ToList() : adapters;
+
+    /// <summary>[2026-12-09] This PC has at least one address and every one of them is a VPN's.</summary>
+    public static bool OnlyVpnAddresses(IReadOnlyList<LmLanCandidate> adapters)
+    {
+        var u = adapters.Where(Usable).ToList();
+        return u.Count > 0 && u.All(IsVpnAdapter);
     }
 
     public static bool IsAuto(string? lanIp) =>
@@ -112,6 +131,12 @@ public static class LmLanPick
     public static void InvalidateCache() { lock (EnumMu) _enumList = null; }
 
     public static IReadOnlyList<LmLanCandidate> Enumerate()
+    {
+        return WithoutVpn(EnumerateAll());
+    }
+
+    /// <summary>Every address on this PC, VPN ones included (diagnostics only; <see cref="Enumerate"/> leaves VPN addresses out when a real one exists).</summary>
+    public static IReadOnlyList<LmLanCandidate> EnumerateAll()
     {
         var list = new List<LmLanCandidate>();
         NetworkInterface[] nics;
@@ -174,6 +199,7 @@ public static class LmLanPick
     /// </summary>
     private static LmLanPickResult ChooseCore(string? lanIpSetting, IReadOnlyList<LmLanCandidate> adapters, IReadOnlyList<LmFolderLan> folders, bool windows)
     {
+        adapters = WithoutVpn(adapters);   // [2026-12-09] never a VPN address for the LM
         var usable = adapters.Where(Usable).ToList();
         var local = new HashSet<IPAddress>(usable.Select(c => c.Address));
         var cabs = new HashSet<IPAddress>(folders.Select(f => ParseV4(f.PcbIp)).OfType<IPAddress>());
@@ -264,6 +290,7 @@ public static class LmLanPick
     private static LmLanPickResult ChooseAuto(List<LmLanCandidate> usable, HashSet<IPAddress> local, HashSet<IPAddress> cabs, List<IPAddress> preferred,
         IReadOnlyList<LmFolderLan> folders, bool windows)
     {
+        if (usable.Count > 0 && usable.All(IsVpnAdapter)) return new LmLanPickResult(null, LmLanPickKind.None, "", OnlyVpn, false);
         LmLanCandidate? Nic(IPAddress ip) => usable.FirstOrDefault(c => c.Address.Equals(ip));
         bool OnCabNet(LmLanCandidate c) => cabs.Any(cab => OnSubnet(c.Address, cab, EffectivePrefix(c.PrefixLength)));
         var cabNics = new HashSet<string>(usable.Where(c => cabs.Contains(c.Address)).Select(c => c.Interface), StringComparer.OrdinalIgnoreCase);

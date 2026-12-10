@@ -406,6 +406,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         ctx.Game.CabinetRegistered += ip =>
         {
             Match.OnRegistered(ip);
+            _rt.CabLink.Kick(ip);   // [2026-12-09] can this cab reach the matchmaker's network check? One plain line on Home if not
             if (ip is null) return;
             var key = Local.GameFiles.CabMatchLookup.Normalize(ip);
             if (key is null || !CabCards.TryGetValue(key, out var cc)) return;

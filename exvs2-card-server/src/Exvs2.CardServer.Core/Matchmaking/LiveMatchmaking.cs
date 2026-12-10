@@ -58,7 +58,7 @@ public sealed class LiveMatchmaking : IRoomRegistry, IRoomManager, IFriendsRegis
         var copy = Copy(mm);
         secret = string.IsNullOrWhiteSpace(secret) ? null : secret.Trim();
         // [2026-11-24 security audit H1] card proofs on /tag calls (PilotProofSigner)
-        var auth = new TagAuthWatch(PilotProofSigner.Wrap(_handler?.Invoke() ?? MmHttp.Signed(MmHttp.Handler()))) { OnPilotClaimed = h => OnPilotClaimed?.Invoke(h) };
+        var auth = new TagAuthWatch(PilotProofSigner.Wrap(_handler?.Invoke() ?? MmHttp.Signed(MmHttp.Handler()))) { OnPilotClaimed = h => OnPilotClaimed?.Invoke(h), Log = _log };
         IRoomRegistry rooms = copy.EffectiveTagUrl() is { Length: > 0 } tagUrl
             ? new RoomRegistryClient(WithUserAgent(MmHttp.Client(auth, TimeSpan.FromMilliseconds(Math.Clamp(copy.TimeoutMs, 200, 10_000)))), tagUrl, secret, _log)
             : new NoRoomRegistry();
@@ -140,10 +140,46 @@ public sealed class TagAuthWatch(HttpMessageHandler inner) : DelegatingHandler(i
         return null;
     }
 
+    /// <summary>[2026-12-09] Where a refusal is written (the Client's log). Null = not logged.</summary>
+    public ILogger? Log { get; set; }
+    private readonly object _logMu = new();
+    private string? _lastRefusal;
+    private long _lastRefusalAt;
+
+    /// <summary>[2026-12-09] One plain log line for a refused matchmaker call: the status code, the matchmaker's X-Tag-Key reason and X-Tag-Holder kind
+    /// (legacy or other-key), and the first two path parts. Never a player id, card id, key, secret or address.</summary>
+    public static string RefusalLine(int status, string? path, string? keyReason, string? holder, bool hookRefused)
+    {
+        static string Clean(string? x) => new string((x ?? "").Where(c => char.IsLetterOrDigit(c) || c is '-' or '_').Take(40).ToArray());
+        var parts = (path ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(Clean).Where(x => x.Length > 0).ToArray();
+        var where = parts.Length == 0 ? "a call" : "/" + string.Join("/", parts);
+        var bits = new List<string>();
+        if (Clean(keyReason) is { Length: > 0 } k) bits.Add("key: " + k);
+        if (Clean(holder) is { Length: > 0 } h) bits.Add("holder: " + h);
+        if (hookRefused) bits.Add("hook check");
+        return $"The matchmaker refused {where}: HTTP {status}" + (bits.Count > 0 ? " (" + string.Join(", ", bits) + ")" : "") + ".";
+    }
+
+    void LogRefusal(HttpRequestMessage request, HttpResponseMessage r, string? why, bool hook)
+    {
+        if (Log is null) return;
+        var code = (int)r.StatusCode;
+        if (!(IsRejection(r.StatusCode) || code == 429 || code >= 500)) return;
+        var line = RefusalLine(code, request.RequestUri?.AbsolutePath, why, HolderKind(r), hook);
+        lock (_logMu)
+        {
+            var now = Environment.TickCount64;
+            if (line == _lastRefusal && now - _lastRefusalAt < 30_000) return;   // the same refusal again: once every 30 s
+            _lastRefusal = line; _lastRefusalAt = now;
+        }
+        try { Log.LogWarning("{Line}", line); } catch (Exception) { }
+    }
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var r = await base.SendAsync(request, cancellationToken);
         var why = r.Headers.TryGetValues("X-Tag-Key", out var v) ? v.FirstOrDefault() : null;
+        LogRefusal(request, r, why, HookReject.IsHookRefuse(r));
         // [2026-11-24 security audit H1] a missing or invalid card proof is about one player, not our key
         // [2026-12-03] a hook-required 403 is about the Client/hook, not our key
         if (HookReject.IsHookRefuse(r)) { /* leave key state alone */ }

@@ -81,6 +81,8 @@ public sealed class HookDllSettings
         ("MaxInputDelay", "Maximum input delay (frames)", "Cap for SmartDelay and related delay features. Built-in default is 9.", "9", "int"),
         ("StallTrigger", "Stall trigger (frames)", "How many stall frames before DynamicInputDelay may raise the delay. Built-in default is 8.", "8", "int"),
         ("FramePacer", "Frame pacer", "An experimental frame pacer. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
+        // [2026-12-09] Hook fpc1 (older hooks ignore this key). On by default, as the user chose 2026-12-09.
+        ("FramePacerAlways", "Always hold 60 fps", "1 = always hold the game at 60 fps, even when config.ini has no FramerateLimit (or is exclusive full screen), so the game never runs fast on a high-refresh monitor. 0 = off. Needs FramePacer=1. On by default.", "1", "onoff"),
         ("TimeSync", "Time sync", "An experimental time-sync switch. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
         ("TimeSyncTarget", "Time sync target", "Time-sync target. Used only when TimeSync is on. Built-in default is 1.", "1", "int"),
         ("TimeSyncMaxUs", "Time sync max (µs)", "Maximum time-sync adjustment in microseconds. Used only when TimeSync is on. Built-in default is 1000.", "1000", "int"),

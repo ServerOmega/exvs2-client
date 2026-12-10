@@ -40,7 +40,8 @@ public sealed record LmHealthSnapshot(
     WindowsFirewallHint? WindowsFirewall = null,
     bool SharedIpReuse = false,
     bool ShareHookMissing = false,
-    IReadOnlyCollection<int>? GamePorts = null);
+    IReadOnlyCollection<int>? GamePorts = null,
+    string? CabOnlineProblem = null);
 
 public static class LmHealthCheck
 {
@@ -56,6 +57,8 @@ public static class LmHealthCheck
     public const string MultiShareOk = "The stand-in LM shares one cab's address; every other cab has its own.";
     public const string MultiShareStart = "The stand-in LM is set to share one cab's address. Start the stand-in LM.";
     public const string LmNotOnThisPc = "The cabs look for an LM address that isn't on this PC. Press Fix to update the game folders.";
+    /// <summary>[2026-12-09] A cab's address is a VPN's (Radmin, Hamachi, Tailscale range).</summary>
+    public const string VpnCab = "A cab is set to a VPN address (Radmin, Hamachi or similar), which other players can't reach. Press Fix and the Client moves it to your real network address.";
     public static string UnreadableFolder(string name, string why) => $"{name} couldn't be read: {why}";
 
     public static LmHealthReport Run(
@@ -173,6 +176,8 @@ public static class LmHealthCheck
         var clashLm = bound is not null && pcbValues.Any(x => x.Ip == bound) && !allowShare;
         if (existing.Count == 0)
             items.Add(new("cab_ips", LmHealthLevel.Warn, "No cab folder is ready yet, so there is no cab IP to check.", FixAssignIps));
+        else if (existing.Any(f => CabIpRepair.IsVpnAddress(f.PcbIp)))
+            items.Add(new("cab_ips", LmHealthLevel.Bad, VpnCab, FixAssignIps));
         else if (dups.Count > 0 || clashLm || missingPcb.Count > 0 || notHere.Count > 0)
         {
             var bits = new List<string>();
@@ -248,6 +253,10 @@ public static class LmHealthCheck
             items.Add(new("cab_hello", LmHealthLevel.Ok, "The LM has heard from a cab."));
         else
             items.Add(new("cab_hello", LmHealthLevel.Ok, "No cab is waiting on the LM yet. After Play, this line checks that the LM heard the cab (a miss often means the firewall blocked UDP)."));
+
+        // [2026-12-09] The cab booted but can't reach the matchmaker's network check from its address, so it would never queue for Online.
+        if (!string.IsNullOrWhiteSpace(snap.CabOnlineProblem))
+            items.Add(new("cab_online", LmHealthLevel.Bad, snap.CabOnlineProblem!, FixRecheck));
 
         var ready = items.All(i => i.Level == LmHealthLevel.Ok);
         return new LmHealthReport(ready, items);

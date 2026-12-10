@@ -366,6 +366,12 @@ public sealed class ClientAutoNetwork : IDisposable
             if (snapNow is not null && state.Key != snapNow.Key) { state.Key = snapNow.Key; AutoNetwork.SaveState(dir, state); }
             return removed is not null ? new(AutoNetworkResult.Updated, removed) : new(AutoNetworkResult.Unchanged, null);
         }
+        // [2026-12-09] Only VPN addresses on this PC: say it in one plain line (once in the log). Nothing is rewritten and Play isn't blocked.
+        if (d.OnlyVpn)
+        {
+            if (!string.Equals(Line, d.Line, StringComparison.Ordinal)) _rt.Log.Warn("network", d.Line!);
+            return new(AutoNetworkResult.Error, d.Line);
+        }
         if (d.Line == AutoNetwork.NoNetwork) return new(AutoNetworkResult.NeedsFix, AutoNetwork.NoNetwork);
         if (!d.Consistent && (d.Plan is null || d.Plan.Problems.Count > 0 || snapNow is null))
             return new(AutoNetworkResult.Error, d.Line ?? d.Plan?.Problems.FirstOrDefault() ?? "Couldn't work out the cab and LM addresses for this network.");
@@ -436,6 +442,7 @@ public sealed class ClientAutoNetwork : IDisposable
             state.LoopbackFallback = false;   // now on a real network address
             AutoNetwork.SaveState(dir, state);
             _rt.Log.Info("network", "Network changed: cab " + plan.Folders.FirstOrDefault()?.PcbIp + ", LM " + plan.LmIp + " (" + snapNow.Interface + ").");
+            if (d.VpnRepair) _rt.Log.Info("network", "A cab or LM address belonged to a VPN (Radmin, Hamachi or similar), so it was moved to this PC's real network address.");
         }
         else if (applyFirewall)
         {
@@ -451,7 +458,7 @@ public sealed class ClientAutoNetwork : IDisposable
             if (again is not null) return new(AutoNetworkResult.NeedsFix, again);
         }
         return new(needFiles || applyFirewall ? AutoNetworkResult.Updated : AutoNetworkResult.Unchanged,
-            needFiles ? AutoNetwork.Updated : null);
+            needFiles ? (d.VpnRepair ? AutoNetwork.VpnFixed : AutoNetwork.Updated) : null);
     }
 
     static string FirstLine(string? s, bool needsPress)
