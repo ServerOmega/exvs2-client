@@ -70,9 +70,9 @@ public sealed class GameService
     /// The address stays in this process; it is never logged or sent to a page.</summary>
     public event Action<long, System.Net.IPAddress?>? CardSeenAt;
     /// <summary>The actual matchmaking URI generated for a cabinet boot, after its online checks; not a receipt acknowledgement.
-    /// Arguments: the cab's address, the URI (null when none was given) and whether the boot was held offline by the integrity or
-    /// online gate. A held boot did not reach any server, so listeners must not treat it as a move to a new one.</summary>
-    public event Action<System.Net.IPAddress?, string?, bool>? CabinetMatchmakingRegistered;
+    /// Arguments: the cab's PCB tag, its address, the URI (null when none was given) and whether the boot was held offline by the
+    /// integrity or online gate. A held boot did not reach any server, so listeners must not treat it as a move to a new one.</summary>
+    public event Action<string, System.Net.IPAddress?, string?, bool>? CabinetMatchmakingRegistered;
     /// <summary>[2026-12-05] A cab booted, loaded game data, or had a card request answered (redacted PCB tag, no card values).
     /// Feeds the Cabs page's card line. Observers cannot break game requests.</summary>
     public event Action<string, CardEventKind>? CardEvent;
@@ -435,7 +435,7 @@ public sealed class GameService
             r.ServerInfo.Add(new Rsp.RegisterPcb.Types.ServerInfo { ServerType = ServerType.SrvStun, Uri = cabStun.Host, Port = (uint)cabStun.Port });
         resp.RegisterPcb = r;
         if (type == PcbType.PcbCabinet)
-            try { CabinetMatchmakingRegistered?.Invoke(RemoteAddress.Value, r.ServerInfo.FirstOrDefault(s => s.ServerType == ServerType.SrvMatch)?.Uri, held); }
+            try { CabinetMatchmakingRegistered?.Invoke(pcb, RemoteAddress.Value, r.ServerInfo.FirstOrDefault(s => s.ServerType == ServerType.SrvMatch)?.Uri, held); }
             catch (Exception ex) { _log.LogWarning("cab presence boot notification failed ({Why})", ex.GetType().Name); }
         _log.LogInformation("cabinet registered {Pcb} type={Type} matchmaker={Label}", pcb, type.ToString(), cutOff ? "none (files failed the check)" : mm.Label);
     }

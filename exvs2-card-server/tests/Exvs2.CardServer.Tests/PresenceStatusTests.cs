@@ -239,7 +239,7 @@ public sealed class PresenceStatusTests
         var notified = false;
         string? actual = "not called";
         var heldBoot = false;
-        game.CabinetMatchmakingRegistered += (_, url, held) => { notified = true; actual = url; heldBoot = held; };
+        game.CabinetMatchmakingRegistered += (_, _, url, held) => { notified = true; actual = url; heldBoot = held; };
         var response = await game.HandleAsync(new FakeCab().RegisterPcb(), IPAddress.Loopback, default);
         Assert.DoesNotContain(response.RegisterPcb.ServerInfo, x => x.ServerType == ServerType.SrvMatch);
         Assert.True(notified);
