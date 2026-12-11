@@ -36,6 +36,37 @@ public sealed class EventResponseDiagnosticsTests
 
     private static Entry Schedule(CaptureLogger log) => Assert.Single(log.Entries, e => e.Text.StartsWith("Generated LoadGameData event schedule", StringComparison.Ordinal));
 
+    private sealed class ThrowingDiagnosticLogger : ILogger
+    {
+        public int Attempts { get; private set; }
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel level) => true;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? error, Func<TState, Exception?, string> format)
+        {
+            if (!format(state, error).StartsWith("Generated ", StringComparison.Ordinal)) return;
+            Attempts++;
+            throw new InvalidOperationException("Diagnostic logger unavailable");
+        }
+    }
+
+    [Theory]
+    [InlineData(MethodType.MthdLoadGameData)]
+    [InlineData(MethodType.MthdCheckTime)]
+    public async Task Diagnostic_logger_failure_preserves_the_final_serializable_response(MethodType method)
+    {
+        await using var server = await TestServer.Start(TestServer.BaseConfig());
+        var clock = new Clock(DateTimeOffset.Parse("2026-12-10T07:17:41Z"));
+        var logger = new ThrowingDiagnosticLogger();
+        var game = new GameService(server.Ctx.Cards, server.Ctx.Config, server.Ctx.Rooms, logger, clock);
+        var baseline = new GameService(server.Ctx.Cards, server.Ctx.Config, server.Ctx.Rooms, new CaptureLogger(), clock);
+        var request = new FakeCab().R(method);
+        var expected = await baseline.HandleAsync(request, default);
+        var actual = await game.HandleAsync(request, default);
+        Assert.Equal(Error.Success, actual.Error);
+        Assert.Equal(expected.ToByteArray(), actual.ToByteArray());
+        Assert.Equal(1, logger.Attempts);
+    }
+
     [Fact]
     public async Task Normal_game_endpoint_persists_the_same_event_values_as_its_protobuf_reply()
     {
@@ -156,9 +187,11 @@ public sealed class EventResponseDiagnosticsTests
         await game.HandleAsync(new FakeCab().R(MethodType.MthdLoadGameData), default);
         await game.HandleAsync(new FakeCab().R(MethodType.MthdCheckTime), default);
         var schedule = Schedule(log);
-        var configPath = Path.Combine(server.Dir, "cardserver.json");
+        var exportDir = Path.Combine(server.Dir, "export-fixture");
+        Directory.CreateDirectory(exportDir);
+        var configPath = Path.Combine(exportDir, "cardserver.json");
         File.WriteAllText(configPath, """{"timeZone":"America/Denver","password":"PRIVATE-CONFIG-PASSWORD","tagSecret":"PRIVATE-CONFIG-KEY"}""");
-        var logDir = Path.Combine(server.Dir, "logs");
+        var logDir = Path.Combine(exportDir, "logs");
         Directory.CreateDirectory(logDir);
         var lines = log.Entries.Where(e => e.Text.StartsWith("Generated ", StringComparison.Ordinal)).Select(e =>
             JsonSerializer.Serialize(new { t = clock.Now.ToString("O"), msg = e.Text, fields = e.Fields })).ToList();
@@ -166,7 +199,7 @@ public sealed class EventResponseDiagnosticsTests
         File.WriteAllLines(Path.Combine(logDir, "cardserver-20261210.jsonl"), lines);
         var feed = log.Entries.Select((e, i) => new LogLine(i, clock.Now, "info", "game", e.Text)).ToArray();
         var options = new LogExportOptions { Range = "all", RedactIps = true, MaxMb = 10 };
-        var plan = ClientLogExport.BuildPlan(server.Dir, configPath, Array.Empty<LogExportCab>(), feed, options, "diagnostic fixture", clock.Now);
+        var plan = ClientLogExport.BuildPlan(exportDir, configPath, Array.Empty<LogExportCab>(), feed, options, "diagnostic fixture", clock.Now);
         var feedText = string.Join("\n", feed.Select(e => e.Text));
         var zip = ClientLogExport.ZipWithFeed(plan, options, feedText);
         using var archive = new ZipArchive(new MemoryStream(zip), ZipArchiveMode.Read);

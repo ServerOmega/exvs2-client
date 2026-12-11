@@ -343,7 +343,8 @@ public sealed class GameService
         }
         _partial.Once(req.Type, _log);
         var response = ProtoRequired.Fill(resp);
-        LogBootSchedule(response);
+        try { LogBootSchedule(response); }
+        catch (Exception) { /* Optional diagnostics must not fail the game; the logger itself may be unavailable. */ }
         return response;
     }
 

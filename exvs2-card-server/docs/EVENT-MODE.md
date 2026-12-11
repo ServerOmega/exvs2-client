@@ -64,6 +64,9 @@ Ordinary game-request logs record the method, status and duration, not entire
 protobuf replies: other replies can contain private card/player data. A successful
 `LoadGameData` line alone does not say which EVENT window was generated.
 
+Diagnostic logging is best effort: a diagnostic or logger failure does not fail
+the game request or change its generated response.
+
 New builds also write one Information-level **Generated LoadGameData event
 schedule (not receipt)** line at the final response-generation boundary, after
 required fields are filled. Its structured fields come from that response:
