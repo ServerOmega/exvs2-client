@@ -1371,7 +1371,7 @@ function showTopUpdateBanner(st) {
     });
     acts.append(x);
   } else {
-    // not the operator: Dismiss only hides it in this browser tab (sessionStorage, never localStorage), and never calls the Client
+    // not the operator: Dismiss only hides it in this browser tab (sessionStorage only, so it is gone when the tab closes), and never calls the Client
     const x = el("button", { type: "button", class: "top-update-dismiss", text: tx("extra.update_banner_dismiss", "Dismiss"), title: tx("extra.update_banner_dismiss_tab_title", "Hide this in this browser tab") });
     x.addEventListener("click", () => { topUpdateLocalDismiss(b.version); box.remove(); topUpdateShown = ""; });
     acts.append(x);
