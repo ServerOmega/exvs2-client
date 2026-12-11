@@ -110,6 +110,9 @@
 <section class="card topbar ctlpick">
 <div class="ctlpickhead"><label class="inline">Cab <select id="cab"></select></label><h2>Controller</h2><span class="muted" id="padpickfor">this cab</span><span id="cabstate" class="pill bad" hidden></span><span id="padlive" class="mono muted" aria-live="polite"></span></div>
 <div id="padchoices" class="padchoices" role="listbox" aria-label="Controller for this cab"><p class="muted">Looking for pads…</p></div>
+<!-- [2026-12-10] The player who couldn't get a pad working didn't know the in-game buttons are set on the card, and got a PS4-mode pad working with Steam Input. -->
+<p class="hint padtip" id="cardlayouthint">This page picks which controller you use. Your in-game button layout is set on your card: My card → Player settings → Gamepad.</p>
+<p class="hint padtip" id="steaminhint">PlayStation-mode pad not responding in game? Add the Client to Steam and turn on Steam Input.</p>
 <div hidden><label>Pad<select id="padpick"></select></label><button type="button" class="ghost" id="testtoggle" aria-expanded="false" aria-controls="testcard">Test input</button></div>
 <div class="ctlopts">
 <label class="switch" title="Turns the selected tab's section on or off in the file"><input type="checkbox" id="secenabled"><span class="knob" aria-hidden="true"></span><span id="secenabledlabel">Enabled</span></label>

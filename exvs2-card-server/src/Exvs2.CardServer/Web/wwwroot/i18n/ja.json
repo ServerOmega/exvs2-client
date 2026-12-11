@@ -1029,6 +1029,7 @@
   "binds.buttons": "ボタン",
   "binds.buttons_x_d_pad_x": "ボタン：{0}・十字キー：{1}・{2}",
   "binds.cab_and_menu": "筐体とメニュー",
+  "binds.card_button_layout_hint": "このページでは使うコントローラーを選びます。ゲーム内のボタン配置はカードで設定します：マイカード → プレイヤー設定 → ゲームパッド。",
   "binds.card_reader": "カードリーダー",
   "binds.changes_are_previewed_first_saved": "）。変更は先にプレビューされ、その筐体が閉じている間だけ保存され、バックアップされ、元に戻せます。",
   "binds.changes_reset_to_what_the": "変更をファイルの内容に戻しました。",
@@ -1131,6 +1132,7 @@
   "binds.snowlauncher_ini_has_no_matching": "SnowLauncher.iniにこれに対応するセクションがありません。",
   "binds.space": "Space",
   "binds.start": "スタート",
+  "binds.steam_input_ps_hint": "PlayStationモードのパッドがゲームで反応しないときは、ClientをSteamに追加してSteam Inputをオンにしてください。",
   "binds.sticks_can_t_be_bound": "スティックは割り当てられません：方向はゲーム自身が読み取り、ファイルはボタン番号だけを受け付けます。ボタンを押してください。",
   "binds.stored_the_way_the_game": "ゲームが読む形で保存されます：同時押しキーは各ボタンの下に登録されます（A+BならAとBの下に登録）。",
   "binds.tab": "Tab",
@@ -4925,5 +4927,10 @@
   "extra.update_banner_dismiss": "閉じる",
   "extra.update_banner_dismiss_title": "クライアントを次に起動するまで非表示にします",
   "extra.update_banner_dismiss_tab_title": "このブラウザのタブで非表示にします",
-  "app.this_server_doesnt_measure": "このサーバーは接続品質を測定していません"
+  "app.this_server_doesnt_measure": "このサーバーは接続品質を測定していません",
+  "binds.xinput_cant_be_split_per_cab": "⚠ XInputは筐体ごとに分けられません。どちらの筐体もXbox系のパッドをすべて読み取ります。各筐体でDirectInputにし、「このパッドを使う」で選んでください。",
+  "binds.device_number_is_x_and_there_s": "デバイス番号が{0}で、デバイス名もありません。この項目にはパッドが割り当てられません。「このパッドを使う」で選んでください。",
+  "binds.no_pad_picked_device_blank_16": "パッド未選択（デバイス空欄／16）— 選んでください",
+  "binds.no_pad_by_number": "番号ではパッドなし",
+  "binds.device_number_0_15_16_no_pad": "デバイス番号（0–15、16＝番号ではパッドなし）"
 }

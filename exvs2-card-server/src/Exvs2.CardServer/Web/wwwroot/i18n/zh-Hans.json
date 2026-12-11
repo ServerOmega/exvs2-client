@@ -1029,6 +1029,7 @@
   "binds.buttons": "按钮",
   "binds.buttons_x_d_pad_x": "按钮：{0} · 十字键：{1} · {2}",
   "binds.cab_and_menu": "机台与菜单",
+  "binds.card_button_layout_hint": "此页面用来选择控制器。游戏里的按键设置在卡片上：我的卡片 → 玩家设置 → 手柄。",
   "binds.card_reader": "读卡机",
   "binds.changes_are_previewed_first_saved": "）。变更会先预览，只在该机台关闭时保存，并会备份且可撤销。",
   "binds.changes_reset_to_what_the": "已将变更重置为文件中的内容。",
@@ -1131,6 +1132,7 @@
   "binds.snowlauncher_ini_has_no_matching": "SnowLauncher.ini 中没有与此对应的节。",
   "binds.space": "Space",
   "binds.start": "开始",
+  "binds.steam_input_ps_hint": "PlayStation 模式的手柄在游戏中没有反应时，把 Client 添加到 Steam 并开启 Steam Input。",
   "binds.sticks_can_t_be_bound": "摇杆无法设置：方向由游戏自行读取，文件只接受按钮编号。请按一个按钮。",
   "binds.stored_the_way_the_game": "以游戏读取的方式保存：组合键会列在它的每个按钮下（A+B 会把按键放在 A 与 B 下）。",
   "binds.tab": "Tab",
@@ -4925,5 +4927,10 @@
   "extra.update_banner_dismiss": "关闭",
   "extra.update_banner_dismiss_title": "隐藏此提示，直到客户端再次启动",
   "extra.update_banner_dismiss_tab_title": "在此浏览器标签页中隐藏",
-  "app.this_server_doesnt_measure": "此服务器不测量连接质量"
+  "app.this_server_doesnt_measure": "此服务器不测量连接质量",
+  "binds.xinput_cant_be_split_per_cab": "⚠ XInput 无法按机台分开；两个机台都会读取每个 Xbox 类手柄。请把每个机台改为 DirectInput，并用“使用此手柄”选择手柄。",
+  "binds.device_number_is_x_and_there_s": "设备编号为{0}，也没有设备名称：这一项没有对应的手柄。请用“使用此手柄”选择一个。",
+  "binds.no_pad_picked_device_blank_16": "未选择手柄（设备空白／16）— 请选择",
+  "binds.no_pad_by_number": "编号不对应手柄",
+  "binds.device_number_0_15_16_no_pad": "设备编号（0-15，16 = 编号不对应手柄）"
 }

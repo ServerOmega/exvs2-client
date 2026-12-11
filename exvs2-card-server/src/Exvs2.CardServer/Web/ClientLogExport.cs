@@ -192,6 +192,53 @@ public static class ClientLogExport
             if (st.TestMenuValues is { Count: > 0 } tv)
                 l.Add("test menu: " + string.Join(" ", tv.Where(x => x.Value is not null).OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)));
         }
+        l.AddRange(ControllerLines(st.Path));
+        return l;
+    }
+
+    /// <summary>
+    /// [2026-12-10] What the game's input hook reads for pads, so a "pad works in the tester but not in game" report can be
+    /// checked: config.ini [controller] / [controller-1] (Enabled, Mode, DeviceId, Name, button numbers; a device Path is only
+    /// said to be set, never printed) and [xinput]. Nothing here is a secret.
+    /// </summary>
+    public static IReadOnlyList<string> ControllerLines(string? folder)
+    {
+        var l = new List<string>();
+        if (string.IsNullOrWhiteSpace(folder)) return l;
+        try
+        {
+            var file = System.IO.Path.Combine(folder, "config.ini");
+            if (!File.Exists(file)) return l;
+            var ini = IniText.Parse(File.ReadAllBytes(file));
+            foreach (var sec in new[] { "controller", "controller-1" })
+            {
+                if (!ini.HasSection(sec)) continue;
+                string G(string k) { var v = ini.Get(sec, k); return string.IsNullOrWhiteSpace(v) ? "-" : v.Trim(); }
+                var path = string.IsNullOrWhiteSpace(ini.Get(sec, "Path")) ? "no" : "set";
+                l.Add($"config.ini [{sec}]: Enabled={G("Enabled")} Mode={G("Mode")} DeviceId={G("DeviceId")} Name={G("Name")} Path={path} " +
+                      $"A={G("A")} B={G("B")} C={G("C")} D={G("D")} Start={G("Start")} Coin={G("Coin")} Card={G("Card")}");
+            }
+            if (ini.HasSection("xinput")) l.Add("config.ini [xinput]: EmulatedXInputEnabled=" + (string.IsNullOrWhiteSpace(ini.Get("xinput", "EmulatedXInputEnabled")) ? "-" : ini.Get("xinput", "EmulatedXInputEnabled")!.Trim()));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return l;
+    }
+
+    /// <summary>
+    /// [2026-12-10] The pads Windows lists right now (the same list the Controls page uses): name, how the game can read it
+    /// (XInput slot and/or DirectInput number) and its USB vendor:product id. Shown in system-info.txt next to the Hardware block.
+    /// </summary>
+    public static IReadOnlyList<string> PadListLines(Exvs2.CardServer.Local.Input.IPadSystem? sys = null)
+    {
+        var l = new List<string>();
+        try
+        {
+            sys ??= new Exvs2.CardServer.Local.Input.WindowsPadSystem();
+            if (!sys.Available) return l;
+            foreach (var p in Exvs2.CardServer.Local.Input.PadLogic.Enumerate(sys))
+                l.Add($"  {p.Label}: {(p.XSlot is { } x ? "XInput slot " + x : "no XInput slot")}; {(p.DiId is { } d ? "DirectInput number " + d : "no DirectInput number")}; id {p.VidPid ?? "unknown"}; {p.Buttons} buttons, {p.Axes} axes{(p.HasPov ? ", D-pad hat" : "")}");
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException or IOException) { }
         return l;
     }
 
@@ -377,6 +424,11 @@ public static class ClientLogExport
             try { hw = LogExportHardware.Collect(cabs.Select(c => c.Path)); }
             catch { hw = LogExportHardware.Blank(); }
             LogExportHardware.Append(sb, hw);
+            sb.AppendLine();
+            sb.AppendLine("Game controllers (as Windows lists them now):");
+            var pads = PadListLines();
+            if (pads.Count == 0) sb.AppendLine("  (none)");
+            else foreach (var pl in pads) sb.AppendLine(pl);
             sb.AppendLine();
             sb.AppendLine("Export options:");
             sb.AppendLine("  Range: " + o.RangeKey() + (since is { } s ? " (since " + s.ToString("yyyy-MM-dd HH:mm:ss zzz") + ")" : ""));

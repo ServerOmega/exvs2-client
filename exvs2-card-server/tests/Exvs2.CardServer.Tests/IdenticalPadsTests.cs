@@ -132,8 +132,13 @@ public class IdenticalPadsTests
     {
         var a = new PadLogic.SectionUse("V29", "controller", "Cab controller", true, "xinput-native", "16", PathA);
         var b = new PadLogic.SectionUse("V29_P3", "controller", "Cab controller", true, "xinput-native", "16", PathB);
-        Assert.Empty(PadLogic.Conflicts(new[] { a, b }));
-        var same = PadLogic.Conflicts(new[] { a, b with { Path = PathA.ToLowerInvariant() } });
+        // [2026-12-10 two cabs] Both are XInput sections: paths don't separate them, and two cabs in XInput get the warning.
+        Assert.Equal(new[] { PadLogic.XInputTwoCabs }, PadLogic.Conflicts(new[] { a, b }));
+        Assert.Equal(new[] { PadLogic.XInputTwoCabs }, PadLogic.Conflicts(new[] { a, b with { Path = PathA.ToLowerInvariant() } }));
+        // In DirectInput, two cabs on different pads by path are not a shared pad, but the same path is.
+        var da = a with { Mode = "" }; var db = b with { Mode = "" };
+        Assert.Empty(PadLogic.Conflicts(new[] { da, db }));
+        var same = PadLogic.Conflicts(new[] { da, db with { Path = PathA.ToLowerInvariant() } });
         Assert.Single(same); Assert.Contains("the same pad", same[0]);
     }
 

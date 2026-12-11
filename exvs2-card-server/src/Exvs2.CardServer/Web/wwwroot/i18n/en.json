@@ -1029,6 +1029,7 @@
   "binds.buttons": "Buttons",
   "binds.buttons_x_d_pad_x": "Buttons: {0} · D-pad: {1} · {2}",
   "binds.cab_and_menu": "Cab and menu",
+  "binds.card_button_layout_hint": "This page picks which controller you use. Your in-game button layout is set on your card: My card → Player settings → Gamepad.",
   "binds.card_reader": "card reader",
   "binds.changes_are_previewed_first_saved": "). Changes are previewed first, saved only while that cab is closed, backed up, and can be undone.",
   "binds.changes_reset_to_what_the": "Changes reset to what the files have.",
@@ -1131,6 +1132,7 @@
   "binds.snowlauncher_ini_has_no_matching": "SnowLauncher.ini has no matching section for this one.",
   "binds.space": "Space",
   "binds.start": "Start",
+  "binds.steam_input_ps_hint": "PlayStation-mode pad not responding in game? Add the Client to Steam and turn on Steam Input.",
   "binds.sticks_can_t_be_bound": "Sticks can't be bound: the game reads directions itself and the file only takes button numbers. Press a button.",
   "binds.stored_the_way_the_game": "Stored the way the game reads them: a combo key is listed under each of its buttons (A+B puts the key under A and B).",
   "binds.tab": "Tab",
@@ -4925,5 +4927,10 @@
   "extra.update_banner_dismiss": "Dismiss",
   "extra.update_banner_dismiss_title": "Hide this until the Client starts again",
   "extra.update_banner_dismiss_tab_title": "Hide this in this browser tab",
-  "app.this_server_doesnt_measure": "This server doesn't measure connection quality"
+  "app.this_server_doesnt_measure": "This server doesn't measure connection quality",
+  "binds.xinput_cant_be_split_per_cab": "⚠ XInput can't be split per cab; both cabs read every Xbox-style pad. Use DirectInput with \"Use this pad\" for each cab.",
+  "binds.device_number_is_x_and_there_s": "Device number is {0} and there's no device name: this section gets no pad. Use \"Use this pad\" to pick one.",
+  "binds.no_pad_picked_device_blank_16": "No pad picked (device blank / 16) — pick one",
+  "binds.no_pad_by_number": "no pad by number",
+  "binds.device_number_0_15_16_no_pad": "Device number (0-15, 16 = no pad by number)"
 }
