@@ -106,6 +106,7 @@ public static class ClientCardVault
         catch (Exception ex) { rt.Log.Warn("cards", "Couldn't check the cab cards against their profiles: " + ex.GetType().Name); }
 
         app.MapGet("/cardvault.js", () => ClientWeb.Static(ClientWeb.Asset("cardvault.js"), "text/javascript; charset=utf-8"));
+        app.MapGet("/cardreveal.js", () => ClientWeb.Static(ClientWeb.Asset("cardreveal.js"), "text/javascript; charset=utf-8"));
 
         // The hook of a cab this Client started asks for its card here with a one-time token, at start and again at each card
         // read. Each answer carries the next one-time token ("next"), so a card changed in the Client while the cab runs is

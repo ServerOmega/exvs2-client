@@ -139,7 +139,8 @@
             el("button", { type: "button", text: "Swap",
               onclick: e => busy(e.target, async () => { if (!pick.value) throw new Error("Pick a card first."); const r = await api("/api/op/vault/restore", { folder: c.id, id: pick.value }); banner(r.message); await reload(); }) }),
             c.canUndo ? el("button", { type: "button", class: "ghost", text: `Undo (back to ${c.undoMasked || "previous"})`,
-              onclick: e => busy(e.target, async () => { const r = await api("/api/op/cards/undo", { folder: c.id }); banner(r.message); await reload(); }) }) : null)));
+              onclick: e => busy(e.target, async () => { const r = await api("/api/op/cards/undo", { folder: c.id }); banner(r.message); await reload(); }) }) : null,
+            window.exvs2AccessCodeButton ? window.exvs2AccessCodeButton("cab", c.id, c.name) : null)));
       }) : [el("tr", {}, el("td", { colspan: 4, class: "muted", text: "No game folders yet." }))]));
       const sessHost = $("#mc-sessions");
       if (sessHost) {

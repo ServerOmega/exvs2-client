@@ -849,3 +849,7 @@ html.embed .integrity-banner{display:none}
 .cab-hash-bit{white-space:normal}
 .cab-hashes .cab-hash-copy{display:inline-block;margin:0 0 0 4px;padding:1px 8px;font:600 11px/1.3 "M PLUS 1p",system-ui,sans-serif;vertical-align:middle}
 .top button.play.integrity-bad{outline:2px solid #ff8a8a;outline-offset:-2px}
+
+/* [2026-12-10] "Show access code" dialog on Cards in cabs */
+.cardreveal-code{font-family:ui-monospace,Consolas,monospace;font-size:1.25em;letter-spacing:.08em;user-select:all;margin-right:.6em}
+.cardreveal-row{display:flex;align-items:center;flex-wrap:wrap;gap:.4em}

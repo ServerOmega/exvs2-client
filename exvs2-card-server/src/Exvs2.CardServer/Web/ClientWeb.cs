@@ -1382,6 +1382,7 @@ public static class ClientWeb
         ClientLmIp.Map(app, rt, ctx);
         ClientMultiCab.Map(app, rt, ctx);
         ClientCardVault.Map(app, rt, ctx);   // [2026-12-05] Your cards + hook card handoff
+        ClientCardReveal.Map(app, rt, ctx);   // [2026-12-10] "Show access code" on Cards in cabs (this PC only)
         ClientLanHint.Map(app, rt);
         ClientLmQuickStart.Map(app, rt);
         SetupHookStep.Map(app, rt);

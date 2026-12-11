@@ -194,6 +194,36 @@ public sealed class WebSecurity(string dataDir)
         StartOwner(h, ids[0]);
     }
 
+    // ---- [2026-12-10] "Show access code": its own per-address counter with the same backoff curve as card sign-in ----
+    private readonly ConcurrentDictionary<string, Tries> _revealTries = new();
+
+    /// <summary>Refuse while this address is backing off after too many "Show access code" requests.</summary>
+    public void RevealBackoff(HttpContext h)
+    {
+        if (_revealTries.TryGetValue(Source(h, "reveal"), out var t) && t.Until > Clock())
+        {
+            var s = Math.Max(1, (int)Math.Ceiling((t.Until - Clock()).TotalSeconds));
+            h.Response.Headers.RetryAfter = s.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            throw new ApiException(429, "rate_limit", $"Too many requests to show access codes. Wait {s} s and try again.");
+        }
+    }
+
+    /// <summary>Count one "Show access code" request: 5 free in a row, then each one waits 2, 4, 8 … s (at most 5 minutes).
+    /// The count starts over after 15 quiet minutes. Kept apart from sign-in, so showing codes never locks sign-in.</summary>
+    public void RevealCounted(HttpContext h)
+    {
+        var key = Source(h, "reveal");
+        var now = Clock();
+        if (_revealTries.Count > PruneAbove)
+            foreach (var kv in _revealTries) if (now - kv.Value.Last > ForgetAfter && kv.Value.Until <= now) _revealTries.TryRemove(kv.Key, out _);
+        _revealTries.AddOrUpdate(key, _ => new Tries(1, now, now), (_, o) =>
+        {
+            var n = now - o.Last > ForgetAfter ? 1 : o.Fails + 1;
+            var wait = n <= FreeTries ? TimeSpan.Zero : TimeSpan.FromSeconds(Math.Min(MaxWait.TotalSeconds, Math.Pow(2, n - FreeTries)));
+            return new Tries(n, now, now + wait);
+        });
+    }
+
     /// <summary>Loopback "Use the card in …": both values come from this PC's own card.ini (never sent to the browser).</summary>
     /// <param name="sayUnregistered">Only here may it say the card simply isn't in this Client's database.</param>
     public long LoginOwner(HttpContext h, string access, string chip, Func<string, (long Id, byte[] Key)?> lookup, bool sayUnregistered = false)

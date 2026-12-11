@@ -93,7 +93,8 @@
             const r = await api("/api/op/vault/restore", { id: c.id, folder: pick.value }); banner(r.message); draw(r.view);
             if (window.exvs2RefreshCabs) window.exvs2RefreshCabs();
           }) })),
-          rowActions(c, draw)));
+          rowActions(c, draw),
+          window.exvs2AccessCodeButton && !c.archived ? el("div", { class: "cv-rowacts" }, window.exvs2AccessCodeButton("saved", c.id, c.label)) : null));
     }));
     const fc = $("#mc-fromcab");
     if (fc) {
