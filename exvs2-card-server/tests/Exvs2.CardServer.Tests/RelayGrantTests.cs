@@ -118,7 +118,7 @@ public class RelayGrantTests
         Assert.Contains("\r\nRelayFallback=1\r\n", ini);
         Assert.Contains("\r\nRelayTestBlockDirect=0\r\n", ini);
         Assert.Contains("\r\nHolePunch=1\r\n", ini);
-        Assert.Contains("; HolePunch: ", ini);
+        Assert.Contains("; HolePunch: always on (setting kept for reference)", ini);
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public class RelayGrantTests
     {
         var ini = HookDllSettings.DefaultIni();
         Assert.Contains("\r\nIpv6Direct=1\r\n", ini);
-        Assert.Contains("; Ipv6Direct: ", ini);
+        Assert.Contains("; Ipv6Direct: always on (setting kept for reference)", ini);
         Assert.True(ini.IndexOf("\r\nHolePunch=1\r\n", StringComparison.Ordinal) < ini.IndexOf("\r\nIpv6Direct=1\r\n", StringComparison.Ordinal));
     }
 }

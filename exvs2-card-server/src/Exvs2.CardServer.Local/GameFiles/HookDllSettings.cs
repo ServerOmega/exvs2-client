@@ -125,11 +125,11 @@ public sealed class HookDllSettings
         // RelayFallback (older hooks ignore these keys). The matchmaker offers the relay; the Client passes it to the hook.
         ("RelayFallback", "Relay fallback", "When the Client passes a relay for the room, a player this cab can't reach directly (CGNAT or strict NAT) is reached through the matchmaker's relay; everyone else stays direct (needs LivePing=1). On by default.", "1", "onoff"),
         ("RelayTestBlockDirect", "Test: block direct packets to seats", "Test only. Seat numbers (for example 3 or 2,4) whose direct packets are dropped so the relay takes over; 0 = none. Keep 0 for normal play.", "0", "text"),
-        ("HolePunch", "Coordinated hole punch", "Before using the relay, both cabs send small punch packets to each other at the same moment (with port guessing for routers that change ports), so more players connect directly (needs RelayFallback=1). On by default.", "1", "onoff"),
+        ("HolePunch", "Coordinated hole punch", "always on (setting kept for reference); the hook ignores 0 and the Client writes 1 each time it starts a cab. Before using the relay, both cabs send small punch packets to each other at the same moment (with port guessing for routers that change ports), so more players connect directly (needs RelayFallback=1). On by default.", "1", "onoff"),
         // [2026-12-10] Hook v6d1 (older hooks ignore this key).
-        ("Ipv6Direct", "IPv6 direct", "When this PC and another player both have IPv6, the game's data to that player goes straight over IPv6 (no port forwarding, no relay; the game itself stays on IPv4); anything else stays as before (needs RelayFallback=1). On by default.", "1", "onoff"),
+        ("Ipv6Direct", "IPv6 direct", "always on (setting kept for reference); the hook ignores 0 and the Client writes 1 each time it starts a cab. When this PC and another player both have IPv6, the game's data to that player goes straight over IPv6 (no port forwarding, no relay; the game itself stays on IPv4); anything else stays as before (needs RelayFallback=1). On by default.", "1", "onoff"),
         // [2026-12-09] Hook frf (older hooks ignore these keys). [2026-12-10] FastRoomFail on by default (template and hook).
-        ("FastRoomFail", "Fast room fail", "Before a battle starts, a player this cab cannot hear (on the relay 4 s with nothing back once the connection is 8 s old, or silent 3 s after being heard) ends the connection early through the game's own connection-failed path (back to matching in seconds instead of 15-30 s) and tells the matchmaker, which never hands out that room again; needs RelayFallback=1. Never acts after a battle starts. On by default.", "1", "onoff"),
+        ("FastRoomFail", "Fast room fail", "always on (setting kept for reference); the hook ignores 0 and the Client writes 1 each time it starts a cab. Before a battle starts, a player this cab cannot hear (on the relay 4 s with nothing back once the connection is 8 s old, or silent 3 s after being heard) ends the connection early through the game's own connection-failed path (back to matching in seconds instead of 15-30 s) and tells the matchmaker, which never hands out that room again; needs RelayFallback=1. Never acts after a battle starts. On by default.", "1", "onoff"),
         ("RelayTestSilenceSeat", "Test: silence seats", "Test only. Seat numbers (for example 3) this cab stops talking to 3 s into the connection, on every path, to act out a crashed cab; this cab's own seat = it acts as the crashed cab. 0 = none. Keep 0 for normal play.", "0", "text"),
         // SharedIpReuseAddr (older hooks ignore this key). A one-cab setup no longer needs it; the Client leaves it as it is.
         ("SharedIpReuseAddr", "Share this PC's LAN address with the stand-in LM", "Sets SO_REUSEADDR on this cab's discovery (UDP 49000-49015) and session (UDP 48001-48016) binds so a stand-in LM can use the same ordinary LAN address as this cab. Off by default; a one-cab setup no longer needs it (the stand-in shares the address by itself). Two or more cabs on this PC still need separate addresses.", "0", "onoff"),
@@ -436,12 +436,12 @@ public sealed class HookDllSettings
                 : $"{name}: switched input delay settings to the new defaults once ({string.Join(", ", delayChanges)}).");
         if (movedFrf)
             notes.Add(frfChange is null
-                ? $"{name}: FastRoomFail was already on (or not in the ini yet); marked as done so it is not changed again."
-                : $"{name}: turned FastRoomFail on once ({frfChange}).");
+                ? $"{name}: FastRoomFail is always on."
+                : $"{name}: turned FastRoomFail back on; it is always on ({frfChange}).");
         if (movedHpV6)
             notes.Add(hpV6Changes.Count == 0
-                ? $"{name}: HolePunch and Ipv6Direct were already on (or not in the ini yet); marked as done so they are not changed again."
-                : $"{name}: turned hole punching and IPv6 direct on once ({string.Join(", ", hpV6Changes)}).");
+                ? $"{name}: HolePunch and Ipv6Direct are always on."
+                : $"{name}: turned hole punching and IPv6 direct back on; they are always on ({string.Join(", ", hpV6Changes)}).");
         return string.Join(" ", notes);
     }
 
@@ -494,24 +494,20 @@ public sealed class HookDllSettings
     const string FastRoomFailDefaultMarkerNote = "Set by the EXVS2 Client after it turned FastRoomFail on once (its new default). Turning FastRoomFail off again stays off.";
 
     /// <summary>
-    /// [2026-12-10] One-time move to FastRoomFail's new default: an ini without <see cref="FastRoomFailDefaultMarker"/> gets
-    /// FastRoomFail=1 where it is off (0), then the marker is added so this never runs again for that ini. A missing key is left to
-    /// the key backfill, which adds it at 1. <paramref name="change"/> is "FastRoomFail 0 -> 1" when the value was raised, else null.
+    /// [2026-12-10] FastRoomFail is always on: FastRoomFail is set to 1 wherever it is anything else, every time (the old marker
+    /// <see cref="FastRoomFailDefaultMarker"/> is no longer read or written). A missing key is left to the key backfill, which adds it at 1. <paramref name="change"/> is "FastRoomFail 0 -> 1" when the value was raised, else null.
     /// True when the document changed.
     /// </summary>
     public static bool ApplyFastRoomFailDefaultOn(IniText doc, out string? change)
     {
+        // [2026-12-10] FastRoomFail is always on: a 0 (or any value other than 1) is set back to 1 every time, marker or not.
         change = null;
-        if (doc.Get(Section, FastRoomFailDefaultMarker) is not null) return false;
-        var changed = false;
-        if (doc.Get(Section, "FastRoomFail") is { } have && !Truthy(have.Trim()))
+        if (doc.Get(Section, "FastRoomFail") is { } have && have.Trim() != "1")
         {
             var cur = have.Trim();
-            changed |= doc.Set(Section, "FastRoomFail", "1");
-            if (changed) change = $"FastRoomFail {(cur.Length == 0 ? "(blank)" : cur)} -> 1";
+            if (doc.Set(Section, "FastRoomFail", "1")) { change = $"FastRoomFail {(cur.Length == 0 ? "(blank)" : cur)} -> 1"; return true; }
         }
-        changed |= doc.AddMissing(Section, FastRoomFailDefaultMarker, "1", FastRoomFailDefaultMarkerNote);
-        return changed;
+        return false;
     }
 
     /// <summary>[2026-12-10] Marker the Client writes into a cab's xinput-hook.ini once it has turned HolePunch and Ipv6Direct on once
@@ -528,26 +524,32 @@ public sealed class HookDllSettings
     };
 
     /// <summary>
-    /// [2026-12-10] One-time move to the new HolePunch and Ipv6Direct default (on): an ini without
-    /// <see cref="HolePunchIpv6DefaultMarker"/> gets HolePunch=1 and Ipv6Direct=1 where a key is off (0, off, false, no), then the
-    /// marker is added so this never runs again for that ini. A missing key is left to the key backfill, which adds it at 1.
+    /// [2026-12-10] HolePunch and Ipv6Direct are always on: each is set to 1 wherever it is anything else, every time (the old marker
+    /// <see cref="HolePunchIpv6DefaultMarker"/> is no longer read or written). A missing key is left to the key backfill, which adds it at 1.
     /// RelayTestBlockDirect and every other key are never touched. <paramref name="changes"/> lists what changed
     /// ("HolePunch 0 -> 1"). True when the document changed.
     /// </summary>
     public static bool ApplyHolePunchIpv6DefaultOn(IniText doc, out List<string> changes)
     {
+        // [2026-12-10] HolePunch and Ipv6Direct are always on: a 0 (or any value other than 1) is set back to 1 every time, marker or not.
         changes = new List<string>();
-        if (doc.Get(Section, HolePunchIpv6DefaultMarker) is not null) return false;
         var changed = false;
         foreach (var (key, value) in HolePunchIpv6Defaults)
         {
-            if (doc.Get(Section, key) is not { } have || Truthy(have.Trim())) continue;
+            if (doc.Get(Section, key) is not { } have || have.Trim() == value) continue;
             var cur = have.Trim();
             if (doc.Set(Section, key, value)) { changed = true; changes.Add($"{key} {(cur.Length == 0 ? "(blank)" : cur)} -> {value}"); }
         }
-        changed |= doc.AddMissing(Section, HolePunchIpv6DefaultMarker, "1", HolePunchIpv6DefaultMarkerNote);
         return changed;
     }
+
+    /// <summary>[2026-12-10] Hook ini keys that are always on. The hook ignores a 0 for them, and the Client writes 1 into each
+    /// cab's xinput-hook.ini every time it starts or sets up a cab (the keys stay in every ini for reference). RelayTestBlockDirect,
+    /// RelayFallback and FramePacerAlways are not in this list.</summary>
+    public static readonly string[] AlwaysOnKeys = { "HolePunch", "Ipv6Direct", "FastRoomFail" };
+
+    /// <summary>True for a key in <see cref="AlwaysOnKeys"/>.</summary>
+    public static bool IsAlwaysOn(string key) => AlwaysOnKeys.Contains(key, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Hook ini keys of the old separate overlay window. The hook no longer reads them; the Client removes them (with their
     /// comment line) from a cab's xinput-hook.ini the next time it writes that file.</summary>
@@ -867,6 +869,7 @@ public sealed class HookDllSettings
     public string SetValue(string folder, string key, string value)
     {
         value = Normalize(key, value);
+        if (IsAlwaysOn(key)) value = "1";   // [2026-12-10] HolePunch, Ipv6Direct and FastRoomFail are always on
         if (LockNetcode && NetcodeProfile.TryGetValue(key, out var locked) && !string.Equals(locked, value, StringComparison.Ordinal))
             throw new GameFolderException(NetcodeLockedMessage);
         var ini = Path.Combine(folder, IniName);
@@ -1305,10 +1308,6 @@ public sealed class HookDllSettings
         sb.Append($"{Defaults20261208Marker}=1\r\n");
         sb.Append($"; {InputDelayDefaultsMarker}: {InputDelayDefaultsMarkerNote}\r\n");
         sb.Append($"{InputDelayDefaultsMarker}=1\r\n");
-        sb.Append($"; {FastRoomFailDefaultMarker}: {FastRoomFailDefaultMarkerNote}\r\n");
-        sb.Append($"{FastRoomFailDefaultMarker}=1\r\n");
-        sb.Append($"; {HolePunchIpv6DefaultMarker}: {HolePunchIpv6DefaultMarkerNote}\r\n");
-        sb.Append($"{HolePunchIpv6DefaultMarker}=1\r\n");
         return sb.ToString();
     }
 }
