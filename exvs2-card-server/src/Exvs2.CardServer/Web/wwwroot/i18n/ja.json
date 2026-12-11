@@ -4876,5 +4876,10 @@
   "cab.tag_seat": "席 {0}",
   "cab.tag_folder": "フォルダー {0}",
   "cab.save_title": "{0} への変更を保存",
-  "cab.save_title_all": "すべての筐体への変更を保存"
+  "cab.save_title_all": "すべての筐体への変更を保存",
+  "binds.xinput_cant_be_split_per_cab": "⚠ XInputは筐体ごとに分けられません。どちらの筐体もXbox系のパッドをすべて読み取ります。各筐体でDirectInputにし、「このパッドを使う」で選んでください。",
+  "binds.device_number_is_x_and_there_s": "デバイス番号が{0}で、デバイス名もありません。この項目にはパッドが割り当てられません。「このパッドを使う」で選んでください。",
+  "binds.no_pad_picked_device_blank_16": "パッド未選択（デバイス空欄／16）— 選んでください",
+  "binds.no_pad_by_number": "番号ではパッドなし",
+  "binds.device_number_0_15_16_no_pad": "デバイス番号（0–15、16＝番号ではパッドなし）"
 }

@@ -4876,5 +4876,10 @@
   "cab.tag_seat": "Seat {0}",
   "cab.tag_folder": "Folder {0}",
   "cab.save_title": "Save changes to {0}",
-  "cab.save_title_all": "Save changes to all cabs"
+  "cab.save_title_all": "Save changes to all cabs",
+  "binds.xinput_cant_be_split_per_cab": "⚠ XInput can't be split per cab; both cabs read every Xbox-style pad. Use DirectInput with \"Use this pad\" for each cab.",
+  "binds.device_number_is_x_and_there_s": "Device number is {0} and there's no device name: this section gets no pad. Use \"Use this pad\" to pick one.",
+  "binds.no_pad_picked_device_blank_16": "No pad picked (device blank / 16) — pick one",
+  "binds.no_pad_by_number": "no pad by number",
+  "binds.device_number_0_15_16_no_pad": "Device number (0-15, 16 = no pad by number)"
 }

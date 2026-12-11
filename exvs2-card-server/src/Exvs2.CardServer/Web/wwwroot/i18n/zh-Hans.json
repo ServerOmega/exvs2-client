@@ -4876,5 +4876,10 @@
   "cab.tag_seat": "座位 {0}",
   "cab.tag_folder": "文件夹 {0}",
   "cab.save_title": "保存对 {0} 的更改",
-  "cab.save_title_all": "保存对所有机台的更改"
+  "cab.save_title_all": "保存对所有机台的更改",
+  "binds.xinput_cant_be_split_per_cab": "⚠ XInput 无法按机台分开；两个机台都会读取每个 Xbox 类手柄。请把每个机台改为 DirectInput，并用“使用此手柄”选择手柄。",
+  "binds.device_number_is_x_and_there_s": "设备编号为{0}，也没有设备名称：这一项没有对应的手柄。请用“使用此手柄”选择一个。",
+  "binds.no_pad_picked_device_blank_16": "未选择手柄（设备空白／16）— 请选择",
+  "binds.no_pad_by_number": "编号不对应手柄",
+  "binds.device_number_0_15_16_no_pad": "设备编号（0-15，16 = 编号不对应手柄）"
 }

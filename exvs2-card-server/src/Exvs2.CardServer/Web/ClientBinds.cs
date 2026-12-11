@@ -89,7 +89,7 @@ public static class ClientBinds
                 try { return binds.State(f.Name); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return null; }
             }).Where(f => f is not null).ToList();
             var uses = folders.SelectMany(f => f!.Sections.Where(s => s.Kind == BindKind.Controller)
-                .Select(s => new PadLogic.SectionUse(f!.Name, s.Section, s.Label, string.Equals(s.Enabled, "true", StringComparison.OrdinalIgnoreCase), s.Mode, s.DeviceId, s.Path))).ToList();
+                .Select(s => new PadLogic.SectionUse(f!.Name, s.Section, s.Label, string.Equals(s.Enabled, "true", StringComparison.OrdinalIgnoreCase), s.Mode, s.DeviceId, s.Path, s.DeviceName))).ToList();
             return Ok(new
             {
                 listRev = rt.PadWatch.Check(),
@@ -109,7 +109,7 @@ public static class ClientBinds
                 {
                     var m = PadLogic.Match(pads, u.Mode, u.DeviceId, u.Path);
                     var st = folders.First(f => f!.Name == u.Folder)!.Sections.First(s => s.Section == u.Section && s.Kind == BindKind.Controller);
-                    return new { folder = u.Folder, id = st.Id, u.Label, u.Enabled, mode = PadLogic.ModeLabel(u.Mode), deviceId = u.DeviceId, matched = m?.Key, hasPath = !string.IsNullOrWhiteSpace(u.Path), advice = PadLogic.Advice(pads, u.Mode, u.DeviceId, st.DeviceName, u.Enabled, u.Path) };
+                    return new { folder = u.Folder, id = st.Id, u.Label, u.Enabled, mode = PadLogic.ModeLabel(u.Mode), deviceId = u.DeviceId, matched = m?.Key, hasPath = !string.IsNullOrWhiteSpace(u.Path), deviceName = u.Name, advice = PadLogic.Advice(pads, u.Mode, u.DeviceId, st.DeviceName, u.Enabled, u.Path) };
                 }),
                 conflicts = PadLogic.Conflicts(uses),
             });

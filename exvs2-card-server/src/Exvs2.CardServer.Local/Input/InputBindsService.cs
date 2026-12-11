@@ -281,11 +281,14 @@ public sealed class InputBindsService
             var doc = docs[s.File];
             var mode = se.Mode ?? doc?.Get(s.Section, "Mode");
             if (Xi(doc?.Get(s.Section, "Mode")) && !se.ModeChangeConfirmed) mode = "xinput-native";
+            // [2026-12-10 two cabs] In XInput mode the game reads every Xbox-style pad and ignores DeviceId, so the same slot on
+            // another cab says nothing about sharing a pad. The Controls page warns about two cabs in XInput instead.
+            if (Xi(mode)) continue;
             foreach (var other in _games.List().Where(f => !string.Equals(f.Path, e.Path, StringComparison.OrdinalIgnoreCase) && !taking.Contains(f.Name)))
             {
                 BindsFolderState st;
                 try { st = State(other.Name); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { continue; }
-                foreach (var os in st.Sections.Where(x => x.Kind == BindKind.Controller && x.File == GameFolderService.ConfigIni && string.Equals(x.Enabled, "true", StringComparison.OrdinalIgnoreCase)))
+                foreach (var os in st.Sections.Where(x => x.Kind == BindKind.Controller && x.File == GameFolderService.ConfigIni && string.Equals(x.Enabled, "true", StringComparison.OrdinalIgnoreCase) && !Xi(x.Mode)))
                     if ((os.DeviceId ?? "").Trim() == did && Xi(os.Mode) == Xi(mode))
                         throw new GameFolderException($"{other.Name} ({os.Label}) already uses {(Xi(mode) ? "XInput slot " : "DirectInput #")}{did}. Pick another pad, or give {other.Name} another pad first.");
             }

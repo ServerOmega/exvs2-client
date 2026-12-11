@@ -4876,5 +4876,10 @@
   "cab.tag_seat": "좌석 {0}",
   "cab.tag_folder": "폴더 {0}",
   "cab.save_title": "{0}에 변경 사항 저장",
-  "cab.save_title_all": "모든 캐비닛에 변경 사항 저장"
+  "cab.save_title_all": "모든 캐비닛에 변경 사항 저장",
+  "binds.xinput_cant_be_split_per_cab": "⚠ XInput은 기기별로 나눌 수 없어서, 두 기기 모두 모든 Xbox 스타일 패드를 읽습니다. 각 기기를 DirectInput으로 바꾸고 \"이 패드 사용\"으로 패드를 고르세요.",
+  "binds.device_number_is_x_and_there_s": "장치 번호가 {0}이고 장치 이름도 없습니다. 이 항목에는 패드가 지정되지 않습니다. \"이 패드 사용\"으로 고르세요.",
+  "binds.no_pad_picked_device_blank_16": "패드 선택 안 됨 (장치 비움 / 16) — 고르세요",
+  "binds.no_pad_by_number": "번호로는 패드 없음",
+  "binds.device_number_0_15_16_no_pad": "장치 번호 (0-15, 16 = 번호로는 패드 없음)"
 }

@@ -4876,5 +4876,10 @@
   "cab.tag_seat": "座位 {0}",
   "cab.tag_folder": "資料夾 {0}",
   "cab.save_title": "儲存對 {0} 的變更",
-  "cab.save_title_all": "儲存對所有機台的變更"
+  "cab.save_title_all": "儲存對所有機台的變更",
+  "binds.xinput_cant_be_split_per_cab": "⚠ XInput 無法依機台分開；兩個機台都會讀取每個 Xbox 類手把。請把每個機台改為 DirectInput，並用「使用此手把」選擇手把。",
+  "binds.device_number_is_x_and_there_s": "裝置編號為{0}，也沒有裝置名稱：這一項沒有對應的手把。請用「使用此手把」選擇一個。",
+  "binds.no_pad_picked_device_blank_16": "未選擇手把（裝置空白／16）— 請選擇",
+  "binds.no_pad_by_number": "編號不對應手把",
+  "binds.device_number_0_15_16_no_pad": "裝置編號（0-15，16 = 編號不對應手把）"
 }
