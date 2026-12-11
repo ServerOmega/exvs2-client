@@ -4881,5 +4881,6 @@
   "extra.teamup_paired": "파트너를 찾았습니다. 짝이 되었습니다.",
   "extra.teamup_card_line": "{0}: {1}",
   "extra.teamup_update_needed": "사용 중인 환경이 오래되어 일부 플레이어와 연결할 수 없습니다. 클라이언트를 업데이트해 주세요.",
-  "extra.teamup_update_button": "업데이트"
+  "extra.teamup_update_button": "업데이트",
+  "app.this_server_doesnt_measure": "이 서버는 연결 품질을 측정하지 않습니다"
 }

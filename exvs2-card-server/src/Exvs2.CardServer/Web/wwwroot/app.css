@@ -217,6 +217,7 @@ body[data-page=leaderboards] #commhint.warn{color:var(--warn,#e0a030)}
 .qicon rect.off{fill:color-mix(in srgb,var(--muted) 35%,transparent)}
 .qicon.q-good rect.on{fill:#2fbf71}.qicon.q-ok rect.on{fill:#e6b422}.qicon.q-poor rect.on{fill:#e5484d}
 .qicon .conn svg{width:15px;height:15px}
+.qicon .qdash{display:inline-block;width:22px;text-align:center;color:var(--muted);font-weight:600;line-height:16px}
 /* [2026-11-24] Current room players table: bars and the wired / Wi-Fi icon a step bigger (bars 22x16 -> 28x20, icon 15 -> 19 px). */
 .roomtbl .qicon{gap:4px}.roomtbl .qicon .qbars svg{width:28px;height:20px}.roomtbl .qicon .conn svg{width:19px;height:19px}
 .qicon .qtip{display:none;position:absolute;z-index:30;left:0;top:calc(100% + 4px);width:max-content;max-width:260px;background:var(--panel,#10151d);color:var(--fg,#e8eef6);border:1px solid var(--line,#2a3442);border-radius:6px;padding:6px 8px;font:500 12px/1.4 "M PLUS 1p",sans-serif;white-space:normal;box-shadow:0 4px 14px rgba(0,0,0,.35)}

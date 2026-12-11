@@ -4881,5 +4881,6 @@
   "extra.teamup_paired": "パートナーが見つかりました。ペアになりました。",
   "extra.teamup_card_line": "{0}: {1}",
   "extra.teamup_update_needed": "お使いの環境が古く、一部のプレイヤーに接続できません。クライアントを更新してください。",
-  "extra.teamup_update_button": "更新"
+  "extra.teamup_update_button": "更新",
+  "app.this_server_doesnt_measure": "このサーバーは接続品質を測定していません"
 }

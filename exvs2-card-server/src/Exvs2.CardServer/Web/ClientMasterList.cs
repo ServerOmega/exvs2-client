@@ -77,6 +77,10 @@ public sealed class ClientMasterList
         [JsonPropertyName("verified")] public bool Verified { get; set; }
         [JsonPropertyName("lms")] public List<Lm> Lms { get; set; } = new();
         [JsonPropertyName("connFilter")] public ConnFilter? ConnFilter { get; set; }
+        /// <summary>[2026-12-10 bars] The listed server's master-list connFilter as sent, kept even when its connection filter is
+        /// off (ConnFilter above drops those). Only used as the fallback for "does this server measure bars" when the server's
+        /// /players doesn't say. Policy only, never player data.</summary>
+        [JsonPropertyName("connFilterListed")] public ConnFilter? ConnFilterListed { get; set; }
         /// <summary>[2026-11-20 region] Fixed region tag or "" (docs/REGIONS.md).</summary>
         [JsonPropertyName("regionCode")] public string RegionCode { get; set; } = "";
         [JsonPropertyName("lastSeen")] public DateTime? LastSeen { get; set; }
@@ -374,6 +378,26 @@ public sealed class ClientMasterList
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
+    /// <summary>[2026-12-10 bars] The connFilter object as listed, also when the filter is off; null when the master sent none.</summary>
+    private static ConnFilter? ListedConn(ConnFilter? c) => c is null ? null : new ConnFilter
+    {
+        Enabled = c.Enabled, VerifiedWired = c.VerifiedWired, WidenAfterSeconds = Math.Clamp(c.WidenAfterSeconds, 0, 3600), Bars = c.Bars,
+        AllowNeverWiden = c.AllowNeverWiden, MaxPairRttMs = Math.Clamp(c.MaxPairRttMs, 0, 1000),
+    };
+
+    /// <summary>[2026-12-10 bars] Looks a server up in the master list the Client last saw (cached, never fetches).
+    /// Found = false: no master, no cached list, or the server isn't listed. Conn: its connFilter as listed (null = none sent).</summary>
+    public (bool Found, ConnFilter? Conn) ListedConnFilter(string? matchUrl)
+    {
+        if (string.IsNullOrWhiteSpace(matchUrl)) return (false, null);
+        var rows = RecentRows(TimeSpan.FromDays(7));
+        if (rows is null) return (false, null);
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ServerBook.Key(matchUrl) };
+        if (ClientRuntime.NormalizeMatchUrl(matchUrl) is { } n) keys.Add(ServerBook.Key(n));
+        var hit = rows.FirstOrDefault(r => keys.Contains(ServerBook.Key(r.MatchUrl)) || (r.HttpsUrl is { Length: > 0 } h && keys.Contains(ServerBook.Key(h))));
+        return hit is null ? (false, null) : (true, hit.ConnFilterListed ?? hit.ConnFilter);
+    }
+
     private static Row Sanitize(Row x) => new()
     {
         Id = Clean(x.Id, 40), Name = Clean(x.Name, 40), Region = Clean(x.Region, 24), Description = Clean(x.Description, 160),
@@ -383,6 +407,7 @@ public sealed class ClientMasterList
         Online = Math.Max(0, x.Online), Searching = Math.Max(0, x.Searching), InMatch = Math.Max(0, x.InMatch), Verified = x.Verified,
         Lms = (x.Lms ?? new()).Take(32).Select(l => new Lm { Id = Clean(l.Id, 32), Name = Clean(l.Name, 40), MaxCabs = Math.Clamp(l.MaxCabs, 0, 16) }).ToList(),
         ConnFilter = ConnFilter.Clean(x.ConnFilter),
+        ConnFilterListed = ListedConn(x.ConnFilterListed ?? x.ConnFilter),
         RegionCode = Exvs2.CardServer.Local.Parity.RegionCodes.Clean(x.RegionCode),
         LastSeen = x.LastSeen, Seq = Math.Max(0, x.Seq),
         Aliases = (x.Aliases ?? new()).Take(8).Select(a => Clean(a, 40)).Where(a => a.Length > 0).ToList(),

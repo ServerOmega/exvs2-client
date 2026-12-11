@@ -4881,5 +4881,6 @@
   "extra.teamup_paired": "已找到搭檔，你們已配對成功。",
   "extra.teamup_card_line": "{0}：{1}",
   "extra.teamup_update_needed": "你的環境已過時，無法連線到部分玩家。請更新用戶端。",
-  "extra.teamup_update_button": "更新"
+  "extra.teamup_update_button": "更新",
+  "app.this_server_doesnt_measure": "此伺服器不測量連線品質"
 }

@@ -300,7 +300,23 @@ function barsText(bars, kind, nums) {
   return s + ". Measured by the matchmaking server.";
 }
 // bars + wired/Wi-Fi glyph (none when the type is unknown); hover shows the tooltip, tap toggles it (phones have no hover)
-function qIcon(bars, kind, nums) {
+// [2026-12-10 bars] The player's server doesn't measure connection bars: a dash instead of dim bars.
+const BARS_NOT_MEASURED = "This server doesn't measure connection quality";
+function qNone() {
+  const text = BARS_NOT_MEASURED;
+  const tip = el("span", { class: "qtip", role: "tooltip", text });
+  const wrap = el("span", { class: "qicon q-unmeasured", tabindex: "0", role: "img", "aria-label": text, title: text, "data-bars": "none" },
+    el("span", { class: "qbars qdash", text: "\u2013" }), tip);
+  const side = () => wrap.classList.toggle("qr", wrap.getBoundingClientRect().left > window.innerWidth / 2);
+  wrap.addEventListener("pointerenter", side); wrap.addEventListener("focus", side);
+  const toggle = e => { side(); e.stopPropagation(); document.querySelectorAll(".qicon.open").forEach(x => x !== wrap && x.classList.remove("open")); wrap.classList.toggle("open"); };
+  wrap.addEventListener("click", toggle);
+  wrap.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(e); } });
+  return wrap;
+}
+// measured: false = the server doesn't measure bars (dash); true or unknown = bars as before
+function qIcon(bars, kind, nums, measured) {
+  if (measured === false) return qNone();
   bars = Math.max(0, Math.min(5, Number(bars) || 0));
   const t = BARTIER(bars), text = barsText(bars, kind, nums);
   const tip = el("span", { class: "qtip", role: "tooltip", text });
@@ -315,6 +331,7 @@ function qIcon(bars, kind, nums) {
 }
 document.addEventListener("click", () => document.querySelectorAll(".qicon.open").forEach(x => x.classList.remove("open")));
 window.exvs2QIcon = qIcon;
+window.exvs2QNone = qNone;   // [2026-12-10 bars]
 window.exvs2BarsText = barsText;
 // [2026-11-21 region] The player's own or Auto-detected region (docs/REGIONS.md). Never the matchmaking server's
 // region on this chip; that is a separate "via TWN" label. Unknown codes and "none" show nothing.
