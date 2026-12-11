@@ -210,7 +210,7 @@ KEYS = {
     "cardedit.no_columns_to_show": "没有可显示的列。",
     "cardedit.this_section_couldn_t_be": "无法绘制此部分：{0}",
     "i18n.mt.report": "反馈更正",
-    "common.roll_back": "还原",
+    "common.go_back": "还原",
     "parity.screenshot": "截图",
     "app.overwritten": "已覆盖",
 }

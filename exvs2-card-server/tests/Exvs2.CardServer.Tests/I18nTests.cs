@@ -141,7 +141,7 @@ public class I18nTests
         foreach (var bad in new[] { "搭文件", "拷贝", "激活", "注销", "连接端口", "调度", "自订", "侦测", "影格", "重播", "文件案", "补丁过", "不补丁", "回滚" })
             Assert.DoesNotContain(hans.Values, v => v.Contains(bad));
         Assert.Equal("丢包", hans["extra.packet_loss"]);
-        Assert.Equal("还原", hans["common.roll_back"]);
+        Assert.Equal("还原", hans["common.go_back"]);
     }
 
     [Theory]
