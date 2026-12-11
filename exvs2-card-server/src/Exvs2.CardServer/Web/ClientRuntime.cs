@@ -111,6 +111,13 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     /// </summary>
     public Func<string, bool, CancellationToken, Task<HttpsProbeOutcome>>? HttpsFirstOutcomeProbe { get; set; }
     public Exvs2.CardServer.Local.Update.Updater? Updater { get; private set; }
+    /// <summary>[2026-12-10 update banner] For a copy that can't update itself (AppImage, Flatpak, AUR / distro package, developer
+    /// build): an updater that only checks the signed feed, so the banner can say a newer version is out. Never downloads or installs.</summary>
+    public Exvs2.CardServer.Local.Update.Updater? UpdateChecker { get; private set; }
+    /// <summary>The updater whose status the banner reads: the self-updater, else the check-only one.</summary>
+    public Exvs2.CardServer.Local.Update.Updater? BannerSource => Updater ?? UpdateChecker;
+    /// <summary>How this Client was installed (portable, AppImage, Flatpak, AUR / distro package).</summary>
+    public AppInstall Install { get; set; } = AppInstall.FromEnvironment();
     /// <summary>[2026-12-02] Signed allowed-hooks list (update feed and matchmaker); consulted by <see cref="HookTrust.Official"/>.</summary>
     public Exvs2.CardServer.Local.Update.AllowedHooksStore AllowedHooks { get; private set; } = null!;
     /// <summary>[2026-12-02] Hook-only updates from the signed feed (null until the Client has a self-updating feed).</summary>
@@ -447,6 +454,52 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         return outcome == Exvs2.CardServer.Local.Update.AllowedHooksStore.Outcome.Updated;
     }
 
+    /// <summary>[2026-12-10 update banner] Look for a newer release in the background as soon as the Client starts (the periodic
+    /// check used to be the first one, 20 s after start). Never blocks startup. A slow or offline feed gets
+    /// <see cref="StartupCheckTimeout"/>, then one quiet log line; no popup.</summary>
+    public static readonly TimeSpan StartupCheckTimeout = TimeSpan.FromSeconds(20);
+
+    private async Task StartupUpdateCheckAsync()
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+            cts.CancelAfter(StartupCheckTimeout);
+            if (Updater is { } self)
+            {
+                // only the check is timed; a download that follows keeps the normal download timeout
+                var st = await self.CheckAsync(Settings.Update, cts.Token);
+                if (st.State == Exvs2.CardServer.Local.Update.UpdateState.Available) await CheckForUpdateNowAsync(_cts.Token);
+            }
+            else if (UpdateChecker is not null) await UpdateChecker.CheckAsync(Settings.Update, cts.Token);
+            // checked: the next look is the usual interval (a failed or slow check keeps the earlier 20 s slot)
+            if (BannerSource?.Status.CheckedAt is not null && BannerSource.Status.State != Exvs2.CardServer.Local.Update.UpdateState.Failed)
+                _nextUpdateCheck = DateTimeOffset.Now.AddHours(Math.Clamp(Settings.Update.CheckHours, 1, 48));
+        }
+        catch (OperationCanceledException) when (!_cts.IsCancellationRequested)
+        { Log.Info("update", "The update check at start didn't finish in time (offline or slow). It will be tried again later."); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        { Log.Info("update", "The update check at start didn't finish (" + ex.GetType().Name + "). It will be tried again later."); }
+    }
+
+    // [2026-12-10 update banner] the version dismissed from the top banner, in memory only: it comes back at the next Client start,
+    // and right away for a newer version than the one dismissed.
+    private string? _bannerDismissed;
+
+    public void DismissUpdateBanner(string? version)
+    {
+        if (!string.IsNullOrWhiteSpace(version)) _bannerDismissed = version.Trim();
+    }
+
+    /// <param name="includeDismissed">True for viewers who aren't the operator: the operator's Dismiss doesn't hide it for them.</param>
+    public Exvs2.CardServer.Local.Update.UpdateBannerState UpdateBanner(bool includeDismissed = false)
+    {
+        var src = BannerSource;
+        var b = Exvs2.CardServer.Local.Update.UpdateBanner.Compute(src?.Status, src?.Current ?? Exvs2.CardServer.Local.Update.AppVersion.Current(),
+            Settings.Update.Notify, Settings.Update.Mode == Exvs2.CardServer.Local.Update.UpdateMode.Off, Updater is not null, Install);
+        return !includeDismissed && b.Show && b.Version == _bannerDismissed ? b with { Show = false } : b;
+    }
+
     private async Task UpdateTickAsync()
     {
         if (Settings.Update.Mode == Exvs2.CardServer.Local.Update.UpdateMode.Off) return;
@@ -455,6 +508,18 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         {
             _nextAllowedFetch = DateTimeOffset.Now.AddHours(Math.Clamp(Settings.Update.CheckHours, 1, 24));
             try { await FetchAllowedHooksNowAsync(_cts.Token); } catch (Exception ex) when (ex is not OperationCanceledException) { Log.Warn("hook", "allowed-hooks check failed: " + ex.GetType().Name); }
+        }
+        // [2026-12-10 update banner] a copy that can't update itself still re-checks the feed every CheckHours (check only)
+        if (Updater is null && UpdateChecker is { } checker && DateTimeOffset.Now >= _nextUpdateCheck)
+        {
+            _nextUpdateCheck = DateTimeOffset.Now.AddHours(Math.Clamp(Settings.Update.CheckHours, 1, 48));
+            try
+            {
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+                cts.CancelAfter(StartupCheckTimeout);
+                await checker.CheckAsync(Settings.Update, cts.Token);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !_cts.IsCancellationRequested) { Log.Info("update", "The update check didn't finish (" + ex.GetType().Name + "). It will be tried again later."); }
         }
         var u = Updater; if (u is null) return;
         if (DateTimeOffset.Now >= _nextUpdateCheck)
@@ -762,6 +827,14 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (Config.TimeZoneWarning is { } tz) Log.Warn("config", tz);
         Settings.Save(Config.DataDir);
         if (!ServerProfile && Updater is null && CanSelfUpdate(out var appDir)) UseUpdater(new Exvs2.CardServer.Local.Update.Updater(appDir, Config.DataDir, this, Log));
+        // [2026-12-10 update banner] copies that can't update themselves still look for a newer release (check only)
+        if (!ServerProfile && Updater is null && UpdateChecker is null)
+        {
+            UpdateChecker = new Exvs2.CardServer.Local.Update.Updater(Config.DataDir, Config.DataDir, this, Log, checkOnly: true);
+            UpdateChecker.Changed += () => Changed?.Invoke();
+        }
+        if (!ServerProfile && Settings.Update.CheckOnStart && Settings.Update.Mode != Exvs2.CardServer.Local.Update.UpdateMode.Off)
+            _ = Task.Run(StartupUpdateCheckAsync);
         // [2026-12-04] after an update, tell the waiting old process this version started (a few seconds in, so an early crash still counts)
         if (Exvs2.CardServer.Local.Update.UpdateRecovery.ReadStartCheck(Config.DataDir) is not null)
             _ = Task.Run(async () =>

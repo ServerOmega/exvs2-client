@@ -600,6 +600,24 @@ public sealed class CardStore
         cmd.ExecuteNonQuery();
     }
 
+    /// <summary>
+    /// [2026-12-10] Sliding expiry: an open session that belongs to a card (not a pending one) lives <paramref name="ttl"/> from this
+    /// use. Only ever moves the expiry later, never revives a session that already expired, never binds or changes a card, and
+    /// never extends a session that is still waiting to be registered. Returns true when the session was open and bound.
+    /// </summary>
+    public bool RenewSession(string? sessionId, TimeSpan ttl)
+    {
+        if (string.IsNullOrEmpty(sessionId) || sessionId.Length > 64) return false;
+        var now = Now;
+        using var c = _db.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE card_sessions SET expires_at=MAX(expires_at, $e) WHERE session_id=$s AND card_id IS NOT NULL AND expires_at > $n";
+        cmd.Parameters.AddWithValue("$e", U(now + ttl));
+        cmd.Parameters.AddWithValue("$s", sessionId);
+        cmd.Parameters.AddWithValue("$n", U(now));
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
     /// <summary>The cabinet (redacted tag) currently holding this card, if any session is open on another cabinet.</summary>
     public string? ActiveCabinet(long cardId)
     {

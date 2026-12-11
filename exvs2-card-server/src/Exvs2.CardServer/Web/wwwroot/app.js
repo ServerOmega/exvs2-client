@@ -1237,10 +1237,13 @@ function outOfDateDialog(c) {
 }
 function renderUpdateUi(st) {
   if (!st) return;
+  showTopUpdateBanner(st);
   const page = document.body.dataset.page || "";
   const card = $("#update");                       // Status and Updates pages
   if (card) renderUpdatePanel(card, st, true);
   const bar = document.getElementById("updatebar");
+  // [2026-12-10 update banner] while the big top banner shows the new Client version, the slim bar leaves the Client out
+  const slim = topUpdateShown && st.update ? { ...st, update: { ...st.update, available: null } } : st;
   if (window.top !== window.self || card || ["setup", "anim-preview"].includes(page)) { bar?.remove(); }
   else {
     let b = bar;
@@ -1249,7 +1252,7 @@ function renderUpdateUi(st) {
       const main = document.querySelector("main"); if (!main) return;
       main.prepend(b);
     }
-    renderUpdatePanel(b, st, false);
+    renderUpdatePanel(b, slim, false);
   }
   renderHookStale(st);
   // while something is waiting to be applied, refresh the blockers every 5 s (cheap: one small call) so the list and "waiting" stay true
@@ -1266,6 +1269,99 @@ function renderUpdateUi(st) {
   } else if (!pending && upPoll) { clearInterval(upPoll); upPoll = 0; }
 }
 
+
+// [2026-12-10 update banner] One big banner across the very top of every page when the start-up check (or a later check) found a
+// newer Client release: "A new version of the Client is available (vX.Y.Z)", one Update button (the existing install flow) and a
+// small Dismiss for this Client run only (the Client remembers it in memory, so it comes back at the next start). Copies that can't
+// replace themselves (AppImage, Flatpak, AUR / distro package, developer build) get one plain line on how to update instead.
+// The slim update bar below the top bar leaves the Client out while this banner shows it, so it isn't said twice.
+let topUpdateShown = "";
+// [2026-12-10 update banner] the start-up check finishes a few seconds after the page opens: refresh the status every 15 s (only
+// while the tab shows) so the banner appears on pages that don't poll the status themselves.
+let topUpdateTimer = 0;
+function topUpdateLoop() {
+  if (topUpdateTimer || !status || window.top !== window.self) return;
+  topUpdateTimer = 1;
+  window.pollVisible(async () => { try { await loadStatus(); } catch { } }, 15000, 60000);
+}
+// [2026-12-10] a viewer's own Dismiss: kept in sessionStorage, so it lasts for this browser tab only and is gone when the tab closes
+const TOP_UPDATE_LOCAL = "exvs2.update.banner.tab-dismissed";
+function topUpdateLocalDismissed(version) { try { return sessionStorage.getItem(TOP_UPDATE_LOCAL) === version; } catch { return false; } }
+function topUpdateLocalDismiss(version) { try { sessionStorage.setItem(TOP_UPDATE_LOCAL, version); } catch { } }
+function topUpdateHowTo(b) {
+  if (b.how === "flatpak") return tx("updates.package_flatpak", "This copy is a Flatpak. Update it with: {0}", b.command || "flatpak update org.serveromega.Exvs2Client");
+  if (b.how === "appimage") return tx("updates.package_appimage", "This copy is an AppImage. Download a new AppImage to update it; this file can't replace itself.");
+  if (b.how === "pacman") return tx("updates.package_pacman", "This copy is the Arch / CachyOS package (AUR). Update it with: {0}", b.command || "pacman -Syu exvs2-client");
+  if (b.how === "system") return tx("updates.package_system", "This copy is installed in a read-only folder. Use your system's package manager to update it.");
+  return tx("extra.update_banner_dev", "This copy can't update itself. Get the new version from the release page.");
+}
+function placeTopUpdateBanner(box) {
+  // above the page header; under the red file-check banner when that one shows
+  const red = document.getElementById("integrity-banner");
+  const want = red && red.parentNode === document.body ? red.nextSibling : document.body.firstChild;
+  if (want !== box && (box.parentNode !== document.body || box.nextSibling !== want)) document.body.insertBefore(box, want);
+}
+function showTopUpdateBanner(st) {
+  // [2026-12-10] everyone who opens the web UI sees the banner; only the operator gets Update and the Client-side Dismiss
+  const b = st ? st.updateBanner : null;
+  const op = !!(st && st.operatorAccess);
+  let box = document.getElementById("top-update-banner");
+  const page = document.body.dataset.page || "";
+  if (!b || !b.show || !b.version || window.top !== window.self || page === "anim-preview" || (!op && topUpdateLocalDismissed(b.version))) {
+    box?.remove(); topUpdateShown = ""; return;
+  }
+  if (!box) box = el("section", { id: "top-update-banner", class: "top-update-banner", role: "status", "aria-live": "polite", "data-nodirty": "" });
+  placeTopUpdateBanner(box);
+  const u = st.update;
+  const sig = JSON.stringify([b, op, u && u.blockers, u && u.waiting, clientUpdating]);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const text = el("p", { class: "top-update-text", text: tx("extra.update_banner_text", "A new version of the Client is available (v{0})", b.version) });
+  const acts = el("div", { class: "top-update-acts" });
+  const lines = [text];
+  if (b.action === "update" && op) {
+    const go = el("button", { type: "button", class: "top-update-go", text: clientUpdating ? tx("extra.update_banner_updating", "Updating…") : tx("extra.update_banner_button", "Update"), disabled: clientUpdating });
+    go.addEventListener("click", async () => {
+      if (go.disabled || clientUpdating) return;
+      const ready = u && u.state === "ready";
+      const q = ready ? tx("extra.update_banner_confirm", "Update to v{0} now? The Client restarts. Cabs, the LM and other Clients must be closed.", b.version)
+        : tx("extra.update_banner_confirm_download", "Download and install v{0}? The Client restarts when it is installed. Cabs, the LM and other Clients must be closed.", b.version);
+      if (!confirm(q)) return;
+      if (ready) { await updateOnce(go, "/api/op/update/install"); return; }
+      // not downloaded yet: the existing check downloads and verifies it (signed), then install it through the existing flow
+      go.disabled = true; setText(go, tx("extra.update_banner_downloading", "Downloading…"));
+      try {
+        const st = await api("/api/op/update/check", {});
+        if (st && st.state === "ready") { go.disabled = false; await updateOnce(go, "/api/op/update/install"); }
+        else banner((st && st.message) || tx("extra.update_banner_not_ready", "The update isn't downloaded yet. Try again in a moment."), "warn");
+      } catch (err) { banner(err.message || String(err), "bad"); }
+      finally { if (!clientUpdating) { go.disabled = false; setText(go, tx("extra.update_banner_button", "Update")); } await loadStatus().catch(() => { }); }
+    });
+    acts.append(go);
+  } else if (b.action === "wait") {
+    lines.push(el("p", { class: "top-update-how", text: tx("extra.update_banner_installing", "Updating, the Client will restart…") }));
+  } else if (b.action === "instructions") {
+    lines.push(el("p", { class: "top-update-how", text: topUpdateHowTo(b) }));
+    if (b.page) acts.append(el("a", { class: "top-update-go", href: b.page, target: "_blank", rel: "noopener noreferrer", text: tx("extra.update_banner_release_page", "Open the release page") }));
+  }
+  // (action "update" seen by someone who isn't the operator: just the text and their own Dismiss)
+  if (op) {
+    const x = el("button", { type: "button", class: "top-update-dismiss", text: tx("extra.update_banner_dismiss", "Dismiss"), title: tx("extra.update_banner_dismiss_title", "Hide this until the Client starts again") });
+    x.addEventListener("click", async () => {
+      x.disabled = true;
+      try { const r = await api("/api/op/update/banner/dismiss", { version: b.version }); if (status) { status.updateBanner = r.updateBanner; renderUpdateUi(status); } }
+      catch { x.disabled = false; }
+    });
+    acts.append(x);
+  } else {
+    // not the operator: Dismiss only hides it in this browser tab (sessionStorage, never localStorage), and never calls the Client
+    const x = el("button", { type: "button", class: "top-update-dismiss", text: tx("extra.update_banner_dismiss", "Dismiss"), title: tx("extra.update_banner_dismiss_tab_title", "Hide this in this browser tab") });
+    x.addEventListener("click", () => { topUpdateLocalDismiss(b.version); box.remove(); topUpdateShown = ""; });
+    acts.append(x);
+  }
+  box.replaceChildren(el("div", { class: "top-update-lines" }, ...lines), acts);
+  topUpdateShown = b.version;
+}
 
 // [2026-12-03] Matchmaker refused this Client's hook (RequireApprovedHook). Show the server's message as-is.
 // [2026-12-06 integrity gate] One big red banner across the very top, one plain line per cab file that fails the check (game exe, hook
@@ -1360,6 +1456,60 @@ function integrityLoop() {
     if (!status?.operatorAccess) return;
     try { showIntegrityBanner(await api("/api/op/integrity")); } catch { }
   }, 5000);
+}
+
+// [2026-12-10 team-up status] One plain line per card that waits for its tag-team partner, and one "please update" line when the
+// matchmaker says this cab can't take part in every room. Fed by GET /api/op/teamup (every few seconds while the tab shows).
+// Nothing is shown (and nothing is polled for players who aren't the operator) when there is nothing to say.
+const TEAMUP_TEXT = {
+  partner_in_team_up: ["extra.teamup_partner_in_team_up", "Your partner is waiting in Team Up. Leave this search and join them there."],
+  partner_not_searching: ["extra.teamup_waiting_partner", "Waiting for your partner to start searching"],
+  partner_other_mode: ["extra.teamup_other_mode", "Your partner is searching in a different mode. Pick the same mode to pair up."],
+  paired: ["extra.teamup_paired", "Partner found. You're paired up."],
+};
+function teamUpLineText(state, card, many) {
+  const row = TEAMUP_TEXT[state];
+  if (!row) return "";
+  const line = tx(row[0], row[1]);
+  return many && card ? tx("extra.teamup_card_line", "{0}: {1}", card, line) : line;
+}
+function showTeamUpStatus(view) {
+  const lines = view && Array.isArray(view.lines) ? view.lines : [];
+  const many = lines.length > 1;
+  const texts = lines.map(l => teamUpLineText(l.state, l.card, many)).filter(Boolean);
+  const id = "teamup-status";
+  if (!texts.length) { document.getElementById(id)?.remove(); }
+  else {
+    let box = document.getElementById(id);
+    if (!box) {
+      box = el("section", { id, class: "banner", role: "status", "aria-live": "polite" });
+      const bannerEl = document.getElementById("banner");
+      (bannerEl?.parentElement || document.querySelector("main") || document.body).insertBefore(box, bannerEl ? bannerEl.nextSibling : null);
+    }
+    const sig = texts.join("\n");
+    if (box.dataset.sig !== sig) { box.dataset.sig = sig; box.replaceChildren(...texts.map(t => el("p", { text: t }))); }
+  }
+  const uid = "update-needed-warn";
+  if (!view || !view.update) { document.getElementById(uid)?.remove(); return; }
+  let ub = document.getElementById(uid);
+  if (!ub) {
+    ub = el("section", { id: uid, class: "banner warn", role: "status" });
+    const go = el("button", { type: "button", class: "ghost", text: tx("extra.teamup_update_button", "Update") });
+    go.addEventListener("click", () => { location.href = "/updates.html"; });
+    ub.append(el("p", { text: tx("extra.teamup_update_needed", "Your setup is out of date and can't connect to some players. Please update the Client.") }), el("div", { class: "row" }, go));
+    const bannerEl = document.getElementById("banner");
+    (bannerEl?.parentElement || document.querySelector("main") || document.body).insertBefore(ub, bannerEl ? bannerEl.nextSibling : null);
+  }
+}
+let teamUpTimer = 0;
+function teamUpLoop() {
+  if (teamUpTimer || !status?.operatorAccess) return;
+  teamUpTimer = 1;
+  window.pollVisible(async () => {
+    if (!status?.operatorAccess) { showTeamUpStatus(null); return; }
+    try { showTeamUpStatus(await api("/api/op/teamup")); } catch { }
+  }, 5000, 15000);
+  api("/api/op/teamup").then(showTeamUpStatus).catch(() => { });
 }
 
 function showHookRequiredWarning(message) {
@@ -5112,6 +5262,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   notifyLoop();
   integrityLoop();
+  teamUpLoop();
+  topUpdateLoop();
   roomAutoOpenLoop();
   if (status?.operatorAccess) watchHttpsFallbackAsk();
   try { await (pages[document.body.dataset.page] || (() => { }))(); } catch (e) { banner(e.message, "bad"); }

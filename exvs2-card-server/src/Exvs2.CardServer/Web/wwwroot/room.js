@@ -202,14 +202,27 @@
     return box;
   }
 
+  // [2026-12-10 room card clarity] a finished room with no saved battle result and no dropped player never started (the room
+  // failed or a seat never showed up): say so instead of "Finished", which reads like a match that was played.
+  let searchingNow = false;
+  const neverStarted = r => r.state !== "live" && r.ended !== "drop" && !!r.neverStarted;
+  // [2026-12-10 room outcome] the matchmaker's reason: a player never joined
+  const noShowLine = r => r.endReason === "noshow" ? "Match didn't start: a player never joined." : "Match didn't start: no battle was played.";
   function roomBlock(r) {
     const live = r.state === "live";
     const box = el("section", { class: "card room " + (live ? "live" : "done") });
     const where = r.crossServer ? `Cross-server${r.hostServer ? " · hosted by " + r.hostServer : ""}` : (r.hostServer ? r.hostServer : "This server");
     // [2026-11-22 drops] a player dropped out: the post-match view at once, with who dropped
     const drop = !live && r.ended === "drop";
-    box.append(el("h2", {}, el("span", { class: "pill " + (live ? "ok" : drop ? "bad" : ""), text: live ? "In match" : drop ? "Match cancelled" : "Finished" }), " ", `${modeWord(r.mode)} · ${where}`),
+    const notStarted = neverStarted(r);
+    const pill = live ? "In match" : drop ? "Match cancelled" : notStarted ? "Match didn't start" : "Finished";
+    const earlier = !live && searchingNow;
+    const head = el("h2", {});
+    if (earlier) head.append(el("span", { class: "pill", "data-room-earlier": "", text: "Earlier room" }), " ");
+    head.append(el("span", { class: "pill " + (live ? "ok" : drop || notStarted ? "bad" : ""), text: pill }), " ", `${modeWord(r.mode)} · ${where}`);
+    box.append(head,
       el("p", { class: "muted", "data-room-meta": "", text: roomMetaText(r, live) }));
+    if (notStarted) box.append(el("p", { class: "banner", "data-room-notstarted": "", text: noShowLine(r) }));
     if (drop) {
       const first = (r.seats || []).find(s => s.firstDrop && !s.cpu);
       const firstName = first ? (first.hidden ? "Hidden player" : (first.name || "Player")) : null;
@@ -261,10 +274,21 @@
     if (key === last && patchVolatile(r)) return;
     last = key;
     const msg = [];
+    // [2026-12-10 room card clarity] while a card here is searching again, the live state goes on top, and a finished room
+    // below it is marked as an earlier room so it doesn't look like the current one. No queue count comes from the
+    // matchmaker, so the line is "Searching" alone.
+    const searching = !!(r.you && r.you.state === "searching");
+    if (searching) {
+      const q = r.you;
+      const counted = Number.isInteger(q.humans) && Number.isInteger(q.needed) && q.needed >= 2 && q.humans >= 0;
+      msg.push(el("p", { class: "banner", "data-room-searching": "", text: counted ? `Searching · ${Math.min(q.humans, q.needed)} of ${q.needed} players` : "Searching" }));
+    }
     if (r.unsupported) msg.push(el("p", { class: "banner warn", text: "The matchmaking server is too old to share the room's players. Update it to see this page fill in." }));
     for (const label of (r.noKeyServers || [])) msg.push(el("p", { class: "banner warn", "data-room-nokey": "", text: `No key for ${label} yet, so its rooms can't show players. Open Servers to enter an invite.` }));
     $("#roommsg").replaceChildren(...msg);
-    $("#roomlist").replaceChildren(...(rooms.length ? rooms.map(roomBlock) : [el("section", { class: "card" }, el("p", { class: "muted", text: "None of the cabs here is in a room right now. This page fills in when a match is found." }))]));
+    searchingNow = searching;
+    const blocks = rooms.map(roomBlock);
+    $("#roomlist").replaceChildren(...(rooms.length ? blocks : [el("section", { class: "card" }, el("p", { class: "muted", text: "None of the cabs here is in a room right now. This page fills in when a match is found." }))]));
   }
 
   function patchVolatile(r) {

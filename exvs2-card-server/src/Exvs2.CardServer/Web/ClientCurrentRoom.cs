@@ -667,7 +667,9 @@ public static class ClientCurrentRoom
             if (!op && me is null) throw new ApiException(401, "signed_out", "Sign in with your card first (or use this PC).");
             var labels = SuitNames.WithAllSuits(rt, FlairLabels.Load(rt.Config.DataDir));
             var rooms = Build(rt, ctx, store, me?.CardId, lite == 1, labels);
-            return Results.Json(new { autoOpen = p.Settings.RoomAutoOpen, operatorView = op, presence = p.Settings.PlayerList, unsupported = p.Room.Unsupported, noKeyServers = op ? p.Room.NoKeyServers() : Array.Empty<string>(), rooms, labels = lite == 1 ? null : labels }, Json);
+            // [2026-12-10 room card clarity] the live state on top: "searching" while a card here searches again after a room
+            var you = SearchingNow(rt, me?.CardId);
+            return Results.Json(new { autoOpen = p.Settings.RoomAutoOpen, operatorView = op, presence = p.Settings.PlayerList, unsupported = p.Room.Unsupported, noKeyServers = op ? p.Room.NoKeyServers() : Array.Empty<string>(), you, rooms, labels = lite == 1 ? null : labels }, Json);
         });
 
         // the signed-in owner's match-history row → that match's post-match summary (operator: any card's row)
@@ -831,6 +833,56 @@ public static class ClientCurrentRoom
         return map;
     }
 
+    /// <summary>
+    /// [2026-12-10 room card clarity] What the cards here are doing right now, for the line on top of the Current room page:
+    /// <c>{ state: "searching" }</c> when a card in a cab here (the signed-in owner's card, for a card owner) is searching for a
+    /// match, from the matchmaker's presence reply (<c>search</c>, the same sign that speeds up the presence heartbeat).
+    /// Null when nobody here is searching, or when the matchmaker doesn't say. The presence reply carries no count of the
+    /// players waiting in that search, so no "3 of 4" is sent and the page writes "Searching" alone.
+    /// A card that is in a live room is not searching.
+    /// </summary>
+    internal static object? SearchingNow(ClientRuntime rt, long? onlyCard)
+    {
+        try
+        {
+            var p = rt.Parity;
+            var watch = p.Room;
+            var inLiveRoom = new HashSet<long>();
+            foreach (var (id, room) in watch.Cards()) if (room.Live) inLiveRoom.Add(id);
+            foreach (var id in p.Here.Active())
+            {
+                if (onlyCard is long only && id != only) continue;
+                if (inLiveRoom.Contains(id)) continue;
+                if (p.ConnStatus.TryGetValue(id, out var r) && r.Search is not null)
+                    // [2026-12-10 room outcome] the server's own count of the compatible humans waiting (older servers: none)
+                    return r.Queue is { } q ? new { state = "searching", humans = q.Humans, needed = q.Needed } : new { state = "searching" };
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException) { }
+        return null;
+    }
+
+    /// <summary>[2026-12-10 room card clarity] True for a room that is over, has no saved battle result from any card here and
+    /// was not ended by a player dropping out (that one is "Match cancelled").</summary>
+    internal static bool NeverStarted(bool live, string? ended, object? summary, int droppedSeats, string? endReason = null)
+    {
+        if (live) return false;
+        // [2026-12-10 room outcome] the matchmaker says why the room ended: it wins over the no-result guess
+        if (endReason is "played") return false;
+        if (endReason is "failed" or "noshow") return true;
+        return summary is null && ended != "drop" && droppedSeats == 0;
+    }
+
+    /// <summary>[2026-12-10 room outcome] The end reason of a room on this page: the room view's own word, else what the presence
+    /// reply said about a card here's last room (<c>lastRoom</c>), matched by room id. Null = unknown.</summary>
+    internal static string? EndReasonOf(uint roomId, IEnumerable<string?> fromViews, ClientParity p, IEnumerable<long> cardIds)
+    {
+        foreach (var v in fromViews) if (RoomOutcomeWire.Reasons.Contains(v ?? "")) return v;
+        foreach (var id in cardIds)
+            if (p.ConnStatus.TryGetValue(id, out var r) && r.LastRoom is { } l && l.RoomId == roomId) return l.Reason;
+        return null;
+    }
+
     /// <summary>The rooms for the page: one entry per room (cards in the same room share it), live first, newest first.</summary>
     internal static List<object> Build(ClientRuntime rt, ServerContext ctx, MatchNetStore store, long? onlyCard, bool lite, FlairLabels.Labels labels)
     {
@@ -845,6 +897,8 @@ public static class ClientCurrentRoom
             var live = g.Any(x => x.Room.Live);
             // [2026-11-22 drops] the match ended because a player dropped out (any card's view says so): marked seats from all views
             var ended = g.Select(x => x.Room.Room!.Ended).FirstOrDefault(e => e is not null);
+            // [2026-12-10 room outcome] why it ended (the room view, else the presence reply's lastRoom of a card here)
+            var endReason = EndReasonOf(snap.RoomId, g.Select(x => x.Room.Room!.EndReason), rt.Parity, g.Select(x => x.CardId));
             var droppedPks = g.SelectMany(x => x.Room.Room!.Seats).Where(x => x.Dropped && x.Pk is not null).Select(x => x.Pk!).ToHashSet();
             var firstFromViews = g.SelectMany(x => x.Room.Room!.Seats).Where(x => x.FirstDrop && x.Pk is not null).Select(x => x.Pk!).Distinct().ToList();
             string? firstPk = firstFromViews.Count == 1 ? firstFromViews[0] : null;
@@ -974,6 +1028,11 @@ public static class ClientCurrentRoom
                 summary = sum is null ? null : SummaryJson(sum, labels),
                 resultId,
                 ended,
+                // [2026-12-10 room card clarity] a finished room with no saved battle result and no dropped player: the match
+                // never started (the room failed or a seat never showed up). The page says "Match didn't start" instead of "Finished".
+                neverStarted = NeverStarted(live, ended, sum, droppedPks.Count, endReason),
+                // [2026-12-10 room outcome] played / failed / noshow / drop, when the matchmaker says (older servers: absent)
+                endReason,
             }));
         }
         return output.OrderByDescending(x => x.Live).ThenByDescending(x => x.At).Select(x => x.View).ToList();

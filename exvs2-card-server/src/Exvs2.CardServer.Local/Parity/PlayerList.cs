@@ -300,6 +300,11 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     public string? ExeKey { get; init; }
     public bool? ExeOk { get; init; }
     public bool? NetActive { get; init; }
+    /// <summary>[2026-12-10 file checks] Whether this card's cab passes the hook DLL check (<see cref="HookOk"/>) and the bngrw.dll check
+    /// (<see cref="ReaderOk"/>), the same way <see cref="ExeOk"/> says it for the game exe (null = not known). Flags only, never a hash or
+    /// path. A matchmaker can refuse to queue a card where either is false; older matchmakers ignore both.</summary>
+    public bool? HookOk { get; init; }
+    public bool? ReaderOk { get; init; }
     /// <summary>[2026-12-08 presence] What this card's cab is doing when it isn't searching or in a match: "menu", "offline" or
     /// "practice" (null = not known). Older matchmakers ignore it; newer ones show it on the player list.</summary>
     public string? Activity { get; init; }
@@ -396,6 +401,15 @@ public sealed record ConnReply(bool Enabled, int ProbePort, string? ProbeSession
     public ConnSearch? Search { get; init; }
     /// <summary>[2026-12-02] The server's hook-compatibility verdict for this card (null = the server doesn't check, or is too old to say).</summary>
     public HookCompatReply? HookCompat { get; init; }
+    /// <summary>[2026-12-10 team-up status] One of <see cref="TeamUpWire.States"/> while this card waits for its tag-team partner, else null.</summary>
+    public string? TeamUp { get; init; }
+    /// <summary>[2026-12-10] Set when the matchmaker asks for an update: <see cref="TeamUpWire.ReasonRelayUnsupported"/> or "update".</summary>
+    public string? UpdateNeeded { get; init; }
+    /// <summary>[2026-12-10 room outcome] The searching card's own queue count: compatible humans waiting, out of the humans a room needs
+    /// (null = not searching, or the server doesn't say).</summary>
+    public (int Humans, int Needed)? Queue { get; init; }
+    /// <summary>[2026-12-10 room outcome] This card's last room and why it ended: played / failed / noshow / drop (null = unknown).</summary>
+    public (uint RoomId, string Reason)? LastRoom { get; init; }
 }
 
 public sealed record ConnSearch(double WaitedSeconds, int Level, int Steps, double? NextStepSeconds);
@@ -676,6 +690,9 @@ public sealed class PlayerListClient
                 exeKey = CleanHashes(r.ExeKey),
                 exeOk = r.ExeOk,
                 netActive = r.NetActive,
+                // [2026-12-10 file checks] the cab's hook DLL and bngrw.dll verdicts, like exeOk; older matchmakers ignore them
+                hookOk = r.HookOk,
+                readerOk = r.ReaderOk,
                 // [2026-11-20 status] a counter, not a time: it rising tells the matchmaker this card's match is over
                 matchesDone = Math.Max(0, r.MatchesDone),
                 // [2026-11-22 profiles] off (or hidden) = the matchmaker drops any shared profile now; older matchmakers ignore both
@@ -725,6 +742,10 @@ public sealed class PlayerListClient
     {
         var r = ParseConnCore(o);
         if (r is null || o is null) return r;
+        // [2026-12-10 team-up status] top-level words, read even when the server uses no connection filters
+        r = r with { TeamUp = TeamUpWire.ParseTeamUp(o[TeamUpWire.Field]), UpdateNeeded = TeamUpWire.ParseUpdateNeeded(o[TeamUpWire.UpdateField]) };
+        // [2026-12-10 room outcome] top-level, optional
+        r = r with { Queue = RoomOutcomeWire.ParseQueue(o[RoomOutcomeWire.QueueField]), LastRoom = RoomOutcomeWire.ParseLastRoom(o[RoomOutcomeWire.LastRoomField]) };
         return o["hookCompat"] is JsonObject hc ? r with { HookCompat = ParseHookCompat(hc) } : r;
     }
 

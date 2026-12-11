@@ -114,6 +114,13 @@ public class CardReaderAllowlistTests : IDisposable
         }
         File.WriteAllText(Path.Combine(Data(), CardReaderTrust.OverrideFileName), "[\"" + Sha(odd).ToUpperInvariant() + "\"]");
         var t2 = Trust();
+        if (!DevOverrides.HonoredInThisBuild)
+        {
+            // [2026-12-10] a Release build ignores the file: the listed bngrw.dll still blocks online
+            Assert.False(t2.OverrideActiveNow());
+            Assert.Equal(CardReaderTrust.Kind.Block, t2.Evaluate(cab, requireSupported: true).Kind);
+            return;
+        }
         Assert.True(t2.OverrideActiveNow());
         var ev = t2.Evaluate(cab, requireSupported: true);
         Assert.Equal(CardReaderTrust.Kind.Warn, ev.Kind);
@@ -239,6 +246,11 @@ public class CardReaderAllowlistTests : IDisposable
 
         // a supported file (here: a local test override standing in for the built-in hash) clears the block
         File.WriteAllText(Path.Combine(c.Data, CardReaderTrust.OverrideFileName), "[\"" + Sha(File.ReadAllBytes(Path.Combine(dir, "bngrw.dll"))) + "\"]");
+        if (!DevOverrides.HonoredInThisBuild)
+        {
+            Assert.Equal(CardReaderTrust.OnlineUnsupported, c.Rt.HookBlocksOnline());   // [2026-12-10] Release builds ignore the file
+            return;
+        }
         Assert.Null(c.Rt.HookBlocksOnline());
         Assert.Null(c.Rt.HookOnlineWarning);
         Assert.Null(c.Rt.Parity.ReaderLine(entry));
@@ -260,6 +272,11 @@ public class CardReaderAllowlistTests : IDisposable
         File.WriteAllBytes(Path.Combine(dir, "bngrw.dll"), ParityFixtures.ReaderFixtureBytes);
         File.WriteAllText(Path.Combine(c.Data, CardReaderTrust.OverrideFileName), "[\"" + ParityFixtures.ReaderFixtureSha + "\"]");
         var ok = await c.PostRaw("api/op/games/match-server", new { id = entry.Id, serverId = sid });
+        if (!DevOverrides.HonoredInThisBuild)
+        {
+            Assert.Equal(System.Net.HttpStatusCode.Conflict, ok.StatusCode);   // [2026-12-10] Release builds ignore the file
+            return;
+        }
         Assert.True(ok.IsSuccessStatusCode, await ok.Content.ReadAsStringAsync());
     }
 

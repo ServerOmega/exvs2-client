@@ -56,6 +56,21 @@ window, and the operator commands (`import-legacy`, `admin`, ...).
   installs only when no cab is busy (including cabs started from the Cabs page, an exe being patched, a game-folder
   save, or a card import), keeps the previous version so one click goes back to it. The installer only swaps program files:
   it never touches the private patches folder or data/. See [RELEASES.md](RELEASES.md) and the Updates page.
+- Update banner (2026-12-10): the Client looks for a newer release in the background as soon as it starts (unless
+  "Check when the Client starts" or Updates is Off), with a 20 s limit and one quiet log line if the feed is offline.
+  The same signed-feed check is used, unchanged. When a newer Client version is out, a big banner across the very top of
+  every page says "A new version of the Client is available (vX.Y.Z)" with one **Update** button (the existing
+  download, verify and install flow) and a small **Dismiss** that hides it until the Client starts again (kept in memory
+  only). Copies that can't replace themselves (AppImage, Flatpak, AUR / distro package, developer builds) also check, but
+  never download or install; their banner shows one plain line on how to update (and "Open the release page" when the feed
+  gives one). It follows the existing "Show a banner when a new version is out" setting. Everyone who opens the web UI
+  sees the banner text (and the Linux how-to line or release link where it applies). **Update** and the Client-side
+  **Dismiss** are operator-only, in the page and on the server (`POST /api/op/update/banner/dismiss` and
+  `/api/op/update/install` refuse anyone who isn't the operator). The operator's Dismiss is kept in the Client's memory and
+  hides the banner for the operator only. Someone who isn't the operator can Dismiss it for their own browser tab only
+  (sessionStorage, never localStorage; it never reaches the Client). The team-up "out of date" line and this banner can
+  both show.
+  The older slim update bar under the top bar leaves the Client out while the big banner shows it.
 - Exe patches (operator web page): applies private patch files the operator keeps on this PC. No patch data is
   shipped. The cab-is-running check uses the same exact-path rule as cab launching. See [EXE-PATCHES.md](EXE-PATCHES.md).
 - Launcher parity: a Play button on the web toolbar and in the window, and the Cabs page, start configured cabs
@@ -74,6 +89,11 @@ window, and the operator commands (`import-legacy`, `admin`, ...).
   `POST /api/op/parity {"gameVersion":"…"}`, `""` = automatic). TODO: the game itself reports `m_GameVersion`
   (major/minor/micro) with replay/result data (ReplayStore parses it); check that its 13.x maps to 1.13 and use it
   once read.
+- File checks (2026-12-10): presence also sends `hookOk` and `readerOk`, next to `exeOk`: whether the cab's hook DLL is on the Client's
+  approved list and whether its `bngrw.dll` is a supported one (the same verdict as the red banner and the cab row; a change on disk that
+  only takes effect at the cab's next start still says true). Flags only, never a hash or path; omitted when the folder isn't judged.
+  A matchmaker may refuse a card where either is false. A cab that fails is already cut off here (no matchmaker, no presence at all), so
+  this is the matchmaker's second check. Older matchmakers ignore both.
 - Hook and game DLL fingerprints (2026-12-05): presence also sends `hookKey` (SHA-256 of the hook DLL at the cab the
   card is in), `cardDllKey` (SHA-256 of that folder's `bngrw.dll`) and `lmDllKey` (SHA-256 of `lmgrw.dll`). Hashes only,
   never the file or its path. Older matchmakers ignore the new fields. A log export's `manifest.txt` (and system-info)

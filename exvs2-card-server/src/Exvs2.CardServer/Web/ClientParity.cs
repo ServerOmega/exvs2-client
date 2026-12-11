@@ -41,6 +41,21 @@ public sealed class ParitySettings
 public sealed partial class ClientParity : IAsyncDisposable
 {
     public static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(30);
+    /// <summary>[2026-12-10 team-up status] While a card is searching (or waiting for a partner) the heartbeat is shorter, so the
+    /// "waiting for your partner" line follows what the matchmaker sees within a few seconds instead of up to 30.</summary>
+    public static readonly TimeSpan SearchHeartbeat = TimeSpan.FromSeconds(8);
+
+    /// <summary>The wait before the next presence report: <see cref="SearchHeartbeat"/> while any card here was last seen searching.</summary>
+    internal TimeSpan NextHeartbeat()
+    {
+        try
+        {
+            foreach (var id in Here.Active())
+                if (ConnStatus.TryGetValue(id, out var r) && (r.Search is not null || r.TeamUp is not null)) return SearchHeartbeat;
+        }
+        catch (Exception) { }
+        return Heartbeat;
+    }
     private readonly ClientRuntime _rt;
     private readonly CancellationTokenSource _cts = new();
     private Task? _loop;
@@ -474,7 +489,7 @@ public sealed partial class ClientParity : IAsyncDisposable
     {
         while (!_cts.IsCancellationRequested)
         {
-            try { await Task.Delay(Heartbeat, _cts.Token); } catch (OperationCanceledException) { break; }
+            try { await Task.Delay(NextHeartbeat(), _cts.Token); } catch (OperationCanceledException) { break; }
             try { KeepPlayingCardsActive(); } catch (Exception) { }
             var ids = Here.Active();
             if (Sending(ids)) try { await SendAsync(ids, _cts.Token); } catch (Exception) { }
@@ -789,6 +804,9 @@ public sealed partial class ClientParity : IAsyncDisposable
                         ExeKey = netByCard.TryGetValue(id, out var nb) ? nb.ExeKey : null,
                         ExeOk = netByCard.TryGetValue(id, out nb) ? nb.ExeOk : null,
                         NetActive = netByCard.TryGetValue(id, out nb) ? nb.NetActive : null,
+                        // [2026-12-10 file checks] the same for the cab's hook DLL and bngrw.dll (a failing cab sends no presence at all; this is the matchmaker's own second check)
+                        HookOk = netByCard.TryGetValue(id, out nb) ? nb.HookOk : null,
+                        ReaderOk = netByCard.TryGetValue(id, out nb) ? nb.ReaderOk : null,
                         // [2026-12-08 presence] main menu / practice / offline, for the player list status
                         Activity = Activity.Of(id).Word, ActivityAgeSeconds = Activity.Of(id).AgeSeconds,
                     }, ct);
@@ -806,6 +824,30 @@ public sealed partial class ClientParity : IAsyncDisposable
         }
     }
 
+    /// <summary>[2026-12-10 team-up status] One card that is waiting for its tag-team partner: its name and a <see cref="TeamUpWire"/> state.</summary>
+    public sealed record TeamUpLine(string Card, string State);
+
+    /// <summary>[2026-12-10 team-up status] What the matchmaker said last about the cards in a cab here: who waits for a partner
+    /// (most useful first) and whether it asked for an update (<see cref="TeamUpWire.ReasonRelayUnsupported"/> or "update").
+    /// Cards that are not in a cab any more are skipped. Never throws.</summary>
+    public (IReadOnlyList<TeamUpLine> Lines, string? Update) TeamUpView()
+    {
+        var lines = new List<TeamUpLine>();
+        string? update = null;
+        try
+        {
+            var ctx = _rt.Server?.Context;
+            foreach (var id in Here.Active())
+            {
+                if (!ConnStatus.TryGetValue(id, out var r)) continue;
+                if (r.UpdateNeeded is { } u && (update is null || u == TeamUpWire.ReasonRelayUnsupported)) update = u;
+                if (r.TeamUp is { } st) lines.Add(new TeamUpLine(ctx?.Cards.FindById(id)?.Name ?? "", st));
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException) { }
+        return (lines.OrderBy(l => TeamUpWire.Rank(l.State)).ToList(), update);
+    }
+
     /// <summary>Card id → netcode settings fingerprint of the game folder that card was last seen at (folders with an official or
     /// test-override hook only). Never throws.</summary>
     internal Dictionary<long, string> NetcodeKeyByCard()
@@ -821,8 +863,9 @@ public sealed partial class ClientParity : IAsyncDisposable
         return map;
     }
 
-    /// <summary>[2026-12-06 netcode active] Per cab: the game exe hash and verdict, and whether its netcode is on (null = not known).</summary>
-    internal readonly record struct CabNetKeys(string? ExeKey, bool? ExeOk, bool? NetActive);
+    /// <summary>[2026-12-06 netcode active] Per cab: the game exe hash and verdict, and whether its netcode is on (null = not known).
+    /// [2026-12-10] Also whether its hook DLL and bngrw.dll pass (<see cref="CabIntegrityGate.FileFlags"/>).</summary>
+    internal readonly record struct CabNetKeys(string? ExeKey, bool? ExeOk, bool? NetActive, bool? HookOk = null, bool? ReaderOk = null);
 
     /// <summary>[2026-12-06 netcode active] Card id → its cab's <see cref="CabNetKeys"/>. Never throws; hashes and flags only.</summary>
     internal Dictionary<long, CabNetKeys> NetByCard()
@@ -836,8 +879,9 @@ public sealed partial class ClientParity : IAsyncDisposable
                 try { exe = GameExeTrust.HashOf(GameExeTrust.CabPath(g.Path))?.ToLowerInvariant(); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
                 var c = NetGate.Check(g);
-                if (exe is null && c.ExeOk is null && c.NetActive is null) continue;
-                foreach (var id in CardsInFolder(g.Path)) map[id] = new(exe, c.ExeOk, c.NetActive);
+                var (hookOk, readerOk) = Integrity.FileFlags(g);
+                if (exe is null && c.ExeOk is null && c.NetActive is null && hookOk is null && readerOk is null) continue;
+                foreach (var id in CardsInFolder(g.Path)) map[id] = new(exe, c.ExeOk, c.NetActive, hookOk, readerOk);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { }

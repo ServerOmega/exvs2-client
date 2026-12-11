@@ -1020,5 +1020,86 @@ public class CurrentRoomTests
         Assert.DoesNotContain("room-sync-alert", hist);
     }
 
+    // ------------------------------------------------------------------ [2026-12-10 room card clarity]
 
+    /// <summary>A room that is over with no saved battle result and no dropped player: the page says "Match didn't start".</summary>
+    [Fact]
+    public async Task Room_card_says_the_match_didnt_start_when_a_finished_room_has_no_result()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        var a = await MakeCard(c, 521, "ALPHA");
+        var watch = c.Rt.Parity.Room;
+        var now = DateTimeOffset.UtcNow;
+        watch.Apply(a.Id, RoomAnswer.InRoom, Snap(0x6B10_0001, ("ALPHA", SeatKeys.Pilot(0x6B10_0001, a.Pilot))), now);
+
+        var room = (await c.Get("api/room/current"))["rooms"]!.AsArray().Single()!;
+        Assert.Equal("live", room["state"]!.GetValue<string>());
+        Assert.False(room["neverStarted"]!.GetValue<bool>());
+
+        watch.Apply(a.Id, RoomAnswer.NotInRoom, null, now.AddSeconds(17));
+        room = (await c.Get("api/room/current"))["rooms"]!.AsArray().Single()!;
+        Assert.Equal("finished", room["state"]!.GetValue<string>());
+        Assert.Null(room["summary"]);
+        Assert.True(room["neverStarted"]!.GetValue<bool>());
+    }
+
+    /// <summary>A finished room whose result was saved was played, so it stays "Finished".</summary>
+    [Fact]
+    public async Task Room_card_keeps_finished_when_the_match_was_saved()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        var ctx = c.Rt.Server!.Context;
+        var a = await MakeCard(c, 522, "ALPHA");
+        var watch = c.Rt.Parity.Room;
+        var now = DateTimeOffset.UtcNow;
+        const uint room = 0x6B10_0002;
+        watch.Apply(a.Id, RoomAnswer.InRoom, new RoomSnap(room, "free", false, "Server A", 4, new[]
+        {
+            new RoomSeat(1, true, false, "self", "Server A", "ALPHA", false, "NA", 5, "wired", "stable", 1001, 2, 3, SeatKeys.Pilot(room, a.Pilot), SeatKeys.Serial(room, Serials[0])),
+            new RoomSeat(1, false, false, "peer", "Server A", "MATE", false, "NA", 4, "wired", "stable", 0, 0, 0, SeatKeys.Pilot(room, 9000), SeatKeys.Serial(room, Serials[1])),
+            new RoomSeat(2, false, false, "peer", "Server A", "PIERRE", false, "EU", 1, "wifi", "unstable", 1500, 0, 0, SeatKeys.Pilot(room, 9001), SeatKeys.Serial(room, Serials[2])),
+            new RoomSeat(2, false, false, "peer", "Server A", "FOUR", false, "EU", 3, "wired", "stable", 0, 0, 0, SeatKeys.Pilot(room, 9002), SeatKeys.Serial(room, Serials[3])),
+        }), now);
+        var peers = new[] { (Serials[0], 16u, 21u, 0f), (Serials[1], 30u, 35u, 0f), (Serials[2], 80u, 700u, 0.1f), (Serials[3], 41u, 60u, 0f) };
+        var playedNow = (ulong)now.AddSeconds(60).ToUnixTimeSeconds();
+        ctx.Cards.RecordResult(a.Id, a.Uid, "vsm-on", Payload(a.Pilot, 9000, 9001, 9002, 1001, true, Serials[0], peers, played: playedNow, battle: Winner), DateTimeOffset.FromUnixTimeSeconds((long)playedNow), 2, true, "Server A", apply: null);
+        watch.Apply(a.Id, RoomAnswer.NotInRoom, null, now.AddSeconds(70));
+
+        var r = (await c.Get("api/room/current"))["rooms"]!.AsArray().Single()!;
+        Assert.Equal("finished", r["state"]!.GetValue<string>());
+        Assert.NotNull(r["summary"]);
+        Assert.False(r["neverStarted"]!.GetValue<bool>());
+
+        Assert.False(ClientCurrentRoom.NeverStarted(live: false, ended: "drop", summary: null, droppedSeats: 0));
+        Assert.False(ClientCurrentRoom.NeverStarted(live: false, ended: null, summary: null, droppedSeats: 1));
+        Assert.False(ClientCurrentRoom.NeverStarted(live: true, ended: null, summary: null, droppedSeats: 0));
+        Assert.True(ClientCurrentRoom.NeverStarted(live: false, ended: null, summary: null, droppedSeats: 0));
+    }
+
+    /// <summary>The line on top: "Searching" while a card in a cab here is searching (the presence reply has no queue count),
+    /// nothing otherwise, and not while that card is in a live room.</summary>
+    [Fact]
+    public async Task Room_page_shows_searching_on_top_only_while_a_card_here_searches()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        var a = await MakeCard(c, 523, "ALPHA");
+        var p = c.Rt.Parity;
+        Assert.Null((await c.Get("api/room/current"))["you"]);
+
+        p.Here.Seen(a.Id);
+        p.ConnStatus[a.Id] = ConnReply.NoFilters;
+        Assert.Null((await c.Get("api/room/current"))["you"]);
+
+        p.ConnStatus[a.Id] = ConnReply.NoFilters with { Search = new ConnSearch(30, 0, 0, null) };
+        var full = await c.Get("api/room/current");
+        Assert.Equal("searching", full["you"]!["state"]!.GetValue<string>());
+        Assert.Null(full["you"]!["waiting"]);
+
+        var now = DateTimeOffset.UtcNow;
+        p.Room.Apply(a.Id, RoomAnswer.InRoom, Snap(0x6B10_0003, ("ALPHA", SeatKeys.Pilot(0x6B10_0003, a.Pilot))), now);
+        Assert.Null((await c.Get("api/room/current"))["you"]);
+    }
 }

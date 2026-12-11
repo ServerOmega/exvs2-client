@@ -368,6 +368,9 @@ public class NetcodeActiveTests
         Assert.Equal(Sha(Array.Empty<byte>()), body["exeKey"]!.GetValue<string>());
         Assert.NotNull(body["exeOk"]);
         Assert.Null(body["netActive"]);   // the cab isn't running: not known
+        // [2026-12-10] the cab's hook DLL and bngrw.dll verdicts ride beside exeOk; both pass for this fixture folder
+        Assert.True(body["hookOk"]!.GetValue<bool>());
+        Assert.True(body["readerOk"]!.GetValue<bool>());
         Assert.DoesNotContain(dir, body.ToJsonString());
     }
 }

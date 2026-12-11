@@ -295,6 +295,9 @@ public static class ClientWeb
                     perCab = lm.Instances?.Select(i => new { folder = i.Folder, cabIp = op ? i.CabIp : null, lmIp = op ? i.LmIp : null, state = i.State, message = op ? i.Message : Exvs2.CardServer.Local.Lm.LmModule.NoAddresses(i.Message), cabs = i.Cabs, hub = i.HubConnected }) },
                 matchmaking = new { label = ctx.Matchmaking.Label, state = mm.State, message = mm.Message, online = mm.Online, searching = mm.Searching, inMatch = mm.InMatch, version = mm.Version },
                 update = ClientUpdateView.Update(rt, op),
+                // [2026-12-10 update banner] the big "new version" banner at the top, for everyone who opens the web UI. The operator's
+                // Dismiss is kept in the Client and only hides it for the operator; others can hide it for their own browser tab only.
+                updateBanner = !rt.ServerProfile ? rt.UpdateBanner(includeDismissed: !op) : null,
                 // [2026-12-02] the matchmaker's "update required to match" verdict (or a hook conflict between this PC's cabs)
                 hookCompat = ClientUpdateView.HookCompat(rt, op),
                 // [2026-12-05 hook lock] a game folder still on an older hook: one line and a one-click Update (operator only)
@@ -324,6 +327,13 @@ public static class ClientWeb
 
         // [2026-12-06 integrity gate] light poll for the red banner (every page asks every few seconds)
         app.MapGet("/api/op/integrity", (HttpContext h) => { Op(h); return Ok(rt.Parity.IntegrityView()); });
+        // [2026-12-10 team-up status] light poll for the one-line "waiting for your partner" note and the "please update" note
+        app.MapGet("/api/op/teamup", (HttpContext h) =>
+        {
+            Op(h);
+            var (lines, update) = rt.Parity.TeamUpView();
+            return Ok(new { lines = lines.Select(l => new { card = l.Card, state = l.State }), update });
+        });
         // [2026-12-06] "Dismiss" on the red banner: hides those lines (UI state in this process only); the next fresh check brings them back
         app.MapPost("/api/op/integrity/dismiss", async (HttpContext h) =>
         {
@@ -805,6 +815,15 @@ public static class ClientWeb
             Op(h);
             var inst = Exvs2.CardServer.Core.Config.AppInstall.FromEnvironment();
             return Ok(new { settings = rt.Settings.Update, status = rt.Updater?.Status, view = ClientUpdateView.Update(rt, true), selfUpdate = rt.Updater is not null, package = inst.KindName, updateCommand = inst.UpdateCommand, updateHint = inst.UpdateHintEnglish });
+        });
+        // [2026-12-10 update banner] hide the top banner for this version until the Client starts again
+        app.MapPost("/api/op/update/banner/dismiss", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var e = await Body<UpdateBannerDismiss>(h);
+            rt.DismissUpdateBanner(e.Version);
+            rt.NotifyChanged();
+            return Ok(new { ok = true, updateBanner = rt.UpdateBanner() });
         });
         app.MapPost("/api/op/update/check", async (HttpContext h) =>
         {
@@ -1494,5 +1513,7 @@ public static class ClientWeb
     public sealed class RenameBody { public string? Name { get; set; } public long? Revision { get; set; } }
     public sealed class PatchImportBody { public string? Path { get; set; } public string? FileName { get; set; } public string? Content { get; set; } }
     public sealed class PatchApplyBody { public string? Name { get; set; } public string[]? Patches { get; set; } }
-}
 
+    /// <summary>[2026-12-10 update banner] Body of POST /api/op/update/banner/dismiss.</summary>
+    public sealed class UpdateBannerDismiss { public string? Version { get; set; } }
+}
