@@ -47,11 +47,12 @@ public sealed class CardReaderTrust(string dataDir, IReadOnlyCollection<string>?
     /// <summary><paramref name="Sha256"/> is null when the file is missing, "" when it couldn't be read.</summary>
     public sealed record Advice(Kind Kind, string? Message, string? Sha256, bool Missing = false);
 
-#if EXVS2_DEV_FILE_OVERRIDES
     private readonly object _gate = new();
-#endif
 #if EXVS2_DEV_FILE_OVERRIDES
     private string OverridePath => Path.Combine(dataDir, OverrideFileName);
+#else
+    // [2026-12-10] Release builds never read the override file, but the data folder is still kept so the constructor parameter is used
+    private string DataDir => dataDir;
 #endif
 
     /// <summary>Lowercase hex SHA-256 of the folder's bngrw.dll; null when it isn't there or can't be read.</summary>

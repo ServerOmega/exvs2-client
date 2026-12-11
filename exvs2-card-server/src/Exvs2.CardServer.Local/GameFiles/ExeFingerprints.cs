@@ -102,8 +102,8 @@ public static class ExeFingerprints
     /// <summary>[2026-12-06 game exe allowlist] SHA-256 of the unmodified game exes this Client accepts for online play (game 13.30,
     /// GIB1). Hash only: no bytes, no addresses. <c>vsac29_Release.exe</c> is the cab; <c>vsac29_Release_LM.exe</c> is the official LM,
     /// the same build with two bytes different. Both were read-only hashes of the operator's own untouched copies (the same cab exe on
-    /// every box copy, the LM exe on all four cabs). More builds join through <c>data/dev-exe-override.json</c> (local test only) or a
-    /// later Client build. This is the file on disk: the hook patches the running game in memory and never changes it.</summary>
+    /// every box copy, the LM exe on all four cabs). More builds join through <c>data/dev-exe-override.json</c> (local test only, and only in dev
+    /// builds since 2026-12-10: a Release build ignores it) or a later Client build. This is the file on disk: the hook patches the running game in memory and never changes it.</summary>
     public const string CabExeOfficialSha256 = "e4509672c9e61d91c7c3cc6f3390197264dcce40e39a9bb67f1b7f32676ed91c";
     public const string LmExeOfficialSha256 = "228266db6d1f3bf9f97b0156fdfa5daa3783e1d11b445f7962689e1cfc843524";
     public static readonly IReadOnlyList<string> KnownCabExeSha256 = new[] { CabExeOfficialSha256 };

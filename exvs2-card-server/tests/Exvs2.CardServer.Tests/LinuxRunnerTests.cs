@@ -288,7 +288,8 @@ public class LinuxRunnerTests
         {
             var r = await l.StartAsync(new[] { "V29" }, _ => Task.CompletedTask, TimeSpan.Zero);
             Assert.True(r.Single().Started, r.Single().Message);
-            Assert.StartsWith(CabLauncher.LocalPlayOnly, r.Single().Message);   // the fixture exe is a local test exe: local play only (integrity gate)
+            if (DevOverrides.HonoredInThisBuild) Assert.StartsWith(CabLauncher.LocalPlayOnly, r.Single().Message);   // the fixture exe is a local test exe: local play only (integrity gate)
+            else Assert.StartsWith(GameExeTrust.WarnOfflineModified, r.Single().Message);   // [2026-12-10] a Release build ignores the exe override too, so the fixture exe is a modified exe there and its warning comes first
             var psi = started.Single();
             // no linux-launch.json yet: no wrappers, the same command and variables as the build before this one
             Assert.False(File.Exists(Path.Combine(data, "linux-launch.json")));
@@ -319,7 +320,8 @@ public class LinuxRunnerTests
             l.SaveGlobal(new LinuxGlobal { GameMode = true, Gamescope = new GamescopeOptions { Enabled = true, Window = "fullscreen" }, Env = { ["DXVK_ASYNC"] = "1" } });
             var r = (await l.StartAsync(new[] { "V29" }, _ => Task.CompletedTask, TimeSpan.Zero)).Single();
             Assert.True(r.Started);
-            Assert.StartsWith(CabLauncher.LocalPlayOnly, r.Message);   // the fixture exe is a local test exe: local play only (integrity gate)
+            if (DevOverrides.HonoredInThisBuild) Assert.StartsWith(CabLauncher.LocalPlayOnly, r.Message);   // the fixture exe is a local test exe: local play only (integrity gate)
+            else Assert.StartsWith(GameExeTrust.WarnOfflineModified, r.Message);   // [2026-12-10] a Release build ignores the exe override too, so the fixture exe is a modified exe there and its warning comes first
             Assert.EndsWith(" " + CabLaunch.GamescopeMissing, r.Message);
             var psi = started.Single();
             Assert.Equal("/usr/bin/gamemoderun", psi.FileName);
@@ -520,7 +522,8 @@ public class LinuxRunnerTests
             var r = (await l.StartAsync(new[] { "V29" }, _ => Task.CompletedTask, TimeSpan.Zero)).Single();
             Assert.True(r.Started, r.Message);
             Assert.Contains(".exvs2-prefix.broken-", r.Message);
-            Assert.Contains(CabLauncher.LocalPlayOnly, r.Message);   // the fixture exe is a local test exe: local play only (integrity gate)
+            if (DevOverrides.HonoredInThisBuild) Assert.Contains(CabLauncher.LocalPlayOnly, r.Message);   // the fixture exe is a local test exe: local play only (integrity gate)
+            else Assert.Contains(GameExeTrust.WarnOfflineModified, r.Message);   // [2026-12-10] a Release build ignores the exe override too, so the fixture exe is a modified exe there and its warning comes first
             Assert.True(Directory.Exists(Directory.GetDirectories(folder, ".exvs2-prefix.broken-*").Single()));
             Assert.True(Directory.Exists(Path.Combine(folder, ".exvs2-prefix")));
             Assert.False(Directory.Exists(Path.Combine(folder, ".exvs2-prefix", "pfx", "drive_c")));   // drive mappings may create pfx/dosdevices, but not a fake drive_c

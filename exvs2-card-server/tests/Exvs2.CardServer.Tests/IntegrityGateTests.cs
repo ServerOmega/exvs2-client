@@ -74,13 +74,14 @@ public class IntegrityGateTests : IDisposable
         var d = Cab("OV", Odd, Odd, Odd);
         Assert.Equal(3, c.Evaluate(d).Problems.Count);
         File.WriteAllText(Path.Combine(Data, GameExeTrust.OverrideFileName), "[\"" + Sha(Odd) + "\"]");
-        Assert.DoesNotContain(c.Evaluate(d).Problems, p => p.Part == IntegrityPart.Exe);
+        if (DevOverrides.HonoredInThisBuild) Assert.DoesNotContain(c.Evaluate(d).Problems, p => p.Part == IntegrityPart.Exe);
+        else Assert.Contains(c.Evaluate(d).Problems, p => p.Part == IntegrityPart.Exe);   // [2026-12-10] a Release build ignores the exe override too
         File.WriteAllText(Path.Combine(Data, HookTrust.OverrideFileName), "[\"" + Sha(Odd) + "\"]");
         File.WriteAllText(Path.Combine(Data, CardReaderTrust.OverrideFileName), "[\"" + Sha(Odd) + "\"]");
         if (!DevOverrides.HonoredInThisBuild)
         {
-            // [2026-12-10] a Release build ignores the hook and bngrw.dll override files: only the exe override (left as is) counts
-            Assert.Equal(new[] { IntegrityPart.Hook, IntegrityPart.Reader }, c.Evaluate(d).Problems.Select(p => p.Part));
+            // [2026-12-10] a Release build ignores all three override files
+            Assert.Equal(new[] { IntegrityPart.Exe, IntegrityPart.Hook, IntegrityPart.Reader }, c.Evaluate(d).Problems.Select(p => p.Part));
             return;
         }
         Assert.DoesNotContain(c.Evaluate(d).Problems, p => p.Part == IntegrityPart.Hook);

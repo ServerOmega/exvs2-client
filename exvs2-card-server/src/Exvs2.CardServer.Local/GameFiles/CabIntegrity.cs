@@ -102,7 +102,7 @@ public sealed record IntegrityHashCompare(IntegrityPart Part, string? FoundSha25
 /// <summary>
 /// [2026-12-06 integrity gate] One verdict for one game folder: its game exe, hook DLL and bngrw.dll, each ok or not. A test override
 /// (data/dev-exe-override.json, dev-hook-override.json, dev-cardreader-override.json) counts as ok, exactly as it does for the
-/// separate checks. <see cref="Later"/> is set for a cab that is running on files that were fine when it booted but have changed on disk
+/// separate checks. [2026-12-10] Only in dev builds: a Release build ignores all three files (<see cref="DevOverrides"/>). <see cref="Later"/> is set for a cab that is running on files that were fine when it booted but have changed on disk
 /// since: the change takes effect at its next start.
 /// </summary>
 public sealed record IntegrityVerdict(IReadOnlyList<IntegrityProblem> Problems, bool Later = false, IReadOnlyList<IntegrityHashCompare>? Hashes = null)
