@@ -35,6 +35,13 @@ window, and the operator commands (`import-legacy`, `admin`, ...).
   the current match ends") and applied after the next result or once nothing is busy; "Switch now anyway" applies it
   at once. Each server keeps its own tag secret and only the active server's is sent. Logged without secrets. Cabs
   read the matchmaking address at boot (RegisterPcb), so a running cab uses the new server from its next start.
+  Presence and hook metadata stay with that running cab's boot server. A new cabinet registration rebinds them to
+  the matchmaking URI actually generated for that boot, even when a quick restart falls between process-down checks.
+  This prevents an unnamed searcher with an unknown hook on the new server while the named presence stays on the old
+  one. A boot that a gate holds offline, supplies no matchmaking URI, or has no usable scoped presence key keeps the
+  cab's earlier binding instead of falling back to the selected server. The cab's folder is found by its PCB tag first,
+  then its address. Live-monitor registrations do not rebind
+  cabinets; hook compatibility and authentication checks are unchanged.
 - Change seat and restart cab (Cabs page and Home): confirm (warns if that cab is queued or in a match;
   refuses a seat another cab uses, the same seat, or when the card server or LM isn't running) → close only that cab's
   exact exe (graceful close first, exact-PID kill as fallback; V29 and V29_P2 are separate) → wait for it to exit →
