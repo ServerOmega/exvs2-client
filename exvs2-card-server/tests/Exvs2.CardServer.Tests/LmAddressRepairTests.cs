@@ -179,3 +179,10 @@ public class LmAddressRepairTests
         Assert.Equal(files, Directory.GetFiles(v29).OrderBy(x => x).ToList());
     }
 }
+
+/// <summary>No test may ever show a real administrator (UAC) prompt: the admin step is declined for the whole test assembly.</summary>
+internal static class NoElevationInTests
+{
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void Init() => Exvs2.CardServer.Local.Net.WindowsPowerShell.NeverElevate = true;
+}
