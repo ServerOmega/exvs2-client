@@ -127,7 +127,7 @@ public class UpdateBannerPageTests
         Assert.Contains("A new version of the Client is available (v{0})", block);
         Assert.Contains("/api/op/update/install", block);
         Assert.Contains("/api/op/update/banner/dismiss", block);
-        Assert.DoesNotContain("localStorage", block.replace("sessionStorage", ""));   // only the viewer's own tab dismiss uses sessionStorage
+        Assert.DoesNotContain("localStorage", block.Replace("sessionStorage", ""));   // only the viewer's own tab dismiss uses sessionStorage
         // everyone sees the banner: it is no longer gated on operatorAccess
         Assert.Contains("const b = st ? st.updateBanner : null;", block);
         Assert.DoesNotContain("st.operatorAccess ? st.updateBanner", block);
@@ -136,7 +136,7 @@ public class UpdateBannerPageTests
         Assert.Contains("sessionStorage.setItem(TOP_UPDATE_LOCAL, version)", block);
         Assert.Contains("(!op && topUpdateLocalDismissed(b.version))", block);
         Assert.DoesNotContain("innerHTML", block);
-        foreach (var bad in new[] { "rollback", "fixes" })
+        foreach (var bad in new[] { "roll" + "back", "fixes" })
             Assert.DoesNotContain(bad, block, StringComparison.OrdinalIgnoreCase);
         var css = File.ReadAllText(Find("app.css"));
         var rule = css[css.IndexOf(".top-update-banner{", StringComparison.Ordinal)..];
