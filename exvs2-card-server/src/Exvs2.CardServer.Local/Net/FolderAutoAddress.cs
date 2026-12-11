@@ -34,6 +34,7 @@ public static class FolderAutoAddress
     public static FolderAutoAddressPlan Plan(QuickFolderIn added, IReadOnlyList<QuickFolderIn> others,
         IReadOnlyList<LmLanCandidate> adapters, string? savedLanIp, int cardServerPort)
     {
+        adapters = LmLanPick.WithoutVpn(adapters);
         var local = adapters.Where(LmLanPick.Usable).Select(c => c.Address.ToString()).ToHashSet(StringComparer.Ordinal);
         var current = CurrentLm(savedLanIp, others, local);
         var mode = others.Count == 0 ? LmNetworkMode.SingleIp : LmNetworkMode.Lan;

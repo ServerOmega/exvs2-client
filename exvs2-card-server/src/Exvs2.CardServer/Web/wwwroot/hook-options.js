@@ -17,6 +17,7 @@
     const draw = data => {
       const groups = data.groups || [];
       const catalog = data.catalog || [];
+      const advOpen = host.querySelector('details[data-group="advanced"]')?.open === true;   // keep Advanced open across a save
       const send = (key, value, ctl, undo) => busy(ctl, async () => {
         try {
           const r = await api("/api/op/hook-options", { key, value: String(value ?? "") });
@@ -40,7 +41,10 @@
         }
         if (opt.kind === "choice" && Array.isArray(opt.options)) {
           const cur = st.mixed ? "" : (st.value || opt.default || "");
+          // A value set by hand in the ini that is not one of the choices is still shown, so opening the page never changes it.
+          const odd = !st.mixed && cur !== "" && !opt.options.includes(cur);
           const sel = el("select", { class: "hookval", disabled: !!locked },
+            odd ? el("option", { value: cur, selected: true, text: cur }) : null,
             st.mixed ? el("option", { value: "", selected: true, disabled: true, text: "Mixed" }) : null,
             ...opt.options.map(o => el("option", { value: o, selected: o === cur, text: word(opt, o) })));
           if (!locked) sel.addEventListener("change", () => send(opt.key, sel.value, sel, () => { sel.value = cur; }));
@@ -54,9 +58,11 @@
         const st = valOf(data, opt.key);
         const locked = !!opt.locked;
         const defOn = opt.kind === "onoff" && opt.default !== "0";
+        // A shared netcode choice or number (such as the minimum input delay) is not "always on": say it is the same for every player.
+        const lockedPill = opt.netcode && opt.kind !== "onoff" ? "Same for every player" : "Always on";
         const title = el("span", { class: "hookopt-text" },
           el("span", { class: "hookopt-head" }, el("b", { text: opt.label }),
-            locked ? el("span", { class: "pill", text: "Always on" }) : el("span", { class: "pill", text: "Default: " + (opt.kind === "onoff" ? (defOn ? "on" : "off") : (opt.default === "" ? "blank" : word(opt, opt.default))) })),
+            locked ? el("span", { class: "pill", text: lockedPill }) : el("span", { class: "pill", text: "Default: " + (opt.kind === "onoff" ? (defOn ? "on" : "off") : (opt.default === "" ? "blank" : word(opt, opt.default))) })),
           el("span", { class: "hookopt-desc", text: opt.note }),
           locked && opt.lockedNote ? el("small", { class: "muted", text: opt.lockedNote }) : null,
           st && st.mixed ? el("small", { class: "muted", text: "Cabs currently differ; this change applies to every cab." }) : null);
@@ -71,6 +77,13 @@
           body.push(row(p));
           const children = opts.filter(o => o.parent === p.key);
           if (children.length) body.push(el("div", { class: "hookopt-kids" }, ...children.map(row)));
+        }
+        if (g.id === "advanced") {
+          // [2026-12-08] Less common options sit in a collapsed Advanced section so a new player sees only the common ones.
+          return el("details", { class: "hookgrp hookadv", "data-group": g.id, open: advOpen },
+            el("summary", {}, el("span", { class: "hookadv-title", text: g.title })),
+            g.note ? el("p", { class: "hint", text: g.note }) : null,
+            ...body);
         }
         return el("section", { class: "hookgrp", "data-group": g.id },
           el("h3", { text: g.title }),

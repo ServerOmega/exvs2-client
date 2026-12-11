@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.Data.Sqlite;
 using System.Text.Json.Nodes;
 using Exvs2.CardServer.Core.Cards;
 using Exvs2.CardServer.Core.Security;
@@ -22,7 +23,7 @@ public class CardSingleNameTests
     [Theory]
     [InlineData("John", true)]
     [InlineData("ジョン", true)]
-    [InlineData("ｱｲｳ", true)]
+    [InlineData("ｱｲｳ", false)]                          // half-width katakana: the game's font has no glyph for it
     [InlineData("ＡＣＥ★", true)]
     [InlineData("漢字の名前", true)]                     // kanji are drawn by the game's font
     [InlineData("Ünï Ωμ", true)]
@@ -66,8 +67,10 @@ public class CardSingleNameTests
         Assert.Equal("PILOT", NewCardFactory.Sanitize("\u0007  "));
         Assert.Equal("ABCDEFGHIJKL", NewCardFactory.Sanitize("ABCDEFGHIJKLMNOP"));
         Assert.Equal("漢字の名前", NewCardFactory.Sanitize("漢字の名前"));
-        Assert.Equal("a😀b", NewCardFactory.Sanitize("a😀b\u0007"));
-        Assert.Equal("😀😀😀😀😀😀", NewCardFactory.Sanitize(string.Concat(Enumerable.Repeat("😀", 20))));   // cut at 12 UTF-16 units, never mid-character
+        Assert.Equal("ab", NewCardFactory.Sanitize("a😀b\u0007"));
+        Assert.Equal("PILOT", NewCardFactory.Sanitize(string.Concat(Enumerable.Repeat("😀", 20))));
+        Assert.Equal("アイウ", PlayerNames.Fit("アイウ"));
+        Assert.Equal("ABC", PlayerNames.Fit("AｱBｲCｳ"));                   // half-width katakana dropped
     }
 
     // ---------- the card server record ----------
@@ -301,13 +304,13 @@ public class CardSingleNameTests
 
         // 3. in a cab session: skipped now, done later
         var busy = CardIdentity.Generate();
-        vault.Remember(busy, CardVault.Sources.NewRandom, label: "Kira");
+        vault.Remember(busy, CardVault.Sources.NewRandom, label: "Kamille");
         var busyRec = ctx.Cards.Create(CardKeys.Derive(busy.AccessCode, busy.ChipId), ctx.Config.Config).Card;
         ctx.Cards.OpenSession(busyRec.CardId, null, "pcb-1", TimeSpan.FromMinutes(30));
 
         // 4. not on the card server yet: nothing created, the label stands in
         var pending = CardIdentity.Generate();
-        vault.Remember(pending, CardVault.Sources.NewRandom, label: "Kamille");
+        vault.Remember(pending, CardVault.Sources.NewRandom, label: "Judau");
 
         // 5. a default label, and a label the rule refuses: nothing to set
         var generic = CardIdentity.Generate();
@@ -333,15 +336,15 @@ public class CardSingleNameTests
         Assert.False(vault.Find(busy)!.NameChecked);
         Assert.Null(ctx.Cards.FindByUid(CardKeys.Derive(pending.AccessCode, pending.ChipId).Uid));
         Assert.False(vault.Find(pending)!.NameChecked);
-        Assert.Equal("PILOT", Rec(ctx, generic).Name); Assert.False(vault.Find(generic)!.NameChecked);
-        Assert.Equal("PILOT", Rec(ctx, tooLong).Name); Assert.True(vault.Find(tooLong)!.NameChecked);
+        Assert.Equal("PILOT", Rec(ctx, generic).Name); Assert.True(vault.Find(generic)!.NameChecked);   // a made-up label is not a name
+        Assert.Equal("A label that", Rec(ctx, tooLong).Name); Assert.True(vault.Find(tooLong)!.NameChecked);   // cut to 12
 
         // the list shows one name each, and no "use it in the game" button exists any more
         var rows = (await c.Get("api/op/vault"))["cards"]!.AsArray().ToDictionary(x => x!["masked"]!.GetValue<string>(), x => x!);
         Assert.Equal("Amuro", rows[named.Masked]["label"]!.GetValue<string>());
         Assert.Equal("Nice Nature", rows[legacy.Masked]["label"]!.GetValue<string>());
         Assert.Equal("Nice Nature", rows[legacy.Masked]["profile"]!.GetValue<string>());
-        Assert.Equal("Kamille", rows[pending.Masked]["label"]!.GetValue<string>());
+        Assert.Equal("Judau", rows[pending.Masked]["label"]!.GetValue<string>());
         Assert.Equal("", rows[pending.Masked]["profile"]!.GetValue<string>());
         Assert.DoesNotContain("useInGame", (await c.Http.GetStringAsync("api/op/vault")));
         Assert.DoesNotContain("in the game\"", Asset("cardvault.js"));
@@ -357,13 +360,13 @@ public class CardSingleNameTests
         // the session ends: the busy card is done on the next pass, once
         ctx.Cards.EndSessions(busyRec.CardId);
         c.Rt.SettleCardNames(force: true);
-        Assert.Equal("Kira", Rec(ctx, busy).Name);
+        Assert.Equal("Kamille", Rec(ctx, busy).Name);
         Assert.True(vault.Find(busy)!.NameChecked);
 
         // a card the server has now gets the pending name from the game's own registration as before
-        await c.Post("api/op/vault/rename", new { id = vault.Find(pending)!.Id, name = "Kamille B" });
+        await c.Post("api/op/vault/rename", new { id = vault.Find(pending)!.Id, name = "Judau B" });
         Assert.Null(ctx.Cards.FindByUid(CardKeys.Derive(pending.AccessCode, pending.ChipId).Uid));
-        Assert.Equal("Kamille B", vault.PendingName(CardVault.UidOf(pending)));
+        Assert.Equal("Judau B", vault.PendingName(CardVault.UidOf(pending)));
     }
 
     [Fact]
@@ -450,5 +453,77 @@ public class CardSingleNameTests
         Assert.Contains("id=\"s-cardname\" maxlength=\"12\"", setup);
         Assert.DoesNotContain("<label>Card name", setup);
         Assert.Contains("Type a name (1 to 12 characters).", Asset("multicab.js"));
+    }
+
+    [Fact]
+    public void The_allowed_set_is_the_glyph_table_of_the_games_normal_font()
+    {
+        Assert.Equal(7084, PlayerNames.SupportedCount);
+        Assert.True(PlayerNames.IsAllowedChar('\u00AD'));            // soft hyphen: the game's font has a glyph for it
+        foreach (var ch in "Az09 !?&@#-・★☆♪∞ーあア漢字Ａ１") Assert.True(PlayerNames.IsAllowedChar(ch), ch.ToString());
+        foreach (var ch in "ｱｲｳ\u00A0\u200B\u0301\uE000") Assert.False(PlayerNames.IsAllowedChar(ch), ((int)ch).ToString("X4"));
+    }
+
+    [Fact]
+    public async Task An_older_card_uses_its_in_game_name_first_and_the_list_name_only_when_the_in_game_name_is_missing()
+    {
+        await using var c = await TestClient.Start();
+        var ctx = c.Rt.Server!.Context;
+        var vault = c.Rt.Games.Vault;
+
+        // in-game name chosen (differs from the list label): kept, but characters the font can't draw are dropped
+        var chosen = CardIdentity.Generate();
+        vault.Remember(chosen, CardVault.Sources.NewRandom, label: "List label");
+        ctx.Cards.Create(CardKeys.Derive(chosen.AccessCode, chosen.ChipId), ctx.Config.Config, playerName: "Amuro😀");
+
+        // in-game name chosen and fully drawable: untouched
+        var fine = CardIdentity.Generate();
+        vault.Remember(fine, CardVault.Sources.NewRandom, label: "Other");
+        ctx.Cards.Create(CardKeys.Derive(fine.AccessCode, fine.ChipId), ctx.Config.Config, playerName: "Sayla");
+
+        // in-game still PILOT, list name has half-width katakana and is long
+        var legacy = CardIdentity.Generate();
+        vault.Remember(legacy, CardVault.Sources.NewRandom, label: "ｶﾞﾝﾀﾞﾑPilot Name");
+        ctx.Cards.Create(CardKeys.Derive(legacy.AccessCode, legacy.ChipId), ctx.Config.Config);
+
+        c.Rt.SettleCardNames(force: true);
+
+        Assert.Equal("Amuro", Rec(ctx, chosen).Name);
+        Assert.Equal("Sayla", Rec(ctx, fine).Name);
+        Assert.Equal("Pilot Name", Rec(ctx, legacy).Name);   // "ｶﾞﾝﾀﾞﾑ" dropped (half-width), then trimmed
+        foreach (var x in new[] { chosen, fine, legacy }) Assert.True(vault.Find(x)!.NameChecked);
+
+        // a backup of the card database was saved before the first change
+        var backups = Directory.GetFiles(ctx.BackupDir, "before-card-names-*.db");
+        Assert.Single(backups);
+        Assert.True(new FileInfo(backups[0]).Length > 0);
+
+        // once: running again changes nothing and makes no second backup
+        var rev = Rec(ctx, chosen).Revision;
+        c.Rt.SettleCardNames(force: true);
+        Assert.Equal(rev, Rec(ctx, chosen).Revision);
+        Assert.Single(Directory.GetFiles(ctx.BackupDir, "before-card-names-*.db"));
+    }
+
+    [Fact]
+    public async Task A_card_whose_owner_key_is_not_the_one_this_Client_holds_is_left_alone()
+    {
+        await using var c = await TestClient.Start();
+        var ctx = c.Rt.Server!.Context;
+        var vault = c.Rt.Games.Vault;
+        var mine = CardIdentity.Generate();
+        vault.Remember(mine, CardVault.Sources.NewRandom, label: "Mine");
+        var keys = CardKeys.Derive(mine.AccessCode, mine.ChipId);
+        var rec = ctx.Cards.Create(keys, ctx.Config.Config).Card;
+        // pretend the stored key belongs to someone else
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = ctx.Db.Path, Pooling = false }.ToString()))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "UPDATE cards SET card_key = zeroblob(32) WHERE card_id = " + rec.CardId;
+            cmd.ExecuteNonQuery();
+        }
+        c.Rt.SettleCardNames(force: true);
+        Assert.Equal("PILOT", Rec(ctx, mine).Name);
     }
 }

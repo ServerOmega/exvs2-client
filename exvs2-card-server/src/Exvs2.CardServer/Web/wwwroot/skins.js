@@ -13,6 +13,8 @@ window.exvs2Skins = {
     status: "<path d=\"M2 12h4l2.5-6 4 12 3-8 1.5 2H22\"/>",
     room: "<rect x=\"5\" y=\"3\" width=\"14\" height=\"18\" rx=\"1\"/><path d=\"M9 3v18M15 12h.01\"/><path d=\"M12 8l2 2-2 2\"/>",
     servers: "<rect x=\"3\" y=\"4\" width=\"18\" height=\"6\" rx=\"1\"/><rect x=\"3\" y=\"14\" width=\"18\" height=\"6\" rx=\"1\"/><path d=\"M7 7h.01M7 17h.01M11 7h6M11 17h6\"/>",
+    // [2026-12-08] Players + Servers page: the players glyph with a small server badge (bottom right)
+    playersrv: "<circle cx=\"8\" cy=\"7.5\" r=\"3\"/><path d=\"M2.5 19.5c.6-3.4 2.8-5.3 5.5-5.3 1.7 0 3.1.6 4.1 1.8\"/><circle cx=\"15.6\" cy=\"7.6\" r=\"2.2\"/><path d=\"M13.6 11.9c1.9-.4 3.9.1 5.2 1.2\"/><rect x=\"14\" y=\"14.2\" width=\"8\" height=\"3.2\" rx=\".7\"/><rect x=\"14\" y=\"18.4\" width=\"8\" height=\"3.2\" rx=\".7\"/><path d=\"M16 15.8h.01M16 20h.01M18 15.8h2M18 20h2\"/>",
     players: "<circle cx=\"9\" cy=\"8\" r=\"3.2\"/><path d=\"M3 20c.6-3.6 3-5.5 6-5.5s5.4 1.9 6 5.5\"/><circle cx=\"17\" cy=\"9\" r=\"2.4\"/><path d=\"M16 14.6c2.6 0 4.4 1.7 5 4.4\"/>",
     cabs: "<path d=\"M6 21V5l2-2h8l2 2v16\"/><rect x=\"8\" y=\"5.5\" width=\"8\" height=\"6\" rx=\".5\"/><path d=\"M4 14h16M8 17h.01M12 17h.01M16 17h.01M4 21h16\"/>",
     settings: "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1\"/>",

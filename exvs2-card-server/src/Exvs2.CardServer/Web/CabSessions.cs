@@ -24,9 +24,14 @@ public static class CabSessions
         ctx ??= rt.Server?.Context;
         if (ctx is null || string.IsNullOrWhiteSpace(folderPath)) return 0;
         var n = 0;
+        var cardIds = new List<long>();
         try
         {
-            foreach (var tag in GameFolderService.PcbTags(folderPath)) n += ctx.Cards.EndSessionsByPcb(tag);
+            foreach (var tag in GameFolderService.PcbTags(folderPath))
+            {
+                cardIds.AddRange(ctx.Cards.OpenSessions().Where(x => x.Pcb == tag).Select(x => x.CardId).OfType<long>());
+                n += ctx.Cards.EndSessionsByPcb(tag);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { }
         try
@@ -34,10 +39,15 @@ public static class CabSessions
             var ip = GameFolderService.ReadPcbIp(folderPath);
             var key = CabMatchLookup.Normalize(ip);
             if (key is not null && rt.Parity.CabCards.TryGetValue(key, out var cc))
+            {
+                cardIds.Add(cc.CardId);
                 n += ctx.Cards.EndSessions(cc.CardId);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { }
         if (n > 0) rt.Log.Info("cards", $"Ended {n} card session(s) after a cab closed.");
+        // [2026-12-09 auto team sync] the cab is closed: the cards that were in it get their new teams now
+        if (cardIds.Count > 0 && rt.TeamSync is { } teamSync) _ = Task.Run(() => teamSync(cardIds.Distinct().ToList(), CancellationToken.None));
         return n;
     }
 

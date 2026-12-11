@@ -13,7 +13,7 @@ public class I18nTests
     static string Text(string name) => Encoding.UTF8.GetString(ClientWeb.Asset(name)!);
     static Dictionary<string, string> Table(string locale) => JsonSerializer.Deserialize<Dictionary<string, string>>(Text($"i18n.{locale}.json"))!;
     static string[] Placeholders(string s) => Regex.Matches(s, @"\{\d+\}").Select(m => m.Value).OrderBy(s => s).ToArray();
-    static readonly string[] Pages = { "index", "servers", "card", "players", "games", "cabs", "replays", "binds", "patches", "updates", "settings", "logs", "setup", "event", "history", "stats", "friends", "rooms", "room", "leaderboard", "home" };
+    static readonly string[] Pages = { "index", "card", "players", "games", "cabs", "replays", "binds", "patches", "updates", "settings", "logs", "setup", "event", "history", "stats", "friends", "rooms", "room", "leaderboard", "home" };
 
     [Fact]
     public void Tables_have_every_key_and_the_same_placeholders()
@@ -113,7 +113,7 @@ public class I18nTests
         foreach (var tier in new[] { "Pilot", "Valiant", "Ace", "Extreme" })
             Assert.Equal(2, Regex.Matches(html, $"<option value=\"\\d\"( selected)? translate=\"no\">{tier}</option>").Count);
         Assert.Contains("translate: \"no\", text: `${CLS[r.classMin]", Text("rooms.js"));
-        Assert.Contains("el(\"td\", { text: cls, translate:", Text("parity.js"));
+        Assert.Contains("el(\"td\", { class: \"plclass\", translate: \"no\" }", Text("parity.js"));
         Assert.Equal("クラス", Table("ja")["common.class"]);
         Assert.Equal("클래스", Table("ko")["common.class"]);
         Assert.DoesNotContain(Table("ja").Values, v => v.Contains("階級"));
@@ -141,7 +141,7 @@ public class I18nTests
         foreach (var bad in new[] { "搭文件", "拷贝", "激活", "注销", "连接端口", "调度", "自订", "侦测", "影格", "重播", "文件案", "补丁过", "不补丁", "回滚" })
             Assert.DoesNotContain(hans.Values, v => v.Contains(bad));
         Assert.Equal("丢包", hans["extra.packet_loss"]);
-        Assert.Equal("还原", hans["common.roll_back"]);
+        Assert.Equal("还原", hans["common.go_back"]);
     }
 
     [Theory]

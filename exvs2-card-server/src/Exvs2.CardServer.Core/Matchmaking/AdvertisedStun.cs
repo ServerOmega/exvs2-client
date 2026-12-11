@@ -28,6 +28,16 @@ public static class AdvertisedStun
     public static (string Host, int Port)? For(string? matchUrl) =>
         Base(matchUrl) is { } b && Known.TryGetValue(b, out var hp) ? hp : null;
 
+    /// <summary>[2026-12-09] The STUN server the cabs get at boot for this matchmaker (SRV_STUN): the one a matchmaker behind NAT advertises when it is
+    /// reached on a private address and no StunHost is set, else the configured / MatchUrl host. Null when there is none.</summary>
+    public static (string Host, int Port)? CabStun(Exvs2.CardServer.Core.Config.MatchmakingConfig mm)
+    {
+        if (string.IsNullOrWhiteSpace(mm.StunHost) && Uri.TryCreate(mm.MatchUrl ?? "", UriKind.Absolute, out var mu)
+            && IsPrivateHost(mu.Host) && For(mm.MatchUrl) is { } adv)
+            return adv;
+        return mm.EffectiveStunHost() is { Length: > 0 } stun ? (stun, mm.StunPort is > 0 and <= 65535 ? mm.StunPort : 3478) : null;
+    }
+
     /// <summary>"host:port" or "[v6]:port" → (host, port); null when malformed. The host must not be private itself.</summary>
     public static (string Host, int Port)? Parse(string? s)
     {

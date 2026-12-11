@@ -64,6 +64,13 @@ public sealed class RelayOptions
     public string? ReplayRejectDir { get; init; }
     /// <summary>Told after each received replay is written (or not), off the network thread.</summary>
     public Action<Exvs2LmStandin.Replays.ReplaySaveResult>? ReplaySaved { get; init; }
+    /// <summary>[EXV-51] If set, after a cab's session comes up the node offers this stored replay
+    /// (ULG 24 role 2) and, if the cab asks (ULG 25), sends it in ULG 26 chunks. Bytes are the svd1
+    /// body (a saved .bin after unwrap). Null = don't offer. The 25/26 send path is inferred; see
+    /// <see cref="Exvs2LmStandin.Replays.ReplayWatch"/>.</summary>
+    public byte[]? WatchReplayBody { get; init; }
+    /// <summary>Wait after the cab is up before sending the watch offer (default 5 s, like the official LM's post-upload offer).</summary>
+    public int WatchOfferAfterMs { get; init; } = Exvs2LmStandin.Replays.ReplayWatch.DefaultOfferAfterMs;
     /// <summary>Test aid: extra round-trip time to the hub (half each way).</summary>
     public int InjectRttMs { get; init; }
     public int InjectJitterMs { get; init; }
@@ -120,6 +127,10 @@ public sealed class RelayNode : IAsyncDisposable
         public ushort Key { get; set; }
         public bool Up { get; set; }
         public required LmApplication Local { get; set; }
+        /// <summary>[2026-12-09] The quiet-cab note was logged for the current silence (see <see cref="StallNotes"/>).</summary>
+        public bool QuietSaid { get; set; }
+        /// <summary>[2026-12-09] When the current silence began (the cab's last packet), for the "sending again" note.</summary>
+        public long QuietSinceMs { get; set; }
         /// <summary>The hub gave this cab no seat: answer it locally.</summary>
         public bool Refused { get; set; }
         /// <summary>Sent to the hub but not answered yet; replayed locally if the hub refuses the cab.</summary>
@@ -210,9 +221,18 @@ public sealed class RelayNode : IAsyncDisposable
                 Completed = up => _ = Task.Run(() => SaveReplay(writer, up)),
             };
         }
+        if (options.WatchReplayBody is { Length: > 0 } watchBody)
+        {
+            _watch = new Exvs2LmStandin.Replays.ReplayWatch(watchBody, options.WatchOfferAfterMs)
+            {
+                Info = options.Info,
+                Warn = options.Warn,
+            };
+        }
     }
 
     private readonly Exvs2LmStandin.Replays.ReplayReceiver? _replays;
+    private readonly Exvs2LmStandin.Replays.ReplayWatch? _watch;
     private readonly LmTrafficJournal? _journal;
     private readonly HashSet<string> _unansweredSaid = new();
     /// <summary>Lines written to the traffic journal (tests).</summary>
@@ -564,6 +584,7 @@ public sealed class RelayNode : IAsyncDisposable
                 if (cab.StaleKey is ushort sk) { toHub.Add(TunnelMessage.CabDown(sk)); cab.StaleKey = null; }
                 var seat = SeatFor(from);
                 _o.Info($"cab {from.Address} joined{(seat is int st ? $" (seat {st})" : "")}");
+                _watch?.CabUp(EpKey(from), Now);
             }
 
             foreach (var m in input.Messages)
@@ -585,6 +606,12 @@ public sealed class RelayNode : IAsyncDisposable
                 var slot = LmApplication.ResyncSlot(m.Kind, m.Payload, includePrepare: LmBootSettings.PeerSyncFor(_o.LmSettings));
                 if (slot >= 0) cab.Last[slot] = (m.Kind, m.Payload);
                 NoteControl(cab, m.Kind, m.Payload);
+                if (_watch is not null && !cab.Refused && Exvs2LmStandin.Replays.ReplayOffer.IsPullMessage(m.Kind, m.Payload))
+                {
+                    _journal?.FromCab(CabTag(cab), SeatFor(cab.Link.Peer), m.Kind, m.Payload, "replay-watch");
+                    foreach (var o in _watch.Handle(EpKey(from), m.Payload)) sends.AddRange(cab.Link.Enqueue(o.Kind, o.Payload, Now));
+                    continue;
+                }
                 if (_replays is not null && !cab.Refused && Exvs2LmStandin.Replays.ReplayReceiver.IsReplayMessage(m.Kind, m.Payload))
                 {
                     _journal?.FromCab(CabTag(cab), SeatFor(cab.Link.Peer), m.Kind, m.Payload, "replay");
@@ -798,18 +825,30 @@ public sealed class RelayNode : IAsyncDisposable
     private async Task TickLoop()
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(_o.TickMs));
+        var stalls = new StallNotes(_o.TickMs);
         try
         {
             while (await timer.WaitForNextTickAsync(_cts.Token))
             {
                 var batch = new List<(byte[] Data, IPEndPoint To)>();
                 var gone = new List<TunnelMessage>();
+                if (stalls.OnTick(Now) is { } late) _o.Info(late);
                 lock (_lock)
                 {
                     foreach (var (key, cab) in _cabs.ToList())
                     {
+                        // [2026-12-09] Say, once per silence, that a cab went quiet and when it came back, so a log export
+                        // shows how long a paused game (minimized, alt-tabbed, switching display mode) stopped talking.
+                        var quietMs = Now - cab.Link.LastActivityMs;
+                        if (StallNotes.QuietNote(quietMs, cab.QuietSaid, Now - cab.QuietSinceMs - quietMs, out var said) is { } qn)
+                        {
+                            cab.QuietSaid = said;
+                            if (said) cab.QuietSinceMs = cab.Link.LastActivityMs;
+                            _o.Info($"cab {cab.Link.Peer.Address}: {qn}");
+                        }
                         if (Now - cab.Link.LastActivityMs > _o.IdleSeconds * 1000L)
                         {
+                            _watch?.CabDown(EpKey(cab.Link.Peer));
                             _cabs.Remove(key);
                             NotifyLinkLost(cab, gone);
                             if (_o.IdleHoldMs > 0) _seats.Park(cab.Link.Peer, Now, _o.IdleHoldMs);
@@ -835,6 +874,15 @@ public sealed class RelayNode : IAsyncDisposable
                         foreach (var d in cab.Link.Tick(Now)) batch.Add((d, cab.Link.Peer));
                     }
                     _replays?.Sweep();
+                    if (_watch is not null)
+                    {
+                        foreach (var (id, o) in _watch.Tick(Now))
+                        {
+                            var wc = _cabs.Values.FirstOrDefault(c => EpKey(c.Link.Peer) == id);
+                            if (wc is not null)
+                                foreach (var d in wc.Link.Enqueue(o.Kind, o.Payload, Now)) batch.Add((d, wc.Link.Peer));
+                        }
+                    }
                     foreach (var d in _idleDowns.Where(x => Now >= x.DueMs).ToList())
                     {
                         _idleDowns.Remove(d);

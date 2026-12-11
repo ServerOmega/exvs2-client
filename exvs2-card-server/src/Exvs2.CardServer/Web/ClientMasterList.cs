@@ -1,5 +1,7 @@
+using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Exvs2.CardServer.Core.Matchmaking;
 using Exvs2.CardServer.Http;
 
 namespace Exvs2.CardServer.Web;
@@ -75,6 +77,10 @@ public sealed class ClientMasterList
         [JsonPropertyName("verified")] public bool Verified { get; set; }
         [JsonPropertyName("lms")] public List<Lm> Lms { get; set; } = new();
         [JsonPropertyName("connFilter")] public ConnFilter? ConnFilter { get; set; }
+        /// <summary>[2026-12-10 bars] The listed server's master-list connFilter as sent, kept even when its connection filter is
+        /// off (ConnFilter above drops those). Only used as the fallback for "does this server measure bars" when the server's
+        /// /players doesn't say. Policy only, never player data.</summary>
+        [JsonPropertyName("connFilterListed")] public ConnFilter? ConnFilterListed { get; set; }
         /// <summary>[2026-11-20 region] Fixed region tag or "" (docs/REGIONS.md).</summary>
         [JsonPropertyName("regionCode")] public string RegionCode { get; set; } = "";
         [JsonPropertyName("lastSeen")] public DateTime? LastSeen { get; set; }
@@ -86,6 +92,47 @@ public sealed class ClientMasterList
         [JsonPropertyName("sources")] public int Sources { get; set; } = 1;
         /// <summary>[2026-11-20 card sign-in] The server's relay hub (host, port, key fingerprint, card sign-in), or null.</summary>
         [JsonPropertyName("hub")] public HubRow? Hub { get; set; }
+        /// <summary>[2026-12-08 cross-match links] Which listed servers this one cross-matches with. Null = the master doesn't say
+        /// (older master or server): the Client shows nothing, never "own players only".</summary>
+        [JsonPropertyName("crossMatch")] public CrossMatchRow? CrossMatch { get; set; }
+    }
+
+    /// <summary>[2026-12-08 cross-match links] The master's link info for one server: <c>Group</c> and <c>With</c> are ids from that
+    /// master's own list. After a fetch they are also resolved to match-address keys (<c>GroupKey</c>, <c>WithKeys</c>), the same
+    /// for every master, so merged lists and the player's saved rows line up.</summary>
+    public sealed class CrossMatchRow
+    {
+        [JsonPropertyName("group")] public string Group { get; set; } = "";
+        [JsonPropertyName("with")] public List<string> With { get; set; } = new();
+        [JsonPropertyName("groupKey")] public string GroupKey { get; set; } = "";
+        [JsonPropertyName("withKeys")] public List<string> WithKeys { get; set; } = new();
+
+        public const int MaxWith = 32;
+
+        public static CrossMatchRow? Clean(CrossMatchRow? c) => c is null ? null : new CrossMatchRow
+        {
+            Group = ClientMasterList.Clean(c.Group, 40),
+            With = (c.With ?? new()).Select(x => ClientMasterList.Clean(x, 40)).Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).Take(MaxWith).ToList(),
+            GroupKey = ClientMasterList.Clean(c.GroupKey, 260),
+            WithKeys = (c.WithKeys ?? new()).Select(x => ClientMasterList.Clean(x, 260)).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxWith).ToList(),
+        };
+    }
+
+    /// <summary>[2026-12-08 cross-match links] Turns each row's master-local ids into match-address keys. Run on one master's rows
+    /// right after they are cleaned (before lists are merged). A link to a server the list doesn't show is dropped.</summary>
+    public static void ResolveLinks(List<Row> rows)
+    {
+        var keyOf = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var r in rows) if (r.Id.Length > 0 && MergeKey(r).Length > 0) keyOf[r.Id] = MergeKey(r);
+        foreach (var r in rows)
+        {
+            if (r.CrossMatch is not { } c) continue;
+            var own = MergeKey(r);
+            c.WithKeys = c.With.Select(id => keyOf.GetValueOrDefault(id)).Where(k => k is { Length: > 0 } && !string.Equals(k, own, StringComparison.OrdinalIgnoreCase))
+                .Select(k => k!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            c.GroupKey = c.Group.Length == 0 ? ""
+                : keyOf.GetValueOrDefault(c.Group) ?? c.WithKeys.Append(own).Min(StringComparer.OrdinalIgnoreCase)!;
+        }
     }
 
     /// <summary>[2026-11-20 card sign-in] A listed server's relay hub. Never a token: card sign-in gets passes from the server itself.</summary>
@@ -137,7 +184,9 @@ public sealed class ClientMasterList
         _cacheFile = Path.Combine(dataDir, "masterlist.cache.json");
         // [2026-11-20] older builds backed the cache up on every refresh (up to 20 .bak-web- files): keep only the newest
         AtomicSettings.PruneBackups(dataDir, "masterlist.cache.json", keep: 1);
-        _http = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(6) };
+        // [2026-12-08, from #15] a public master the player added is read through the guarded transport (connect only to a checked
+        // public IP, no proxy); a master on this PC or the LAN keeps the normal transport
+        _http = new HttpClient(handler ?? new PublicReadRouter(new SocketsHttpHandler { AllowAutoRedirect = false })) { Timeout = TimeSpan.FromSeconds(6) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("exvs2-client/1");
     }
 
@@ -198,7 +247,7 @@ public sealed class ClientMasterList
     public static IEnumerable<string> SplitList(string? text) =>
         (text ?? "").Split(new[] { '\n', '\r', ',', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    private static string Clean(string? s, int max)
+    internal static string Clean(string? s, int max)
     {
         var t = new string((s ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
         return t.Length > max ? t[..max] : t;
@@ -279,6 +328,17 @@ public sealed class ClientMasterList
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
+    /// <summary>[2026-12-08 cross-match links] The last good merged list when it is recent (never fetches, never a stale cache), else
+    /// null. Link info goes out of date fast, so an old list shows no links rather than wrong ones.</summary>
+    public IReadOnlyList<Row>? RecentRows(TimeSpan maxAge)
+    {
+        lock (_gate)
+            if (_cache is { } c && c.R.Ok && !c.R.Stale && DateTime.UtcNow - c.At <= maxAge) return c.R.Rows;
+        var masters = Masters;
+        if (masters.Count == 0) return null;
+        return LoadCache(masters) is { } f && DateTime.UtcNow - f.SavedAt <= maxAge ? f.Servers : null;
+    }
+
     /// <summary>The name a master list last advertised for this matchmaking address, or null. Never fetches.</summary>
     public string? AdvertisedName(string? matchUrl)
     {
@@ -318,6 +378,26 @@ public sealed class ClientMasterList
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
+    /// <summary>[2026-12-10 bars] The connFilter object as listed, also when the filter is off; null when the master sent none.</summary>
+    private static ConnFilter? ListedConn(ConnFilter? c) => c is null ? null : new ConnFilter
+    {
+        Enabled = c.Enabled, VerifiedWired = c.VerifiedWired, WidenAfterSeconds = Math.Clamp(c.WidenAfterSeconds, 0, 3600), Bars = c.Bars,
+        AllowNeverWiden = c.AllowNeverWiden, MaxPairRttMs = Math.Clamp(c.MaxPairRttMs, 0, 1000),
+    };
+
+    /// <summary>[2026-12-10 bars] Looks a server up in the master list the Client last saw (cached, never fetches).
+    /// Found = false: no master, no cached list, or the server isn't listed. Conn: its connFilter as listed (null = none sent).</summary>
+    public (bool Found, ConnFilter? Conn) ListedConnFilter(string? matchUrl)
+    {
+        if (string.IsNullOrWhiteSpace(matchUrl)) return (false, null);
+        var rows = RecentRows(TimeSpan.FromDays(7));
+        if (rows is null) return (false, null);
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ServerBook.Key(matchUrl) };
+        if (ClientRuntime.NormalizeMatchUrl(matchUrl) is { } n) keys.Add(ServerBook.Key(n));
+        var hit = rows.FirstOrDefault(r => keys.Contains(ServerBook.Key(r.MatchUrl)) || (r.HttpsUrl is { Length: > 0 } h && keys.Contains(ServerBook.Key(h))));
+        return hit is null ? (false, null) : (true, hit.ConnFilterListed ?? hit.ConnFilter);
+    }
+
     private static Row Sanitize(Row x) => new()
     {
         Id = Clean(x.Id, 40), Name = Clean(x.Name, 40), Region = Clean(x.Region, 24), Description = Clean(x.Description, 160),
@@ -327,11 +407,13 @@ public sealed class ClientMasterList
         Online = Math.Max(0, x.Online), Searching = Math.Max(0, x.Searching), InMatch = Math.Max(0, x.InMatch), Verified = x.Verified,
         Lms = (x.Lms ?? new()).Take(32).Select(l => new Lm { Id = Clean(l.Id, 32), Name = Clean(l.Name, 40), MaxCabs = Math.Clamp(l.MaxCabs, 0, 16) }).ToList(),
         ConnFilter = ConnFilter.Clean(x.ConnFilter),
+        ConnFilterListed = ListedConn(x.ConnFilterListed ?? x.ConnFilter),
         RegionCode = Exvs2.CardServer.Local.Parity.RegionCodes.Clean(x.RegionCode),
         LastSeen = x.LastSeen, Seq = Math.Max(0, x.Seq),
         Aliases = (x.Aliases ?? new()).Take(8).Select(a => Clean(a, 40)).Where(a => a.Length > 0).ToList(),
         Sources = Math.Clamp(x.Sources, 1, MaxMasters),
         Hub = HubRow.Clean(x.Hub),
+        CrossMatch = CrossMatchRow.Clean(x.CrossMatch),
     };
 
     private async Task<Result> FetchOne(string url, CancellationToken ct)
@@ -340,7 +422,9 @@ public sealed class ClientMasterList
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(PerMasterTimeout);
-            using var res = await _http.GetAsync(url + "/api/v1/servers", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            using var req = new HttpRequestMessage(HttpMethod.Get, url + "/api/v1/servers")
+                .AsPublicRead(PublicReadHttp.IsPublicTarget(url));
+            using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             if (!res.IsSuccessStatusCode) return new(false, $"The master server answered {(int)res.StatusCode}.", new(), null);
             await using var stream = await res.Content.ReadAsStreamAsync(cts.Token);
             using var ms = new MemoryStream();
@@ -351,13 +435,14 @@ public sealed class ClientMasterList
             if (reply?.Service != "exvs2-master" || reply.Servers is null) return new(false, "That address is not an EXVS2 master server.", new(), null);
             var rows = reply.Servers.Take(MaxRows).Select(x => { var r = Sanitize(x); r.Sources = 1; r.Aliases = new(); return r; })
                 .Where(x => x.MatchUrl.Length > 0 && x.Name.Length > 0).ToList();
+            ResolveLinks(rows);   // [2026-12-08 cross-match links] ids are this master's own: turn them into addresses before lists merge
             return new(true, "", rows, DateTime.UtcNow);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return new(false, "The master server didn't answer in time.", new(), null); }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException or IOException) { return new(false, "Can't read the master server's list.", new(), null); }
     }
 
-    public static void Map(WebApplication app, ClientRuntime rt, ClientMasterList list, Action<HttpContext> op, Action<HttpContext> write, Func<HttpContext, Task<Dictionary<string, string>>> body)
+    public static void Map(WebApplication app, ClientRuntime rt, ClientMasterList list, Action<HttpContext> op, Action<HttpContext> write, Func<HttpContext, Task<Dictionary<string, string>>> body, MasterAutoList? autoList = null)
     {
         // [2026-11-20] servers.html loads this script; without the route the Master list section never drew (404).
         app.MapGet("/masterlist.js", () => ClientWeb.Static(ClientWeb.Asset("masterlist.js"), "text/javascript; charset=utf-8"));
@@ -365,6 +450,8 @@ public sealed class ClientMasterList
         {
             op(h);
             var r = await list.FetchAsync(h.RequestAborted);
+            // [2026-12-08] the list just refreshed: list any new servers on the Servers tab too (no-op with no master)
+            if (autoList is not null) { try { await autoList.RunAsync(h.RequestAborted); } catch (OperationCanceledException) { } }
             var mine = rt.Servers.List().Select(e => ServerBook.Key(e.MatchUrl)).ToHashSet();
             return Results.Json(new
             {

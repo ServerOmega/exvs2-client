@@ -78,14 +78,13 @@ public class FriendProfileTests
         Assert.Equal(keyA, pa["key"]!.GetValue<string>());
         Assert.Equal(keyB, (await c.Get($"api/profile?pilot={b.Pilot}"))["key"]!.GetValue<string>());
 
-        // privacy: no ids in the reply, and a card that stopped sharing shows the basics only
+        // privacy: no ids in the reply; every profile is shared, so an old "stop sharing" call changes nothing
         var json = pa.ToJsonString();
         foreach (var bad in new[] { "pilotId", "cardId", "\"pilot\"", a.Pilot.ToString(), a.Uid }) Assert.DoesNotContain(bad, json, StringComparison.OrdinalIgnoreCase);
         c.Rt.Parity.Share.Set(a.Id, false);
         var off = await c.Get($"api/profile?pilot={a.Pilot}");
         Assert.True(off["found"]!.GetValue<bool>());
-        Assert.False(off["shared"]!.GetValue<bool>());
-        Assert.Null(off["level"]);
+        Assert.True(off["shared"]!.GetValue<bool>());
     }
 
     [Fact]

@@ -59,7 +59,7 @@ public sealed class HookDllSettings
     {
         ("Log", "Write xinput-hook.log", "Writes xinput-hook.log in the cab folder when the cab starts.", "1", "onoff"),
         ("Trace", "Trace log", "A more detailed hook log. Off by default.", "0", "onoff"),
-        ("PairKeepContinuePair", "Keep a continuing pair together", "When winners carry on as a pair, keep them together for the next search.", "1", "onoff"),
+        ("PairKeepContinuePair", "Keep a continuing pair together", "When winners carry on as a pair, keep them together for the next search. Off by default.", "0", "onoff"),
         ("DelayBattleOnly", "Delay changes in battle only", "Input-delay changes apply during battle, not in menus.", "1", "onoff"),
         ("FreePlayNoLimit", "Free play: no credit limit", "Free play is not ended by a credit or play-count limit.", "1", "onoff"),
         ("NameProbe", "Name probe", "Optional debug name probe. Leave blank unless you were asked to set it.", "", "text"),
@@ -81,6 +81,8 @@ public sealed class HookDllSettings
         ("MaxInputDelay", "Maximum input delay (frames)", "Cap for SmartDelay and related delay features. Built-in default is 9.", "9", "int"),
         ("StallTrigger", "Stall trigger (frames)", "How many stall frames before DynamicInputDelay may raise the delay. Built-in default is 8.", "8", "int"),
         ("FramePacer", "Frame pacer", "An experimental frame pacer. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
+        // [2026-12-09] Hook fpc1 (older hooks ignore this key). On by default, as the user chose 2026-12-09.
+        ("FramePacerAlways", "Always hold 60 fps", "1 = always hold the game at 60 fps, even when config.ini has no FramerateLimit (or is exclusive full screen), so the game never runs fast on a high-refresh monitor. 0 = off. Needs FramePacer=1. On by default.", "1", "onoff"),
         ("TimeSync", "Time sync", "An experimental time-sync switch. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
         ("TimeSyncTarget", "Time sync target", "Time-sync target. Used only when TimeSync is on. Built-in default is 1.", "1", "int"),
         ("TimeSyncMaxUs", "Time sync max (µs)", "Maximum time-sync adjustment in microseconds. Used only when TimeSync is on. Built-in default is 1000.", "1000", "int"),
@@ -101,6 +103,8 @@ public sealed class HookDllSettings
         ("FillOverdueMs", "Fill a missed input after (ms)", "How late an input may be before InputRedundancyFill uses an extra copy. Built-in default is 85.", "85", "int"),
         ("JitterAwareDelay", "Delay lowering watches jitter", "Lets the delay come down again only when jitter stays low, so a match doesn't bounce the delay up and down. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
         ("JitterDelayPct", "Delay lowering jitter percentile", "Which jitter percentile Delay lowering watches (50-100). Built-in default is 95.", "95", "int"),
+        // [2026-12-09] Hook sdly1 (older hooks ignore this key). Off: each cab keeps its own delay.
+        ("SharedInputDelay", "Shared input delay", "1 = in an online match this cab tells the other cabs the input delay it picked and plays at the highest delay any of them picked (never above MaxInputDelay), so every cab uses the same delay; needs SmartDelay=1. 0 = each cab keeps its own delay. Off by default.", "0", "onoff"),
         ("JitterHoldMs", "Hold a raised delay after a late input (ms)", "After JitterAwareDelay raises the input delay because an input arrived late, do not lower it again for this many ms (another late input restarts the wait). 0 = off; 1000-120000. The Client default is 10000. Needs JitterAwareDelay on; every cab in a match should use the same setting.", "10000", "int"),
         ("JitterLowerStepMs", "Gap between delay lowers (ms)", "Gap in ms between JitterAwareDelay lowers after the first one. 0 = off (the gap is SmartDelaySpacingMs). 1000-60000. The Client default is 5000. Needs JitterAwareDelay on; every cab in a match should use the same setting.", "5000", "int"),
         ("JitterRaiseBurst", "Raise delay by 2 frames when far behind", "When an input arrives late and the wanted delay is 3 or more frames above the current one, raise by 2 frames instead of 1 (never above MaxInputDelay). Off by default. Needs JitterAwareDelay on; every cab in a match should use the same setting.", "0", "onoff"),
@@ -111,13 +115,22 @@ public sealed class HookDllSettings
         ("TimeRentalInfinite", "Infinite time rental", "Time Rental never runs out (the timer stays at 30:00). Off by default.", "0", "onoff"),
         ("NoMenuTimers", "No menu timers", "Menu and select countdowns stop at 0 and wait for a button. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
         // Hook 1.3.0-dev16 (older hooks ignore this key).
-        ("ClearRentalOnTestReset", "Clear rental on test reset", "After a test-menu reset, skip the resume interrupted time rental screen and go to the normal card login (the interrupted rental is dropped). Off by default; needs hook 1.3.0-dev16.", "0", "onoff"),
+        ("ClearRentalOnTestReset", "Clear rental on test reset", "After a test-menu reset, skip the resume interrupted time rental screen and go to the normal card login (the interrupted rental is dropped). On by default; needs hook 1.3.0-dev16.", "1", "onoff"),
         // Hook 1.3.0-dev18 (older hooks ignore this key).
         ("TeamUpPracticeHold", "Team Up: hold practice", "Team Up pair practice: when the practice is stuck loading after a results-screen Team Up, hold the 10 s partner lost countdown so the pair keeps searching (gives up after 120 s). Off by default; set it on every cab; needs hook 1.3.0-dev18.", "0", "onoff"),
         // Hook 1.3.0-dev19 (older hooks ignore this key).
         ("PracticeNetTrace", "Practice network trace", "Team Up practice diagnosis: while searching or in the waiting practice, write every peer's UDP packet counts to xinput-hook-trace.log every 2 s (read-only, needs Trace=1 and LivePing=1). Off by default; set it on both cabs of the pair for a test; needs hook 1.3.0-dev19.", "0", "onoff"),
         // Hook 1.3.0-dev20 (older hooks ignore this key).
-        ("TeamUpLanRedirect", "Team Up: LAN redirect", "Team Up practice fix for cabs behind the same router: packets the game sends to this cab's own public address go to the partner's LAN address instead, and the partner's replies are shown as coming from the public address (needs LivePing=1). Off by default; set it on both cabs of the pair for a test; needs hook 1.3.0-dev20.", "0", "onoff"),
+        ("TeamUpLanRedirect", "Team Up: LAN redirect", "Team Up practice fix for cabs behind the same router: packets the game sends to this cab's own public address go to the partner's LAN address instead, and the partner's replies are shown as coming from the public address (needs LivePing=1). On by default; set it on both cabs of the pair; needs hook 1.3.0-dev20.", "1", "onoff"),
+        // RelayFallback (older hooks ignore these keys). The matchmaker offers the relay; the Client passes it to the hook.
+        ("RelayFallback", "Relay fallback", "When the Client passes a relay for the room, a player this cab can't reach directly (CGNAT or strict NAT) is reached through the matchmaker's relay; everyone else stays direct (needs LivePing=1). On by default.", "1", "onoff"),
+        ("RelayTestBlockDirect", "Test: block direct packets to seats", "Test only. Seat numbers (for example 3 or 2,4) whose direct packets are dropped so the relay takes over; 0 = none. Keep 0 for normal play.", "0", "text"),
+        ("HolePunch", "Coordinated hole punch", "always on (setting kept for reference); the hook ignores 0 and the Client writes 1 each time it starts a cab. Before using the relay, both cabs send small punch packets to each other at the same moment (with port guessing for routers that change ports), so more players connect directly (needs RelayFallback=1). On by default.", "1", "onoff"),
+        // [2026-12-10] Hook v6d1 (older hooks ignore this key).
+        ("Ipv6Direct", "IPv6 direct", "always on (setting kept for reference); the hook ignores 0 and the Client writes 1 each time it starts a cab. When this PC and another player both have IPv6, the game's data to that player goes straight over IPv6 (no port forwarding, no relay; the game itself stays on IPv4); anything else stays as before (needs RelayFallback=1). On by default.", "1", "onoff"),
+        // [2026-12-09] Hook frf (older hooks ignore these keys). [2026-12-10] FastRoomFail on by default (template and hook).
+        ("FastRoomFail", "Fast room fail", "always on (setting kept for reference); the hook ignores 0 and the Client writes 1 each time it starts a cab. Before a battle starts, a player this cab cannot hear (on the relay 4 s with nothing back once the connection is 8 s old, or silent 3 s after being heard) ends the connection early through the game's own connection-failed path (back to matching in seconds instead of 15-30 s) and tells the matchmaker, which never hands out that room again; needs RelayFallback=1. Never acts after a battle starts. On by default.", "1", "onoff"),
+        ("RelayTestSilenceSeat", "Test: silence seats", "Test only. Seat numbers (for example 3) this cab stops talking to 3 s into the connection, on every path, to act out a crashed cab; this cab's own seat = it acts as the crashed cab. 0 = none. Keep 0 for normal play.", "0", "text"),
         // SharedIpReuseAddr (older hooks ignore this key). A one-cab setup no longer needs it; the Client leaves it as it is.
         ("SharedIpReuseAddr", "Share this PC's LAN address with the stand-in LM", "Sets SO_REUSEADDR on this cab's discovery (UDP 49000-49015) and session (UDP 48001-48016) binds so a stand-in LM can use the same ordinary LAN address as this cab. Off by default; a one-cab setup no longer needs it (the stand-in shares the address by itself). Two or more cabs on this PC still need separate addresses.", "0", "onoff"),
         // [2026-12-03] Hook lmalt1 (older hooks ignore this key). Linux (Wine/Proton) single IP only.
@@ -134,12 +147,23 @@ public sealed class HookDllSettings
         ("WindowScaleWidth", "Window width (pixels)", "Width of the game window in pixels while the game itself stays at 1080p. 0 = off (the window follows the game resolution).", "0", "int"),
         ("WindowScaleHeight", "Window height (pixels)", "Height of the game window in pixels while the game itself stays at 1080p. 0 = off.", "0", "int"),
         ("RenderScale", "3D render scale (%)", "3D scene resolution as a percent of 1080p, 50-100. 100 = full quality (off). The HUD stays at 1080p. Built-in default is 100.", "100", "int"),
+        ("RenderLog", "Render log", "Writes D3D12 resource sizes, viewports and copies to exvs2-render.log (for telling the 3D scene from the HUD). Off by default.", "0", "onoff"),
         // [2026-12-05] Hook res-test1 (older hooks ignore this key). Hidden with the scaler keys until it is finished.
         ("NativeResolution", "3D view follows the game resolution", "Makes the 3D view follow the game resolution set in config.ini (0 = off, 1 = on, 2 = also smaller passes, 3 = log only). Off by default.", "0", "int"),
-        // [2026-12-06] Hook nofs1 (older hooks ignore this key). Off by default.
-        ("NoFullscreenFlash", "No fullscreen flash at launch", "With Windowed on and a resolution other than 1080p, the game briefly switches to exclusive fullscreen at launch and back, which blanks the screen. 1 = skip that switch, 2 = skip it without resize events, 0 = off. Off by default.", "0", "int"),
+        // [2026-12-06] Hook nofs1 (older hooks ignore this key). [2026-12-08] On by default.
+        ("NoFullscreenFlash", "No fullscreen flash at launch", "With Windowed on and a resolution other than 1080p, the game briefly switches to exclusive fullscreen at launch and back, which blanks the screen. 1 = skip that switch, 2 = skip it without resize events, 0 = off. On by default.", "1", "int"),
+        // [2026-12-09] Hook mg1 (older hooks ignore this key). Off in the template while it is tested; set on each cab by hand.
+        ("MapGuard", "Texture upload guard", "1 = if the game cannot get a texture's upload memory from the graphics card (a failed ID3D12Resource::Map, shown as a crash), skip that one upload and keep playing instead of crashing; each failure is written to xinput-hook.log (at most one line every 10 seconds). 0 = off (the game crashes as before). Off by default while it is tested.", "0", "onoff"),
         // [2026-12-06] Hook 1.3.5 (older hooks ignore this key). Diagnostic log only; off by default.
         ("LoadHitchLog", "Loading timings log", "1 = write boot and loading timings to xinput-hook.log, 0 = off. Off by default.", "0", "onoff"),
+        // [2026-12-08] Hook lat1/esc1 (older hooks ignore these keys). LatencyProbe is a timing log only and changes no timing.
+        // LateFrameStart and its margin are held at their off values (see HeldKeys) until they are decided.
+        // [2026-12-08] EarlySendDelayCredit is on by default (input delay defaults approved after an online test with all three on).
+        ("LatencyProbe", "Input timing log", "1 = log input-to-display timing (pad read, frame start, present, display time) to exvs2-frametiming\\latency-* files; it changes no timing. 0 = off. Off by default.", "0", "onoff"),
+        ("LatencyProbeSummarySec", "Input timing log: summary every (s)", "Seconds per input timing log summary entry, 2-60. Built-in default is 10.", "10", "int"),
+        ("LateFrameStart", "Late frame start", "1 = start each frame later so the pad is read closer to the moment the frame is shown, 2 = same plus lined up with the display refresh offline (online it acts like 1), 0 = off. Needs FramePacer=1 and HalfRateDraw=0. Off by default.", "0", "int"),
+        ("LateFrameStartMarginMs", "Late frame start: margin (ms)", "Safety margin in ms added to the measured frame work for LateFrameStart, 0.5-8. Built-in default is 2.", "2", "text"),
+        ("EarlySendDelayCredit", "Early send delay credit", "1 = while EarlyInputSend is on and working in a match, SmartDelay and JitterAwareDelay leave out the extra frame of delay that early send already saves (it comes back at once if early send stops working; the start delay is not changed). 0 = off. On by default.", "1", "onoff"),
         // [2026-11-27 ping overlay] In-game ping overlay drawn by the hook itself into the game's own frame (D3D12 Present
         // hook). Needs the hook build that adds PingOverlay; older hooks
         // ignore these keys. Master switch off by default; when it is off the hook installs nothing for it.
@@ -183,15 +207,19 @@ public sealed class HookDllSettings
         ("PingProfileHigh.AgreedStartDelayMargin", "High profile: agreed start delay margin", "AgreedStartDelayMargin (0-3) while a match uses the High profile. Blank uses the main setting. Built-in default is 2.", "2", "int"),
         // Hook 1.3.5-nnm1 (older hooks ignore this key). On by default.
         ("NoNightMixMatch", "No night-time Mix Match for an unverified card", "A card without VS. Mobile data never gets Mix Match, at night too (the game opens it 00:00-06:59 for such cards); a verified card is unaffected. On by default; needs hook 1.3.5-nnm1.", "1", "onoff"),
+        // [2026-12-08] Hook vso1 (older hooks ignore this key). Shown in each cab's Graphics tab, not in Hook settings.
+        ("VsyncOff", "Vsync off (lower input lag, may show tearing)", "1 = show each frame as soon as it is drawn, without waiting for the display refresh, which lowers input lag but can show a tear line. 0 = wait for vsync. On by default (for testing).", "1", "onoff"),
+        // [0.1.0-pre.9] Hook dsf3 (older hooks ignore this key). A diagnostic for testers; not shown in the player UI. Off by default.
+        ("DesyncFinder", "Desync finder", "1 = every battle frame, compare per-object state hashes with the other cabs and log the first frame, object and field that differ to the dsf-* files in the frame-timing folder (read only; small UDP side channel on the game port + 1000; needs LivePing=1 and FrameTiming=1). 0 = off. Off by default.", "0", "onoff"),
     };
 
     /// <summary>
-    /// The compiled hook this Client ships: the delay-netcode hook 1.3.6 (1.3.5-nnm1 with ExactMath on by default, so Intel and AMD
-    /// cabs compute the same physics). Full version string is
+    /// The compiled hook this Client ships: the delay-netcode hook 1.3.10 (1.3.9 plus direct IPv6 connections, hole punching and the faster recovery when a room fails; the game
+    /// starts with ExactMath installed). Full version string is
     /// <see cref="ShippedHookVersion"/>. The first line of hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
     /// </summary>
-    public const string ShippedHookLabel = "1.3.6 delay netcode";
-    public const string ShippedHookVersion = "1.3.6-dly3-lmalt1-lsc1-smo1-cc4";
+    public const string ShippedHookLabel = "1.3.10 delay netcode";
+    public const string ShippedHookVersion = "1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2";
 
     /// <summary>The first non-empty line of a hook VERSION.txt (a short label). Null when the file is missing or blank.</summary>
     public static string? ReadShippedVersion(string? text)
@@ -309,7 +337,7 @@ public sealed class HookDllSettings
         ["PingOverlayOpacity"] = (0, 100),
         ["PingOverlayGoodMs"] = (1, 999),
         ["PingOverlayWarnMs"] = (1, 999),
-        ["MinInputDelay"] = (0, 16),
+        ["MinInputDelay"] = (2, 4),   // [2026-12-08] the hook accepts 2-4 only; any other value quietly stays at the arcade floor of 4
         ["JitterDelayPct"] = (50, 100),
         ["JitterHoldMs"] = (0, 120000),
         ["JitterLowerStepMs"] = (0, 60000),
@@ -322,8 +350,206 @@ public sealed class HookDllSettings
         ["RenderScale"] = (50, 100),
         ["NativeResolution"] = (0, 3),
         ["NoFullscreenFlash"] = (0, 2),
+        ["LatencyProbeSummarySec"] = (2, 60),
+        ["LateFrameStart"] = (0, 2),
         ["LmDiscoveryAltPort"] = (0, 65535),
     };
+
+    /// <summary>[2026-12-08] Marker the Client writes into a cab's xinput-hook.ini once it has switched that cab to the
+    /// 2026-12-08 hook defaults (NoFullscreenFlash, ClearRentalOnTestReset and TeamUpLanRedirect on, PairKeepContinuePair off).
+    /// The hook ignores it. With the marker present, the player's own later choices for these keys are left alone.</summary>
+    public const string Defaults20261208Marker = "ClientHookDefaults20261208";
+    const string Defaults20261208MarkerNote = "Set by the EXVS2 Client after it switched this cab once to the new defaults (NoFullscreenFlash, ClearRentalOnTestReset and TeamUpLanRedirect on, PairKeepContinuePair off). Changing them again stays as you set it.";
+
+    /// <summary>The 2026-12-08 defaults: key and the value the one-time move writes.</summary>
+    public static readonly (string Key, string Value)[] Defaults20261208 =
+    {
+        ("NoFullscreenFlash", "1"),
+        ("ClearRentalOnTestReset", "1"),
+        ("TeamUpLanRedirect", "1"),
+        ("PairKeepContinuePair", "0"),
+    };
+
+    /// <summary>
+    /// [2026-12-08] One-time move of an existing xinput-hook.ini to the 2026-12-08 defaults: an ini without
+    /// <see cref="Defaults20261208Marker"/> gets the four keys set to their new defaults (a missing key is added with its
+    /// comment), then the marker, so this never runs again for that ini. NoFullscreenFlash=2 ("On, without resize events")
+    /// is already on and is kept. Every other line stays as it is. <paramref name="changes"/> lists what changed
+    /// ("Key old -> new", or "Key added=new"). True when the document changed.
+    /// </summary>
+    public static bool ApplyDefaults20261208(IniText doc, out List<string> changes)
+    {
+        changes = new List<string>();
+        if (doc.Get(Section, Defaults20261208Marker) is not null) return false;
+        foreach (var (key, value) in Defaults20261208)
+        {
+            var have = doc.Get(Section, key);
+            if (have is null)
+            {
+                doc.AddMissing(Section, key, value, Extra.Single(k => k.Key == key).Note);
+                changes.Add($"{key} added={value}");
+                continue;
+            }
+            var cur = have.Trim();
+            if (string.Equals(cur, value, StringComparison.Ordinal)) continue;
+            // NoFullscreenFlash: 1 and 2 are both on; only 0 (or off) is moved to 1
+            if (key == "NoFullscreenFlash" && Truthy(cur)) continue;
+            if (doc.Set(Section, key, value)) changes.Add($"{key} {(cur.Length == 0 ? "(blank)" : cur)} -> {value}");
+        }
+        doc.AddMissing(Section, Defaults20261208Marker, "1", Defaults20261208MarkerNote);
+        return true;
+    }
+
+    /// <summary>
+    /// [2026-12-08] Runs <see cref="ApplyDefaults20261208"/> on one cab folder's xinput-hook.ini, after a backup. A cab that is
+    /// running is skipped and nothing is marked, so it is moved the next time the Client checks it while it is closed. A missing
+    /// ini is left alone (a new one is written from <see cref="DefaultIni"/>, which already has the new defaults and the marker).
+    /// Returns one plain log line when the move ran for this folder; otherwise null.
+    /// </summary>
+    public string? MigrateDefaults20261208(string folder)
+    {
+        folder = Path.GetFullPath(folder);
+        var path = Path.Combine(folder, IniName);
+        if (!File.Exists(path)) return null;
+        if (Busy(folder) is not null) return null;
+        var doc = IniText.Parse(File.ReadAllBytes(path));
+        var movedEarlier = ApplyDefaults20261208(doc, out var changes);
+        var movedDelay = ApplyInputDelayDefaults(doc, out var delayChanges);   // [2026-12-08] input delay defaults, its own marker
+        var movedFrf = ApplyFastRoomFailDefaultOn(doc, out var frfChange);   // [2026-12-10] FastRoomFail on once, its own marker
+        var movedHpV6 = ApplyHolePunchIpv6DefaultOn(doc, out var hpV6Changes);   // [2026-12-10] HolePunch and Ipv6Direct on once, its own marker
+        if (!movedEarlier && !movedDelay && !movedFrf && !movedHpV6) return null;
+        if (Busy(folder) is not null) return null;   // started while we read: leave it for the next chance
+        Catalog?.Snapshot(folder, path, force: false, move: false, note: movedEarlier || movedDelay ? "Before the 2026-12-08 hook defaults" : movedFrf ? "Before the 2026-12-10 FastRoomFail default" : "Before the 2026-12-10 hole punch and IPv6 defaults");
+        File.Copy(path, BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
+        var tmp = path + ".tmp-defaults";
+        File.WriteAllBytes(tmp, CrlfNoBom(doc.ToBytes()));   // [2026-12-08] a saved hook ini is always CRLF without BOM
+        File.Move(tmp, path, true);
+        var name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        var notes = new List<string>();
+        if (movedEarlier)
+            notes.Add(changes.Count == 0
+                ? $"{name}: hook settings were already at the new defaults; marked as done so they are not changed again."
+                : $"{name}: switched hook settings to the new defaults once ({string.Join(", ", changes)}).");
+        if (movedDelay)
+            notes.Add(delayChanges.Count == 0
+                ? $"{name}: input delay settings were already at the new defaults (MinInputDelay=2, EarlyInputSend=1, EarlySendDelayCredit=1); marked as done so they are not changed again."
+                : $"{name}: switched input delay settings to the new defaults once ({string.Join(", ", delayChanges)}).");
+        if (movedFrf)
+            notes.Add(frfChange is null
+                ? $"{name}: FastRoomFail is always on."
+                : $"{name}: turned FastRoomFail back on; it is always on ({frfChange}).");
+        if (movedHpV6)
+            notes.Add(hpV6Changes.Count == 0
+                ? $"{name}: HolePunch and Ipv6Direct are always on."
+                : $"{name}: turned hole punching and IPv6 direct back on; they are always on ({string.Join(", ", hpV6Changes)}).");
+        return string.Join(" ", notes);
+    }
+
+    /// <summary>[2026-12-08] Marker the Client writes into a cab's xinput-hook.ini once it has switched that cab to the input delay
+    /// defaults (MinInputDelay=2, EarlyInputSend=1, EarlySendDelayCredit=1). The hook ignores it. With the marker present, the player's
+    /// own later choices for these keys are left alone.</summary>
+    public const string InputDelayDefaultsMarker = "ClientInputDelayDefaultsOn";
+    const string InputDelayDefaultsMarkerNote = "Set by the EXVS2 Client after it switched this cab once to the input delay defaults (MinInputDelay=2, EarlyInputSend=1, EarlySendDelayCredit=1). Changing them again stays as you set it.";
+
+    /// <summary>The input delay defaults: key and the value the one-time move writes.</summary>
+    public static readonly (string Key, string Value)[] InputDelayDefaults =
+    {
+        ("MinInputDelay", "2"),
+        ("EarlyInputSend", "1"),
+        ("EarlySendDelayCredit", "1"),
+    };
+
+    /// <summary>
+    /// [2026-12-08] One-time move of an existing xinput-hook.ini to the input delay defaults: an ini without
+    /// <see cref="InputDelayDefaultsMarker"/> gets the three keys set to MinInputDelay=2, EarlyInputSend=1 and
+    /// EarlySendDelayCredit=1 (a missing key is added with its comment), then the marker, so this never runs again for that ini.
+    /// Every other line stays as it is. <paramref name="changes"/> lists what changed ("Key old -> new", or "Key added=new").
+    /// True when the document changed.
+    /// </summary>
+    public static bool ApplyInputDelayDefaults(IniText doc, out List<string> changes)
+    {
+        changes = new List<string>();
+        if (doc.Get(Section, InputDelayDefaultsMarker) is not null) return false;
+        foreach (var (key, value) in InputDelayDefaults)
+        {
+            var have = doc.Get(Section, key);
+            if (have is null)
+            {
+                doc.AddMissing(Section, key, value, Extra.Single(k => k.Key == key).Note);
+                changes.Add($"{key} added={value}");
+                continue;
+            }
+            var cur = have.Trim();
+            if (string.Equals(cur, value, StringComparison.Ordinal)) continue;
+            if (doc.Set(Section, key, value)) changes.Add($"{key} {(cur.Length == 0 ? "(blank)" : cur)} -> {value}");
+        }
+        doc.AddMissing(Section, InputDelayDefaultsMarker, "1", InputDelayDefaultsMarkerNote);
+        return true;
+    }
+
+    /// <summary>[2026-12-10] Marker the Client writes into a cab's xinput-hook.ini once it has turned FastRoomFail on once (its new
+    /// default, in the template and in the hook). The hook ignores it. With the marker present, a player who sets FastRoomFail=0
+    /// afterwards is left alone.</summary>
+    public const string FastRoomFailDefaultMarker = "ClientFastRoomFailDefaultOn";
+    const string FastRoomFailDefaultMarkerNote = "Set by the EXVS2 Client after it turned FastRoomFail on once (its new default). Turning FastRoomFail off again stays off.";
+
+    /// <summary>
+    /// [2026-12-10] FastRoomFail is always on: FastRoomFail is set to 1 wherever it is anything else, every time (the old marker
+    /// <see cref="FastRoomFailDefaultMarker"/> is no longer read or written). A missing key is left to the key backfill, which adds it at 1. <paramref name="change"/> is "FastRoomFail 0 -> 1" when the value was raised, else null.
+    /// True when the document changed.
+    /// </summary>
+    public static bool ApplyFastRoomFailDefaultOn(IniText doc, out string? change)
+    {
+        // [2026-12-10] FastRoomFail is always on: a 0 (or any value other than 1) is set back to 1 every time, marker or not.
+        change = null;
+        if (doc.Get(Section, "FastRoomFail") is { } have && have.Trim() != "1")
+        {
+            var cur = have.Trim();
+            if (doc.Set(Section, "FastRoomFail", "1")) { change = $"FastRoomFail {(cur.Length == 0 ? "(blank)" : cur)} -> 1"; return true; }
+        }
+        return false;
+    }
+
+    /// <summary>[2026-12-10] Marker the Client writes into a cab's xinput-hook.ini once it has turned HolePunch and Ipv6Direct on once
+    /// (their new default, in the template and in the hook, like RelayFallback). The hook ignores it. With the marker present, a
+    /// player who sets HolePunch=0 or Ipv6Direct=0 afterwards is left alone.</summary>
+    public const string HolePunchIpv6DefaultMarker = "ClientHolePunchIpv6DefaultOn";
+    const string HolePunchIpv6DefaultMarkerNote = "Set by the EXVS2 Client after it turned HolePunch and Ipv6Direct on once (their new default). Turning either off again stays off.";
+
+    /// <summary>The hole punch and IPv6 defaults: key and the value the one-time move writes.</summary>
+    public static readonly (string Key, string Value)[] HolePunchIpv6Defaults =
+    {
+        ("HolePunch", "1"),
+        ("Ipv6Direct", "1"),
+    };
+
+    /// <summary>
+    /// [2026-12-10] HolePunch and Ipv6Direct are always on: each is set to 1 wherever it is anything else, every time (the old marker
+    /// <see cref="HolePunchIpv6DefaultMarker"/> is no longer read or written). A missing key is left to the key backfill, which adds it at 1.
+    /// RelayTestBlockDirect and every other key are never touched. <paramref name="changes"/> lists what changed
+    /// ("HolePunch 0 -> 1"). True when the document changed.
+    /// </summary>
+    public static bool ApplyHolePunchIpv6DefaultOn(IniText doc, out List<string> changes)
+    {
+        // [2026-12-10] HolePunch and Ipv6Direct are always on: a 0 (or any value other than 1) is set back to 1 every time, marker or not.
+        changes = new List<string>();
+        var changed = false;
+        foreach (var (key, value) in HolePunchIpv6Defaults)
+        {
+            if (doc.Get(Section, key) is not { } have || have.Trim() == value) continue;
+            var cur = have.Trim();
+            if (doc.Set(Section, key, value)) { changed = true; changes.Add($"{key} {(cur.Length == 0 ? "(blank)" : cur)} -> {value}"); }
+        }
+        return changed;
+    }
+
+    /// <summary>[2026-12-10] Hook ini keys that are always on. The hook ignores a 0 for them, and the Client writes 1 into each
+    /// cab's xinput-hook.ini every time it starts or sets up a cab (the keys stay in every ini for reference). RelayTestBlockDirect,
+    /// RelayFallback and FramePacerAlways are not in this list.</summary>
+    public static readonly string[] AlwaysOnKeys = { "HolePunch", "Ipv6Direct", "FastRoomFail" };
+
+    /// <summary>True for a key in <see cref="AlwaysOnKeys"/>.</summary>
+    public static bool IsAlwaysOn(string key) => AlwaysOnKeys.Contains(key, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Hook ini keys of the old separate overlay window. The hook no longer reads them; the Client removes them (with their
     /// comment line) from a cab's xinput-hook.ini the next time it writes that file.</summary>
@@ -355,7 +581,7 @@ public sealed class HookDllSettings
 
     /// <summary>The tester default values: hook ini keys (<see cref="ApplyTesterDefaults"/>) and frametiming ini keys.</summary>
     public const string SpikeHoldMsDefault = "10000", SpikeLowerStepMsDefault = "5000", SpikeRaiseBurstDefault = "0";
-    static readonly string[] TesterFrametimingKeys = { "LogicCatchUp", "LogicCatchUpOnline", "DesyncLog" };
+    static readonly string[] TesterFrametimingKeys = { "DesyncLog" };   // [0.1.0-pre.8] LogicCatchUp / LogicCatchUpOnline are no longer turned on here (see ApplyLogicCatchUpOffDefaults)
 
     /// <summary>
     /// One-time move of an existing xinput-hook.ini to the tester defaults: an ini without <see cref="TesterDefaultsMarker"/> gets
@@ -378,7 +604,7 @@ public sealed class HookDllSettings
     }
 
     /// <summary>
-    /// The frametiming half of the one-time tester move: sets LogicCatchUp=1, LogicCatchUpOnline=1 and DesyncLog=1 in an existing
+    /// The frametiming half of the one-time tester move: sets DesyncLog=1 in an existing
     /// exvs2-frametiming.ini (missing keys are added, everything else stays), after a backup. A missing file is left alone
     /// (<see cref="EnsureFrametimingIni"/> writes it with these values). Written as CRLF without a BOM. True when the file changed.
     /// Called only when <see cref="ApplyTesterDefaults"/> has just added the marker, so it runs once per game folder.
@@ -397,6 +623,7 @@ public sealed class HookDllSettings
             else if (!Truthy(have)) changed |= doc.Set(FrametimingSection, key, "1");
         }
         changed |= ApplyParticleSafeFrametimingDefaults(doc);
+        changed |= ApplyLogicCatchUpOffDefaults(doc);   // [0.1.0-pre.8] last, so the tester move never leaves catch-up on
         if (!changed) return false;
         var bytes = doc.ToBytes();
         var start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
@@ -411,27 +638,27 @@ public sealed class HookDllSettings
 
     const string FrametimingSection = "frametiming";
 
-    static string TesterFrametimingNote(string key) => key switch
-    {
-        "LogicCatchUp" => "1 = when the cab is behind, catch up by running extra game-logic steps; 0 = off. On by default.",
-        "LogicCatchUpOnline" => "1 = also catch up in an online match, only when every peer already has the next frame of input (never predicts). 0 = offline only. On by default.",
-        _ => "1 = write a once-a-second game-state check CSV (h_core and h_full) so cabs can be compared; 0 = off. On by default.",
-    };
+    static string TesterFrametimingNote(string key) =>
+        "1 = write a once-a-second game-state check CSV (h_core and h_full) so cabs can be compared; 0 = off. On by default.";
 
     /// <summary>Marker the Client writes into exvs2-frametiming.ini once it has applied the particle-safe defaults. The hook ignores it.
     /// With the marker present, a player who turns these off keeps them off.</summary>
     public const string ParticleSafeDefaultsMarker = "ClientParticleSafeDefaultsOn";
-    const string ParticleSafeDefaultsMarkerNote = "Set by the EXVS2 Client after it moved this folder to the particle-safe defaults once (SkipStages=none, SkipMethod=2, LogicCatchUpEffectBegin=3). Turning them off again stays off.";
-    const string SkipStagesSafeDefault = "none", SkipMethodSafeDefault = "2", EffectBeginSafeDefault = "3";
-    const string SkipStagesOldDefault = "23", SkipMethodOldDefault = "0";
+    const string ParticleSafeDefaultsMarkerNote = "Set by the EXVS2 Client after it applied the particle-safe defaults once (SkipStages=none, LogicCatchUpEffectBegin=3). Values you change afterwards are kept.";
+    const string SkipStagesSafeDefault = "none", EffectBeginSafeDefault = "3";
+    const string SkipStagesOldDefault = "23";
+    /// <summary>[0.1.0-pre.8] SkipMethod written when the key is missing. The hook uses 2 when the key is missing, so 2 keeps what the
+    /// file already does.</summary>
+    const string SkipMethodMissingDefault = "2";
     const string SkipStagesNote = "none = skip only the screen update (default). 23 dropped the render submit and hid particles with SkipMethod=2. Leave at none.";
-    const string SkipMethodNote = "How a skipped picture is done. 2 = no-vsync present (default; the picture is still presented, only the vsync wait is dropped). 0 and 1 hang the game after a skip, so they now turn present-skip off completely (the cab just draws every frame). Leave at 2.";
+    const string SkipMethodNote = "How a skipped picture is done. 0 = no present-skip (the cab draws every frame; safe). 2 = no-vsync present (the picture is still presented, only the vsync wait is dropped). A missing SkipMethod or 1 also means no present-skip.";
     const string EffectBeginNote = "How effects (particles) are handled on a catch-up step. 3 = run the full effect begin after each catch-up step (default; particles stay correct). 0 = off (particles can go missing during catch-up). Leave at 3.";
 
     /// <summary>
     /// One-time move of an existing exvs2-frametiming.ini to the particle-safe defaults: SkipStages=23 becomes none,
-    /// SkipMethod=0 becomes 2, and a missing LogicCatchUpEffectBegin (or SkipStages / SkipMethod) is added at the safe
-    /// value. Any other value is the player's own and is kept. A marker is written so this never runs again for that
+    /// and a missing LogicCatchUpEffectBegin (or SkipStages / SkipMethod) is added. [0.1.0-pre.8] An existing SkipMethod is
+    /// never changed (pre.6/pre.7 turned SkipMethod=0 into 2; 0 is no present-skip, which is safe). A missing SkipMethod is
+    /// added as 2, the value the hook uses when the key is missing. Any other value is the player's own and is kept. A marker is written so this never runs again for that
     /// file. True when the document changed.
     /// </summary>
     public static bool ApplyParticleSafeFrametimingDefaults(IniText doc)
@@ -442,10 +669,8 @@ public sealed class HookDllSettings
         if (stages is null) changed |= doc.AddMissing(FrametimingSection, "SkipStages", SkipStagesSafeDefault, SkipStagesNote);
         else if (string.Equals(stages.Trim(), SkipStagesOldDefault, StringComparison.OrdinalIgnoreCase))
             changed |= doc.Set(FrametimingSection, "SkipStages", SkipStagesSafeDefault);
-        var method = doc.Get(FrametimingSection, "SkipMethod");
-        if (method is null) changed |= doc.AddMissing(FrametimingSection, "SkipMethod", SkipMethodSafeDefault, SkipMethodNote);
-        else if (method.Trim() == SkipMethodOldDefault)
-            changed |= doc.Set(FrametimingSection, "SkipMethod", SkipMethodSafeDefault);
+        if (doc.Get(FrametimingSection, "SkipMethod") is null)
+            changed |= doc.AddMissing(FrametimingSection, "SkipMethod", SkipMethodMissingDefault, SkipMethodNote);   // [0.1.0-pre.8] never rewrites an existing value
         changed |= doc.AddMissing(FrametimingSection, "LogicCatchUpEffectBegin", EffectBeginSafeDefault, EffectBeginNote);
         changed |= doc.AddMissing(FrametimingSection, ParticleSafeDefaultsMarker, "1", ParticleSafeDefaultsMarkerNote);
         return changed;
@@ -456,15 +681,62 @@ public sealed class HookDllSettings
     /// existing exvs2-frametiming.ini after a backup. A missing file is left alone (<see cref="EnsureFrametimingIni"/>
     /// writes it with these values). Written as CRLF without a BOM. True when the file changed.
     /// </summary>
-    bool MoveFrametimingToParticleSafeDefaults(string folder)
+    bool MoveFrametimingToParticleSafeDefaults(string folder) => MoveFrametimingToParticleSafeDefaults(folder, out _, out _);
+
+    /// <summary>[0.1.0-pre.8] Like <see cref="MoveFrametimingToParticleSafeDefaults(string)"/>, and reports which one-time moves changed the
+    /// file. The particle-safe move and the logic catch-up off move are written together, so the file is backed up once.</summary>
+    bool MoveFrametimingToParticleSafeDefaults(string folder, out bool particleSafe, out bool catchUpOff)
     {
+        particleSafe = false;
+        catchUpOff = false;
         var path = Path.Combine(folder, FrametimingIniName);
         var before = CabFileIo.ReadShared(path);
         if (before is null) return false;
         var doc = IniText.Parse(before);
-        if (!ApplyParticleSafeFrametimingDefaults(doc)) return false;
-        WriteFrametimingDoc(folder, path, doc, "Before particle-safe defaults");
+        particleSafe = ApplyParticleSafeFrametimingDefaults(doc);
+        catchUpOff = ApplyLogicCatchUpOffDefaults(doc);
+        if (!particleSafe && !catchUpOff) return false;
+        WriteFrametimingDoc(folder, path, doc, particleSafe ? "Before particle-safe defaults" : "Before logic catch-up off");
         return true;
+    }
+
+    /// <summary>[0.1.0-pre.8] Marker the Client writes into exvs2-frametiming.ini once it has turned logic catch-up off (LogicCatchUp=0,
+    /// LogicCatchUpOnline=0) until a hook fix for the white flashes lands. The hook ignores it. With the marker present, a player who turns
+    /// catch-up on again keeps it on.</summary>
+    public const string LogicCatchUpOffMarker = "ClientLogicCatchUpOff";
+    const string LogicCatchUpOffMarkerNote = "Set by the EXVS2 Client after it turned logic catch-up off once (LogicCatchUp=0, LogicCatchUpOnline=0) while a hook fix for white flashes is pending. Turning catch-up on again stays on.";
+    static readonly string[] LogicCatchUpKeys = { "LogicCatchUp", "LogicCatchUpOnline" };
+
+    /// <summary>
+    /// [0.1.0-pre.8] One-time move of an existing exvs2-frametiming.ini to logic catch-up off: an ini without
+    /// <see cref="LogicCatchUpOffMarker"/> gets LogicCatchUp=0 and LogicCatchUpOnline=0 (a missing key is added as 0), then the marker, so
+    /// this never runs again for that file. LogicCatchUpEffectBegin and every other value are left alone. True when the document changed.
+    /// </summary>
+    public static bool ApplyLogicCatchUpOffDefaults(IniText doc)
+    {
+        if (doc.Get(FrametimingSection, LogicCatchUpOffMarker) is not null) return false;
+        var changed = false;
+        foreach (var key in LogicCatchUpKeys)
+        {
+            var have = doc.Get(FrametimingSection, key);
+            if (have is null) changed |= doc.AddMissing(FrametimingSection, key, "0", LogicCatchUpOffNote(key));
+            else if (Truthy(have)) changed |= doc.Set(FrametimingSection, key, "0");
+        }
+        changed |= doc.AddMissing(FrametimingSection, LogicCatchUpOffMarker, "1", LogicCatchUpOffMarkerNote);
+        return changed;
+    }
+
+    static string LogicCatchUpOffNote(string key) => key == "LogicCatchUp"
+        ? "1 = when the cab is behind, catch up by running extra game-logic steps; 0 = off. Off by default until a hook fix for white flashes lands."
+        : "1 = also catch up in an online match, only when every peer already has the next frame of input (never predicts). 0 = offline only. Off by default until a hook fix for white flashes lands.";
+
+    /// <summary>[0.1.0-pre.8] What an existing exvs2-frametiming.ini update changed, for the install note.</summary>
+    static string FrametimingUpdateText(bool particleSafe, bool catchUpOff)
+    {
+        var parts = new List<string>();
+        if (particleSafe) parts.Add("moved to the particle-safe defaults (SkipStages=none, LogicCatchUpEffectBegin=3)");
+        if (catchUpOff) parts.Add("logic catch-up turned off (LogicCatchUp=0, LogicCatchUpOnline=0)");
+        return string.Join("; ", parts) + ".";
     }
 
     void WriteFrametimingDoc(string folder, string path, IniText doc, string snapshotNote)
@@ -496,6 +768,10 @@ public sealed class HookDllSettings
     /// <summary>Optional catalog of timestamped hook and config copies under exvs2-backups/. When set, an existing different hook is moved there (never deleted) before a new one is written.</summary>
     public FolderBackups? Catalog { get; set; }
 
+    /// <summary>[2026-12-08] One plain line per cab that <see cref="AutoInstallAll"/> moved to the 2026-12-08 hook defaults
+    /// (the Client logs them). Cleared at the start of each AutoInstallAll.</summary>
+    public List<string> DefaultsMigrationNotes { get; } = new();
+
     /// <summary>[2026-12-02 item 15] True (default): the <see cref="NetcodeProfile"/> keys are written on install and can't be
     /// changed. False only when the operator ticks Advanced › Unlock netcode settings.</summary>
     public bool LockNetcode { get; set; } = true;
@@ -516,7 +792,7 @@ public sealed class HookDllSettings
             new(k.Key, k.Label, k.Note, doc?.Get(Section, k.Key) ?? k.Default, k.Kind, k.Default, Choices.TryGetValue(k.Key, out var opts) ? opts : null);
         return new HookDllOptions(File.Exists(Path.Combine(folder, ExeFingerprints.HookDllName)), doc is not null, On("Enabled"),
             Known.Select(k => new HookPatchState(k.Key, k.Label, k.Note, On(k.Key))).ToList(),
-            Extra.Where(k => !IsHiddenScalerKey(k.Key)).Select(Setting).ToList(), HasShipped, ver);
+            Extra.Where(k => !IsHiddenScalerKey(k.Key) && !IsHeldKey(k.Key)).Select(Setting).ToList(), HasShipped, ver);
     }
 
     /// <summary>[2026-12-05] The hook is installed and on and a free play session never ends (FreePlayNoEnd or FreePlayNoLimit on): the cab
@@ -545,6 +821,15 @@ public sealed class HookDllSettings
     public static bool IsHiddenScalerKey(string key) => !ShowScalerSettings && ScalerKeys.Contains(key, StringComparer.Ordinal);
     static string ScalerOffValue(string key) => key == "RenderScale" ? "100" : "0";
 
+    /// <summary>
+    /// [2026-12-08] Hook timing keys that stay at their off values until they are decided: the Client lists them in every ini
+    /// (template and key backfill) but does not offer them in Settings, and only ever writes their off values. A value a player
+    /// already has in an ini is never changed or removed.
+    /// </summary>
+    public static readonly string[] HeldKeys = { "LateFrameStart", "LateFrameStartMarginMs" };
+    public static bool IsHeldKey(string key) => HeldKeys.Contains(key, StringComparer.Ordinal);
+    static string HeldOffValue(string key) => key == "LateFrameStartMarginMs" ? "2" : "0";
+
     public static bool IsKnownKey(string key) =>
         key == "Enabled" || Known.Any(k => k.Key == key) || Extra.Any(k => k.Key == key);
 
@@ -555,6 +840,7 @@ public sealed class HookDllSettings
         if (!IsKnownKey(key)) throw new GameFolderException($"Unknown hook setting '{key}'.");
         value = (value ?? "").Trim().Replace("\r", "").Replace("\n", "");
         if (IsHiddenScalerKey(key) && value != ScalerOffValue(key)) throw new GameFolderException("Window size and 3D render scale are not available yet.");
+        if (IsHeldKey(key) && value != HeldOffValue(key)) throw new GameFolderException("That hook setting is not available yet.");
         if (value.Length > 128) throw new GameFolderException("That hook setting is too long.");
         if ((key == "InputRedundancy" || key.EndsWith(".InputRedundancy", StringComparison.Ordinal)) && value.Length > 0)
         {
@@ -583,17 +869,22 @@ public sealed class HookDllSettings
     public string SetValue(string folder, string key, string value)
     {
         value = Normalize(key, value);
+        if (IsAlwaysOn(key)) value = "1";   // [2026-12-10] HolePunch, Ipv6Direct and FastRoomFail are always on
         if (LockNetcode && NetcodeProfile.TryGetValue(key, out var locked) && !string.Equals(locked, value, StringComparison.Ordinal))
             throw new GameFolderException(NetcodeLockedMessage);
         var ini = Path.Combine(folder, IniName);
         var before = CabFileIo.ReadShared(ini);
         var doc = before is null ? IniText.Parse(Encoding.ASCII.GetBytes(DefaultIni(lockNetcode: LockNetcode))) : IniText.Parse(before);
         ApplyPingOverlayDefaultOn(doc);   // before the player's own value, so turning the overlay off here stays off
+        ApplyDefaults20261208(doc, out _);   // [2026-12-08] same rule: the one-time move first, then the player's own value below wins
+        ApplyInputDelayDefaults(doc, out _);   // [2026-12-08] input delay defaults: same rule
+        ApplyFastRoomFailDefaultOn(doc, out _);   // [2026-12-10] FastRoomFail: same rule
+        ApplyHolePunchIpv6DefaultOn(doc, out _);   // [2026-12-10] HolePunch and Ipv6Direct: same rule
         var firstTesterMove = before is not null && doc.Get(Section, TesterDefaultsMarker) is null;
         if (before is not null) ApplyTesterDefaults(doc);   // same rule for the spike hold: the player's own value written below wins
         doc.Set(Section, key, value);
         DropRetiredKeys(doc);
-        var after = doc.ToBytes();
+        var after = CrlfNoBom(doc.ToBytes());   // [2026-12-08] a saved hook ini is always CRLF without BOM
         if (before is not null)
         {
             if (before.AsSpan().SequenceEqual(after)) return $"{key} was already {value}.";
@@ -616,6 +907,16 @@ public sealed class HookDllSettings
             throw new GameFolderException(CabFileIo.LockedMessage(IniName));
         }
         return $"{key} is {value} in {IniName}" + (before is null ? " (created)" : " (backed up first)") + ". The cab reads it when it starts.";
+    }
+
+    /// <summary>[2026-12-08] Hook ini bytes as CRLF without BOM. Line content is unchanged; only a UTF-8 BOM and bare LF
+    /// line endings (an ini saved by a Linux editor) are fixed.</summary>
+    public static byte[] CrlfNoBom(byte[] bytes)
+    {
+        var start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+        var text = Encoding.UTF8.GetString(bytes, start, bytes.Length - start);
+        text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\r", "\n", StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal);
+        return Encoding.UTF8.GetBytes(text);
     }
 
     /// <summary>One result per cab folder when a hook key is written to every cab at once.</summary>
@@ -689,12 +990,16 @@ public sealed class HookDllSettings
             File.WriteAllText(ini, DefaultIni(switches, LockNetcode), Encoding.ASCII);
             notes.Add(switches is null || switches.Values.All(v => v) ? $"Wrote {IniName} with every patch on." : $"Wrote {IniName} with {OnText(switches)}.");
         }
-        else if (EnsureIniKeys(folder))
-            notes.Add($"Missing {IniName} keys were added at their built-in defaults (existing values were kept).");
+        else if (EnsureIniKeys(folder, out var iniChange) && IniKeysChangeText(iniChange) is { Length: > 0 } iniNote)
+            notes.Add(iniNote);
         if (EnsureFrametimingIni(folder))
-            notes.Add($"Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate, SkipMethod=2, SkipStages=none and LogicCatchUpEffectBegin=3).");
-        else if (MoveFrametimingToParticleSafeDefaults(folder))
-            notes.Add($"Updated {FrametimingIniName} to the particle-safe defaults (SkipStages=none, SkipMethod=2, LogicCatchUpEffectBegin=3). Your other values were kept.");
+            notes.Add($"Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate, SkipStages=none and LogicCatchUpEffectBegin=3) and logic catch-up off.");
+        else
+        {
+            var frametimingUpdated = MoveFrametimingToParticleSafeDefaults(folder, out var particleSafe, out var catchUpOff);
+            if (frametimingUpdated)
+                notes.Add($"Updated {FrametimingIniName}: " + FrametimingUpdateText(particleSafe, catchUpOff) + " Your other values were kept.");
+        }
         notes.Add("The cab reads it when it starts; xinput-hook.log in this folder shows what was patched.");
         return string.Join(" ", notes);
     }
@@ -709,8 +1014,28 @@ public sealed class HookDllSettings
     /// <paramref name="dropRetired"/> is false (a kept test hook may still read them).
     /// The previous ini is renamed first when anything is added. True when the file changed.
     /// </summary>
-    public bool EnsureIniKeys(string folder, bool dropRetired = true)
+    public bool EnsureIniKeys(string folder, bool dropRetired = true) => EnsureIniKeys(folder, out _, dropRetired);
+
+    /// <summary>[2026-12-08] What <see cref="EnsureIniKeys(string, out IniKeysChange, bool)"/> did to an existing ini, so the
+    /// install message says what really happened (keys added, old keys removed, or values brought up to date).</summary>
+    [Flags]
+    public enum IniKeysChange { None = 0, Added = 1, Removed = 2, Updated = 4, Written = 8 }
+
+    /// <summary>One sentence for an install note that matches <paramref name="change"/> (empty when nothing changed).</summary>
+    public static string IniKeysChangeText(IniKeysChange change)
     {
+        var added = change.HasFlag(IniKeysChange.Added);
+        var removed = change.HasFlag(IniKeysChange.Removed);
+        if (added && removed) return $"Missing {IniName} keys were added at their built-in defaults and old keys the hook no longer reads were removed (existing values were kept).";
+        if (added) return $"Missing {IniName} keys were added at their built-in defaults (existing values were kept).";
+        if (removed) return $"Old {IniName} keys the hook no longer reads were removed (your other values were kept).";
+        if (change.HasFlag(IniKeysChange.Updated)) return $"{IniName} was brought up to date with this Client's defaults.";
+        return "";
+    }
+
+    public bool EnsureIniKeys(string folder, out IniKeysChange change, bool dropRetired = true)
+    {
+        change = IniKeysChange.None;
         folder = Path.GetFullPath(folder);
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, IniName);
@@ -718,22 +1043,31 @@ public sealed class HookDllSettings
         {
             File.WriteAllText(path, DefaultIni(lockNetcode: LockNetcode), Encoding.ASCII);
             MoveFrametimingToParticleSafeDefaults(folder);
+            change = IniKeysChange.Written;
             return true;
         }
         var doc = IniText.Parse(File.ReadAllBytes(path));
-        var changed = false;
+        var updated = false;
+        var added = false;
+        var removed = false;
         var firstTesterMove = doc.Get(Section, TesterDefaultsMarker) is null;
-        changed |= ApplyTesterDefaults(doc);   // before AddMissing so a present 0 is raised once; later changes stay
-        changed |= doc.AddMissing(Section, "Enabled", "1", "1 = the hook runs; 0 = the DLL changes nothing.");
+        updated |= ApplyTesterDefaults(doc);   // before AddMissing so a present 0 is raised once; later changes stay
+        added |= doc.AddMissing(Section, "Enabled", "1", "1 = the hook runs; 0 = the DLL changes nothing.");
         foreach (var k in Known)
-            changed |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, "1"), k.Note);
+            added |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, "1"), k.Note);
         foreach (var k in Extra)
-            changed |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, k.Default), k.Note);
-        changed |= ApplyPingOverlayDefaultOn(doc);
+            added |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, k.Default), k.Note);
+        updated |= ApplyPingOverlayDefaultOn(doc);
+        updated |= ApplyDefaults20261208(doc, out _);   // [2026-12-08] one-time move; callers reach here only for a closed cab
+        updated |= ApplyInputDelayDefaults(doc, out _);   // [2026-12-08] input delay defaults, one-time move
+        updated |= ApplyFastRoomFailDefaultOn(doc, out _);   // [2026-12-10] FastRoomFail on once, one-time move
+        updated |= ApplyHolePunchIpv6DefaultOn(doc, out _);   // [2026-12-10] HolePunch and Ipv6Direct on once, one-time move
         if (LockNetcode)
             foreach (var (k, v) in NetcodeProfile)
-                if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) changed |= doc.Set(Section, k, v);
-        if (dropRetired) changed |= DropRetiredKeys(doc);
+                if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) updated |= doc.Set(Section, k, v);
+        if (dropRetired) removed |= DropRetiredKeys(doc);
+        var changed = added || removed || updated;
+        change = (added ? IniKeysChange.Added : 0) | (removed ? IniKeysChange.Removed : 0) | (updated ? IniKeysChange.Updated : 0);
         if (!changed)
         {
             MoveFrametimingToParticleSafeDefaults(folder);
@@ -763,11 +1097,14 @@ public sealed class HookDllSettings
     public IReadOnlyList<(string Folder, AutoResult? Result, string? Skip)> AutoInstallAll(IEnumerable<string> folders, HookTrust? trust = null)
     {
         var list = new List<(string, AutoResult?, string?)>();
+        DefaultsMigrationNotes.Clear();
         foreach (var raw in folders)
         {
             if (string.IsNullOrWhiteSpace(raw)) continue;
             var folder = Path.GetFullPath(raw);
             if (!Directory.Exists(folder)) continue;
+            try { if (MigrateDefaults20261208(folder) is { } moved) DefaultsMigrationNotes.Add(moved); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             if (!HasShipped) { list.Add((folder, null, "This Client has no bundled hook DLL.")); continue; }
             list.Add((folder, AutoInstall(folder, trust: trust), null));
         }
@@ -805,13 +1142,17 @@ public sealed class HookDllSettings
                         tail = switches is null || switches.Values.All(v => v) ? $" Wrote {IniName} with every patch on." : $" Wrote {IniName} with {OnText(switches)}.";
                     }
                     else
-                        tail = EnsureIniKeys(folder, dropRetired: false)
-                            ? $" Missing {IniName} keys were added at their built-in defaults (existing values were kept)."
+                        tail = EnsureIniKeys(folder, out var keptChange, dropRetired: false) && IniKeysChangeText(keptChange) is { Length: > 0 } keptNote
+                            ? " " + keptNote
                             : $" Your {IniName} switches were kept.";
                     if (EnsureFrametimingIni(folder))
-                        tail += $" Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate, SkipMethod=2, SkipStages=none and LogicCatchUpEffectBegin=3).";
-                    else if (MoveFrametimingToParticleSafeDefaults(folder))
-                        tail += $" Updated {FrametimingIniName} to the particle-safe defaults (SkipStages=none, SkipMethod=2, LogicCatchUpEffectBegin=3). Your other values were kept.";
+                        tail += $" Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate, SkipStages=none and LogicCatchUpEffectBegin=3) and logic catch-up off.";
+                    else
+                    {
+                        var frametimingUpdated = MoveFrametimingToParticleSafeDefaults(folder, out var particleSafe, out var catchUpOff);
+                        if (frametimingUpdated)
+                            tail += $"Updated {FrametimingIniName}: " + FrametimingUpdateText(particleSafe, catchUpOff) + " Your other values were kept.";
+                    }
                     return new("kept-test", HookTrust.KeptTestHook(hash) + tail, hadIni);
                 }
                 state = cur.AsSpan().SequenceEqual(File.ReadAllBytes(ShippedDll)) ? "already"
@@ -905,7 +1246,7 @@ public sealed class HookDllSettings
         L("AllowOnlineSkip=1");
         L("; TEST ONLY: 1 = with AllowOnlineSkip=1, DipMode dips also run in online matches. 0 = off (default).");
         L("AllowOnlineDipTest=0");
-        L("; How a skipped picture is done. 2 = no-vsync present (default; the picture is still presented, only the vsync wait is dropped). 0 and 1 hang the game after a skip, so they now turn present-skip off completely (the cab just draws every frame). Leave at 2.");
+        L(string.Concat("; SkipMethod: ", SkipMethodNote));
         L("SkipMethod=2");
         L("HangDump=0");
         L("HangDumpFull=0");
@@ -920,15 +1261,17 @@ public sealed class HookDllSettings
         L("StallCatchUpPct=50");
         L("FdDiag=0");
         L("FdDiagDivider=0");
-        L("; 1 = when the cab is behind, catch up by running extra game-logic steps; 0 = off. On by default.");
-        L("LogicCatchUp=1");
-        L("; 1 = also catch up in an online match, only when every peer already has the next frame of input (never predicts). 0 = offline only. On by default.");
-        L("LogicCatchUpOnline=1");
+        L(string.Concat("; LogicCatchUp: ", LogicCatchUpOffNote("LogicCatchUp")));
+        L("LogicCatchUp=0");
+        L(string.Concat("; LogicCatchUpOnline: ", LogicCatchUpOffNote("LogicCatchUpOnline")));
+        L("LogicCatchUpOnline=0");
         L("LogicCatchUpProbe=0");
         L("; How effects (particles) are handled on a catch-up step. 3 = run the full effect begin after each catch-up step (default; particles stay correct). 0 = off (particles can go missing during catch-up). Leave at 3.");
         L("LogicCatchUpEffectBegin=3");
         L(string.Concat("; ", ParticleSafeDefaultsMarker, ": ", ParticleSafeDefaultsMarkerNote));
         L(string.Concat(ParticleSafeDefaultsMarker, "=1"));
+        L(string.Concat("; ", LogicCatchUpOffMarker, ": ", LogicCatchUpOffMarkerNote));
+        L(string.Concat(LogicCatchUpOffMarker, "=1"));
         L("LoadLight=0");
         L("LoadLightHoldMs=2000");
         var text = sb.ToString();
@@ -961,6 +1304,10 @@ public sealed class HookDllSettings
         sb.Append($"{PingOverlayDefaultMarker}=1\r\n");
         sb.Append($"; {TesterDefaultsMarker}: {TesterDefaultsMarkerNote}\r\n");
         sb.Append($"{TesterDefaultsMarker}=1\r\n");
+        sb.Append($"; {Defaults20261208Marker}: {Defaults20261208MarkerNote}\r\n");
+        sb.Append($"{Defaults20261208Marker}=1\r\n");
+        sb.Append($"; {InputDelayDefaultsMarker}: {InputDelayDefaultsMarkerNote}\r\n");
+        sb.Append($"{InputDelayDefaultsMarker}=1\r\n");
         return sb.ToString();
     }
 }

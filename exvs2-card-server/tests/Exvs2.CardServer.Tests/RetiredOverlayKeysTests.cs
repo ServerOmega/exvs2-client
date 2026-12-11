@@ -159,6 +159,13 @@ public class RetiredOverlayKeysTests : IDisposable
         var overrideJson = JsonSerializer.Serialize(new[] { Convert.ToHexString(SHA256.HashData(keep)).ToLowerInvariant() });
         File.WriteAllText(Path.Combine(data, HookTrust.OverrideFileName), overrideJson);
         var res = installer.AutoInstall(cab, trust: new HookTrust(data));
+        if (!DevOverrides.HonoredInThisBuild)
+        {
+            // [2026-12-10] a Release build ignores the file, so AutoInstall replaces the listed hook
+            Assert.Equal("replaced", res.State);
+            Assert.Equal(overrideJson, File.ReadAllText(Path.Combine(data, HookTrust.OverrideFileName)));
+            return;
+        }
         Assert.Equal("kept-test", res.State);
         var text = File.ReadAllText(Path.Combine(cab, HookDllSettings.IniName));
         Assert.Contains("\r\nOverlay=1\r\n", text);   // a test hook may still read them

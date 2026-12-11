@@ -6,31 +6,34 @@ card" link to Player settings instead.
 
 ## What a profile shows
 
-| Field | Local card, sharing on | Local card, sharing off (others see) | Remote player |
-|---|---|---|---|
-| Name, region | yes | yes | from the player list |
-| Class solo / team (class + grade) | yes, with rate | class + grade only | what the matchmaker shares |
-| Level / prestige | yes (if level display is open) | no | if shared |
-| Favorite suits (pictures) | all (≤5) | first one | if shared |
-| Most-used suits, win rate by mode, recent matches | yes | no | if shared (recent: no dates) |
-| Title, gauge, badge | yes | badge only | if shared |
+Every profile is always shared (since 2026-12-08).
 
-The owner always sees their whole card, marked "Only you see the extras" when sharing is off.
+| Field | Local card | Remote player |
+|---|---|---|
+| Name, region | yes | from the player list |
+| Class solo / team (class + grade) | yes, with rate | what the matchmaker has |
+| Level / prestige | yes (if level display is open) | if the matchmaker has a summary |
+| Favorite suits (pictures) | all (≤5) | if the matchmaker has a summary |
+| Most-used suits, win rate by mode, recent matches | yes | if the matchmaker has a summary (recent: no dates) |
+| Title, gauge, badge | yes | if the matchmaker has a summary |
+
+The game's own "Show player level" card setting still hides the level from other players.
 
 Never in a profile reply or in presence: card id, access code, chip id / serial, pilot id, IP address.
 
-## Share switch
+## Share switch (retired)
 
-Player settings → Profile → **Share my profile with other players**. **Default: ON** (opt-out). Stored per card in
-`data/profile-share.json`, which lists only cards that turned sharing off; a damaged file means nothing is shared.
-Hiding from the player list also stops sharing. Changing the switch re-sends presence right away.
+The old Player settings → Profile → **Share my profile with other players** switch is gone. The Profile page now
+only has the **View my profile** button. A leftover `data/profile-share.json` (cards that had turned sharing off) is
+backed up as `profile-share.json.bak-web-…` and removed on first load, so those cards are shared. Presence always
+sends `shareProfile: true` with the summary.
 
 ## Wire format
 
 Presence (`POST /tag/presence`) gains two optional fields; older matchmakers ignore them:
 
-- `shareProfile`: `true` / `false` (`false` when hidden). `false` tells the matchmaker to drop any stored summary.
-- `profile`: `null` unless sharing. Otherwise `{ key, level, prestige, classSolo, classTeam, favorites, topSuits,
+- `shareProfile`: always `true` from this Client.
+- `profile`: the summary, `{ key, level, prestige, classSolo, classTeam, favorites, topSuits,
   modes, title, gaugeId, badgeId, recent }` (capped: 5 favorites, 5 top suits, 10 modes, 10 recent, title ≤40 chars).
 
 `key` is an opaque profile key: HMAC of the card key with the label `exvs2-profile-v1`, first 16 bytes as 32 lowercase
@@ -38,8 +41,8 @@ hex. It is not the leaderboard key and cannot be turned back into a card. The ma
 list rows and current-room seats of players who share, and serves `GET /tag/profile/{key}` (shared secret header,
 federated to peers; 404 when not shared).
 
-Client endpoints: `GET /api/profile?key=&name=` (card session or operator), `GET/POST /api/card/profile-share` (card
-owner only).
+Client endpoints: `GET /api/profile?key=&name=` (card session or operator), `GET /api/card/profile-share` (card
+owner only; returns `share: true` and the owner's profile key for the "View my profile" button; there is no POST).
 
 ## Deploy
 

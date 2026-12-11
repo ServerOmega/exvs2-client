@@ -106,7 +106,7 @@ public class ServerBrowserColumnsTests
     {
         await using var c = await TestClient.Start();
         c.Rt.Settings.SetupComplete = true;
-        var html = await c.Http.GetStringAsync("servers");
+        var html = await c.Http.GetStringAsync("players");
         Assert.DoesNotContain("class=\"srvcols\"", html);
         Assert.Contains("class=\"card srvlist srvbrowser\"", html);
         Assert.Contains("id=\"srvaddbtn\"", html);
@@ -114,10 +114,10 @@ public class ServerBrowserColumnsTests
         Assert.Contains("id=\"srvrefresh\"", html);
         Assert.Contains("id=\"srvupdated\"", html);
         Assert.Contains("id=\"srvfoot\"", html);
-        Assert.DoesNotContain("data-tab=\"players\"", html);
-        Assert.DoesNotContain("data-srvtab=\"players\"", html);
-        Assert.DoesNotContain("id=\"plserver\"", html);
-        Assert.DoesNotContain("id=\"srvsum\"", html);
+        Assert.Contains("data-tab=\"players\"", html);   // [2026-12-08] one page with Players
+        Assert.Contains("data-srvtab=\"players\"", html);
+        Assert.Contains("id=\"plserver\"", html);
+        Assert.Contains("id=\"srvsum\"", html);
         Assert.Contains("<dialog id=\"adddlg\">", html);            // the add form only appears in a dialog
         Assert.DoesNotContain("<section class=\"card\"><h2>Add a server</h2>", html);
         Assert.Contains("<dialog id=\"editdlg\">", html);
@@ -141,7 +141,7 @@ public class ServerBrowserColumnsTests
         Assert.Contains("exvs2MountPlayerCounts", js);
         Assert.Contains("/api/op/servers/summary", js);
         Assert.Contains("ondblclick", js);
-        Assert.Contains("location.replace(\"/players\")", js);          // old /servers#players links
+        Assert.Contains("PLAYERS_TAB_ALIAS", js);                      // [2026-12-08] old /servers#... links open the same tab on Players
         var index = await c.Http.GetStringAsync("");
         Assert.Contains("id=\"playercounts-card\"", index);
         Assert.Contains("id=\"srvsum\"", index);

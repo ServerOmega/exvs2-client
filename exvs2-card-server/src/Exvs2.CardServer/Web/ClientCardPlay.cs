@@ -304,6 +304,18 @@ public static class ClientCardPlay
             return default;
         }
 
+        /// <summary>[2026-12-08 profile] The opaque profile key of a player in a match, so a name can open that player's profile: the
+        /// key of a card on this Client, else the key the remembered room view shows for that seat. Null for a CPU, a hidden
+        /// player, an imported battle or anyone whose key isn't known.</summary>
+        public string? KeyOf(CombatStats.Fighter f, CombatStats.HistoryRow r)
+        {
+            if (f.Cpu || f.PilotId == 0 || r.Kind == "legacy-battle") return null;
+            if (Card(f.PilotId) is { } c)
+                return c.Hidden ? null : Core.Stats.PlayerProfiles.For(ctx.Db).CardOfPilot(f.PilotId) is { } lc ? Core.Stats.PlayerProfiles.For(ctx.Db).KeyOfCard(lc.CardId) : null;
+            var seat = Seat(r, f.PilotId);
+            return seat is { Hidden: false, Cpu: false } ? Core.Stats.PlayerProfiles.CleanKey(seat.ProfileKey) : null;
+        }
+
         public (bool Dropped, bool FirstDrop) DropOf(CombatStats.Fighter f, CombatStats.HistoryRow r)
         {
             if (f.Cpu || r.RoomId == 0) return default;

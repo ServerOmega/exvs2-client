@@ -53,7 +53,9 @@ public sealed class HookTrust(string dataDir, Func<string?>? shippedDll = null)
 
     private readonly object _gate = new();
     private string FilePath => Path.Combine(dataDir, "hook-approved.json");
+#if EXVS2_DEV_FILE_OVERRIDES
     private string OverridePath => Path.Combine(dataDir, OverrideFileName);
+#endif
 
     public static string? HashOf(string path)
     {
@@ -89,12 +91,18 @@ public sealed class HookTrust(string dataDir, Func<string?>? shippedDll = null)
         return Approved().Contains(sha, StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>SHA-256 values listed in <c>data/dev-hook-override.json</c>. Empty when the file is missing, empty, or unreadable. Off by default.</summary>
+    /// <summary>SHA-256 values listed in <c>data/dev-hook-override.json</c>. Empty when the file is missing, empty, or unreadable. Off by default.
+    /// [2026-12-10] Always empty in a Release build: only dev builds read the file (<see cref="DevOverrides"/>).</summary>
     public IReadOnlyList<string> DevOverrides()
     {
+#if !EXVS2_DEV_FILE_OVERRIDES
+        // [2026-12-10] Release builds ignore the override file (see DevOverrides)
+        return Array.Empty<string>();
+#else
         lock (_gate)
             try { return File.Exists(OverridePath) ? ReadOverrideList(File.ReadAllText(OverridePath)) : Array.Empty<string>(); }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return Array.Empty<string>(); }
+#endif
     }
 
     /// <summary>True when <paramref name="sha"/> is listed in the local test-hook override file.</summary>

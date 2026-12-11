@@ -1,6 +1,7 @@
 using System.Net;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Exvs2.CardServer.Core.Security;
 using Exvs2.CardServer.Local.Logging;
@@ -86,6 +87,9 @@ public sealed class GameFolderEdit
     public int? InitWinstreakCount { get; set; }
     public int? RouteBattleStageNum { get; set; }
     /// <summary>TEST menu integers in 29/testmode_pcb.json (see <see cref="TestMenuOptions"/>). Null or missing keys = leave.</summary>
+    /// <summary>[2026-12-08] VsyncOff in this cab's xinput-hook.ini (hook vso1): true = 1 (no vsync wait, lower input lag,
+    /// may show tearing), false = 0. Null = leave.</summary>
+    public bool? VsyncOff { get; set; }
     public Dictionary<string, int>? TestMenu { get; set; }
 }
 
@@ -153,6 +157,9 @@ public sealed record GameFolderState(
     public string? MatchServerId { get; init; }
     /// <summary>Current TEST menu values from testmode_pcb.json for keys in <see cref="TestMenuOptions"/> (missing key = not in the file).</summary>
     public IReadOnlyDictionary<string, int?>? TestMenuValues { get; init; }
+    /// <summary>[2026-12-08] VsyncOff in this cab's xinput-hook.ini: true = 1 (vsync off), false = 0 or not in the file (the
+    /// hook's default is off).</summary>
+    public bool VsyncOff { get; init; }
     /// <summary>The folder is gone, or it is no longer a game folder (exe missing). Safe to drop from the list.</summary>
     public bool Missing => !Exists || !LooksLikeGame;
 }
@@ -259,7 +266,8 @@ public sealed class GameFolderService
                 foreach (var e in l.Where(e => !IsId(e.Id))) e.Id = NewId(l);
                 try { SaveList(l); } catch (IOException) { }
             }
-            return l;
+            // [2026-12-09] One cab order everywhere (main folder first, then _P2, _P3, ...), so "Cab 1" and the top row agree.
+            return CabOrder.Sort(l, e => e.Path);
         }
     }
 
@@ -447,6 +455,18 @@ public sealed class GameFolderService
             var p = System.IO.Path.Combine(folder, "29", "testmode_pcb.json");
             if (!File.Exists(p) || !TestModeFile.TryParse(File.ReadAllBytes(p), out var tm, out _)) return null;
             return tm!.Ints.TryGetValue(TestModeFile.UseGamePadKey, out var v) ? (int)v.Value : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>[2026-12-09] The cab's seat number from testmode_pcb.json (networkId + 1), or null when the file or key isn't there.</summary>
+    public static int? ReadSeat(string folder)
+    {
+        try
+        {
+            var p = TestModePath(folder);
+            if (!File.Exists(p) || !TestModeFile.TryParse(CabFileIo.ReadShared(p) ?? File.ReadAllBytes(p), out var tm, out _)) return null;
+            return tm!.Ints.TryGetValue(TestModeFile.NetworkIdKey, out var v) ? (int)v.Value + 1 : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
@@ -884,7 +904,21 @@ public sealed class GameFolderService
             UseGamePad = tm is not null && tm.Ints.TryGetValue(TestModeFile.UseGamePadKey, out var ugp) ? (int)ugp.Value : null,
             MatchServerId = string.IsNullOrWhiteSpace(e.MatchServerId) ? null : e.MatchServerId.Trim(),
             TestMenuValues = ReadTestMenu(tm),
+            VsyncOff = ReadHookFlag(e.Path, "VsyncOff"),
         };
+    }
+
+    /// <summary>[2026-12-08] One on/off key from a cab's xinput-hook.ini. Missing file or key = off.</summary>
+    static bool ReadHookFlag(string folder, string key)
+    {
+        try
+        {
+            var path = System.IO.Path.Combine(folder, HookDllSettings.IniName);
+            if (Read(path) is not { } b) return false;
+            return IniText.Parse(b).Get(HookDllSettings.Section, key) is { } v && HookDllSettings.Truthy(v);
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
     public const string SnowIni = "SnowLauncher.ini";
@@ -985,6 +1019,9 @@ public sealed class GameFolderService
             && !(string.Equals(d.Get("config", "Windowed"), "True", StringComparison.OrdinalIgnoreCase) && string.Equals(d.Get("config", "BorderlessWindow"), "True", StringComparison.OrdinalIgnoreCase));
         if (Is8kNotBorderless(cfg)) notes.Add("8k on the cab needs Windowed and Borderless window both on.");
         if (Is8kNotBorderless(lm)) notes.Add("8k on the LM needs Windowed and Borderless window both on.");
+        // [2026-12-09] bngrw.dll reads [display] FramerateLimit only when [config] Windowed=True (read once at game start).
+        if (edit.FramerateLimit == true && cfg is not null && !string.Equals(cfg.Get("config", "Windowed"), "True", StringComparison.OrdinalIgnoreCase))
+            notes.Add("Frame limit only works in a window or borderless, so it does nothing in full screen.");
         if (edit.RandomizeSerial)
         {
             if (cfg is null) throw new GameFolderException("config.ini not found; can't set a serial.");
@@ -1112,6 +1149,31 @@ public sealed class GameFolderService
             }
         }
 
+        // [2026-12-08] VsyncOff in this cab's own xinput-hook.ini (only this cab; only that one key line changes).
+        if (edit.VsyncOff is bool vo)
+        {
+            var hookPath = System.IO.Path.Combine(e.Path, HookDllSettings.IniName);
+            var hookB = Read(hookPath);
+            if (hookB is null) notes.Add("xinput-hook.ini not found in this folder (the hook isn't installed here), so Vsync off was not changed.");
+            else
+            {
+                var hook = IniText.Parse(hookB);
+                var had = hook.Get(HookDllSettings.Section, "VsyncOff");
+                var want = vo ? "1" : "0";
+                var wasOn = had is not null && HookDllSettings.Truthy(had);
+                if (wasOn != vo)
+                {
+                    if (had is null)
+                        hook.AddMissing(HookDllSettings.Section, "VsyncOff", want, HookDllSettings.Extra.Single(k => k.Key == "VsyncOff").Note);
+                    else
+                        hook.Set(HookDllSettings.Section, "VsyncOff", want);
+                    var hb = HookDllSettings.CrlfNoBom(hook.ToBytes());
+                    writes.Add(new FileWrite(hookPath, hookB, hb));
+                    rows.Add(new ChangeRow(HookDllSettings.IniName, "[hook] VsyncOff", had is null ? "(none: off)" : had.Trim() + (wasOn ? " (on)" : " (off)"), want + (vo ? " (on)" : " (off)")));
+                }
+            }
+        }
+
         // [2026-11-19] Every file that would be written must show at least one row, so nothing changes unseen.
         foreach (var fw in writes)
         {
@@ -1132,7 +1194,7 @@ public sealed class GameFolderService
     private static string Fingerprint(string folder)
     {
         using var h = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var p in new[] { System.IO.Path.Combine(folder, ConfigIni), System.IO.Path.Combine(folder, LmIni), TestModePath(folder), System.IO.Path.Combine(folder, SnowIni) })
+        foreach (var p in new[] { System.IO.Path.Combine(folder, ConfigIni), System.IO.Path.Combine(folder, LmIni), TestModePath(folder), System.IO.Path.Combine(folder, SnowIni), System.IO.Path.Combine(folder, HookDllSettings.IniName) })
         {
             h.AppendData(System.Text.Encoding.UTF8.GetBytes(p + "|"));
             if (Read(p) is { } bytes) h.AppendData(bytes); else h.AppendData("missing"u8);

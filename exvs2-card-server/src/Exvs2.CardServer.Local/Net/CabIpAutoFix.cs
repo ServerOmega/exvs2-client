@@ -1,4 +1,5 @@
 using Exvs2.CardServer.Local.GameFiles;
+using Exvs2LmStandin.Config;
 
 namespace Exvs2.CardServer.Local.Net;
 
@@ -24,6 +25,8 @@ public static class CabIpAutoFix
         var plan = CabIpRepair.Plan(cabs, lm, present);
         if (!plan.Any) return new(null, Array.Empty<CabIpMove>());
         var presentSet = present.Select(p => CabIpRepair.Valid(p.Ip)?.ToString()).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        // [2026-12-09] VPN-range addresses are never offered for a cab or LM while this PC has an ordinary one.
+        if (presentSet.Any(x => !CabIpRepair.IsVpnAddress(x))) presentSet.RemoveWhere(CabIpRepair.IsVpnAddress);
         var done = new List<CabIpMove>(); var waiting = new List<string>();
         foreach (var m in plan.Moves)
         {
@@ -36,13 +39,15 @@ public static class CabIpAutoFix
                 // Several cabs keep a dedicated LAN LM that is simply not in the present set (Multi-cab IPs adds it).
                 var lmNow = (st.LmIp ?? "").Trim();
                 var lmBroken = string.IsNullOrEmpty(lmNow) || CabIpRepair.Valid(lmNow) is null;
-                if (lmBroken || (all.Count == 1 && !presentSet.Contains(lmNow)))
+                if (lmBroken || CabIpRepair.IsVpnAddress(lmNow) || (all.Count == 1 && !presentSet.Contains(lmNow)))
                     edit.LmIp = all.Count == 1 ? m.To : (PreferLm(presentSet, all, lmIps, m.To));
                 var pv = games.Preview(st.Id, edit);
                 if (pv.Rows.Count == 0) continue;
                 var r = games.Apply(pv.Id);
                 if (!r.Ok) { warn?.Invoke($"{m.Name}: couldn't move the cab to its own address: {r.Message}"); continue; }
-                info?.Invoke($"{m.Name}: cab IP changed to its own free address ({m.Why}); a backup of config.ini was made.");
+                info?.Invoke(m.Why == "vpn"
+                    ? $"{m.Name}: the cab was on a VPN address (Radmin, Hamachi or similar), so it was moved to this PC's real network address; a backup of config.ini was made."
+                    : $"{m.Name}: cab IP changed to its own free address ({m.Why}); a backup of config.ini was made.");
                 done.Add(m);
             }
             catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException)

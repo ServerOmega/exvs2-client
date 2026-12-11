@@ -49,7 +49,7 @@ public sealed record LanSetupHint(
         bool noCabHello = false,
         Func<LinuxFirewallSnapshot>? firewallSnap = null)
     {
-        var usable = adapters.Where(LmLanPick.Usable).ToList();
+        var usable = LmLanPick.WithoutVpn(adapters).Where(LmLanPick.Usable).ToList();   // [2026-12-09] a VPN address is never this PC's cab address
         var local = usable.Select(c => c.Address).ToHashSet();
         // [2026-12-03] "Only this computer" cabs sit on loopback (127.0.0.3 and up) on purpose: they are on this PC, so they
         // never get the Use this PC's address hint. Moving only the cab to the LAN left the LM on 127.0.0.2 and the cab

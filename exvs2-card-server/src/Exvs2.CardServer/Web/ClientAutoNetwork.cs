@@ -148,7 +148,7 @@ public sealed class ClientAutoNetwork : IDisposable
             {
                 await Task.Delay(Debounce, ct);
                 var snap = await TakeAsync(ct);
-                var key = snap?.Key ?? "none";
+                var key = WatchKey(snap);
                 lock (_mu) { if (_lastTried == key) return; }
                 var r = await RunAsync(user: false, ct);
                 // Waiting (cabs open) and the like try again at the next change or poll; a settled answer is not repeated.
@@ -184,6 +184,19 @@ public sealed class ClientAutoNetwork : IDisposable
     /// or minutes of waiting) and, when the default terminal is Windows Terminal, opens a tab. The name only told two networks
     /// with the same adapter, subnet and router apart, and those need the same cab and LM addresses anyway.
     /// </summary>
+    /// <summary>
+    /// [2026-12-08] What the watcher compares between checks: the network (adapter, subnet, router) plus every address this PC has
+    /// now. Multi-cab IPs adding or removing addresses on the same subnet, or this PC's own address changing inside its subnet,
+    /// used to leave the network key unchanged, so the check was skipped and the stand-in LM stayed on an address that was gone.
+    /// </summary>
+    internal string WatchKey(NetSnapshot? snap)
+    {
+        string addresses;
+        try { addresses = string.Join(",", Adapters().Where(LmLanPick.Usable).Select(a => a.Address.ToString()).Distinct().OrderBy(a => a, StringComparer.Ordinal)); }
+        catch (Exception) { addresses = ""; }
+        return (snap?.Key ?? "none") + "|" + addresses;
+    }
+
     public async Task<NetSnapshot?> TakeAsync(CancellationToken ct = default)
     {
         var adapters = Adapters();
@@ -353,6 +366,12 @@ public sealed class ClientAutoNetwork : IDisposable
             if (snapNow is not null && state.Key != snapNow.Key) { state.Key = snapNow.Key; AutoNetwork.SaveState(dir, state); }
             return removed is not null ? new(AutoNetworkResult.Updated, removed) : new(AutoNetworkResult.Unchanged, null);
         }
+        // [2026-12-09] Only VPN addresses on this PC: say it in one plain line (once in the log). Nothing is rewritten and Play isn't blocked.
+        if (d.OnlyVpn)
+        {
+            if (!string.Equals(Line, d.Line, StringComparison.Ordinal)) _rt.Log.Warn("network", d.Line!);
+            return new(AutoNetworkResult.Error, d.Line);
+        }
         if (d.Line == AutoNetwork.NoNetwork) return new(AutoNetworkResult.NeedsFix, AutoNetwork.NoNetwork);
         if (!d.Consistent && (d.Plan is null || d.Plan.Problems.Count > 0 || snapNow is null))
             return new(AutoNetworkResult.Error, d.Line ?? d.Plan?.Problems.FirstOrDefault() ?? "Couldn't work out the cab and LM addresses for this network.");
@@ -423,6 +442,7 @@ public sealed class ClientAutoNetwork : IDisposable
             state.LoopbackFallback = false;   // now on a real network address
             AutoNetwork.SaveState(dir, state);
             _rt.Log.Info("network", "Network changed: cab " + plan.Folders.FirstOrDefault()?.PcbIp + ", LM " + plan.LmIp + " (" + snapNow.Interface + ").");
+            if (d.VpnRepair) _rt.Log.Info("network", "A cab or LM address belonged to a VPN (Radmin, Hamachi or similar), so it was moved to this PC's real network address.");
         }
         else if (applyFirewall)
         {
@@ -438,7 +458,7 @@ public sealed class ClientAutoNetwork : IDisposable
             if (again is not null) return new(AutoNetworkResult.NeedsFix, again);
         }
         return new(needFiles || applyFirewall ? AutoNetworkResult.Updated : AutoNetworkResult.Unchanged,
-            needFiles ? AutoNetwork.Updated : null);
+            needFiles ? (d.VpnRepair ? AutoNetwork.VpnFixed : AutoNetwork.Updated) : null);
     }
 
     static string FirstLine(string? s, bool needsPress)

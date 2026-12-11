@@ -184,6 +184,7 @@ public sealed class PilotProofHandler(HttpMessageHandler inner, PilotProofSigner
             if (again is null) return resp;
             var retry = new HttpRequestMessage(request.Method, request.RequestUri) { Version = request.Version, VersionPolicy = request.VersionPolicy };
             foreach (var h in request.Headers) if (h.Key != PilotProofSigner.Header) retry.Headers.TryAddWithoutValidation(h.Key, h.Value);
+            foreach (var o in request.Options) ((IDictionary<string, object?>)retry.Options)[o.Key] = o.Value;   // keeps a public-read mark
             retry.Headers.TryAddWithoutValidation(PilotProofSigner.Header, again);
             if (request.Content is { } rc)
             {

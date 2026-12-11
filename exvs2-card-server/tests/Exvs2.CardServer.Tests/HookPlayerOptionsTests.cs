@@ -41,7 +41,7 @@ public class HookPlayerOptionsTests
     public void Debug_keys_are_excluded_from_the_player_ui()
     {
         foreach (var k in new[] { "Trace", "PadLog", "RenderLog", "NameProbe", "CardTrace", "NameRestore", "ExceptionDumpFull",
-                     "PracticeNetTrace", "PingProfiles", "SmartDelay", "EarlyInputSend" })
+                     "PracticeNetTrace", "PingProfiles", "SmartDelay", "SharedIpReuseAddr" })
             Assert.True(HookPlayerOptions.IsExcluded(k), k);
         Assert.False(HookPlayerOptions.IsPlayerFacing("Trace"));
         Assert.False(HookPlayerOptions.IsPlayerFacing("PadLog"));
@@ -95,8 +95,8 @@ public class HookPlayerOptionsTests
             Assert.Contains("\r\nRenderScale=100\r\n", def);
             Assert.Contains("\r\nNativeResolution=0\r\n", def);
             Assert.True(def.IndexOf("\r\nNativeResolution=0\r\n", StringComparison.Ordinal) < 65536);   // the hook reads the first 64 KB
-            Assert.Contains("\r\nNoFullscreenFlash=0\r\n", def);
-            Assert.True(def.IndexOf("\r\nNoFullscreenFlash=0\r\n", StringComparison.Ordinal) < 65536);
+            Assert.Contains("\r\nNoFullscreenFlash=1\r\n", def);   // [2026-12-08] on by default
+            Assert.True(def.IndexOf("\r\nNoFullscreenFlash=1\r\n", StringComparison.Ordinal) < 65536);
             Assert.Contains("\r\nLoadHitchLog=0\r\n", def);   // loading timings log, off in the template
             Assert.True(def.IndexOf("\r\nLoadHitchLog=0\r\n", StringComparison.Ordinal) < 65536);
             // the Client refuses any non-default value, blank included
@@ -164,11 +164,13 @@ public class HookPlayerOptionsTests
         Assert.DoesNotContain("SkipStages=23", text);
         Assert.Contains("\r\nDesyncLog=1\r\n", text);
         Assert.Contains("\r\nDesyncEveryFrame=0\r\n", text);
-        Assert.Contains("\r\nLogicCatchUp=1\r\n", text);
-        Assert.Contains("\r\nLogicCatchUpOnline=1\r\n", text);
+        Assert.Contains("\r\nLogicCatchUp=0\r\n", text);   // [0.1.0-pre.8] off until a hook fix for white flashes lands
+        Assert.Contains("\r\nLogicCatchUpOnline=0\r\n", text);
         Assert.Contains("\r\nLogicCatchUpProbe=0\r\n", text);
+        Assert.Contains($"\r\n{HookDllSettings.LogicCatchUpOffMarker}=1\r\n", text);
         Assert.DoesNotContain("HalfRateDraw=0", text);
-        Assert.DoesNotContain("LogicCatchUp=0", text);
+        Assert.DoesNotContain("LogicCatchUp=1", text);
+        Assert.DoesNotContain("Leave at 2", text);
         Assert.DoesNotContain("DesyncLog=0", text);
         Assert.False(text.StartsWith('\uFEFF'));
         Assert.DoesNotContain("'", text);

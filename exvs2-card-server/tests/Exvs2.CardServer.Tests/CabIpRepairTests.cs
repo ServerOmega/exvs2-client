@@ -216,5 +216,54 @@ public class CabIpRepairTests : IDisposable
         Assert.Equal(before, File.ReadAllBytes(Path.Combine(d, "config.ini")));
     }
 
+    [Fact]
+    public void Run_moves_a_single_cabs_Radmin_cab_and_LM_address_to_the_real_LAN_address_and_logs_a_plain_line()
+    {
+        // The copied install: config.ini and lmnfig.ini both hold a Radmin address, and the Radmin adapter is on this PC.
+        var dir = MakeCab("Radmin", "26.88.4.7", "26.88.4.7", 1);
+        var svc = new GameFolderService(Path.Combine(_root, "data-radmin"), new Running(), new LogFeed(), () => new DateTime(2026, 12, 9, 12, 0, 0, 5));
+        svc.Add(dir, "Radmin");
+        var info = new List<string>();
+        var r = CabIpAutoFix.Run(svc, new[] { "26.88.4.7" }, new[] { P("26.88.4.7", 8), P("192.168.1.20") }, info.Add);
+        var moved = Assert.Single(r.Moved);
+        Assert.Equal("vpn", moved.Why);
+        Assert.Equal("192.168.1.20", moved.To);
+        Assert.Contains("IpAddress=192.168.1.20", File.ReadAllText(Path.Combine(dir, "config.ini")));
+        Assert.Contains("IpAddress=192.168.1.20", File.ReadAllText(Path.Combine(dir, "lmnfig.ini")));
+        Assert.DoesNotContain("26.", File.ReadAllText(Path.Combine(dir, "config.ini")).Replace("serial=", ""));
+        Assert.Equal("Radmin was set to a VPN address (Radmin, Hamachi or similar), so it was moved to 192.168.1.20.", r.Line);
+        var logged = Assert.Single(info);
+        Assert.Contains("VPN address", logged);
+        Assert.DoesNotContain("26.88", logged);   // the log line names no address
+        Assert.DoesNotContain("192.168", logged);
+        Assert.Single(Directory.GetFiles(dir, "config.ini" + GameFolderService.BackupTag + "*"));
+    }
+
+    [Fact]
+    public void A_VPN_address_is_moved_only_when_this_PC_has_an_ordinary_one_and_a_LAN_alias_is_never_touched()
+    {
+        // only VPN addresses on this PC: nothing better exists, so the cab is left as it is
+        Assert.Empty(CabIpRepair.Plan(new[] { Cab("A", "26.88.4.7", 1) }, Array.Empty<string>(), new[] { P("26.88.4.7", 8) }).Moves);
+        // a deliberate per-cab LAN alias that is not on this PC yet stays (Multi-cab IPs adds it); the VPN cab moves to a real address
+        var cabs = new[] { Cab("A", "192.168.1.20", 1), Cab("B", "172.16.4.9", 2), Cab("C", "100.101.2.3", 3) };
+        var plan = CabIpRepair.Plan(cabs, Array.Empty<string>(), new[] { P("192.168.1.20"), P("192.168.1.21"), P("100.101.2.3", 10) });
+        var m = Assert.Single(plan.Moves);
+        Assert.Equal("C", m.Name); Assert.Equal("vpn", m.Why); Assert.Equal("192.168.1.21", m.To);
+        // Hamachi (25/8) and the last Tailscale address count, the first address past it does not
+        Assert.Equal("vpn", CabIpRepair.Plan(new[] { Cab("H", "25.4.5.6", 1) }, Array.Empty<string>(), new[] { P("192.168.1.20"), P("25.4.5.6", 8) }).Moves.Single().Why);
+        Assert.Empty(CabIpRepair.Plan(new[] { Cab("T", "100.128.0.1", 1) }, Array.Empty<string>(), new[] { P("100.128.0.1"), P("192.168.1.20") }).Moves);
+    }
+
+    [Fact]
+    public void The_present_list_leaves_VPN_addresses_out_while_a_real_one_exists()
+    {
+        var radmin = new Exvs2.CardServer.Local.Lm.LmLanCandidate("Radmin VPN", System.Net.IPAddress.Parse("26.88.4.7"), 8, false, true, false, 0, "Famatech Radmin VPN Ethernet Adapter");
+        var zt = new Exvs2.CardServer.Local.Lm.LmLanCandidate("ZeroTier One [abcd]", System.Net.IPAddress.Parse("10.147.17.5"), 24, false, true, false, 1, "ZeroTier Virtual Port");
+        var present = CabIpRepair.PresentFrom(new[] { radmin, zt, Eth() });
+        Assert.Equal(new[] { "192.168.1.245", "10.147.17.5" }, present.Select(x => x.Ip));   // Radmin's 26.x is gone; ZeroTier (any range) keeps the older rule: listed after the real adapter
+        // a PC with only a VPN keeps it (the message about it is shown elsewhere)
+        Assert.Single(CabIpRepair.PresentFrom(new[] { radmin }));
+    }
+
     static Exvs2.CardServer.Local.Lm.LmLanCandidate Eth() => new("Ethernet", System.Net.IPAddress.Parse("192.168.1.245"), 24, true, true, false, 0);
 }

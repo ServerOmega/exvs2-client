@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using Exvs2.CardServer.Core.Config;
+using Exvs2.CardServer.Core.Matchmaking;
 
 namespace Exvs2.CardServer.Local.Parity;
 
@@ -269,9 +270,9 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     // [2026-11-22] "Wired only, no Wi-Fi ever": with ConnFilter wired-only, never widen it (older matchmakers ignore it)
     bool StrictWired = false)
 {
-    /// <summary>[2026-11-22 profiles] "Share my profile with other players" (null = don't say: an older build).</summary>
+    /// <summary>[2026-11-22 profiles] Always true from this build (every profile is shared since 2026-12-08); null = don't say: an older build.</summary>
     public bool? ShareProfile { get; init; }
-    /// <summary>[2026-11-22 profiles] <see cref="ProfileWire.Summary"/>; only sent when <see cref="ShareProfile"/> is true.</summary>
+    /// <summary>[2026-11-22 profiles] <see cref="ProfileWire.Summary"/>; sent whenever this Client has a summary for the card.</summary>
     public object? Profile { get; init; }
     /// <summary>[2026-12-02 version compatibility] The hook build in this Client's game folders: version text, netcode protocol window
     /// (0 = unknown) and the DLL hashes. Older matchmakers ignore them; a matchmaker with hook compatibility on pairs only compatible players.</summary>
@@ -299,6 +300,58 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     public string? ExeKey { get; init; }
     public bool? ExeOk { get; init; }
     public bool? NetActive { get; init; }
+    /// <summary>[2026-12-10 file checks] Whether this card's cab passes the hook DLL check (<see cref="HookOk"/>) and the bngrw.dll check
+    /// (<see cref="ReaderOk"/>), the same way <see cref="ExeOk"/> says it for the game exe (null = not known). Flags only, never a hash or
+    /// path. A matchmaker can refuse to queue a card where either is false; older matchmakers ignore both.</summary>
+    public bool? HookOk { get; init; }
+    public bool? ReaderOk { get; init; }
+    /// <summary>[2026-12-08 presence] What this card's cab is doing when it isn't searching or in a match: "menu", "offline" or
+    /// "practice" (null = not known). Older matchmakers ignore it; newer ones show it on the player list.</summary>
+    public string? Activity { get; init; }
+    /// <summary>[2026-12-08 presence] Seconds since <see cref="Activity"/> started.</summary>
+    public int? ActivityAgeSeconds { get; init; }
+}
+
+/// <summary>
+/// [2026-12-08 presence] Per card, the last thing its cab did that the card server saw: a new credit ("card_in", the cab is at the
+/// mode select) or a saved result. Turned into one activity word for presence: "menu" after a new credit or an online match,
+/// "practice" after a practice round (the game's practice while it waits for an online match), "offline" after an offline mode
+/// (CPU, training, local versus, stage). In memory only; words, never ids.
+/// </summary>
+public sealed class CardActivityLog
+{
+    public const string Menu = "menu", Offline = "offline", Practice = "practice";
+    private readonly ConcurrentDictionary<long, (string Word, DateTimeOffset At)> _last = new();
+    private readonly Func<DateTimeOffset> _now;
+    public CardActivityLog(Func<DateTimeOffset>? now = null) { _now = now ?? (() => DateTimeOffset.UtcNow); }
+
+    /// <summary>The word for a GameService card activity kind (null = no change).</summary>
+    public static string? WordOf(string? kind) => kind switch
+    {
+        "card_in" or "vsm-on" => Menu,
+        "practice" => Practice,
+        "vsm" or "vsc" or "vst" or "vsm-to" or "stage" => Offline,
+        _ => null,
+    };
+
+    public void Note(long cardId, string kind)
+    {
+        if (WordOf(kind) is { } w) _last[cardId] = (w, _now());
+    }
+
+    /// <summary>Only the three known words go out on the wire; anything else is "not known" (null).</summary>
+    public static string? Clean(string? word) => word is Menu or Offline or Practice ? word : null;
+
+    public void Forget(long cardId) => _last.TryRemove(cardId, out _);
+
+    /// <summary>(word, age in seconds) or (null, null). Older than an hour = not known.</summary>
+    public (string? Word, int? AgeSeconds) Of(long cardId)
+    {
+        if (!_last.TryGetValue(cardId, out var v)) return (null, null);
+        var age = (_now() - v.At).TotalSeconds;
+        if (age is < 0 or > 3600) return (null, null);
+        return (v.Word, (int)Math.Round(age));
+    }
 }
 
 /// <summary>[2026-12-05] Router port mapping result sent with presence. <see cref="State"/> is "mapped", "partial", "failed",
@@ -348,6 +401,17 @@ public sealed record ConnReply(bool Enabled, int ProbePort, string? ProbeSession
     public ConnSearch? Search { get; init; }
     /// <summary>[2026-12-02] The server's hook-compatibility verdict for this card (null = the server doesn't check, or is too old to say).</summary>
     public HookCompatReply? HookCompat { get; init; }
+    /// <summary>[2026-12-10 bars] The server measures bars for this card even though its connection filter is off (a probe session was given).</summary>
+    public bool BarsMeasured { get; init; }
+    /// <summary>[2026-12-10 team-up status] One of <see cref="TeamUpWire.States"/> while this card waits for its tag-team partner, else null.</summary>
+    public string? TeamUp { get; init; }
+    /// <summary>[2026-12-10] Set when the matchmaker asks for an update: <see cref="TeamUpWire.ReasonRelayUnsupported"/> or "update".</summary>
+    public string? UpdateNeeded { get; init; }
+    /// <summary>[2026-12-10 room outcome] The searching card's own queue count: compatible humans waiting, out of the humans a room needs
+    /// (null = not searching, or the server doesn't say).</summary>
+    public (int Humans, int Needed)? Queue { get; init; }
+    /// <summary>[2026-12-10 room outcome] This card's last room and why it ended: played / failed / noshow / drop (null = unknown).</summary>
+    public (uint RoomId, string Reason)? LastRoom { get; init; }
 }
 
 public sealed record ConnSearch(double WaitedSeconds, int Level, int Steps, double? NextStepSeconds);
@@ -441,7 +505,72 @@ public sealed class ConnFilterStore
     }
 }
 /// <param name="Region">[2026-11-20] The server's region tag (docs/REGIONS.md), "" when it has none.</param>
-public sealed record RemotePlayers(string State, string Message, IReadOnlyList<PlayerRow> Players, bool Truncated = false, string Region = "");
+public sealed record RemotePlayers(string State, string Message, IReadOnlyList<PlayerRow> Players, bool Truncated = false, string Region = "")
+{
+    /// <summary>[2026-12-08 presence] Today's public custom rooms this server keeps (empty: none, or an older matchmaker).</summary>
+    public IReadOnlyList<PlayerRoom> PublicRooms { get; init; } = Array.Empty<PlayerRoom>();
+    /// <summary>[2026-12-08 presence] The server's own counts of players in custom rooms / at the main menu (null: an older server).</summary>
+    public int? InCustom { get; init; }
+    public int? AtMenu { get; init; }
+    /// <summary>[2026-12-08 private rooms] Today's private custom rooms, redacted (room id to ask for the code against, name if set,
+    /// counts, mode, class range, open). Empty: none, or an older matchmaker that doesn't list them.</summary>
+    public IReadOnlyList<PlayerRoom> PrivateRooms { get; init; } = Array.Empty<PlayerRoom>();
+    /// <summary>[2026-12-10 bars] The server's own "barsMeasured": true = it measures connection bars for its players,
+    /// false = it doesn't. Null: an older server that doesn't say (the master list's connection-filter info is the fallback).</summary>
+    public bool? BarsMeasured { get; init; }
+}
+
+/// <summary>
+/// [2026-12-08 presence] A custom room as the matchmaker's public player list shows it. A public room has its name, id (to join it
+/// from the player list), mode, size and the server that keeps it; a private room is the kind only. Never a room code.
+/// </summary>
+public sealed record PlayerRoom(string Kind, long? Id = null, string? Name = null, string? Mode = null, int? Members = null, int? Limit = null,
+    string? Home = null, uint? ClassMin = null, uint? ClassMax = null, bool? Open = null)
+{
+    public const string Public = "public", Private = "private";
+    public bool IsPublic => Kind == Public && Id is > 0;
+
+    /// <summary>Only the known fields, cleaned. Null when the node isn't a room.</summary>
+    public static PlayerRoom? Clean(JsonNode? n)
+    {
+        if (n is not JsonObject o) return null;
+        var kind = (o["kind"] as JsonValue)?.TryGetValue<string>(out var k) == true ? k : null;
+        if (kind == Private) return new PlayerRoom(Private);
+        if (kind != Public) return null;
+        long? id = o["id"] is JsonValue iv && iv.TryGetValue<long>(out var l) && l is > 0 and <= int.MaxValue ? l : null;
+        if (id is null) return new PlayerRoom(Private);   // a public room without an id can't be joined: shown like a private one
+        static string? S(JsonNode? x, int max)
+        {
+            var v = (x as JsonValue)?.TryGetValue<string>(out var t) == true ? t : null;
+            if (string.IsNullOrWhiteSpace(v)) return null;
+            v = new string(v.Where(c => !char.IsControl(c)).ToArray()).Trim();
+            if (v.Length > max) v = v[..max];
+            return v.Length == 0 || Presence.PresenceText.LooksPrivate(v) ? null : v;
+        }
+        static int? I(JsonNode? x, int max) => x is JsonValue v && v.TryGetValue<int>(out var i) && i >= 0 && i <= max ? i : null;
+        var mode = S(o["mode"], 8) is { } m && m is "solo" or "team" or "mix" ? m : null;
+        uint? cls(JsonNode? x) => x is JsonValue v && v.TryGetValue<uint>(out var c) && c is >= 1 and <= 4 ? c : null;
+        return new PlayerRoom(Public, id, S(o["name"], 36), mode, I(o["members"], 999), I(o["limit"], 999), S(o["home"], 40),
+            cls(o["classMin"]), cls(o["classMax"]), o["open"] is JsonValue ov && ov.TryGetValue<bool>(out var op) ? op : null);
+    }
+
+    /// <summary>[2026-12-08 private rooms] A redacted private room (newer matchmakers: the "privateRoom" field on a player row and
+    /// the "privateRooms" list): kind private plus the room id (a handle, not the code), name if the host set one, counts, mode,
+    /// class range, open. Null when it isn't a private room or has no id (nothing to open a code prompt for).</summary>
+    public static PlayerRoom? CleanLocked(JsonNode? n)
+    {
+        if (n is not JsonObject o) return null;
+        var kind = (o["kind"] as JsonValue)?.TryGetValue<string>(out var k) == true ? k : null;
+        if (kind != Private) return null;
+        long? id = o["id"] is JsonValue iv && iv.TryGetValue<long>(out var l) && l is > 0 and <= int.MaxValue ? l : null;
+        if (id is null) return null;
+        // reuse the public-room cleaning (same fields) on a copy whose kind says public, then mark it private again
+        var copy = o.DeepClone().AsObject();
+        copy["kind"] = Public;
+        var pub = Clean(copy);
+        return pub is null ? null : pub with { Kind = Private };
+    }
+}
 
 /// <summary>
 /// Talks to the matchmaker's player list (exvs2-matchmaking ONLINE_MATCHMAKING.md "Public player list"):
@@ -458,7 +587,8 @@ public sealed class PlayerListClient
 
     public PlayerListClient(HttpMessageHandler? handler = null)
     {
-        _http = new HttpClient(Core.Matchmaking.PilotProofSigner.Wrap(handler ?? Core.Matchmaking.MmHttp.Signed(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false }, 256 * 1024))) { Timeout = TimeSpan.FromSeconds(3), MaxResponseContentBufferSize = 256 * 1024 };
+        // [2026-12-08, from #15] requests marked as public discovered reads connect only to a checked public IP
+        _http = new HttpClient(Core.Matchmaking.PilotProofSigner.Wrap(handler ?? Core.Matchmaking.MmHttp.Signed(new Core.Matchmaking.PublicReadRouter(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false }), 256 * 1024))) { Timeout = TimeSpan.FromSeconds(3), MaxResponseContentBufferSize = 256 * 1024 };
         _http.DefaultRequestHeaders.UserAgent.TryParseAdd(Core.BuildInfo.UserAgent);
     }
 
@@ -565,6 +695,9 @@ public sealed class PlayerListClient
                 exeKey = CleanHashes(r.ExeKey),
                 exeOk = r.ExeOk,
                 netActive = r.NetActive,
+                // [2026-12-10 file checks] the cab's hook DLL and bngrw.dll verdicts, like exeOk; older matchmakers ignore them
+                hookOk = r.HookOk,
+                readerOk = r.ReaderOk,
                 // [2026-11-20 status] a counter, not a time: it rising tells the matchmaker this card's match is over
                 matchesDone = Math.Max(0, r.MatchesDone),
                 // [2026-11-22 profiles] off (or hidden) = the matchmaker drops any shared profile now; older matchmakers ignore both
@@ -572,6 +705,10 @@ public sealed class PlayerListClient
                 profile = r.ShareProfile == true && !r.Hidden ? r.Profile : null,
                 // [2026-12-05] router port mapping result (state words and port numbers); older matchmakers ignore it
                 portMap = CleanPortMap(r.PortMap),
+                // [2026-12-08 presence] what the cab is doing when it isn't searching or in a match (a word and its age, never an id);
+                // every report restates it, so an omitted value clears it. Older matchmakers ignore both.
+                activity = CardActivityLog.Clean(r.Activity),
+                activityAgeSeconds = CardActivityLog.Clean(r.Activity) is null ? (int?)null : Math.Clamp(r.ActivityAgeSeconds ?? 0, 0, 3600),
             }),
         };
         req.Headers.Add("X-Tag-Secret", secret.Trim());
@@ -610,6 +747,10 @@ public sealed class PlayerListClient
     {
         var r = ParseConnCore(o);
         if (r is null || o is null) return r;
+        // [2026-12-10 team-up status] top-level words, read even when the server uses no connection filters
+        r = r with { TeamUp = TeamUpWire.ParseTeamUp(o[TeamUpWire.Field]), UpdateNeeded = TeamUpWire.ParseUpdateNeeded(o[TeamUpWire.UpdateField]) };
+        // [2026-12-10 room outcome] top-level, optional
+        r = r with { Queue = RoomOutcomeWire.ParseQueue(o[RoomOutcomeWire.QueueField]), LastRoom = RoomOutcomeWire.ParseLastRoom(o[RoomOutcomeWire.LastRoomField]) };
         return o["hookCompat"] is JsonObject hc ? r with { HookCompat = ParseHookCompat(hc) } : r;
     }
 
@@ -639,11 +780,22 @@ public sealed class PlayerListClient
         // matchmakers may have put the server's region there).
         var playerRegion = RegionCodes.Clean(Str(o["playerRegion"]));
         if (o["connFilter"] is not JsonObject cf || cf["enabled"] is not JsonValue ev || !ev.TryGetValue<bool>(out var en) || !en)
+        {
+            // [2026-12-10 bars] a server with the connection filter off that still measures bars hands out a probe session
+            // (barsMeasured: true). Keep the filter off, but keep the probe so this Client answers it.
+            if (o["barsMeasured"] is JsonValue mbv && mbv.TryGetValue<bool>(out var mb) && mb && ProbeOf(o) is { Port: > 0, Session: not null } bp)
+            {
+                var bc = o["connection"] as JsonObject;
+                static double BD(JsonNode? n) => n is JsonValue v && v.TryGetValue<double>(out var d) && double.IsFinite(d) ? Math.Round(Math.Clamp(d, 0, 100000), 2) : 0;
+                return ConnReply.NoFilters with
+                {
+                    PlayerRegion = playerRegion, ProbePort = bp.Port, ProbeSession = bp.Session, IntervalMs = bp.Interval,
+                    BarsMeasured = true, Bars = (int)Math.Clamp(BD(bc?["bars"]), 0, 5), RttMs = BD(bc?["rttMs"]),
+                };
+            }
             return ConnReply.NoFilters with { PlayerRegion = playerRegion };
-        var probe = o["probe"] as JsonObject;
-        var port = probe?["port"] is JsonValue pv && pv.TryGetValue<int>(out var p) && p is > 0 and < 65536 ? p : 0;
-        var session = Str(probe?["session"]) is { } s && Net.LinkProbeClient.ValidSession(s) ? s : null;
-        var interval = probe?["intervalMs"] is JsonValue iv && iv.TryGetValue<int>(out var i) ? i : 0;
+        }
+        var (port, session, interval) = ProbeOf(o);
         var c = o["connection"] as JsonObject;
         static string Word(string? v, params string[] ok) => v is not null && ok.Contains(v) ? v : "unknown";
         static double D(JsonNode? n) => n is JsonValue v && v.TryGetValue<double>(out var d) && double.IsFinite(d) ? Math.Round(Math.Clamp(d, 0, 100000), 2) : 0;
@@ -673,23 +825,54 @@ public sealed class PlayerListClient
         static bool B(JsonNode? n) => n is JsonValue v && v.TryGetValue<bool>(out var b) && b;
     }
 
-    public async Task<RemotePlayers> FetchAsync(string? matchUrl, CancellationToken ct)
+    /// <summary>The probe port, session and interval of a presence reply (port 0 / no session when missing or invalid).</summary>
+    private static (int Port, string? Session, int Interval) ProbeOf(JsonObject o)
+    {
+        var probe = o["probe"] as JsonObject;
+        var port = probe?["port"] is JsonValue pv && pv.TryGetValue<int>(out var p) && p is > 0 and < 65536 ? p : 0;
+        var session = Str(probe?["session"]) is { } s && Net.LinkProbeClient.ValidSession(s) ? s : null;
+        var interval = probe?["intervalMs"] is JsonValue iv && iv.TryGetValue<int>(out var i) ? i : 0;
+        return (port, session, interval);
+    }
+
+    private static int? Count(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? Math.Clamp(i, 0, 100_000) : null;
+
+    public async Task<RemotePlayers> FetchAsync(string? matchUrl, CancellationToken ct) => await FetchAsync(matchUrl, privateRooms: true, ct);
+
+    /// <summary>[2026-12-08 private rooms] As <see cref="FetchAsync(string?, CancellationToken)"/>; with
+    /// <paramref name="privateRooms"/> it asks newer matchmakers (GET /players?privateRooms=1) for their redacted private rooms.
+    /// Older matchmakers ignore the query and answer as before.</summary>
+    public Task<RemotePlayers> FetchAsync(string? matchUrl, bool privateRooms, CancellationToken ct) => FetchAsync(matchUrl, privateRooms, publicRead: false, ct);
+
+    /// <summary>With <paramref name="publicRead"/> this player-list read of a server a master list lists is a public discovered
+    /// read: it connects only to a checked public IP when the host is public, and its reply's signature is verified without
+    /// saving or rotating an identity.</summary>
+    public async Task<RemotePlayers> FetchAsync(string? matchUrl, bool privateRooms, bool publicRead, CancellationToken ct)
     {
         var b = BaseUrl(matchUrl);
         if (b is null) return new("not_set", MatchmakingCarryover.NoDefaultServer, Array.Empty<PlayerRow>());
         try
         {
-            using var resp = await _http.GetAsync(b + "/players", ct);
+            using var req = new HttpRequestMessage(HttpMethod.Get, b + "/players" + (privateRooms ? "?privateRooms=1" : "")).AsPublicRead(publicRead);
+            using var resp = await _http.SendAsync(req, ct);
             if ((int)resp.StatusCode == 404) return new("no_list", "This matchmaking server doesn't publish a player list.", Array.Empty<PlayerRow>());
             if (!resp.IsSuccessStatusCode) return new("error", $"The matchmaking server answered {(int)resp.StatusCode}.", Array.Empty<PlayerRow>());
             var j = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct));
+            // [2026-12-08, from #15 by ahhlun] a reply without a players array is no list, not an empty one (zero players)
+            if (j?["players"] is not JsonArray)
+                return new("no_list", "This server didn't return a player list.", Array.Empty<PlayerRow>());
             var rows = new List<PlayerRow>();
             var region = RegionCodes.Clean(Str(j?["region"]));
             if (j?["players"] is JsonArray arr)
                 foreach (var n in arr.Take(MaxRows))
                     if (n is JsonObject o) rows.Add(Clean(o, region));
             rows = _hold.Apply(b, rows, DateTimeOffset.UtcNow);
-            return new("online", "", rows, (j?["truncated"] as JsonValue)?.TryGetValue<bool>(out var t) == true && t || (j?["players"] as JsonArray)?.Count > MaxRows, region);
+            // [2026-12-08 presence] newer matchmakers list today's public rooms (older ones: none)
+            var pub = j?["publicRooms"] is JsonArray pr ? pr.Take(50).Select(PlayerRoom.Clean).Where(x => x is { IsPublic: true }).Select(x => x!).ToList() : new List<PlayerRoom>();
+            return new("online", "", rows, (j?["truncated"] as JsonValue)?.TryGetValue<bool>(out var t) == true && t || (j?["players"] as JsonArray)?.Count > MaxRows, region)
+            { PublicRooms = pub, InCustom = Count(j?["inCustom"]), AtMenu = Count(j?["atMenu"]),
+              PrivateRooms = j?["privateRooms"] is JsonArray pv ? pv.Take(50).Select(PlayerRoom.CleanLocked).Where(x => x is not null).Select(x => x!).ToList() : new List<PlayerRoom>(),
+              BarsMeasured = j?["barsMeasured"] is JsonValue bmv && bmv.TryGetValue<bool>(out var bmb) ? bmb : null };
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {
@@ -715,7 +898,17 @@ public sealed class PlayerListClient
         var row = CleanCore(o, serverRegion);
         // [2026-11-22 ping] the matchmaker's last probe round trip, only next to measured bars (older matchmakers: none)
         var rtt = Num(o["rttMs"]);
-        return row.Bars > 0 && rtt is > 0 and <= 5000 ? row with { RttMs = (int)rtt } : row;
+        if (row.Bars > 0 && rtt is > 0 and <= 5000) row = row with { RttMs = (int)rtt };
+        // [2026-12-08 presence] activity word (idle rows), custom room, waiting between two searches; older matchmakers send none
+        var act = Str(o["activity"]) is { } a && a is CardActivityLog.Menu or CardActivityLog.Offline or CardActivityLog.Practice && row.State is not ("searching" or "in_match") ? a : null;
+        return row with
+        {
+            Activity = act,
+            Room = PlayerRoom.Clean(o["room"]),
+            PrivateRoom = PlayerRoom.CleanLocked(o["privateRoom"]),
+            Waiting = row.State == "searching" && o["waiting"] is JsonValue wv && wv.TryGetValue<bool>(out var w) && w,
+            Relayed = row.State == "in_match" && o["relayed"] is JsonValue rv && rv.TryGetValue<bool>(out var rl) && rl,
+        };
     }
 
     private static PlayerRow CleanCore(JsonObject o, string? serverRegion)
@@ -774,6 +967,23 @@ public sealed partial record PlayerRow
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? RttMs { get; init; }
+    /// <summary>[2026-12-08 presence] Idle rows: "menu", "offline" or "practice" (null = not known / older matchmaker).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Activity { get; init; }
+    /// <summary>[2026-12-08 presence] The custom room this player searches or plays in (null = none or not known).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PlayerRoom? Room { get; init; }
+    /// <summary>[2026-12-08 presence] True: between two searches (waiting in practice) and still waiting for a match.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Waiting { get; init; }
+    /// <summary>[2026-12-09 relay indicator] True: this player's game data goes through the matchmaking server's relay in the
+    /// match they are in. Only sent by the server that carries that match's relay; absent = direct or unknown (older matchmaker).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Relayed { get; init; }
+    /// <summary>[2026-12-08 private rooms] The private custom room this player is in, redacted (room id handle, name if set, counts,
+    /// mode, class range, open; never the code, members or IPs). Null: none, or an older matchmaker.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PlayerRoom? PrivateRoom { get; init; }
 }
 
 /// <summary>
@@ -787,8 +997,8 @@ public sealed partial record PlayerRow
 /// </summary>
 public sealed class SearchHold
 {
-    /// <summary>Longer than the gap between two searches (up to about 45 s) plus the time between two list refreshes (15 s).</summary>
-    public const double GraceSeconds = 90;
+    /// <summary>[2026-12-08] 60 s, like the matchmaker's own hold: the gap between two searches (up to about 45 s) plus one list refresh (15 s).</summary>
+    public const double GraceSeconds = 60;
     private const int MaxRemembered = 512;
 
     private readonly object _gate = new();
@@ -815,8 +1025,9 @@ public sealed class SearchHold
                     result.Add(r);
                 }
                 else if (string.Equals(r.State, "in_match", StringComparison.OrdinalIgnoreCase)) { mine.Remove(key); result.Add(r); }
-                else if (r.State is "idle" or "online" or "card_in" && mine.TryGetValue(key, out var last) && (now - last.At).TotalSeconds <= GraceSeconds)
-                    result.Add(r with { State = "searching", Mode = r.Mode ?? last.Mode, ClassId = r.ClassId > 0 ? r.ClassId : last.ClassId });
+                // [2026-12-08 presence] a newer matchmaker that says the cab is back at the main menu wins over the hold
+                else if (r.State is "idle" or "online" or "card_in" && r.Activity != CardActivityLog.Menu && mine.TryGetValue(key, out var last) && (now - last.At).TotalSeconds <= GraceSeconds)
+                    result.Add(r with { State = "searching", Mode = r.Mode ?? last.Mode, ClassId = r.ClassId > 0 ? r.ClassId : last.ClassId, Waiting = true });
                 else result.Add(r);
             }
         }

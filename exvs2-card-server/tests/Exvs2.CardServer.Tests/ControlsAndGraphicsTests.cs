@@ -35,8 +35,18 @@ public class PadLogicTests
         Assert.Empty(PadLogic.Conflicts(new[] { U("V29", "P1", "", "1"), U("V29_P2", "P1", "", "2"), U("V29", "P2", "xinput-native", "1") }));
         var c = PadLogic.Conflicts(new[] { U("V29", "P1", "", "1"), U("V29_P2", "P1", "directinput", "1") });
         Assert.Single(c); Assert.Contains("V29 P1 and V29_P2 P1", c[0]);
-        Assert.Single(PadLogic.Conflicts(new[] { U("V29", "P1", "", "16"), U("V29_P2", "P1", "", "3") }));
-        Assert.Single(PadLogic.Conflicts(new[] { U("V29", "P1", "", null), U("V29_P2", "P1", "", "3") }));
+        // [2026-12-10 two cabs] Blank / 16 with no name and no path reads no pad, so it shares nothing.
+        Assert.Empty(PadLogic.Conflicts(new[] { U("V29", "P1", "", "16"), U("V29_P2", "P1", "", "3") }));
+        Assert.Empty(PadLogic.Conflicts(new[] { U("V29", "P1", "", null), U("V29_P2", "P1", "", "3") }));
+        // The same slot on two XInput sections is not a shared pad (the game ignores the number in XInput mode); the
+        // two-cab XInput warning is shown instead.
+        var xi = PadLogic.Conflicts(new[] { U("V29", "P1", "xinput-native", "0"), U("V29_P2", "P1", "xinput-native", "0") });
+        Assert.Single(xi); Assert.Equal(PadLogic.XInputTwoCabs, xi[0]);
+        Assert.Empty(PadLogic.Conflicts(new[] { U("V29", "P1", "xinput-native", "0"), U("V29", "P2", "xinput-native", "1") }));
+        // A name reads every pad with that name.
+        Assert.Single(PadLogic.Conflicts(new[] { U("V29", "P1", "", "16") with { Name = "Pad X" }, U("V29_P2", "P1", "", "16") with { Name = "pad x" } }));
+        Assert.Single(PadLogic.Conflicts(new[] { U("V29", "P1", "", "16") with { Name = "Pad X" }, U("V29_P2", "P1", "", "3") }));
+        Assert.Empty(PadLogic.Conflicts(new[] { U("V29", "P1", "", "16") with { Name = "Pad X" }, U("V29_P2", "P1", "", "16") }));
         Assert.Empty(PadLogic.Conflicts(new[] { U("V29", "P1", "", "16"), U("V29_P2", "P1", "", "3", on: false) }));
     }
 
@@ -44,7 +54,10 @@ public class PadLogicTests
     public void Advice_FlagsAllDevices_MissingPad_AndRenamedPad()
     {
         var pads = new[] { X0, D1 };
-        Assert.Contains(PadLogic.Advice(pads, "", "16", null, true), a => a.Contains("every pad"));
+        Assert.Contains(PadLogic.Advice(pads, "", "16", null, true), a => a.Contains("gets no pad"));
+        Assert.Contains(PadLogic.Advice(pads, "", "", null, true), a => a.Contains("gets no pad"));
+        Assert.DoesNotContain(PadLogic.Advice(pads, "", "16", "Razer Panthera", true), a => a.Contains("gets no pad"));
+        Assert.DoesNotContain(PadLogic.Advice(pads, "xinput-native", "16", null, true), a => a.Contains("gets no pad"));
         Assert.Contains(PadLogic.Advice(pads, "", "5", null, true), a => a.Contains("No DirectInput joystick 5"));
         Assert.Contains(PadLogic.Advice(pads, "", "1", "Hori RAP", true), a => a.Contains("renumber"));
         Assert.Empty(PadLogic.Advice(pads, "", "1", "Razer Panthera", true));

@@ -42,7 +42,8 @@ public sealed class ServerCounts
         Message = r.Message ?? "";
         var cur = _current() is { Length: > 0 } c ? ServerBook.Key(c) : null;
         var rows = r.Rows.Where(x => !string.IsNullOrWhiteSpace(x.MatchUrl)).Take(MaxServers).ToList();
-        var stats = await Task.WhenAll(rows.Select(x => _probe.CheckAsync(x.MatchUrl, ct)));
+        // [2026-12-08, from #15] these are servers a master list lists: public discovered reads
+        var stats = await Task.WhenAll(rows.Select(x => _probe.CheckAsync(x.MatchUrl, publicRead: true, ct)));
         _lines = rows.Select((x, i) => new Line(string.IsNullOrWhiteSpace(x.Name) ? x.MatchUrl : x.Name, x.Region ?? "", x.MatchUrl,
             cur is not null && ClientMasterList.MergeKey(x) == cur, stats[i])).ToList();
         Raise();

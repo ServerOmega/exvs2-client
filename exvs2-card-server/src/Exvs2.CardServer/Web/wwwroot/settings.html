@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Settings · EXVS2 Client</title><script src="/theme.js"></script><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/skins.css"><script src="/app.js" defer></script><script src="/parity.js" defer></script><script src="/hook-options.js" defer></script><script src="/settings-tabs.js" defer></script><script src="/event.js" defer></script><script src="/log-export.js" defer></script></head>
+<title>Settings · EXVS2 Client</title><script src="/theme.js"></script><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/skins.css"><script src="/app.js" defer></script><script src="/parity.js" defer></script><script src="/hook-options.js" defer></script><script src="/settings-tabs.js" defer></script><script src="/settings-search.js" defer></script><script src="/event.js" defer></script><script src="/log-export.js" defer></script></head>
 <body data-page="settings"><header class="top"><a class="brand" href="/"><span class="logo">EX</span><span id="srvname">EXVS2 Client</span></a>
 <button type="button" id="play" class="play" data-op hidden>Play</button>
-<nav><a href="/home">Home</a><a href="/room">Current room</a><a href="/servers" data-op>Servers</a><a href="/players">Players</a><a href="/cabs" data-op>Cabs</a><a href="/settings" data-op>Settings</a></nav>
+<nav><a href="/home">Home</a><a href="/room">Current room</a><a href="/players">Players</a><a href="/cabs" data-op>Cabs</a><a href="/settings" data-op>Settings</a></nav>
 <span id="who" class="who"></span></header>
 <div id="banner" class="banner" hidden></div>
 <aside class="side" aria-label="Player pages"><nav class="sidenav"><a href="/card">My card</a><a href="/history">Match history</a><a href="/friends">Friends</a><a href="/friends#teams">Teams</a><a href="/rooms">Custom rooms</a><a href="/replays" data-op>Replays</a><a href="/leaderboards">Leaderboards</a><a href="/stats">Stats</a></nav></aside>
@@ -19,7 +19,7 @@
 <section class="card" data-stab="matchmaking"><h2>Matchmaking</h2><p>Active: <b id="activesrv">none</b> <span class="muted" id="tagstate"></span></p><p class="muted">Online tag teams, friends, custom match rooms and the server's player list use this Client's own key for the server, which it gets by itself. Invite-only servers ask for an invite code on the Servers page; a server that hands out no keys takes a private key there.</p><p class="hint warn" id="plainhttpwarn" hidden data-i18n="settings.this_server_is_reached_over">This server is reached over plain HTTP, so its traffic and your key can be read on the way.</p>
 <p class="row" id="plainhttprow" hidden><label class="check"><input type="checkbox" id="plainhttp"> <span data-i18n="setup.use_the_plain_http_address">Use the plain HTTP address anyway</span></label></p>
 <p class="hint" id="httpsnote" hidden></p>
-<a class="btn ghost" href="/servers">Change server, invite code or private key</a></section>
+<a class="btn ghost" href="/players#servers">Change server, invite code or private key</a></section>
 <section class="card" data-stab="hook" data-nodirty id="hooksec">
 <h2>Hook settings</h2>
 <p class="muted">Optional fixes and mods the EXVS2 hook can apply in every game folder, including the in-game ping overlay. Changes go into each cab's xinput-hook.ini (backed up first). A running cab uses them the next time it starts. The game exe is never changed.</p>
@@ -224,10 +224,10 @@
 <section class="card" data-stab="images" id="imgsrc"><h2>Image source</h2>
 <p class="muted">The card editor, Current room, the post-match summary, Friends and Teams show the game's pictures and names from your old card server's files (its folder, its wwwroot or its images folder). Import a copy into this Client so they keep working if that folder is moved, or leave them in place and point at the folder. Nothing is shipped with the Client.</p>
 <h3>Import pictures</h3>
-<p class="muted">Copy the pictures and name lists from an old card server wwwroot into this Client. Only image files and the name lists are copied; nothing executable. You can import again later to update them, or remove the copy.</p>
+<p class="muted">Copy the pictures and name lists from an old card server (its folder, its wwwroot, a download of its repository or a .zip) into this Client. A server and its separate pictures pack can be imported one after the other. Only image files and the name lists are copied; nothing executable. Pictures you already have are kept and never added twice: importing again adds only the missing ones. You can remove the copy at any time.</p>
 <div class="picimp" id="picimp">
 <div class="row"><input class="picpath" id="picpath" autocomplete="off" spellcheck="false" data-browse="dir" placeholder="e.g. C:\...\Server-Infinite-v1.2.0\wwwroot" aria-label="Old card server wwwroot to import pictures from"><select class="piccands" id="piccands" aria-label="Detected picture folders" hidden></select></div>
-<div class="row"><button type="button" class="picimport" id="picimport">Import</button><button type="button" class="ghost picremove" id="picremove" hidden>Remove imported pictures</button></div>
+<div class="row"><button type="button" class="picimport" id="picimport">Import</button><button type="button" class="ghost piczip" id="piczip">Pick a .zip…</button><button type="button" class="ghost picremove" id="picremove" hidden>Remove imported pictures</button></div>
 <div class="imgprog" id="picprog" hidden><span id="picfill"></span></div>
 <p class="hint picstate" id="picstate"></p>
 </div>

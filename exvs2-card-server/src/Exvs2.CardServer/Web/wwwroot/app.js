@@ -300,7 +300,23 @@ function barsText(bars, kind, nums) {
   return s + ". Measured by the matchmaking server.";
 }
 // bars + wired/Wi-Fi glyph (none when the type is unknown); hover shows the tooltip, tap toggles it (phones have no hover)
-function qIcon(bars, kind, nums) {
+// [2026-12-10 bars] The player's server doesn't measure connection bars: a dash instead of dim bars.
+const BARS_NOT_MEASURED = "This server doesn't measure connection quality";
+function qNone() {
+  const text = BARS_NOT_MEASURED;
+  const tip = el("span", { class: "qtip", role: "tooltip", text });
+  const wrap = el("span", { class: "qicon q-unmeasured", tabindex: "0", role: "img", "aria-label": text, title: text, "data-bars": "none" },
+    el("span", { class: "qbars qdash", text: "\u2013" }), tip);
+  const side = () => wrap.classList.toggle("qr", wrap.getBoundingClientRect().left > window.innerWidth / 2);
+  wrap.addEventListener("pointerenter", side); wrap.addEventListener("focus", side);
+  const toggle = e => { side(); e.stopPropagation(); document.querySelectorAll(".qicon.open").forEach(x => x !== wrap && x.classList.remove("open")); wrap.classList.toggle("open"); };
+  wrap.addEventListener("click", toggle);
+  wrap.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(e); } });
+  return wrap;
+}
+// measured: false = the server doesn't measure bars (dash); true or unknown = bars as before
+function qIcon(bars, kind, nums, measured) {
+  if (measured === false) return qNone();
   bars = Math.max(0, Math.min(5, Number(bars) || 0));
   const t = BARTIER(bars), text = barsText(bars, kind, nums);
   const tip = el("span", { class: "qtip", role: "tooltip", text });
@@ -315,6 +331,7 @@ function qIcon(bars, kind, nums) {
 }
 document.addEventListener("click", () => document.querySelectorAll(".qicon.open").forEach(x => x.classList.remove("open")));
 window.exvs2QIcon = qIcon;
+window.exvs2QNone = qNone;   // [2026-12-10 bars]
 window.exvs2BarsText = barsText;
 // [2026-11-21 region] The player's own or Auto-detected region (docs/REGIONS.md). Never the matchmaking server's
 // region on this chip; that is a separate "via TWN" label. Unknown codes and "none" show nothing.
@@ -475,75 +492,266 @@ async function openProfile({ key = "", name = "", pilot = "", label = "" } = {})
   document.querySelector("dialog.pf")?.remove();
   const body = el("div", { class: "pf-body" }, el("p", { class: "muted mo-loading", text: "Loading…" }));
   const close = el("button", { type: "button", class: "ghost pf-close", text: "Close", onclick: () => d.close() });
-  const d = el("dialog", { class: "pf", "aria-label": "Player profile", "data-nodirty": "" }, body, el("div", { class: "row end pf-foot" }, close));
+  const d = el("dialog", { class: "pf pfx", "aria-label": "Player profile", "data-nodirty": "" }, body, el("div", { class: "row end pf-foot" }, close));
   d.addEventListener("close", () => d.remove());
   d.addEventListener("click", e => { if (e.target === d) d.close(); });
   document.body.append(d); d.showModal();
   try {
     const q = new URLSearchParams(); if (key) q.set("key", key); if (name) q.set("name", name);
     if (/^[1-9][0-9]{0,9}$/.test(String(pilot))) q.set("pilot", String(pilot));
-    const [p] = await Promise.all([api("/api/profile?" + q.toString()), window.exvs2LoadSuitNames?.()]);
+    const [p] = await Promise.all([api("/api/profile?" + q.toString()), window.exvs2LoadSuitNames?.(), pfLoadPics()]);
     body.replaceChildren(...profileView(p, name || label));
   } catch (err) { body.replaceChildren(el("p", { class: "bad", text: err.message || String(err) })); }
 }
 // [2026-11-23] "1 battle" / "2 battles": the ending sits in a glued placeholder ("{0} battle{1}"), which i18n.js empties
 // for every other language, so translations stay one string.
 const battlesText = (n) => `${n} battle${Number(n) === 1 ? "" : "s"}`;
-// [2026-11-23] The card's badge in the profile header, as the Players list names it (the operator's label from
-// data/playerlist-labels.json, else "Badge #id"). A picture from the image folder (badges/<id>.webp) when there is
-// one; no picture leaves just the label chip.
+// [2026-12-08 profile] The shared picture helper (card-pics.js, also used by the card editor) gives the path lists for the imported
+// level, badge, cost and mastery pictures; it is loaded on first use so every page can open a profile. If it can't be loaded the same
+// folder layout is used directly, so the popup never depends on it.
+let pfPicsLoad = null, pfMasteryRows = null;
+function pfLoadPics() {
+  if (window.exvs2CardPics) return pfLoadMastery();
+  pfPicsLoad ||= new Promise(res => {
+    const s = document.createElement("script");
+    s.src = "/card-pics.js"; s.onload = () => res(); s.onerror = () => res();
+    document.head.append(s);
+  });
+  return pfPicsLoad.then(pfLoadMastery);
+}
+function pfLoadMastery() {
+  if (!window.exvs2CardPics || pfMasteryRows) return Promise.resolve();
+  return fetch("/api/catalog/mastery/MobileSuitFamiliarity.json", { credentials: "same-origin" })
+    .then(r => r.ok ? r.json() : []).then(rows => { pfMasteryRows = Array.isArray(rows) ? rows : []; }, () => { pfMasteryRows = []; });
+}
+const pfPaths = {
+  level: n => window.exvs2CardPics ? window.exvs2CardPics.paths.playerLevel(n) : ["/api/img/player_level/0/" + Number(n) + ".webp"],
+  badge: id => window.exvs2CardPics ? window.exvs2CardPics.paths.badge(id) : ["/api/img/Badge/" + Number(id) + ".png", "/api/img/badges/" + Number(id) + ".webp"],
+  cost: c => window.exvs2CardPics ? window.exvs2CardPics.paths.cost(c) : ["/api/img/cost/" + Number(c) + ".webp"],
+  mastery: id => window.exvs2CardPics ? window.exvs2CardPics.paths.mastery(id) : [],
+};
+// [2026-12-08 profile] A picture from the player's own image files (never bundled): tries each path in order and, when none is
+// there, shows the plain text instead. Paths follow the folder layout of the imported picture pack (player_level/<variant>/<level>,
+// Badge/<id>.png, cost/<value>.webp, grades/<class>_<grade>.webp); the older badges/<id>.webp is tried after Badge/.
+function pfPic(paths, text, cls) {
+  const wrap = el("span", { class: "pfx-pic " + (cls || ""), title: text || null });
+  const img = el("img", { alt: text || "", loading: "lazy", decoding: "async" });
+  let i = 0;
+  const next = () => {
+    if (i >= paths.length) { wrap.classList.add("nopic"); wrap.replaceChildren(text ? el("span", { class: "pfx-pictext", text }) : ""); return; }
+    img.setAttribute("src", paths[i++]);
+  };
+  img.addEventListener("error", next);
+  wrap.append(img); next();
+  return wrap;
+}
+let pfGradeMissing = false;   // the image pack has no grade pictures: ask once per page, then show the text chip
+function pfGrade(c) {
+  const text = window.exvs2ClassName(c.classId) + (c.grade >= 1 && c.grade <= 10 ? " " + c.grade : "");
+  const chip = el("span", { class: "pfx-grade c" + Number(c.classId), translate: "no", text });
+  if (pfGradeMissing || !(c.grade >= 1 && c.grade <= 10)) return chip;
+  const img = el("img", { class: "pfx-gradepic", alt: text, title: text, loading: "lazy", decoding: "async", src: "/api/img/grades/" + Number(c.classId) + "_" + Number(c.grade) + ".webp" });
+  const wrap = el("span", { class: "pfx-gradewrap" }, img);
+  img.addEventListener("error", () => { pfGradeMissing = true; wrap.replaceWith(chip); }, { once: true });
+  return wrap;
+}
+// The card's badge in the profile banner, as the Players list names it (the operator's label from data/playerlist-labels.json,
+// else "Badge #id"): picture first, label chip when there is none.
 function profileBadge(p) {
   const id = Number(p && p.badgeId);
   if (!Number.isFinite(id) || id <= 0) return null;
   const label = p.badgeName || `Badge #${id}`;
   const chip = el("span", { class: "pf-badge", title: label });
-  const img = el("img", { src: "/api/img/badges/" + id + ".webp", alt: "", loading: "lazy" });
-  img.addEventListener("error", () => img.remove(), { once: true });
-  chip.append(img, el("span", { class: "pf-badge-name", translate: p.badgeName ? "no" : null, text: label }));
+  const pic = pfPic(pfPaths.badge(id), "", "pfx-badgepic");
+  chip.append(pic, el("span", { class: "pf-badge-name", translate: p.badgeName ? "no" : null, text: label }));
   return chip;
 }
+const pfRelTime = (ms, now = Date.now()) => {
+  const t = typeof ms === "number" ? ms : Date.parse(ms);
+  if (!Number.isFinite(t)) return "";
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 90) return "Just now";
+  const m = Math.round(s / 60); if (m < 60) return m + " min ago";
+  const h = Math.round(m / 60); if (h < 36) return h + (h === 1 ? " hour ago" : " hours ago");
+  const dd = Math.round(h / 24); if (dd < 45) return dd + " days ago";
+  return new Date(t).toLocaleDateString();
+};
+const pfPct = (n) => (Math.round(Number(n) * 10) / 10) + "%";
+const pfSvg = (tag, attrs = {}) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v)); return e; };
+// A small line of the class rate after each recent class match (needs 3 or more points; the server never sends fewer).
+function pfSpark(points, label) {
+  const pts = (points || []).filter(Number.isFinite);
+  if (pts.length < 3) return null;
+  const W = 160, H = 40, pad = 4, lo = Math.min(...pts), hi = Math.max(...pts), span = hi - lo || 1;
+  const xy = pts.map((v, i) => [pad + i * (W - 2 * pad) / (pts.length - 1), H - pad - (v - lo) / span * (H - 2 * pad)]);
+  const svg = pfSvg("svg", { viewBox: `0 0 ${W} ${H}`, class: "pfx-spark", role: "img", "aria-label": `${label} rate over your last ${pts.length} class matches: ${Math.round(pts[0])} to ${Math.round(pts[pts.length - 1])}` });
+  svg.append(pfSvg("polyline", { class: "pfx-sparkline", points: xy.map(([x, y]) => x.toFixed(1) + "," + y.toFixed(1)).join(" ") }));
+  const [lx, ly] = xy[xy.length - 1];
+  svg.append(pfSvg("circle", { class: "pfx-sparkdot", cx: lx.toFixed(1), cy: ly.toFixed(1), r: 2.8 }));
+  const t = pfSvg("title"); t.textContent = `${pts.length} class matches: ${Math.round(Math.min(...pts))} to ${Math.round(Math.max(...pts))}`; svg.append(t);
+  return svg;
+}
+// A cost picture for a suit when the Client knows its cost (the data catalog) and has the picture; the text "Cost 3000" otherwise.
+function pfCost(id) {
+  const c = window.exvs2SuitCost?.(id);
+  if (![1500, 2000, 2500, 3000].includes(c)) return null;
+  return pfPic(pfPaths.cost(c), String(c), "pfx-cost");
+}
+// Suit mastery from how often this player used the suit (the same table the card editor uses): picture plus its word, nothing when
+// the table or the picture is not there.
+function pfMastery(uses) {
+  const cp = window.exvs2CardPics;
+  const row = cp && pfMasteryRows?.length ? cp.masteryRowForUses(uses, pfMasteryRows) : null;
+  if (!row) return null;
+  const label = row.Description || "Mastery " + (row.Id ?? "");
+  return el("span", { class: "pfx-mastery", title: `${label} · used ${uses} time${Number(uses) === 1 ? "" : "s"}` },
+    pfPic(pfPaths.mastery(Number(row.Id ?? row.ID ?? 0)), "", "pfx-masterypic"), el("span", { class: "pfx-masteryt", text: label }));
+}
+const PFX_STATE = { searching: "Searching", in_match: "In match", online: "Online", offline: "Offline" };
+function pfStatus(pr) {
+  if (!pr) return null;
+  const room = pr.room;
+  let text = PFX_STATE[pr.state] || "Online", cls = pr.state;
+  if (pr.state === "online" && room) { text = "In a custom room"; cls = "room"; }
+  if (pr.state === "searching" && room) text = "Searching in a custom room";
+  const mode = pr.state === "searching" && pr.mode && PF_MODES[pr.mode] ? " · " + PF_MODES[pr.mode] : "";
+  return el("span", { class: "pfx-status s-" + cls, title: pr.state === "offline" ? "Not on your server's player list right now." : null }, el("i", { class: "pfx-dot", "aria-hidden": "true" }), text + mode);
+}
+function pfJoin(pr, onJoined) {
+  if (!pr?.joinable || pr.room?.kind !== "public") return null;
+  const r = pr.room, msg = el("span", { class: "muted pfx-joinmsg", role: "status" });
+  const btn = el("button", { type: "button", class: "pfx-join", text: "Join room" });
+  btn.addEventListener("click", async () => {
+    btn.disabled = true; msg.className = "muted pfx-joinmsg"; msg.textContent = "Joining…";
+    try {
+      await api("/api/card/rooms/join-public", { roomId: r.id });
+      msg.textContent = `Joined${r.name ? ' "' + r.name + '"' : ""}. It is your room now.`; btn.hidden = true; onJoined?.();
+    } catch (err) { msg.className = "bad pfx-joinmsg"; msg.textContent = err.message || "Couldn't join that room."; btn.disabled = false; }
+  });
+  const size = r.members != null && r.limit ? ` (${r.members}/${r.limit})` : "";
+  return el("span", { class: "pfx-joinrow" }, el("span", { class: "pfx-roomname", translate: "no", text: (r.name || "Public room") + size }), btn, msg);
+}
+// A player named in a match: a suit picture and a name that opens their profile (a CPU, a hidden or an unknown player is plain text).
+function pfWho(x) {
+  const name = x.name || "";
+  const open = !x.cpu && name && name !== "Hidden player";
+  const label = x.cpu ? "CPU" : name || "Unknown player";
+  const who = open
+    ? el("button", { type: "button", class: "pfx-who", translate: "no", text: label, title: "View profile", onclick: () => openProfile({ key: x.key || "", name: x.key ? "" : name }) })
+    : el("span", { class: "pfx-who plain", translate: "no", text: label });
+  const pic = x.suitId && window.exvs2GamePic ? window.exvs2GamePic("suit", x.suitId, window.exvs2SuitDisplay?.(x.suitId, x.suitName) || "") : null;
+  return el("span", { class: "pfx-pl" }, pic, who);
+}
 function profileView(p, asked) {
-  const sec = (title, ...kids) => el("section", { class: "pf-sec" }, el("h3", { class: "pf-title", text: title }), el("div", { class: "pf-content" }, ...kids));
+  const suitLabel = (id, nm) => window.exvs2SuitDisplay ? window.exvs2SuitDisplay(id, nm) : nm || "MS #" + id;
+  const sec = (title, ...kids) => el("section", { class: "pf-sec pfx-sec" }, el("h3", { class: "pf-title", text: title }), el("div", { class: "pf-content" }, ...kids));
   const suit = (id, nm, extra) => window.exvs2SuitPics ? window.exvs2SuitPics(id, nm || "", { compact: true, extra }) : el("span", { text: nm || "MS #" + id });
-  const head = el("div", { class: "pf-head" },
-    profileBadge(p),
-    el("h2", { class: "pf-name", translate: "no", text: p.name || asked || "Player" }),
-    p.region ? regionChip(p.region) : null,
-    p.title ? el("div", { class: "pf-titletext", translate: "no", text: p.title }) : null);
-  if (!p.found) return [head, el("p", { class: "muted", text: "No profile to show. This player isn't online right now or doesn't share a profile." })];
-  const out = [head];
-  if (p.level || p.prestige) out.push(sec("Player level", el("div", { class: "pf-stats" },
+  const topFav = p.favorites?.[0] || p.topSuits?.[0] || null;
+  const banner = el("header", { class: "pfx-banner" });
+  if (topFav && window.exvs2GamePic) banner.append(el("span", { class: "pfx-bannerart", "aria-hidden": "true" }, pfPic(["/api/img/mobile_suits/" + Number(topFav.id) + ".webp"], "", "pfx-bgpic")));
+  const face = topFav && window.exvs2GamePic ? window.exvs2GamePic("pilot", topFav.id, "") : null;
+  const status = pfStatus(p.presence);
+  const join = pfJoin(p.presence);
+  banner.append(
+    face ? el("div", { class: "pfx-face" }, face) : null,
+    el("div", { class: "pfx-id" },
+      el("div", { class: "pfx-line" },
+        el("h2", { class: "pf-name", translate: "no", text: p.name || asked || "Player" }),
+        p.region ? regionChip(p.region) : null, profileBadge(p)),
+      p.title ? el("div", { class: "pf-titletext", translate: "no", text: p.title }) : null,
+      el("div", { class: "pfx-line" }, status, join)));
+  if (!p.found) return [el("div", { class: "pf-head" }, el("h2", { class: "pf-name", translate: "no", text: p.name || asked || "Player" })),
+    el("p", { class: "muted", text: "No profile to show. This player isn't online right now." })];
+
+  // ---- left: who they are
+  const left = [];
+  if (p.level || p.prestige) left.push(sec("Player level", el("div", { class: "pf-stats pfx-level" },
+    p.level ? pfPic(pfPaths.level(p.level), "", "pfx-levelpic") : null,
     p.level ? el("span", { class: "pf-big", text: "Level " + p.level }) : null,
     p.prestige ? el("span", { class: "pill", text: "Prestige " + p.prestige }) : null)));
-  const cls = (label, c) => c ? el("tr", {}, el("th", { text: label }),
-    el("td", { translate: "no", text: window.exvs2ClassName(c.classId) + (c.grade >= 1 && c.grade <= 10 ? " " + c.grade : "") }),
-    el("td", { text: c.rate != null ? "Rate " + c.rate : "" })) : null;
-  if (p.classSolo || p.classTeam) out.push(sec("Class", el("table", { class: "tbl pf-tbl" }, el("tbody", {}, cls("Solo", p.classSolo), cls("Team", p.classTeam)))));
-  if (p.favorites?.length) out.push(sec("Favorite suits", el("div", { class: "pf-suits" }, ...p.favorites.map(f => suit(f.id, f.name)))));
-  if (p.topSuits?.length) out.push(sec("Most used suits", el("div", { class: "pf-suits" },
-    ...p.topSuits.map(s => suit(s.id, s.name, el("span", { class: "muted pf-uses", text: battlesText(s.uses) }))))));
-  if (p.modes?.length) out.push(sec("Win rate by mode", el("div", { class: "scrollx" }, el("table", { class: "tbl pf-tbl" },
-    el("thead", {}, el("tr", {}, el("th", { text: "Mode" }), el("th", { text: "W" }), el("th", { text: "L" }), el("th", { text: "Win rate" }))),
-    el("tbody", {}, ...p.modes.map(m => el("tr", {}, el("td", { text: PF_MODES[m.mode] || m.mode }), el("td", { text: String(m.wins) }), el("td", { text: String(m.losses) }), el("td", { text: m.winRate + "%" }))))))));
-  if (p.recent?.length) out.push(sec("Recent matches", el("ul", { class: "pf-recent" }, ...p.recent.map(r => el("li", {},
-    el("span", { class: "pill " + (r.win ? "ok" : "bad"), text: r.win ? "Win" : "Lose" }),
-    el("span", { text: PF_MODES[r.mode] || r.mode }),
-    r.suitId ? suit(r.suitId, r.suitName) : null,
-    r.playedAt ? el("span", { class: "muted", text: new Date(r.playedAt).toLocaleString() }) : null)))));
+  const clsCard = (label, c) => {
+    if (!c) return null;
+    const spark = pfSpark(c.history, label);
+    return el("div", { class: "pfx-class" },
+      el("span", { class: "pfx-classlabel muted", text: label }),
+      pfGrade(c),
+      el("span", { class: "pfx-rate", text: c.rate != null ? "Rate " + Math.round(c.rate * 10) / 10 : "" }),
+      spark);
+  };
+  if (p.classSolo || p.classTeam) left.push(sec("Class", el("div", { class: "pfx-classes" }, clsCard("Solo", p.classSolo), clsCard("Team", p.classTeam))));
+  if (p.favorites?.length) left.push(sec("Favorite suits", el("div", { class: "pf-suits pfx-favs" }, ...p.favorites.map(f => suit(f.id, f.name)))));
   if (p.gaugeId) {
     const pic = el("span", { class: "pf-gauge" });
     const img = el("img", { src: "/api/img/gauges/" + Number(p.gaugeId) + ".webp", alt: p.gaugeName || "Gauge", loading: "lazy" });
     img.addEventListener("error", () => img.remove(), { once: true });
     pic.append(img);
-    out.push(sec("Gauge", el("div", { class: "pf-stats" }, pic, el("span", { translate: p.gaugeName ? "no" : null, text: p.gaugeName || "Gauge #" + p.gaugeId }))));
+    left.push(sec("Gauge", el("div", { class: "pf-stats" }, pic, el("span", { translate: p.gaugeName ? "no" : null, text: p.gaugeName || "Gauge #" + p.gaugeId }))));
   }
+
+  // ---- right: record, versus, suits, history
+  const right = [];
+  if (p.record || p.streak) {
+    const st = p.streak;
+    right.push(sec("Record", el("div", { class: "pfx-record" },
+      p.record ? el("div", { class: "pfx-big3" },
+        el("div", {}, el("b", { class: "ok-t", text: String(p.record.wins) }), el("span", { class: "muted", text: "Wins" })),
+        el("div", {}, el("b", { class: "bad-t", text: String(p.record.losses) }), el("span", { class: "muted", text: "Losses" })),
+        el("div", {}, el("b", { text: pfPct(p.record.winRate) }), el("span", { class: "muted", text: "Win rate" }))) : null,
+      st ? el("span", { class: "pill " + (st.win ? "ok" : "bad"), title: "Results in a row, newest first", text: (st.win ? "Winning streak: " : "Losing streak: ") + st.count }) : null)));
+  }
+  if (p.modes?.length) right.push(sec("Win rate by mode", el("div", { class: "pfx-bars" }, ...p.modes.map(m => {
+    const fill = el("span", { class: "pfx-fill" });
+    fill.style.width = Math.max(0, Math.min(100, Number(m.winRate) || 0)) + "%";
+    return el("div", { class: "pfx-bar", title: `${m.wins} wins, ${m.losses} losses` },
+      el("span", { class: "pfx-barname", text: PF_MODES[m.mode] || m.mode }),
+      el("span", { class: "pfx-track" }, fill),
+      el("span", { class: "pfx-barval", text: pfPct(m.winRate) }),
+      el("span", { class: "muted pfx-barwl", text: `${m.wins}W ${m.losses}L` }));
+  }))));
+  if (p.versus || p.partner) {
+    const rec = (r) => r && r.wins + r.losses > 0 ? `${r.wins}W ${r.losses}L (${pfPct(r.winRate)})` : "Not played yet";
+    right.push(sec("You versus " + (p.name || "them"), el("div", { class: "pfx-vs" },
+      p.versus ? el("div", { class: "pfx-vsrow" }, el("span", { class: "muted", text: "Against them" }), el("b", { text: rec(p.versus.against) })) : null,
+      p.versus ? el("div", { class: "pfx-vsrow" }, el("span", { class: "muted", text: "As teammates" }), el("b", { text: rec(p.versus.together) })) : null,
+      p.partner ? el("div", { class: "pfx-vsrow" }, el("span", { class: "muted", text: "Most frequent partner" }),
+        el("span", {}, pfWho({ name: p.partner.name, key: p.partner.key }), el("span", { class: "muted", text: ` · ${p.partner.matches} matches, ${p.partner.wins} won` }))) : null)));
+  }
+  if (p.topSuits?.length) right.push(sec("Suit stats", el("div", { class: "pfx-suitgrid" }, ...p.topSuits.map(s => {
+    const hasWl = s.wins != null && s.losses != null;
+    const art = window.exvs2GamePic ? window.exvs2GamePic("suit", s.id, suitLabel(s.id, s.name)) : null;
+    return el("div", { class: "pfx-suitcard" },
+      el("div", { class: "pfx-suitart" }, art, pfCost(s.id)),
+      el("div", { class: "pfx-suitname", translate: "no", text: suitLabel(s.id, s.name) }),
+      el("div", { class: "muted pf-uses", text: battlesText(s.uses) }),
+      pfMastery(s.uses),
+      hasWl ? el("div", { class: "pfx-suitwl" }, el("span", { class: "ok-t", text: s.wins + "W" }), " ", el("span", { class: "bad-t", text: s.losses + "L" }),
+        s.winRate != null ? el("b", { text: " · " + pfPct(s.winRate) }) : null) : null);
+  }))));
+  if (p.recent?.length) right.push(sec("Recent matches", el("ul", { class: "pf-recent pfx-recent" }, ...p.recent.map(r => {
+    const foes = (r.foes || []);
+    return el("li", { class: "pfx-match" },
+      el("div", { class: "pfx-matchtop" },
+        el("span", { class: "pill " + (r.win ? "ok" : "bad"), text: r.win ? "Win" : "Lose" }),
+        el("span", { text: PF_MODES[r.mode] || r.mode }),
+        r.server ? el("span", { class: "pfx-server", translate: "no", title: "Server", text: r.server }) : null,
+        r.playedAt ? el("span", { class: "muted pfx-when", title: new Date(r.playedAt).toLocaleString(), text: pfRelTime(r.playedAt) }) : null),
+      el("div", { class: "pfx-matchmid" },
+        r.suitId ? suit(r.suitId, r.suitName) : null),
+      (r.mate || foes.length) ? el("div", { class: "pfx-matchwho" },
+        r.mate ? el("span", { class: "pfx-grp" }, el("span", { class: "muted", text: "With" }), pfWho(r.mate)) : null,
+        foes.length ? el("span", { class: "pfx-grp" }, el("span", { class: "muted", text: "Against" }), ...foes.map(pfWho)) : null) : null);
+  }))));
   const notes = [];
-  if (p.privateToYou) notes.push("Only you see the extras: sharing is off in Player settings > Profile.");
-  else if (!p.shared && !p.mine) notes.push("This player doesn't share more than this.");
+  // [2026-12-08 profiles] every profile is shared; a player with no summary (an older Client that doesn't send one)
+  // just has no more details yet
+  if (!p.shared && !p.mine) notes.push("No more details are available for this player yet.");
   notes.push("Profiles are read-only.");
-  out.push(el("div", { class: "pf-notes" }, ...notes.map(t => el("p", { class: "muted", text: t })),
-    p.mine ? el("p", {}, el("a", { href: "/card", text: "Edit my card" })) : null));
-  return out;
+  const foot = el("div", { class: "pf-notes" }, ...notes.map(t => el("p", { class: "muted", text: t })),
+    p.mine ? el("p", {}, el("a", { href: "/card", text: "Edit my card" })) : null);
+  const cols = el("div", { class: "pfx-cols" + (right.length ? "" : " solo") },
+    el("div", { class: "pfx-left" }, ...left),
+    right.length ? el("div", { class: "pfx-right" }, ...right) : null);
+  return [banner, cols, foot];
 }
 window.exvs2OpenProfile = openProfile;
 window.exvs2MarkProfileLinks = markProfileLinks;
@@ -555,8 +763,9 @@ window.exvs2MarkProfileLinks = markProfileLinks;
 // [2026-11-22] Game folders, Controls, Hook settings, Updates and Log are Settings sub-tabs (/settings/<tab>); Cabs stays.
 // [2026-12-01] Home: what the old Client window showed (lights, Play, LM, cabs, log); the operator's start page.
 // [2026-12-04] Status was retired; its cards now live on Home. Old / and /index URLs redirect there.
+// [2026-12-08] Servers is the Server tab of Players now (one page, one nav item; /servers redirects there).
 const TOP_NAV = [
-  ["/home", "Home", true, "home"], ["/room", "Current room", false, "room"], ["/servers", "Servers", true, "servers"], ["/players", "Players", false, "players"],
+  ["/home", "Home", true, "home"], ["/room", "Current room", false, "room"], ["/players", "Players", false, "playersrv"],
   ["/cabs", "Cabs", true, "cabs"], ["/settings", "Settings", true, "settings"],
 ];
 // [2026-11-23] Looks: the sidebar shows a short line under each page name (and an icon; see skins.js).
@@ -566,7 +775,7 @@ const SIDE_NAV = [
   ["/rooms", "Custom rooms", false, "rooms", "Private lobbies"], ["/replays", "Replays", false, "replays", "Saved battles"],
   ["/leaderboards", "Leaderboards", false, "lb", "Rankings"], ["/stats", "Stats", false, "stats", "Win rates & suits"],
 ];
-const NAV_ALIAS = { "/event": "/settings", "/setup": "/settings", "/index": "/home", "/": "/home", "/games": "/settings",
+const NAV_ALIAS = { "/servers": "/players", "/event": "/settings", "/setup": "/settings", "/index": "/home", "/": "/home", "/games": "/settings",
   "/binds": "/settings", "/patches": "/settings", "/updates": "/settings", "/logs": "/settings" };
 function navHere() {
   const path = NAV_ALIAS[location.pathname] || (/^\/(setup|settings)\//.test(location.pathname || "") ? "/settings" : location.pathname);
@@ -859,6 +1068,8 @@ async function loadStatus(fresh) {
   else document.getElementById("hook-required-warn")?.remove();
   if (status.operatorAccess) showHttpsFallbackAsk(status.httpsFallbackAsk);
   else document.getElementById("https-fallback-ask")?.remove();
+  if (status.operatorAccess) showHttpsReconnecting(status.httpsReconnecting);
+  else document.getElementById("https-reconnecting")?.remove();
   if (status.operatorAccess) { showLanHint(status.lanHint); showLmHealth(status.lmHealth); }
   else document.getElementById("lan-hint")?.remove();
   ensurePlayButton();
@@ -1043,10 +1254,13 @@ function outOfDateDialog(c) {
 }
 function renderUpdateUi(st) {
   if (!st) return;
+  showTopUpdateBanner(st);
   const page = document.body.dataset.page || "";
   const card = $("#update");                       // Status and Updates pages
   if (card) renderUpdatePanel(card, st, true);
   const bar = document.getElementById("updatebar");
+  // [2026-12-10 update banner] while the big top banner shows the new Client version, the slim bar leaves the Client out
+  const slim = topUpdateShown && st.update ? { ...st, update: { ...st.update, available: null } } : st;
   if (window.top !== window.self || card || ["setup", "anim-preview"].includes(page)) { bar?.remove(); }
   else {
     let b = bar;
@@ -1055,7 +1269,7 @@ function renderUpdateUi(st) {
       const main = document.querySelector("main"); if (!main) return;
       main.prepend(b);
     }
-    renderUpdatePanel(b, st, false);
+    renderUpdatePanel(b, slim, false);
   }
   renderHookStale(st);
   // while something is waiting to be applied, refresh the blockers every 5 s (cheap: one small call) so the list and "waiting" stay true
@@ -1072,6 +1286,99 @@ function renderUpdateUi(st) {
   } else if (!pending && upPoll) { clearInterval(upPoll); upPoll = 0; }
 }
 
+
+// [2026-12-10 update banner] One big banner across the very top of every page when the start-up check (or a later check) found a
+// newer Client release: "A new version of the Client is available (vX.Y.Z)", one Update button (the existing install flow) and a
+// small Dismiss for this Client run only (the Client remembers it in memory, so it comes back at the next start). Copies that can't
+// replace themselves (AppImage, Flatpak, AUR / distro package, developer build) get one plain line on how to update instead.
+// The slim update bar below the top bar leaves the Client out while this banner shows it, so it isn't said twice.
+let topUpdateShown = "";
+// [2026-12-10 update banner] the start-up check finishes a few seconds after the page opens: refresh the status every 15 s (only
+// while the tab shows) so the banner appears on pages that don't poll the status themselves.
+let topUpdateTimer = 0;
+function topUpdateLoop() {
+  if (topUpdateTimer || !status || window.top !== window.self) return;
+  topUpdateTimer = 1;
+  window.pollVisible(async () => { try { await loadStatus(); } catch { } }, 15000, 60000);
+}
+// [2026-12-10] a viewer's own Dismiss: kept in sessionStorage, so it lasts for this browser tab only and is gone when the tab closes
+const TOP_UPDATE_LOCAL = "exvs2.update.banner.tab-dismissed";
+function topUpdateLocalDismissed(version) { try { return sessionStorage.getItem(TOP_UPDATE_LOCAL) === version; } catch { return false; } }
+function topUpdateLocalDismiss(version) { try { sessionStorage.setItem(TOP_UPDATE_LOCAL, version); } catch { } }
+function topUpdateHowTo(b) {
+  if (b.how === "flatpak") return tx("updates.package_flatpak", "This copy is a Flatpak. Update it with: {0}", b.command || "flatpak update org.serveromega.Exvs2Client");
+  if (b.how === "appimage") return tx("updates.package_appimage", "This copy is an AppImage. Download a new AppImage to update it; this file can't replace itself.");
+  if (b.how === "pacman") return tx("updates.package_pacman", "This copy is the Arch / CachyOS package (AUR). Update it with: {0}", b.command || "pacman -Syu exvs2-client");
+  if (b.how === "system") return tx("updates.package_system", "This copy is installed in a read-only folder. Use your system's package manager to update it.");
+  return tx("extra.update_banner_dev", "This copy can't update itself. Get the new version from the release page.");
+}
+function placeTopUpdateBanner(box) {
+  // above the page header; under the red file-check banner when that one shows
+  const red = document.getElementById("integrity-banner");
+  const want = red && red.parentNode === document.body ? red.nextSibling : document.body.firstChild;
+  if (want !== box && (box.parentNode !== document.body || box.nextSibling !== want)) document.body.insertBefore(box, want);
+}
+function showTopUpdateBanner(st) {
+  // [2026-12-10] everyone who opens the web UI sees the banner; only the operator gets Update and the Client-side Dismiss
+  const b = st ? st.updateBanner : null;
+  const op = !!(st && st.operatorAccess);
+  let box = document.getElementById("top-update-banner");
+  const page = document.body.dataset.page || "";
+  if (!b || !b.show || !b.version || window.top !== window.self || page === "anim-preview" || (!op && topUpdateLocalDismissed(b.version))) {
+    box?.remove(); topUpdateShown = ""; return;
+  }
+  if (!box) box = el("section", { id: "top-update-banner", class: "top-update-banner", role: "status", "aria-live": "polite", "data-nodirty": "" });
+  placeTopUpdateBanner(box);
+  const u = st.update;
+  const sig = JSON.stringify([b, op, u && u.blockers, u && u.waiting, clientUpdating]);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const text = el("p", { class: "top-update-text", text: tx("extra.update_banner_text", "A new version of the Client is available (v{0})", b.version) });
+  const acts = el("div", { class: "top-update-acts" });
+  const lines = [text];
+  if (b.action === "update" && op) {
+    const go = el("button", { type: "button", class: "top-update-go", text: clientUpdating ? tx("extra.update_banner_updating", "Updating…") : tx("extra.update_banner_button", "Update"), disabled: clientUpdating });
+    go.addEventListener("click", async () => {
+      if (go.disabled || clientUpdating) return;
+      const ready = u && u.state === "ready";
+      const q = ready ? tx("extra.update_banner_confirm", "Update to v{0} now? The Client restarts. Cabs, the LM and other Clients must be closed.", b.version)
+        : tx("extra.update_banner_confirm_download", "Download and install v{0}? The Client restarts when it is installed. Cabs, the LM and other Clients must be closed.", b.version);
+      if (!confirm(q)) return;
+      if (ready) { await updateOnce(go, "/api/op/update/install"); return; }
+      // not downloaded yet: the existing check downloads and verifies it (signed), then install it through the existing flow
+      go.disabled = true; setText(go, tx("extra.update_banner_downloading", "Downloading…"));
+      try {
+        const st = await api("/api/op/update/check", {});
+        if (st && st.state === "ready") { go.disabled = false; await updateOnce(go, "/api/op/update/install"); }
+        else banner((st && st.message) || tx("extra.update_banner_not_ready", "The update isn't downloaded yet. Try again in a moment."), "warn");
+      } catch (err) { banner(err.message || String(err), "bad"); }
+      finally { if (!clientUpdating) { go.disabled = false; setText(go, tx("extra.update_banner_button", "Update")); } await loadStatus().catch(() => { }); }
+    });
+    acts.append(go);
+  } else if (b.action === "wait") {
+    lines.push(el("p", { class: "top-update-how", text: tx("extra.update_banner_installing", "Updating, the Client will restart…") }));
+  } else if (b.action === "instructions") {
+    lines.push(el("p", { class: "top-update-how", text: topUpdateHowTo(b) }));
+    if (b.page) acts.append(el("a", { class: "top-update-go", href: b.page, target: "_blank", rel: "noopener noreferrer", text: tx("extra.update_banner_release_page", "Open the release page") }));
+  }
+  // (action "update" seen by someone who isn't the operator: just the text and their own Dismiss)
+  if (op) {
+    const x = el("button", { type: "button", class: "top-update-dismiss", text: tx("extra.update_banner_dismiss", "Dismiss"), title: tx("extra.update_banner_dismiss_title", "Hide this until the Client starts again") });
+    x.addEventListener("click", async () => {
+      x.disabled = true;
+      try { const r = await api("/api/op/update/banner/dismiss", { version: b.version }); if (status) { status.updateBanner = r.updateBanner; renderUpdateUi(status); } }
+      catch { x.disabled = false; }
+    });
+    acts.append(x);
+  } else {
+    // not the operator: Dismiss only hides it in this browser tab (sessionStorage only, so it is gone when the tab closes), and never calls the Client
+    const x = el("button", { type: "button", class: "top-update-dismiss", text: tx("extra.update_banner_dismiss", "Dismiss"), title: tx("extra.update_banner_dismiss_tab_title", "Hide this in this browser tab") });
+    x.addEventListener("click", () => { topUpdateLocalDismiss(b.version); box.remove(); topUpdateShown = ""; });
+    acts.append(x);
+  }
+  box.replaceChildren(el("div", { class: "top-update-lines" }, ...lines), acts);
+  topUpdateShown = b.version;
+}
 
 // [2026-12-03] Matchmaker refused this Client's hook (RequireApprovedHook). Show the server's message as-is.
 // [2026-12-06 integrity gate] One big red banner across the very top, one plain line per cab file that fails the check (game exe, hook
@@ -1168,6 +1475,60 @@ function integrityLoop() {
   }, 5000);
 }
 
+// [2026-12-10 team-up status] One plain line per card that waits for its tag-team partner, and one "please update" line when the
+// matchmaker says this cab can't take part in every room. Fed by GET /api/op/teamup (every few seconds while the tab shows).
+// Nothing is shown (and nothing is polled for players who aren't the operator) when there is nothing to say.
+const TEAMUP_TEXT = {
+  partner_in_team_up: ["extra.teamup_partner_in_team_up", "Your partner is waiting in Team Up. Leave this search and join them there."],
+  partner_not_searching: ["extra.teamup_waiting_partner", "Waiting for your partner to start searching"],
+  partner_other_mode: ["extra.teamup_other_mode", "Your partner is searching in a different mode. Pick the same mode to pair up."],
+  paired: ["extra.teamup_paired", "Partner found. You're paired up."],
+};
+function teamUpLineText(state, card, many) {
+  const row = TEAMUP_TEXT[state];
+  if (!row) return "";
+  const line = tx(row[0], row[1]);
+  return many && card ? tx("extra.teamup_card_line", "{0}: {1}", card, line) : line;
+}
+function showTeamUpStatus(view) {
+  const lines = view && Array.isArray(view.lines) ? view.lines : [];
+  const many = lines.length > 1;
+  const texts = lines.map(l => teamUpLineText(l.state, l.card, many)).filter(Boolean);
+  const id = "teamup-status";
+  if (!texts.length) { document.getElementById(id)?.remove(); }
+  else {
+    let box = document.getElementById(id);
+    if (!box) {
+      box = el("section", { id, class: "banner", role: "status", "aria-live": "polite" });
+      const bannerEl = document.getElementById("banner");
+      (bannerEl?.parentElement || document.querySelector("main") || document.body).insertBefore(box, bannerEl ? bannerEl.nextSibling : null);
+    }
+    const sig = texts.join("\n");
+    if (box.dataset.sig !== sig) { box.dataset.sig = sig; box.replaceChildren(...texts.map(t => el("p", { text: t }))); }
+  }
+  const uid = "update-needed-warn";
+  if (!view || !view.update) { document.getElementById(uid)?.remove(); return; }
+  let ub = document.getElementById(uid);
+  if (!ub) {
+    ub = el("section", { id: uid, class: "banner warn", role: "status" });
+    const go = el("button", { type: "button", class: "ghost", text: tx("extra.teamup_update_button", "Update") });
+    go.addEventListener("click", () => { location.href = "/updates.html"; });
+    ub.append(el("p", { text: tx("extra.teamup_update_needed", "Your setup is out of date and can't connect to some players. Please update the Client.") }), el("div", { class: "row" }, go));
+    const bannerEl = document.getElementById("banner");
+    (bannerEl?.parentElement || document.querySelector("main") || document.body).insertBefore(ub, bannerEl ? bannerEl.nextSibling : null);
+  }
+}
+let teamUpTimer = 0;
+function teamUpLoop() {
+  if (teamUpTimer || !status?.operatorAccess) return;
+  teamUpTimer = 1;
+  window.pollVisible(async () => {
+    if (!status?.operatorAccess) { showTeamUpStatus(null); return; }
+    try { showTeamUpStatus(await api("/api/op/teamup")); } catch { }
+  }, 5000, 15000);
+  api("/api/op/teamup").then(showTeamUpStatus).catch(() => { });
+}
+
 function showHookRequiredWarning(message) {
   const text = (message || "").trim();
   if (!text) { document.getElementById("hook-required-warn")?.remove(); return; }
@@ -1205,6 +1566,16 @@ function showHttpsFallbackAsk(ask) {
   later.addEventListener("click", () => answer(false));
   box.replaceChildren(el("p", { text: msg }), el("div", { class: "row" }, go, later));
 }
+// A saved HTTPS server is not answering for a passing reason (restart, timeout, reset): one plain line, no choice to make.
+function showHttpsReconnecting(text) {
+  const id = "https-reconnecting";
+  if (!text || document.getElementById("https-fallback-ask")) { document.getElementById(id)?.remove(); return; }
+  if (document.getElementById(id)) return;
+  const box = el("section", { id, class: "banner", role: "status", "aria-live": "polite" });
+  const bannerEl = document.getElementById("banner");
+  (bannerEl?.parentElement || document.querySelector("main") || document.body).insertBefore(box, bannerEl ? bannerEl.nextSibling : null);
+  box.replaceChildren(el("p", { text: tx("extra.reconnecting", String(text)) }));
+}
 function watchHttpsFallbackAsk() {
   if (watchHttpsFallbackAsk.on) return;
   watchHttpsFallbackAsk.on = true;
@@ -1213,6 +1584,7 @@ function watchHttpsFallbackAsk() {
       const s = await api("/api/status");
       if (status) status.httpsFallbackAsk = s.httpsFallbackAsk || null;
       if (s.operatorAccess) showHttpsFallbackAsk(s.httpsFallbackAsk);
+      if (s.operatorAccess) showHttpsReconnecting(s.httpsReconnecting);
     } catch { }
   }, 5000);
 }
@@ -1479,6 +1851,7 @@ const BROWSE_KINDS = {
   json: { mode: "file", exts: [".json"], title: "Choose server.json" },
   patch: { mode: "file", exts: [], title: "Choose a patch file" },
   any: { mode: "any", title: "Choose a file or folder" },
+  zip: { mode: "file", exts: [".zip"], title: "Choose a server or pictures .zip" },
   bngrw: { mode: "file", exts: [".dll"], title: "Choose a supported bngrw.dll" },
   dll: { mode: "file", exts: [".dll"], title: "Choose a supported bngrw.dll" },
 };
@@ -1788,7 +2161,10 @@ function hubStateText(lm) {
 
 // [2026-11-24] Shared player-counter tiles (Players page + Status). Updates in place so counts can tween;
 // first paint snaps. Data comes from GET /api/op/servers/summary.
-window.exvs2MountPlayerCounts = function (host) {
+// [2026-12-08] opt.onPick(filter): the tiles become buttons that turn on the matching Players filter (Players page).
+// In custom rooms / At the main menu come from newer matchmakers only: a dash when no server reports them.
+const COUNT_FILTER = { online: "all", inMix: "mix", inClass: "classes", classPartner: "class-team", inCustom: "rooms", atMenu: "menu" };
+window.exvs2MountPlayerCounts = function (host, opt = {}) {
   if (!host) return { refresh: async () => {}, stop() {} };
   if (host.dataset.countsMounted === "1") return { refresh: async () => { try { await api("/api/op/servers/summary"); } catch { } }, stop() {} };
   host.dataset.countsMounted = "1";
@@ -1797,6 +2173,8 @@ window.exvs2MountPlayerCounts = function (host) {
     ["inMix", "Matchmaking in Mix", ""],
     ["inClass", "Matchmaking in Class", ""],
     ["classPartner", "Searching for a partner in Class", ""],
+    ["inCustom", "In custom rooms", ""],
+    ["atMenu", "At the main menu", ""],
     ["searching", "Searching (all modes)", "muted"],
     ["inMatch", "In a match", "muted"],
   ];
@@ -1807,8 +2185,13 @@ window.exvs2MountPlayerCounts = function (host) {
     if (host.dataset.ready === "1") return;
     host.dataset.ready = "1";
     host.replaceChildren(
-      ...tiles.map(([key, label, cls]) => el("div", { class: "srvsum-tile" + (cls ? " " + cls : ""), "data-sum": key },
-        el("b", { "data-mo-count": "srvsum-" + label, text: "—" }), el("span", { text: label }))),
+      ...tiles.map(([key, label, cls]) => {
+        const pick = opt.onPick && COUNT_FILTER[key];
+        const kids = [el("b", { "data-mo-count": "srvsum-" + label, text: "—" }), el("span", { text: label })];
+        return pick
+          ? el("button", { type: "button", class: "srvsum-tile pick" + (cls ? " " + cls : ""), "data-sum": key, "data-filter": pick, title: "Show only these players", onclick: () => opt.onPick(pick) }, ...kids)
+          : el("div", { class: "srvsum-tile" + (cls ? " " + cls : ""), "data-sum": key }, ...kids);
+      }),
       el("span", { class: "muted srvsum-note", "data-sum-note": "", text: "" }));
   };
   const paint = (j) => {
@@ -1817,7 +2200,7 @@ window.exvs2MountPlayerCounts = function (host) {
       const b = host.querySelector(`[data-sum="${key}"] b`);
       if (!b) continue;
       // classPartner is omitted by older matchmakers (and when no player list was returned): show a dash, not 0.
-      if (key === "classPartner") b.textContent = j && j[key] != null ? String(j[key]) : "—";
+      if (key === "classPartner" || key === "inCustom" || key === "atMenu") b.textContent = j && j[key] != null ? String(j[key]) : "—";
       else b.textContent = String(j && j[key] != null ? j[key] : 0);
     }
     const n = host.querySelector("[data-sum-note]");
@@ -1859,7 +2242,9 @@ const pages = {};
 // operator sign-in, and bind Start/Stop LM, Restart card server and operator login (ids from the old Status page).
 function drawStatusCards(s) {
   if (!s) return;
-  const lm = s.lm, mm = s.matchmaking;
+  // [2026-12-08] A status answer without the LM or matchmaking part (an older or partial reply) must not stop the
+  // page with "Cannot read properties of undefined (reading 'label')": treat a missing part as empty.
+  const lm = s.lm || {}, mm = s.matchmaking || {};
   const versions = $("#versions");
   if (versions && drawKeyChanged(versions, JSON.stringify([s.client, s.version, mm.label, mm.version, mm.state]))) {
     const c = s.client || {};
@@ -1885,7 +2270,7 @@ function drawStatusCards(s) {
     if (lm.perCab && lm.perCab.length) lmmsg.append(...lm.perCab.map(x => el("div", { class: "percab-line " + (x.state === "running" ? "ok" : x.state === "error" ? "bad" : "muted") },
       el("b", { text: x.folder + ": " }), document.createTextNode((x.state === "running" ? `Running · ${x.cabs} cab(s)` : x.message || x.state) + (x.lmIp ? " · LM on " + x.lmIp : "")))));
   }
-  if ($("#seats")) $("#seats").replaceChildren(...(lm.seats.length ? lm.seats.map(x => el("tr", {}, el("td", { text: x.label }), el("td", { text: new Date(x.since).toLocaleTimeString() })))
+  if ($("#seats")) $("#seats").replaceChildren(...(lm.seats?.length ? lm.seats.map(x => el("tr", {}, el("td", { text: x.label }), el("td", { text: new Date(x.since).toLocaleTimeString() })))
     : [el("tr", {}, el("td", { colspan: 2, class: "muted", text: "No cabs on the LM yet." }))]));
   const login = $("#oplogin"); if (login) login.hidden = s.operatorAccess || !s.passwordSet;
 }
@@ -3091,18 +3476,19 @@ function picCatLabel(k) {
   return ({ mobile_suits: "mobile suits", pilots: "pilots", gauges: "gauges", titles: "titles", navis: "navis", customize: "customize previews", data: "name lists", other: "other" })[k] || k;
 }
 function importSummary(r) {
+  const added = r.picturesAdded || 0, had = r.picturesSkipped || 0;
   const n = (r.copied || 0) + (r.updated || 0) + (r.unchanged || 0);
   const from = r.source || r.importedFrom;
-  let s = n ? `Imported ${n} picture file${n === 1 ? "" : "s"}` : (r.removed ? "Imported pictures removed." : "No pictures imported yet.");
-  if (n && from) s += " from " + from;
+  let s = n ? `Pictures: ${added} added, ${had} already here and kept` : (r.removed ? "Imported pictures removed." : "No pictures imported yet.");
+  if (n && from) s += " (from " + from + ")";
   if (n && r.importedAt) s += " on " + new Date(r.importedAt).toLocaleString();
   if (n) s += ".";
   const cats = Object.entries(r.categories || {}).filter(([, c]) => c).map(([k, c]) => c + " " + picCatLabel(k)).join(", ");
-  if (cats) s += " " + cats + ".";
+  if (cats) s += " In this Client: " + cats + ".";
+  const lists = (r.copied || 0) - added;
   const bits = [];
-  if (r.copied) bits.push(r.copied + " new");
-  if (r.updated) bits.push(r.updated + " updated");
-  if (r.unchanged) bits.push(r.unchanged + " already current");
+  if (lists > 0) bits.push(lists + " name list" + (lists === 1 ? "" : "s") + " added");
+  if (r.updated) bits.push(r.updated + " name list" + (r.updated === 1 ? "" : "s") + " updated");
   if (bits.length) s += " " + bits.join(", ") + ".";
   if (r.skipped) s += " " + r.skipped + " skipped" + (r.skipReasons && r.skipReasons.length ? " (" + r.skipReasons.slice(0, 3).join("; ") + ")" : "") + ".";
   if (r.error) s += " " + r.error;
@@ -3111,7 +3497,8 @@ function importSummary(r) {
 // [2026-11-21] Shared Import pictures widget (Settings and Setup): path, detected folders, progress, summary, remove.
 function mountImageImport(host, { onDone } = {}) {
   if (!host) return;
-  const path = $(".picpath", host), cands = $(".piccands", host), go = $(".picimport", host), rm = $(".picremove", host);
+  const path = $(".picpath", host), cands = $(".piccands", host), go = $(".picimport", host), rm = $(".picremove", host), zipBtn = $(".piczip", host);
+  zipBtn?.addEventListener("click", e => { e.preventDefault(); busy(zipBtn, () => browsePath(path, "zip")); });
   const bar = $(".imgprog", host), fill = $("span", bar) || bar, state = $(".picstate", host);
   const setBar = (on, pct) => { if (!bar) return; bar.hidden = !on; if (fill && fill !== bar) fill.style.width = Math.max(0, Math.min(100, pct || 0)) + "%"; };
   const show = r => {
@@ -3148,12 +3535,11 @@ function mountImageImport(host, { onDone } = {}) {
     try {
       const r = await api("/api/op/images/import/preview", { folder });
       if (gen !== previewGen) return;
-      const n = r.copied || 0;
-      const cats = Object.entries(r.categories || {}).filter(([, c]) => c).map(([k, c]) => c + " " + picCatLabel(k)).join(", ");
+      const add = r.picturesAdded || 0, had = r.picturesSkipped || 0, lists = Math.max(0, (r.copied || 0) - add) + (r.updated || 0);
       state.className = "hint picstate";
-      state.textContent = n
-        ? `Found ${n} picture file${n === 1 ? "" : "s"}${cats ? " (" + cats + ")" : ""}. Press Import to copy them. The old folder is not changed.`
-        : "No pictures found in that folder.";
+      state.textContent = (add || had || lists)
+        ? `Found ${add + had} picture${add + had === 1 ? "" : "s"}: ${add} to add, ${had} already here (kept, never added twice)${lists ? `, plus ${lists} name list${lists === 1 ? "" : "s"} to add or refresh` : ""}. Press Import to copy the missing ones. The source is not changed.`
+        : "No pictures found there.";
     } catch (e) {
       if (gen !== previewGen) return;
       state.className = "hint picstate bad";
@@ -3172,7 +3558,7 @@ function mountImageImport(host, { onDone } = {}) {
   cands?.addEventListener("change", () => { if (cands.value && path) { path.value = cands.value; previewFolder(); } });
   go?.addEventListener("click", e => busy(e.target, async () => {
     const folder = (path?.value || "").trim();
-    if (!folder) { if (state) { state.className = "hint picstate bad"; state.textContent = "Pick the old Server Infinite folder, its wwwroot, or its images folder."; } return; }
+    if (!folder) { if (state) { state.className = "hint picstate bad"; state.textContent = "Pick the old Server Infinite folder, its wwwroot, its images folder, or a .zip."; } return; }
     setBar(true, 0);
     if (state) { state.className = "hint picstate"; state.textContent = "Importing…"; }
     await api("/api/op/images/import", { folder });
@@ -3571,14 +3957,19 @@ function hashTabs(barId, attr, alias, def, onShow) {
   apply(fromHash(), false);
   return () => cur;
 }
+window.exvs2HashTabs = hashTabs;   // [2026-12-08] Custom rooms page tabs
 
+// [2026-12-08] The page tabs of Players (one page with the old Server browser): Players (default), Server, Match preferences,
+// Master list. Old hashes still open the right tab (#here and #server pick a Players sub-tab).
+const PLAYERS_TAB_ALIAS = { player: "players", pl: "players", here: "players", server: "players", list: "players",
+  servers: "servers", browser: "servers", "server-browser": "servers",
+  connection: "connection", conn: "connection", prefs: "connection", preferences: "connection", "match-preferences": "connection",
+  master: "master", "master-list": "master", masterlist: "master", ml: "master" };
+window.exvs2PlayersTabs = onShow => hashTabs("srvtabs", "srvtab", PLAYERS_TAB_ALIAS, "players", onShow);
+// [2026-12-08] The Server browser, now drawn inside the Players page's Server / Match preferences / Master list tabs.
 pages.servers = async () => {
   if (!status.operatorAccess) return banner("Operator only.", "warn");
-  // [2026-11-24] Old /servers#players links go to the top-nav Players page (counters and the listed-server picker live there).
-  const srvHash = (location.hash || "").replace(/^#/, "").toLowerCase();
-  if (srvHash === "players" || srvHash === "player" || srvHash === "pl") { location.replace("/players"); return; }
-  // [2026-11-24] Tabs: Servers, Match preferences, Master list.
-  hashTabs("srvtabs", "srvtab", { connection: "connection", conn: "connection", prefs: "connection", preferences: "connection", "match-preferences": "connection", master: "master", "master-list": "master", masterlist: "master", ml: "master" }, "servers");
+  if (!$("#srvrows")) return;
   const connHost = $("#srvconn-body");
   if (connHost) {
     if (!status.signedInCard) connHost.replaceChildren(el("p", { class: "muted", text: "Sign in with your card to edit Connection settings. Only the card's owner can change them." }), el("p", {}, el("a", { href: "/card", text: "Go to My card" })));
@@ -3700,7 +4091,7 @@ pages.servers = async () => {
     if (showPrivateKeyButton(s)) add("Private key", () => openSecret(s));
     const remove = add("Remove", e => busy(e.target, async () => {
       if (s.active) return banner("Switch to another server before removing the active one.", "warn");
-      if (!confirm(`Remove ${s.label} and its saved key from the list?`)) return;
+      if (!confirm(s.fromMaster ? `Remove ${s.label} from your list and its saved key? It stays off your list until you add it again.` : `Remove ${s.label} and its saved key from the list?`)) return;
       await api(`/api/op/servers/${s.id}/remove`, {}); await draw();
     }));
     if (s.active) { remove.disabled = true; remove.title = "Switch to another server before removing the active one."; }
@@ -3735,6 +4126,14 @@ pages.servers = async () => {
     });
   };
 
+  // [2026-12-08] Cross-match: the master says which servers match players with each other. Same color = same group. Nothing is shown when the master doesn't say.
+  const xmChip = s => s.crossMatch && s.crossMatch.state === "linked"
+    ? el("span", { class: "xmchip xm" + (Number(s.crossMatch.group) || 0), title: "Servers with this same color match players with each other.", text: "Cross-match" }) : null;
+  const xmLine = s => !s.crossMatch ? null
+    : s.crossMatch.state === "linked" && (s.crossMatch.with || []).length
+      ? el("div", { class: "oneline xmline", text: "Matches with " + s.crossMatch.with.join(", ") })
+      : s.crossMatch.state === "own" ? el("div", { class: "muted xmline", text: "Own players only" }) : null;
+
   const drawTable = () => {
     const q = ($("#srvq")?.value || "").trim().toLowerCase();
     const favs = favsOf();
@@ -3743,7 +4142,7 @@ pages.servers = async () => {
       const pick = () => { selected = s.id; markSelected(); drawFoot(); };
       const cls = ["srvrow", s.active ? "active" : s.pending ? "pending" : "", isLocked(s) ? "locked" : "", s.id === selected ? "sel" : ""].join(" ");
       const favOn = favs.has(s.id);
-      const favBtn = el("button", { type: "button", class: "srvico" + (favOn ? " fav" : ""), title: favOn ? "Remove from favorites" : "Add to favorites", "aria-label": favOn ? "Remove from favorites" : "Add to favorites", "aria-pressed": favOn ? "true" : "false", text: favOn ? "★" : "☆", onclick: e => { e.stopPropagation(); setFav(s.id, !favsOf().has(s.id)); drawTable(); } });
+      const favBtn = el("button", { type: "button", class: "srvico" + (favOn ? " fav" : ""), title: favOn ? "Remove from favorites" : "Add to favorites", "aria-label": favOn ? "Remove from favorites" : "Add to favorites", "aria-pressed": favOn ? "true" : "false", text: favOn ? "★" : "☆", onclick: e => { e.stopPropagation(); const on = !favsOf().has(s.id); setFav(s.id, on); if (on && s.fromMaster) { s.fromMaster = false; api(`/api/op/servers/${s.id}/keep`, {}).catch(() => {}); } drawTable(); } });
       const lock = isLocked(s) ? el("span", { class: "srvico lock", title: lockLine(s), "aria-label": lockLine(s), text: "🔒" }) : null;
       const kebab = el("button", { type: "button", class: "ghost srvkebab", title: "Server actions", "aria-label": "Server actions", "aria-haspopup": "menu", text: "⋮", onclick: e => openMenu(s, e) });
       const dot = el("i", { class: "srvdot" + (s.state === "online" ? " ok" : s.state === "unreachable" ? " bad" : ""), "aria-hidden": "true" });
@@ -3755,8 +4154,9 @@ pages.servers = async () => {
           onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } } },
         el("td", { class: "srvcol-ico" }, favBtn, lock),
         el("td", { class: "srvname" },
-          el("div", { class: "srvname-line" }, dot, el("b", { text: s.label }), s.active ? el("span", { class: "pill ok", text: " Active " }) : s.pending ? el("span", { class: "pill warn", text: "Switches after the match" }) : null, kebab),
+          el("div", { class: "srvname-line" }, dot, el("b", { text: s.label }), s.active ? el("span", { class: "pill ok", text: " Active " }) : s.pending ? el("span", { class: "pill warn", text: "Switches after the match" }) : null, s.fromMaster ? el("span", { class: "pill", title: "Listed for you by your master list. Use it, favorite it or edit it to keep it.", text: "From master list" }) : null, xmChip(s), kebab),
           el("div", { class: "muted srvaddr", title: s.matchUrl, text: s.matchUrl + transportNote(s) }),
+          xmLine(s),
           isLocked(s) ? el("div", { class: "oneline", text: lockLine(s) }) : null),
         el("td", {}, region),
         playersCell(s),
@@ -3865,6 +4265,27 @@ pages.servers = async () => {
   setInterval(tickUpdated, 1000);
 };
 
+// [2026-12-09] Cab labels everywhere: "Seat N · folder", so it is clear which folder a cab row or picker means.
+// The seat comes from the cab's own test menu number (TERMINAL No.); the folder is the last part of its path.
+function cabL(key, fb, ...a) { try { const v = window.t ? window.t(key, ...a) : null; if (v && v !== key) return v; } catch { } return fb.replace(/\{(\d+)\}/g, (m, i) => a[+i] ?? m); }
+function cabFolderLeaf(f) { const p = String(f?.path || f?.folder || "").replace(/[\\/]+$/, ""); return p.split(/[\\/]/).pop() || ""; }
+function cabSeatNo(f) { const n = f?.seat ?? f?.terminal ?? f?.currentSeat; return Number.isInteger(n) && n > 0 ? n : null; }
+function cabTag(f) {
+  const s = cabSeatNo(f), d = cabFolderLeaf(f);
+  if (s && d) return cabL("cab.tag_seat_folder", "Seat {0} · {1}", s, d);
+  if (s) return cabL("cab.tag_seat", "Seat {0}", s);
+  return d ? cabL("cab.tag_folder", "Folder {0}", d) : "";
+}
+// The text for one cab in a dropdown: the tag alone when the cab's name is just its folder name, else "Name — tag".
+function cabOptionText(f) {
+  const tag = cabTag(f), name = f?.name || "";
+  if (!tag) return name;
+  return name && name.toLowerCase() !== cabFolderLeaf(f).toLowerCase() ? name + " — " + tag : tag;
+}
+// The cab Setup and the pickers start on ("Cab 1"): the first main folder (no _P2, _P3 ... ending), else the first listed.
+// The Client already sends the list main folder first, then _P2, _P3 ...
+function cabOneOf(folders) { return (folders || []).find(f => !/_P\d+$/i.test(cabFolderLeaf(f))) || (folders || [])[0] || null; }
+
 // [2026-11-19] Shared cab settings (Game folders and Cabs): the same folderCard, #preview dialog, and /api/op/games save path.
 function bindFolderSettings(opts) {
   const host = typeof opts.host === "string" ? $(opts.host) : opts.host;
@@ -3926,7 +4347,8 @@ function bindFolderSettings(opts) {
   const select = (opts, cur, ph) => el("select", {}, el("option", { value: "", text: ph }), ...opts.map(o => el("option", { value: o, text: o, selected: o === cur })));
   const matchServerRow = f => {
     const mid = (data && data.match && data.match[fid(f)]) || {};
-    const def = data?.matchDefault?.label ? `Client default (${data.matchDefault.label})` : "Client default";
+    const md = data?.matchDefault || {};
+    const def = md.set === false ? "No default server chosen" : (md.label ? `Client default (${md.label})` : "Client default");
     const seen = new Set();
     const opts = (data?.matchServers || []).filter(s => s.id && (seen.has(s.id) ? false : seen.add(s.id)));
     const sel = el("select", { "aria-label": "Matchmaking server" },
@@ -3970,6 +4392,8 @@ function bindFolderSettings(opts) {
     const fl = pick(ynOpts, canon(ynOpts, f.framerateLimit), "Not set"), skip = pick(skipOpts, canon(skipOpts, f.openingScreenSkip), "Not set");
     const lres = pick(resOpts, canon(resOpts, f.lmResolution), "Not set"), lmode = pick(Object.entries(MODES), modeOf(f.lmWindowed, f.lmBorderlessWindow), "Not set");
     const lfl = pick(ynOpts, canon(ynOpts, f.lmFramerateLimit), "Not set"), lskip = pick(skipOpts, canon(skipOpts, f.lmOpeningScreenSkip), "Not set");
+    // [2026-12-08] VsyncOff in this cab's own xinput-hook.ini (per cab; shown in the Graphics tab).
+    const vsyncOff = el("input", { type: "checkbox", checked: f.vsyncOff === true, "aria-label": "Vsync off (lower input lag, may show tearing)" });
     const snow = el("input", { type: "checkbox", checked: true });
     const note8k = el("p", { class: "hint" });
     const check8k = () => { const bad = (r, m) => r.value === "8k" && m.value !== "borderless"; note8k.textContent = bad(res, dmode) || bad(lres, lmode) ? "8k needs Borderless window (Windowed and Borderless both on)." : ""; };
@@ -4033,6 +4457,7 @@ function bindFolderSettings(opts) {
       modeEdit(e, lmode, f.lmWindowed, f.lmBorderlessWindow, "lmWindowed", "lmBorderlessWindow");
       if (lfl.value && lfl.value !== canon(ynOpts, f.lmFramerateLimit)) e.lmFramerateLimit = lfl.value === "True";
       if (lskip.value && lskip.value !== canon(skipOpts, f.lmOpeningScreenSkip)) e.lmOpeningScreenSkip = lskip.value;
+      if (vsyncOff.checked !== (f.vsyncOff === true)) e.vsyncOff = vsyncOff.checked;
       e.alsoSnowLauncher = snow.checked;
       e.battleModeOnline = bm.checked;
       if (f.dllSupportsDevMenu === true && devmenu.checked !== !!f.fullDevMenu) e.fullDevMenu = devmenu.checked;
@@ -4114,7 +4539,10 @@ function bindFolderSettings(opts) {
       ["graphics", "Graphics", [
       el("div", { class: "grid2" }, el("label", {}, "Cab resolution", res), el("label", {}, "Cab display mode", dmode), el("label", {}, "Cab frame limit", fl), el("label", {}, "Cab opening screens", skip)),
       el("div", { class: "grid2" }, el("label", {}, "LM resolution", lres), el("label", {}, "LM display mode", lmode), el("label", {}, "LM frame limit", lfl), el("label", {}, "LM opening screens", lskip)),
+      el("p", { class: "hint", text: "Frame limit keeps the game at 60 fps. The game only uses it in a window or borderless, and only after the cab restarts." }),
       note8k,
+      el("label", { class: "check" }, vsyncOff, " Vsync off (lower input lag, may show tearing)", el("span", { class: "pill", text: "Default: on" })),
+      el("p", { class: "hint", text: "Shows each frame as soon as it is drawn instead of waiting for the screen refresh. Only this cab's xinput-hook.ini changes (backed up first). Needs the hook build with VsyncOff; older hooks ignore it." }),
       f.hasSnowLauncher ? el("label", { class: "check" }, snow, "Also update SnowLauncher.ini (server, IPs, serial, frame limit, skip-all), so SnowLauncher doesn't put the old values back") : null,
       f.hasSnowLauncher && f.snowOutOfSync?.length ? el("p", { class: "banner warn", text: `SnowLauncher.ini differs from the game files for: ${f.snowOutOfSync.join(", ")}. SnowLauncher may write its values back when it starts the game.` }) : null]],
       ["test", "Test menu", [
@@ -4168,7 +4596,7 @@ function bindFolderSettings(opts) {
   // changes; the folder on disk keeps its name. Links use the folder's stable id, so they survive a rename.
   const nameRow = f => {
     const box = el("div", { class: "namerow" });
-    const show = () => box.replaceChildren(el("h2", { text: f.name }),
+    const show = () => box.replaceChildren(el("h2", { text: f.name }), ...(cabTag(f) ? [el("span", { class: "pill cabtag", text: cabTag(f) })] : []),
       el("button", { type: "button", class: "ghost icon", title: "Rename (only the label; the folder on disk isn't renamed)", "aria-label": `Rename ${f.name}`, onclick: edit, text: "✎" }));
     const edit = () => {
       const input = el("input", { value: f.name, maxlength: 40, "aria-label": "New name" });
@@ -4206,8 +4634,18 @@ function bindFolderSettings(opts) {
     const allNotes = [...notes, ...items.flatMap(p => p.notes || [])];
     return { all: true, items, rows, notes: allNotes, running: items.some(p => p.running) };
   };
+  // [2026-12-09] The preview names the cab it saves to (seat and folder), not just "config.ini".
+  const previewTitle = p => {
+    if (p.all) return cabL("cab.save_title_all", "Save changes to all cabs");
+    const f = (data?.folders || []).find(x => !x.error && ((p.folder && x.path && String(x.path).toLowerCase() === String(p.folder).toLowerCase()) || x.name === p.name));
+    const c = f || { name: p.name, path: p.folder };
+    const t = cabOptionText(c);
+    return t ? cabL("cab.save_title", "Save changes to {0}", t) : "";
+  };
   const showPreview = p => {
     preview = p;
+    const h = pv("preview")?.querySelector("h2");
+    if (h) { if (h.dataset.base === undefined) h.dataset.base = h.textContent; h.textContent = previewTitle(p) || h.dataset.base; }
     const rows = p.rows || [];
     pv("pvrows").replaceChildren(...(rows.length ? rows.map(r => el("tr", {}, el("td", { text: r.file }), el("td", { text: r.setting }), el("td", { text: r.before }), el("td", { text: r.after }))) : [el("tr", {}, el("td", { colspan: 4, class: "muted", text: "Nothing to change." }))]));
     pv("pvnotes").replaceChildren(...(p.notes || []).map(n => el("li", { text: n })));
@@ -4255,9 +4693,11 @@ function mountSetupCabSettings() {
     host.hidden = folders.length === 0;
     const sel = $("#s-cabset-pick");
     if (!sel) return;
-    const keep = sel.value || ed.openId;
-    sel.replaceChildren(...folders.map(f => el("option", { value: ed.fid(f), text: f.name + (f.running ? " (running)" : ""), selected: ed.fid(f) === keep })));
-    if (folders.length) { ed.setOpen(sel.value || ed.fid(folders[0])); ed.render(); }
+    // [2026-12-09] Start on cab 1 (the main folder), never just the first row; keep the player's own pick on later refreshes.
+    const keep = sel.value || ed.openId, ids = folders.map(f => ed.fid(f));
+    const start = ids.includes(keep) ? keep : (cabOneOf(folders) ? ed.fid(cabOneOf(folders)) : ids[0]);
+    sel.replaceChildren(...folders.map(f => el("option", { value: ed.fid(f), text: cabOptionText(f) + (f.running ? " (running)" : ""), selected: ed.fid(f) === start })));
+    if (folders.length) { sel.value = start; ed.setOpen(start); ed.render(); }
     else { ed.setOpen(null); ed.render(); }
   };
   $("#s-cabset-pick")?.addEventListener("change", () => { ed.setOpen($("#s-cabset-pick").value); ed.render(); });
@@ -4839,6 +5279,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   notifyLoop();
   integrityLoop();
+  teamUpLoop();
+  topUpdateLoop();
   roomAutoOpenLoop();
   if (status?.operatorAccess) watchHttpsFallbackAsk();
   try { await (pages[document.body.dataset.page] || (() => { }))(); } catch (e) { banner(e.message, "bad"); }
@@ -5006,7 +5448,7 @@ const CLASS_TIERS = { 1: "Pilot", 2: "Valiant", 3: "Ace", 4: "Extreme" };
 window.exvs2ClassName = id => CLASS_TIERS[id] || (id ? String(id) : "\u2014");
 // Suit names from the old server's MobileSuits.json (Settings > Image source folder) for the "MS #id" the server falls
 // back to when playerlist-labels.json has no name. Loaded once; missing = names stay "MS #id".
-let suitNamesP = null, suitNames = null, suitPilots = null;
+let suitNamesP = null, suitNames = null, suitPilots = null, suitCosts = null;
 function loadSuitNames() {
   // [2026-12-06 room data] plus /api/suit-names: names this Client learned from its servers and other players, so every
   // suit id has a name even with no image folder (pictures still need the image folder)
@@ -5016,11 +5458,14 @@ function loadSuitNames() {
   ]).then(([rows, extra]) => {
       suitNames = new Map();
       suitPilots = new Map();
+      suitCosts = new Map();
       for (const r of (Array.isArray(rows) ? rows : [])) {
         const id = Number(r.Id ?? r.ID ?? 0);
         if (!Number.isFinite(id) || id <= 0) continue;
         if (r.Value != null && String(r.Value) !== "") suitNames.set(id, String(r.Value));
         if (r.Pilot != null && String(r.Pilot) !== "" && String(r.Pilot) !== "-") suitPilots.set(id, String(r.Pilot));
+        const cost = Number(r.Cost);
+        if (Number.isFinite(cost) && cost > 0) suitCosts.set(id, cost);
       }
       for (const [k, v] of Object.entries(extra?.suits || {})) {
         const id = Number(k);
@@ -5031,6 +5476,8 @@ function loadSuitNames() {
   return suitNamesP;
 }
 window.exvs2LoadSuitNames = loadSuitNames;
+// [2026-12-08 profile] a suit's cost (1500 to 3000) from the data catalog, or undefined when the Client doesn't have it
+window.exvs2SuitCost = id => suitCosts?.get(Number(id));
 window.exvs2SuitLabel = p => suitLabel(p);
 function suitDisplay(id, name) {
   const n = Number(id);
@@ -5505,3 +5952,53 @@ if (document.getElementById("securitysec")) {
     await api("/api/op/secrets/passphrase", { current: $("#secpasscur").value, next });
     $("#secpasscur").value = $("#secpassnew").value = ""; banner(next ? "Passphrase saved." : "Passphrase removed."); await drawSecurity(); }));
 }
+
+// [2026-12-08 private rooms] One code prompt for locked (private) rooms, shared by the Open rooms tab and the Players page.
+// The player types the room's code; the join goes through the same /api/card/rooms/join as the My rooms code join, so only the
+// right code joins. When the prompt knows which listed room was clicked (roomId), the joined room must be that one: a code for
+// a different room is refused and the player is taken out of it again. Errors show as one plain line inside the prompt.
+window.exvs2PrivateRoomPrompt = (room, opts = {}) => {
+  if (!status.signedInCard) { banner("Sign in with your card on My card to join a room.", "warn"); return; }
+  document.getElementById("privroomdlg")?.remove();
+  const name = room && room.name ? `"${room.name}"` : "this private room";
+  const input = el("input", { id: "privroomcode", class: "roomcode-in", autocomplete: "off", spellcheck: "false", placeholder: "Room code",
+    "aria-label": "Room code", maxlength: 13, autocapitalize: "characters" });
+  const err = el("p", { class: "privroom-err", role: "alert", hidden: true });
+  const join = el("button", { type: "submit", text: "Join" });
+  const cancel = el("button", { type: "button", class: "ghost", text: "Cancel" });
+  const form = el("form", { class: "privroom-form", novalidate: true },
+    el("h2", {}, lockIcon(), ` Join ${name}`),
+    el("p", { class: "hint", text: "This room is private. Type its code to join (six letters or digits; a dash is fine)." }),
+    el("div", { class: "row" }, input, join), err,
+    el("div", { class: "row privroom-foot" }, cancel));
+  const dlg = el("dialog", { id: "privroomdlg", class: "privroomdlg" }, form);
+  document.body.append(dlg);
+  const showErr = m => { err.textContent = m; err.hidden = !m; };
+  cancel.addEventListener("click", () => dlg.close());
+  dlg.addEventListener("close", () => dlg.remove());
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const code = input.value.trim();
+    if (!code) { showErr("Type the room code."); input.focus(); return; }
+    showErr(""); join.disabled = true;
+    try {
+      const r = await api("/api/card/rooms/join", { code });
+      const got = r && r.room ? r.room.roomId : null;
+      if (room && room.roomId && got && got !== room.roomId) {
+        try { await api("/api/card/rooms/leave", { roomId: got }); } catch { }
+        showErr(`That code is for a different room, not ${name}. Check the code and try again.`);
+        input.select(); return;
+      }
+      dlg.close();
+      banner(r && r.picked ? `Joined ${name} and picked it for your cab. Re-insert your card, then choose Custom Match.` : `Joined ${name}.`);
+      if (opts.after) await opts.after();
+    } catch (ex) {
+      showErr(ex.code === "not_found" ? "That code doesn't match an open room today. Check the code and try again." : ex.message);
+      input.select();
+    } finally { join.disabled = false; }
+  });
+  dlg.showModal();
+  input.focus();
+};
+const lockIcon = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("class", "roomlock"); s.setAttribute("aria-hidden", "true");
+  s.innerHTML = '<rect x="3" y="7" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/>'; return s; };

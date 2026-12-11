@@ -233,6 +233,7 @@
         : "Friend requests you send from the results screen (hold Start → Friend Request) show up here. When both players ask, or one accepts here, you become friends and an online tag team is made for you. Players you block cannot send you requests and are kept out of your partner-recruit matches." }),
       d.capabilities?.sharedAuthority === true ? el("p", { class: "oe-note", text: "Shared friends are enabled. Tag teams remain on each server." }) : null,
       note ? el("div", { class: "banner warn oe-incab", text: note }) : null,
+      d.me.inCab ? el("div", { class: "banner warn oe-incab", text: "Your card is in a cab. New friends and teams reach the game the next time you put your card in." }) : null,
       el("div", { class: "tabs ft-tabs", role: "tablist" }, ...tabs.map(([k, t]) => el("button", { type: "button", role: "tab", class: "tab" + (k === ftab ? " on" : ""), "aria-selected": String(k === ftab), text: t,
         onclick: () => { ftab = k; fpage = 1; selected.clear(); editTeam = null; rememberTab(k); loadFriends(); } }))),
       body);
@@ -339,7 +340,7 @@
     };
     O.put(body,
       el("p", { class: "ft-intro", text: "Your online tag teams. Select a team to rename it, change its look, or delete it." }),
-      t.inCab ? el("div", { class: "banner warn oe-incab", text: "Your card is in a cab; team changes reach it after this session." }) : null,
+      t.inCab ? el("div", { class: "banner warn oe-incab", text: "Your card is in a cab. New friends and teams reach the game the next time you put your card in." }) : null,
       el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "Partner on another card server" }),
         el("p", { class: "oe-note", text: "One partner taps Create a code and sends that code to the other. The other partner types it under Partner's code and taps Join. Then open this tab again so the team appears on both sides. Both servers must point at the same matchmaker." }),
         el("div", { class: "ft-codes" },

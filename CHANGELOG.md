@@ -4,6 +4,110 @@ All notable changes to the EXVS2 Client are listed here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the Client uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://github.com/ServerOmega/exvs2-client/releases).
 
+## [Unreleased]
+
+## [0.1.0-pre.11] - 2026-12-10
+
+### Added
+
+- **Hook 1.3.10:** bundled in place of 1.3.9. It adds direct IPv6 connections between players, a hole punch that helps two players reach each other directly, and a faster recovery when a room fails. Play replaces 1.3.9 with 1.3.10 when the cab is closed.
+- **Update notice in the Client:** the Client looks for a newer release when it starts, and a banner across the top of every page says "A new version of the Client is available" with the version number. On Windows and Linux builds that can update themselves, the button installs it. AppImage, Flatpak and distro-package copies get one plain line on how to update, plus a link to the release page. Anyone who opens the Client in a browser sees the notice; the Update button is for the operator.
+- **Team-up status:** one plain line for each card that is waiting for a partner: your partner is waiting in Team Up, you are waiting for your partner to start searching, your partner is in another mode, or your partner was found. If the matchmaker says your Client is too old, there is one "please update" line with an Update button. While a card is searching or waiting for its partner, the Client reports its status every 8 seconds instead of every 30. This needs a matchmaking server with the matching update.
+- **Direct IPv6 connections:** when your PC and another player both have IPv6, the game's data goes straight between you over IPv6, with no port forwarding and no relay. Anyone without IPv6 connects as before.
+- **Hole punching and faster recovery when a room fails:** both are on by default. Two players who can't reach each other directly try a coordinated hole punch, and a room with a player your cab can't hear now fails in seconds instead of 15 to 30 seconds, so you are back to searching sooner.
+
+### Changed
+
+- **Connection bars:** a server that doesn't measure connection quality now shows a dash with "This server doesn't measure connection quality" in the Players page instead of dim "Not measured yet" bars. On servers that do measure, your Client shows its own bars too.
+- **Clearer Current room card:** the card says "Searching · N of M players" while the matchmaker is filling a room, and "Match didn't start" with a plain reason when no battle was played or a player never joined. An older finished room is labeled "Earlier room" while you search again.
+- **Modified game files keep the cab offline:** a modified game exe, hook or bngrw.dll can no longer be allowed online. The cab stays offline, the red banner and the cab's row name the file, and offline and local play still work. The Client also tells the matchmaker whether the cab's hook and bngrw.dll pass the check.
+- **Controller checks match the game:** the Controls page now says exactly when a controller section gets no pad, warns when two cabs are both set to XInput (every cab reads every Xbox-style pad), and adds a short hint that in-game button layout is set on the card, with a Steam Input tip for PlayStation-mode pads.
+- **Always-on network settings:** HolePunch, Ipv6Direct and FastRoomFail are on in every cab's xinput-hook.ini, and the Client sets them back to 1 each time it sets up a cab. They are not in the Hook settings page.
+
+### Compatibility
+
+- Once your matchmaking server has the matching update, everyone needs 0.1.0-pre.11 to be matched together. The server only puts players in a room when their cabs run the same hook build, and this release ships hook 1.3.10. Players on earlier pre-releases can still play, but they are not matched with players on 0.1.0-pre.11 until they update, and their in-app updater offers this release. Servers you run yourself choose whether to turn the hook lock on (the HookLock setting).
+- Team-up status, the room card's player count and the connection bars' dash need a matchmaking server with the matching update. Without it, those parts look as before.
+- Online play needs a game exe, hook and bngrw.dll that this Client supports. If a cab shows the red banner, check which file it names. Offline play always works.
+
+## [0.1.0-pre.10] - 2026-12-09
+
+### Added
+
+- **Hook 1.3.9:** bundled in place of 1.3.8. It holds the game at a steady 60 fps (FramePacerAlways, on by default) and can reach a player you can't connect to directly through the matchmaker's relay (RelayFallback, on by default). It also has a few tester switches, all off unless the ini turns them on. Play replaces 1.3.8 with 1.3.9 when the cab is closed.
+- **Relay fallback:** when a player in your room is behind a strict router or a carrier-shared address and your cab can't reach them directly, the Client hands your cab a relay pass for that room and the game data goes through the matchmaker's relay. Everyone you can reach directly stays direct. The pass goes to the cab your card is in, and it is cleared when the room is over. This needs a matchmaking server with the matching update; until then matches connect directly as before.
+- **Relay tag in Current room and Players:** a small "Relay" tag shows next to a player whose game data goes through the server relay. Your Client also tells the matchmaker which of its cabs use the relay, so other players see the tag too.
+
+### Changed
+
+- **Online tag teams update on their own:** when you put your card in a cab, and right after your card comes out or the cab closes, the Client brings your card's online tag teams up to date. Friends you add during a session show up as Online Tag partners the next time you put your card in, with no need to open the Teams tab. The in-cab note on Friends and Teams now says so in plain words.
+- **No VPN address for the cab or LM:** the Client never picks a Radmin VPN, Hamachi or Tailscale address for a cab or the LM. A copied game folder that already holds one is moved to your real network address by itself (the cab's config.ini is backed up first), and Home says so in one line. A PC that has only a VPN address says that in one line instead.
+- **Plain line when a cab can't reach the online matchmaker:** after a cab starts, the Client checks from the cab's own address that it can reach the matchmaker's network check, and Home shows one plain line if it can't. The log also names the status code and reason when a matchmaker refuses a call, never a player, card or key.
+- **Cab rows show the seat and folder:** cabs are listed in one order everywhere (the main game folder first, then _P2, _P3 and so on), so the top row and "Cab 1" always agree. Cab rows and pickers say "Seat N · folder", the save preview names the cab, and Setup starts on cab 1.
+- **Frame limit hint:** the Graphics tab says that the game reads the frame limit only in a window or borderless, once at start, and the save note says so when you turn it on for a full screen cab.
+- **Port mapping message:** when no router method works, the message names UPnP, PCP and NAT-PMP and what each one said, instead of only the last one tried.
+- **Hook settings file:** new xinput-hook.ini files list every setting the bundled hook knows, each with a one-line comment. The new tester switches are off and are not shown in the player options.
+
+### Compatibility
+
+- Once your matchmaking server has the matching update, everyone needs 0.1.0-pre.10 to be matched together. The server only puts players in a room when their cabs run the same hook build, and this release ships hook 1.3.9. Players on earlier pre-releases can still play, but they are not matched with players on 0.1.0-pre.10 until they update, and their in-app updater offers this release. Until your server updates, matches work as before. Servers you run yourself choose whether to turn the hook lock on (the HookLock setting).
+- The relay and the Relay tag need a matchmaking server with the matching update. Servers you run yourself need that update too. Without it, matches connect directly as before and no Relay tag is shown.
+
+## [0.1.0-pre.9] - 2026-12-08
+
+### Added
+
+- **Badge, cost, mastery and player-level pictures in the card editor:** from the pictures you imported. The card's level shows its level picture, the Titles page shows the badge picture, cost icons sit beside suits, and suit mastery shows its mastery picture. Each picture falls back to text when it isn't in your imported files. Nothing is shipped with the Client.
+
+- **Hook 1.3.8:** bundled in place of 1.3.7. It adds an input timing log (off), the Vsync off option, a desync finder for testers (off), and it reads the whole xinput-hook.ini, not just the first part. Play replaces 1.3.7 with 1.3.8 when the cab is closed.
+- **Vsync off, per cab:** each cab's Graphics tab has a Vsync off switch. It shows each frame as soon as it is drawn instead of waiting for the display refresh, which lowers input lag but can show a tear line. On by default for testing (VsyncOff=1 in new hook inis); a cab that already has VsyncOff keeps its own value.
+- **Players and Servers page:** one page with the server browser, filters, rooms, your room's players first, connection bars, the game's own class plates (read from your game files, never bundled) and a wide player profile popup with live status and suit mastery.
+- **Open rooms and private rooms:** the Custom rooms page has an Open rooms tab with today's public rooms from every saved server. Private rooms show as locked, and a room on a server that isn't linked to yours says so instead of offering a Join that fails.
+- **Cross-match links:** the Servers page shows which servers cross-match with each other (only links both servers confirm), and servers on a master list you added list themselves and follow it.
+- **Settings search:** a search box that filters every Settings tab as you type.
+- **Import pictures from a .zip, and from a server and its pictures pack:** the Import pictures box now takes a folder or a .zip: a server's release zip, its separate pictures pack zip, or a download of its repository. Import them one after the other. Only pictures and name lists are copied; the server's programs are ignored. Pictures are stored on your PC only and never shipped with the Client.
+- **No duplicate pictures:** a picture you already have is kept and never replaced or added twice. Importing again only adds the missing ones, and the result shows how many pictures were added and how many were already here. Name lists are still refreshed when they differ.
+- **Server-Infinite 1.13 card databases** are recognized by the card import (shown as "Server-Infinite 1.13 (MMMIYon build)"), and every Route Battle difficulty row in them is kept.
+- **Badge points and Route Battle records on My card:** the Titles page shows your badge (your VS. Route Battle rank), its points, and your best Route Battle score and clear time for each difficulty.
+- **Tag team partner details for the game:** when your partner's card is on this Client, the game now gets their level, badge, team class and grade with the team.
+
+### Changed
+
+- **Input delay defaults:** new and existing cabs get MinInputDelay=2, EarlyInputSend=1 and EarlySendDelayCredit=1 (existing cabs once, with a backup, and your later changes stay). Minimum input delay, Early input send and the early send delay credit are in Settings > Hook > Advanced.
+- **Hook option defaults:** No fullscreen flash at launch, Clear rental after a test-menu reset and Team Up same-router fix are on by default, and Keep a continuing pair together is off. Existing cabs are moved once and then keep your choices.
+- **Card names:** only characters from the game's own font are allowed; older cards are renamed once, with a backup of the card database first.
+- **Stand-in LM follows this PC's addresses:** turning Multi-cab IPs on or off, or a changed PC address, moves the built-in LM onto the right address (never while a cab runs). The "no default server" wording is plainer.
+- **Player list status:** the main menu or practice status is sent to the matchmaking server, and a running cab's card stays on the server the cab started with until the cab is closed.
+- **Hook settings:** the shared-address setting is hidden from Advanced.
+
+- **Every profile is always shared:** the "Share my profile with other players" checkbox in Player settings > Profile is gone, and other players can always open your level, class rates, suits, win rates, title, gauge and recent matches. The Profile page keeps the "View my profile" button. Cards that had sharing turned off before are shared too.
+- **A play report sent again no longer brings back an old badge:** each badge the game reports after a play is remembered, so if the cab sends an earlier report again (a retry, a new session or after a restart), the badge the card has now stays. A reported badge of 0 still changes nothing, and the cab always gets a success answer. Thanks to @ahhlun for the idea and tests ([#17](https://github.com/ServerOmega/exvs2-client/pull/17)).
+- **Safer reads of public servers from your master list:** when the Client reads a public master list you added, or the status and player list of a server that master lists for you (a row you haven't used or edited yet), it connects only to the public address it just checked. If that name points to this PC or your LAN, the read is refused. These reads also check the server's reply signature without saving or changing a remembered server identity. Master lists and saved servers on this PC or your LAN work exactly as before. Thanks to @ahhlun for the idea ([#15](https://github.com/ServerOmega/exvs2-client/pull/15)).
+- **A reply without a player list is no list:** when a server answers without a player list, the Players page shows a dash instead of "nobody on this server". Thanks to @ahhlun for the idea ([#15](https://github.com/ServerOmega/exvs2-client/pull/15)).
+- **Card out clears your online status:** when the game reports the end of a play (card out), your card drops off the matchmaking server's player list right away, instead of after the idle time or when the cab closes. Thanks to @ahhlun for the idea ([#15](https://github.com/ServerOmega/exvs2-client/pull/15)).
+- **Badges are kept the way the game reports them:** the badge the game gives you after a play (Route Battle included) is now saved, so a Route Battle rank up or down sticks. Badge points can go below zero after losses, as the game counts them.
+- **Badges can't be picked in the card editor:** a badge is earned in play, like on other Server-Infinite servers.
+- **Route Battle continue:** when a route ends without a save point (lost or given up), there is no longer a stale "continue" left on the card.
+- **Top-class leaderboard position:** a top-class (Extreme) card now gets its place on the matchmaker's class solo and class team leaderboards in the card reply, instead of its place among the cards on this Client only. If no matchmaker is connected or it doesn't answer, the card shows no position and still loads.
+
+### Fixed
+
+- **Short server restarts no longer offer "Connect without encryption?":** the prompt appears only after a real TLS or certificate failure, not when a server is briefly unreachable.
+- **Home status cards** no longer show a red error when the status answer lacks the LM or matchmaking part.
+- **Earlier cards fixed once at start:** local versus results that never counted now count, online results filed under the wrong record move to the right one, and a card with a menu navigator but no battle navigator gets the battle flag. A backup is saved first.
+- **Players page highlight:** the blue row for the players of your room shows for as long as the room is live, in the battle too (before, it only showed on the versus screen while the room was being formed).
+
+## [0.1.0-pre.8] - 2026-12-07
+
+### Fixed
+
+- **Game failing to start with error 0xc0000142:** hook 1.3.7 is bundled in place of 1.3.6. In 1.3.6, turning on exact math could crash the game while it started, and Windows showed "unable to start correctly (0xc0000142)". Hook 1.3.7 fixes that, and exact math stays on. Play replaces 1.3.6 with 1.3.7 when the cab is closed.
+
+### Changed
+
+- **White flash mitigation:** logic catch-up (LogicCatchUp and LogicCatchUpOnline in exvs2-frametiming.ini) is now off by default until a hook fix for the white flashes is ready. New cabs get it off. Existing cabs are moved to off once, and the Client backs up the old file first. If you turn catch-up on again afterwards, it stays on. LogicCatchUpEffectBegin stays at 3.
+- **Frame-timing defaults:** the Client no longer changes an existing SkipMethod in exvs2-frametiming.ini. 0.1.0-pre.6 and pre.7 changed SkipMethod=0 to 2 once. With the current hooks, 0 means no present-skip, which is safe, so a value you have now is kept. The comment in the frame-timing file no longer says to leave SkipMethod at 2.
+
 ## [0.1.0-pre.7] - 2026-12-07
 
 ### Added

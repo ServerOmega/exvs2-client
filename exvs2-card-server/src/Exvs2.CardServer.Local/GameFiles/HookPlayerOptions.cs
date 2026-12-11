@@ -34,13 +34,15 @@ public static class HookPlayerOptions
         new("PairKeepSearching", "fixes", "Partner queue: keep searching",
             "When a pair's search ends without a battle, the leader keeps searching instead of the PARTNER prompt.", "onoff", "1"),
         new("PairKeepContinuePair", "fixes", "Keep a continuing pair together",
-            "When winners carry on as a pair, keep them together for the next search.", "onoff", "1"),
+            "When winners carry on as a pair, keep them together for the next search. Off by default.", "onoff", "0"),
         new("TeamUpPracticeHold", "fixes", "Team Up: hold practice",
             "If Team Up practice gets stuck loading, hold the partner-lost countdown so the pair keeps searching (gives up after 120 s). Off by default; set it on every cab.", "onoff", "0"),
         new("TeamUpLanRedirect", "fixes", "Team Up: same-router fix",
-            "For two cabs behind the same router: packets sent to this cab's public address go to the partner's LAN address instead. Off by default; set it on both cabs of the pair.", "onoff", "0"),
+            "For two cabs behind the same router: packets sent to this cab's public address go to the partner's LAN address instead. On by default; set it on both cabs of the pair.", "onoff", "1"),
+        new("RelayFallback", "fixes", "Relay when a player can't be reached",
+            "If this cab can't reach another player directly, the match goes through your matchmaking server's relay for that player only. On by default.", "onoff", "1"),
         new("ClearRentalOnTestReset", "fixes", "Clear rental after a test-menu reset",
-            "After a test-menu reset, skip the resume interrupted time rental screen and go to the normal card login.", "onoff", "0"),
+            "After a test-menu reset, skip the resume interrupted time rental screen and go to the normal card login. On by default.", "onoff", "1"),
         new("ResultCapture", "fixes", "Save the result screen",
             "Saves the post-match result screen for Current room and match history.", "onoff", "1"),
         new("ResultCaptureFix", "fixes", "Clean result-screen capture",
@@ -50,7 +52,7 @@ public static class HookPlayerOptions
             Options: new[] { "0", "1", "2" },
             OptionLabels: new[] { "Exit at once", "Flush logs first", "Wait for a frame, then exit" }),
         new("NoFullscreenFlash", "fixes", "No fullscreen flash at launch",
-            "In a window at a resolution other than 1080p, the game briefly goes fullscreen at launch and back, which blanks the screen. This skips that. Off by default.", "choice", "0",
+            "In a window at a resolution other than 1080p, the game briefly goes fullscreen at launch and back, which blanks the screen. This skips that. On by default.", "choice", "1",
             Options: new[] { "0", "1", "2" },
             OptionLabels: new[] { "Off", "On", "On, without resize events" }),
 
@@ -102,8 +104,6 @@ public static class HookPlayerOptions
 
         new("Log", "advanced", "Write xinput-hook.log",
             "Writes xinput-hook.log in the cab folder when the cab starts.", "onoff", "1"),
-        new("SharedIpReuseAddr", "advanced", "Share this PC's LAN address with the stand-in LM",
-            "Lets a stand-in LM use the same ordinary LAN address as this cab. A one-cab setup no longer needs it. Two or more cabs on this PC still need separate addresses.", "onoff", "0"),
         new("LmDiscoveryAltPort", "advanced", "Single IP: LM discovery port (Linux)",
             "Linux (Wine/Proton) only: the cab also sends its LM discovery to this port so the stand-in LM can share this PC's address. 0 = off. The Client sets 49001 for a one-cab setup on Linux.", "int", "0"),
         new("LmSingleCab", "advanced", "Official LM: work with one cab",
@@ -120,6 +120,17 @@ public static class HookPlayerOptions
             "Input-delay changes apply during battle, not in menus. Part of the shared netcode profile.", "onoff", "1", Locked: true, LockedNote: LockedNote),
         new("LivePing", "advanced", "Live ping",
             "Measures live ping to peers during a match (for the log, overlay and Current room). Part of the shared netcode profile.", "onoff", "1", Locked: true, LockedNote: LockedNote),
+
+        // [2026-12-08] Input delay options (online tested with all three on). MinInputDelay and EarlyInputSend are part of the
+        // shared netcode profile, so the UI shows them read-only until an operator unlocks netcode settings.
+        new("MinInputDelay", "advanced", "Minimum input delay (frames)",
+            "The lowest input delay an online match can use: 2, 3 or 4 frames. 4 is the arcade setting; a lower number feels more responsive on a good connection. Part of the shared netcode profile.",
+            "choice", "2", Options: new[] { "2", "3", "4" }, OptionLabels: new[] { "2 frames", "3 frames", "4 frames (arcade)" }),
+        new("EarlyInputSend", "advanced", "Send inputs a little earlier",
+            "Sends each input in the same frame instead of the next, which saves 1 frame of network lag. Part of the shared netcode profile.", "onoff", "1"),
+        new("EarlySendDelayCredit", "advanced", "Early send: allow 1 frame less delay",
+            "While Send inputs a little earlier is on and working in a match, the input delay can drop 1 frame lower than it otherwise would. It goes back up at once if early send stops working. On by default.",
+            "onoff", "1", Parent: "EarlyInputSend"),
     };
 
     /// <summary>The options the player UI lists. The scaler (window size, 3D render scale) is left out until it is finished.</summary>
@@ -137,17 +148,30 @@ public static class HookPlayerOptions
         "ExceptionDumpFull", "PracticeNetTrace", "SelfSerial", "Enabled",
         // [2026-12-06] loading timings log (diagnostic; set in the cab ini by hand)
         "LoadHitchLog",
+        // [2026-12-08] input timing log (diagnostic) and the held timing keys; set in the cab ini by hand
+        "LatencyProbe", "LatencyProbeSummarySec", "LateFrameStart", "LateFrameStartMarginMs",
         // [2026-12-07] on for every cab; set in the cab ini by hand (not a player switch)
         "NoNightMixMatch",
         // [0.1.0-pre.7] exact reciprocal math: part of the locked netcode profile, on for every cab (not a player switch)
         "ExactMath",
         // [0.1.0-pre.4] set by the "Tap my card automatically" toggle on Home and Cards in cabs (one place to change it)
         "ClientCardAutoTap",
+        // [2026-12-08] per cab, in that cab's Graphics tab (not in Hook settings, which writes every cab)
+        "VsyncOff",
+        // [0.1.0-pre.9] testers turn it on in the cab ini by hand (not a player switch)
+        "DesyncFinder",
+        "RelayTestBlockDirect",   // test only: drops direct packets to the listed seats
+        "HolePunch",              // [2026-12-09] set by hand in the cab ini (not a player switch); [2026-12-10] on by default
+        "Ipv6Direct",             // [2026-12-10] set by hand in the cab ini (no player switch); on by default
+        "FramePacerAlways",       // [2026-12-09] from fix/fps-cap-hint: on by default on every cab, not a player switch
+        "FastRoomFail", "MapGuard", "RelayTestSilenceSeat", "SharedInputDelay",   // [2026-12-09] being tested; set by hand in the cab ini
+        // [2026-12-08] hidden from Hook settings (user decision); the key, its default and how the ini is written are unchanged
+        "SharedIpReuseAddr",
         "PingStartDelay", "StartDelayFromPing", "LivePingOrdinal",
-        "MaxInputDelay", "MinInputDelay", "StallTrigger", "FramePacer", "TimeSync", "TimeSyncTarget", "TimeSyncMaxUs",
+        "MaxInputDelay", "StallTrigger", "FramePacer", "TimeSync", "TimeSyncTarget", "TimeSyncMaxUs",
         "SmartDelay", "SmartDelayMargin", "SmartDelayJitter", "SmartDelayConfirmMs", "SmartDelaySpacingMs", "SmartDelayLower", "SmartDelayLowerMs",
         "AgreedStartDelay", "AgreedStartDelayMargin", "AgreedStartDelayPct",
-        "InputRedundancy", "InputRedundancyFill", "FillOverdueMs", "JitterAwareDelay", "JitterDelayPct", "JitterHoldMs", "JitterLowerStepMs", "JitterRaiseBurst", "EarlyInputSend",
+        "InputRedundancy", "InputRedundancyFill", "FillOverdueMs", "JitterAwareDelay", "JitterDelayPct", "JitterHoldMs", "JitterLowerStepMs", "JitterRaiseBurst",
         "PingProfiles", "PingProfileSuggest", "PingProfileLowMaxMs", "PingProfileMidMaxMs", "PingProfilePct",
     };
 

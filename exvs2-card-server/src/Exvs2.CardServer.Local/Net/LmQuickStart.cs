@@ -148,6 +148,7 @@ public static class LmQuickStart
         string? preferredLm = null,
         bool confirmDhcp = true)
     {
+        adapters = LmLanPick.WithoutVpn(adapters);   // [2026-12-09] a cab or LM address is never a VPN address
         var problems = new List<string>();
         var notes = new List<string>();
         var chosen = mode ?? DefaultMode(adapters, folders.Count);

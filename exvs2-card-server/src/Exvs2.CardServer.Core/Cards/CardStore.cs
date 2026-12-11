@@ -15,6 +15,13 @@ namespace Exvs2.CardServer.Core.Cards;
 /// </summary>
 public sealed class CardStore
 {
+    /// <summary>
+    /// [2026-12-08 badge resend] Ledger kind for the cab's play report (SaveUserPlayResearchData), kept only so a report
+    /// sent again is recognized. Not a battle: left out of result counts, the results lists and the result rows of card
+    /// bundles (bundles carry only the rows' keys, as badgeReportKeys).
+    /// </summary>
+    public const string BadgeReportKind = "badge";
+
     private readonly Database _db;
     private readonly TimeProvider _time;
 
@@ -44,6 +51,10 @@ public sealed class CardStore
         get => _access ??= AccessCodeIndex.ForDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(_db.Path)) ?? ".");
         set => _access = value;
     }
+
+    /// <summary>The index if one is set or its key file already exists (an export never creates a key file).</summary>
+    public AccessCodeIndex? AccessIfPresent() =>
+        _access ?? AccessCodeIndex.IfPresent(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(_db.Path)) ?? ".");
 
     /// <summary>Remembers (the keyed hash of) the card's access code. The code itself is never stored.</summary>
     public void NoteAccessCode(long cardId, string? accessCode)
@@ -286,12 +297,29 @@ public sealed class CardStore
     /// <summary>
     /// Stores one result in the ledger and, when it is new, applies it to the card in the same transaction.
     /// The idempotency key is derived from the card and the exact bytes the cab sent, so a resend is a no-op.
+    /// [2026-12-07] Like <see cref="Update"/>, a write that lost a race with another change to the card (or found the
+    /// database busy) is tried again from the start, up to 3 more times; nothing of a failed try is kept, so the result
+    /// still counts once. After the last try the error goes to the caller.
     /// </summary>
     public ResultOutcome RecordResult(long cardId, string cardUid, string kind, ReadOnlySpan<byte> payload, DateTimeOffset playedAt, int? mode, bool? win,
         string matchmaker, Func<CardRecord, bool>? apply)
     {
         var idem = IdempotencyKey(cardUid, kind, payload);
         var bytes = payload.ToArray();
+        for (int attempt = 0; ; attempt++)
+        {
+            try { return RecordResultOnce(cardId, kind, idem, bytes, playedAt, mode, win, matchmaker, apply); }
+            catch (Exception ex) when (IsRetryable(ex) && attempt < 3) { Thread.Sleep(15 * (attempt + 1)); }
+        }
+    }
+
+    /// <summary>A lost revision race, or SQLite busy/locked: worth trying again.</summary>
+    public static bool IsRetryable(Exception ex) =>
+        ex is ConcurrencyException || ex is SqliteException { SqliteErrorCode: 5 or 6 };
+
+    private ResultOutcome RecordResultOnce(long cardId, string kind, string idem, byte[] bytes, DateTimeOffset playedAt, int? mode, bool? win,
+        string matchmaker, Func<CardRecord, bool>? apply)
+    {
         using var c = _db.Open();
         using var tx = c.BeginTransaction();
         using (var cmd = c.CreateCommand())
@@ -325,6 +353,31 @@ public sealed class CardStore
         tx.Commit();
         if (wrote) Changed();
         return ResultOutcome.Applied;
+    }
+
+    /// <summary>
+    /// [2026-12-08] A one-time data fix that is all or nothing: in ONE transaction, when <paramref name="markerKey"/> is not
+    /// in the meta table yet, runs each change on its card and then writes the marker, so a crash half way leaves nothing
+    /// changed and no marker, and a finished fix can never run again. Returns the number of cards that changed, or -1 when
+    /// the marker was already set. Card ids, pilot ids, keys and the result ledger are never touched.
+    /// </summary>
+    internal int ApplyOnce(string markerKey, IReadOnlyDictionary<long, Func<CardRecord, bool>> changes, Func<int, string> markerValue)
+    {
+        using var c = _db.Open();
+        using var tx = c.BeginTransaction();
+        if (MetaIn(c, tx, markerKey) is not null) return -1;
+        int changed = 0;
+        foreach (var (id, change) in changes)
+        {
+            var card = One(c, tx, "card_id = $i", ("$i", id));
+            if (card is null || !change(card)) continue;
+            Write(c, tx, card, card.Revision);
+            changed++;
+        }
+        MetaIn(c, tx, markerKey, markerValue(changed));
+        tx.Commit();
+        if (changed > 0) Changed();
+        return changed;
     }
 
     private static string? MetaIn(SqliteConnection c, SqliteTransaction tx, string key)
@@ -401,7 +454,7 @@ public sealed class CardStore
     {
         using var c = _db.Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT COUNT(*) FROM results WHERE card_id=$c";
+        cmd.CommandText = "SELECT COUNT(*) FROM results WHERE card_id=$c AND kind <> '" + BadgeReportKind + "'";
         cmd.Parameters.AddWithValue("$c", cardId);
         return Convert.ToInt32(cmd.ExecuteScalar());
     }
@@ -412,7 +465,7 @@ public sealed class CardStore
     {
         using var c = _db.Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT result_id, kind, played_at, mode, win, matchmaker, applied FROM results WHERE card_id=$c ORDER BY played_at DESC, result_id DESC LIMIT $l";
+        cmd.CommandText = "SELECT result_id, kind, played_at, mode, win, matchmaker, applied FROM results WHERE card_id=$c AND kind <> '" + BadgeReportKind + "' ORDER BY played_at DESC, result_id DESC LIMIT $l";
         cmd.Parameters.AddWithValue("$c", cardId);
         cmd.Parameters.AddWithValue("$l", Math.Clamp(limit, 1, 500));
         using var r = cmd.ExecuteReader();
@@ -545,6 +598,24 @@ public sealed class CardStore
         cmd.Parameters.AddWithValue("$e", U(Now + ttl));
         cmd.Parameters.AddWithValue("$s", sessionId);
         cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// [2026-12-10] Sliding expiry: an open session that belongs to a card (not a pending one) lives <paramref name="ttl"/> from this
+    /// use. Only ever moves the expiry later, never revives a session that already expired, never binds or changes a card, and
+    /// never extends a session that is still waiting to be registered. Returns true when the session was open and bound.
+    /// </summary>
+    public bool RenewSession(string? sessionId, TimeSpan ttl)
+    {
+        if (string.IsNullOrEmpty(sessionId) || sessionId.Length > 64) return false;
+        var now = Now;
+        using var c = _db.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE card_sessions SET expires_at=MAX(expires_at, $e) WHERE session_id=$s AND card_id IS NOT NULL AND expires_at > $n";
+        cmd.Parameters.AddWithValue("$e", U(now + ttl));
+        cmd.Parameters.AddWithValue("$s", sessionId);
+        cmd.Parameters.AddWithValue("$n", U(now));
+        return cmd.ExecuteNonQuery() > 0;
     }
 
     /// <summary>The cabinet (redacted tag) currently holding this card, if any session is open on another cabinet.</summary>
@@ -716,6 +787,55 @@ public sealed class CardStore
         cmd.ExecuteNonQuery();
         Changed(c);
         return true;
+    }
+
+    // ---- [2026-12-07] top-class point rank (PreLoadCard top_point_rank_solo/team) ----
+    private (long Version, Dictionary<long, (uint Solo, uint Team)> Ranks)? _topRanks;
+    /// <summary>The highest class whose cards get a point rank.</summary>
+    public const uint TopClass = 4;
+    /// <summary>Ranks shown to the game only up to this place.</summary>
+    public const uint TopRankLimit = 1000;
+
+    /// <summary>Each top-class card's place on this server by rate (dense: equal rates share a place), solo and team; 0 =
+    /// not in the top class or past <see cref="TopRankLimit"/>. Like the previous card server. Cached until the next card change.</summary>
+    public (uint Solo, uint Team) TopClassRank(long cardId)
+    {
+        var v = Version(_db.Path);
+        if (_topRanks is not { } tr || tr.Version != v)
+        {
+            var solo = new List<(long Id, float Rate)>();
+            var team = new List<(long Id, float Rate)>();
+            using (var c = _db.Open())
+            {
+                using var cmd = c.CreateCommand();
+                cmd.CommandText = "SELECT card_id, profile FROM cards";
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    Response.Types.PreLoadCard.Types.LoadPlayer p;
+                    try { p = Response.Types.PreLoadCard.Types.LoadPlayer.Parser.ParseFrom((byte[])r[1]); }
+                    catch (Google.Protobuf.InvalidProtocolBufferException) { continue; }
+                    if (p.ClassIdSolo == TopClass) solo.Add((r.GetInt64(0), p.RateSolo));
+                    if (p.ClassIdTeam == TopClass) team.Add((r.GetInt64(0), p.RateTeam));
+                }
+            }
+            var map = new Dictionary<long, (uint Solo, uint Team)>();
+            foreach (var (id, rank) in Dense(solo)) map[id] = (rank, 0);
+            foreach (var (id, rank) in Dense(team)) map[id] = (map.GetValueOrDefault(id).Solo, rank);
+            _topRanks = tr = (v, map);
+        }
+        return tr.Ranks.GetValueOrDefault(cardId);
+
+        static IEnumerable<(long, uint)> Dense(List<(long Id, float Rate)> list)
+        {
+            uint rank = 0; float? last = null;
+            foreach (var e in list.OrderByDescending(x => x.Rate).ThenBy(x => x.Id))
+            {
+                if (last != e.Rate) { rank++; last = e.Rate; }
+                if (rank > TopRankLimit) yield break;
+                yield return (e.Id, rank);
+            }
+        }
     }
 
     /// <summary>The card's key on the matchmakers' boards: the kept one, else the one derived from its card key.</summary>

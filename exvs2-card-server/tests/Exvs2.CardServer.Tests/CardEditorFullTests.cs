@@ -36,6 +36,28 @@ public class CardEditorFullTests
         return (c, card.CardId, a, f);
     }
 
+
+    [Fact]
+    public async Task Changing_a_tracker_keeps_its_stored_numbers()
+    {
+        var (c, id, _, f) = await Owned();
+        await using var _c = c; using var _f = f;
+        c.Rt.Server!.Context.Cards.Update(id, x =>
+        {
+            var t = x.LoadCard.MobileUserGroup.PlayerSticker.Single().Tracker[0];
+            t.IntgerTrackerValue = 99; t.FloatTrackerValue = 12.5f; t.Rarity = 2;
+            return true;
+        });
+        var rev = (await c.Get("api/card/editor"))["revision"]!.GetValue<long>();
+        await c.Post("api/card/editor", new
+        {
+            revision = rev,
+            stickers = new[] { new { suitId = 1101, background = 1, effect = 1, pilotImage = false, trackers = new[] { new { type = 1u, textId = 2u } } } },
+        });
+        var t = c.Rt.Server!.Context.Cards.FindById(id)!.LoadCard.MobileUserGroup.PlayerSticker.Single().Tracker[0];
+        Assert.Equal((1u, 2u, 99u, 12.5f, 2u), (t.Type, t.TextId, t.IntgerTrackerValue, t.FloatTrackerValue, t.Rarity));
+    }
+
     private static object Slots(string prefix) => Enumerable.Range(0, 6).Select(i => new { id = 100 + i, text = prefix + i }).ToArray();
 
     [Fact]
@@ -47,6 +69,7 @@ public class CardEditorFullTests
         Assert.Equal(1101, ed["stickers"]![0]!["suitId"]!.GetValue<int>());
         Assert.Equal(2, ed["navigators"]!.AsArray().Count);
         var rev = ed["revision"]!.GetValue<long>();
+        var badgeBefore = c.Rt.Server!.Context.Cards.FindById(id)!.User.BadgeId;
 
         await c.Post("api/card/editor", new
         {
@@ -64,7 +87,9 @@ public class CardEditorFullTests
         var card = c.Rt.Server!.Context.Cards.FindById(id)!;
         var u = card.User; var lc = card.LoadCard.MobileUserGroup;
         Assert.Equal((501u, "Ace pilot"), (u.CustomizeGroup.DefaultTitleCustomize.TitleTextId, u.CustomizeGroup.DefaultTitleCustomize.CustomText));
-        Assert.Equal((7u, 9u, 3), (lc.Customize.DefaultGaugeDesignId, u.BadgeId, lc.MarkerColorId));
+        // [2026-12-08 ranks-badges] the badge is earned in play, never set from the editor: badgeId 9 in the body is ignored
+        Assert.NotEqual(9u, badgeBefore);
+        Assert.Equal((7u, badgeBefore, 3), (lc.Customize.DefaultGaugeDesignId, u.BadgeId, lc.MarkerColorId));
         Assert.Equal((2u, true, false, true), (u.OpenRecord, u.OpenPlayerLevel, u.OpenSkillpoint, u.CustomizeGroup.QuickStartFlag));
         Assert.True(lc.MuteFlag && lc.PlayingStampFlag && lc.CommandMessageAutoFlag);
         Assert.Equal((1101u, 2u), (lc.MstMobileSuitId, lc.BurstType));
@@ -74,6 +99,7 @@ public class CardEditorFullTests
         var st = lc.PlayerSticker.Single();
         Assert.Equal((40u, 41u, 42u, true, true, "MVP"), (st.StickerBackgroundId, st.StickerEffectId, st.SubBackgroundId, st.PilotImageDispFlag, st.CutinImageUseFlag, st.Tracker[0].CustomText));
         Assert.Equal(77u, st.Tracker[0].TextId);   // earned tracker kept
+        Assert.Equal(new uint[] { 0 }, st.CostumeId.ToArray());   // [2026-12-07] cut-in on gets a default costume
         Assert.True(u.GuestNavs.Single(n => n.GuestNavId == 11).GuestNavSettingFlag);
         Assert.False(u.GuestNavs.Single(n => n.GuestNavId == 10).GuestNavSettingFlag);
         Assert.True(u.GuestNavs.Single(n => n.GuestNavId == 10).BattleNavSettingFlag);

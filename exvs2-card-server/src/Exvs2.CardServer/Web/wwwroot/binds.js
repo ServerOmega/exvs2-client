@@ -185,9 +185,11 @@
   const srvPad = padOf;
   const viaKey = key => key?.[0] === "x" ? "XInput slot " + key.slice(1) : "DirectInput #" + key?.slice(1);
   const padSource = (p, key) => p ? `${(p.label || p.name)} · ${key ? viaKey(key) : where(p)} · read by this program` : "";
-  // Which sections of the shown folder read this pad: the one pointed at it, or a section set to all devices of that API.
+  // Which sections of the shown folder read this pad: the one pointed at it, one whose device name is this pad's name, or,
+  // in XInput mode, any Xbox-style pad (the game reads every XInput pad there; the number picks nothing).
   const sectionsReading = p => (srv?.sections || []).filter(x => x.folder === folder?.name && x.enabled &&
-    (x.matched === p.key || (((x.deviceId ?? "").trim() === "" || (x.deviceId ?? "").trim() === "16") && (x.mode === "XInput" ? p.xinputSlot != null || p.api === "xinput" : p.directInputId != null || p.api !== "xinput"))));
+    (x.matched === p.key || (!x.hasPath && (x.deviceName || "").trim() && [p.name, p.label].some(n => (n || "").trim().toLowerCase() === x.deviceName.trim().toLowerCase()))
+      || (x.mode === "XInput" && !x.matched && (p.xinputSlot != null || p.api === "xinput"))));
   // The raw state a section reads from this pad: its XInput state in XInput mode, else its DirectInput state.
   const stateFor = (p, mode) => { const k = mode === "XInput" ? (p.xinputSlot != null ? "x" + p.xinputSlot : p.key) : (p.directInputId != null ? "d" + p.directInputId : p.key); return { key: k, st: srvStates.find(x => x.key === k) }; };
   function noteServerPresses(states) {
@@ -301,16 +303,30 @@
       return { ...x, enabled, matched };
     }).filter(x => x.enabled);
   }
+  // [2026-12-10 two cabs] Mirrors the game's input hook: a DirectInput section reads a pad by its device path, its name, or a
+  // device number 0-15. Blank / 16 adds no match, so with no name and no path it reads no pad. XInput sections aren't
+  // matched this way (every cab reads every Xbox-style pad), so they never count as "the same slot"; see xinputCabs().
+  const xiSec = x => /xinput/i.test((x.folder === folder?.name && edits[x.id]?.mode !== undefined ? edits[x.id].mode : x.mode) || "");
+  const numOf = x => { const d = (x.deviceId ?? "").trim(); return /^\d+$/.test(d) && +d <= 15 ? String(+d) : null; };
+  const nameOf = x => ((x.folder === folder?.name && edits[x.id]?.deviceName !== undefined ? edits[x.id].deviceName : x.deviceName) || "").trim().toLowerCase();
   function samePhysicalPad(a, b) {
+    if (xiSec(a) || xiSec(b)) return false;
     if (a.matched && b.matched) {
       const pa = padOf(a.matched), pb = padOf(b.matched);
       if (pa && pb) return pa.key === pb.key || padKeys(pa).includes(pb.key) || padKeys(pb).includes(pa.key);
       return a.matched === b.matched;
     }
-    const ia = (a.deviceId ?? "").trim() || "16", ib = (b.deviceId ?? "").trim() || "16";
-    if (ia === "16" || ib === "16") return true;
-    return ia === ib && ((a.mode || "") === "XInput") === ((b.mode || "") === "XInput");
+    const na = nameOf(a), nb = nameOf(b);
+    if (na && nb && na === nb) return true;
+    const ia = numOf(a), ib = numOf(b);
+    if (ia !== null && ia === ib) return true;
+    const reads = (x, n, no) => !!n || !!x.hasPath || no !== null;
+    if (na && !nb && reads(b, nb, ib)) return true;
+    if (nb && !na && reads(a, na, ia)) return true;
+    return false;
   }
+  // Cabs (folders) with an enabled XInput controller section.
+  const xinputCabs = secs => new Set(secs.filter(xiSec).map(x => x.folder));
   function refreshConflicts() {
     const cf = $("#padconflicts"); if (!cf) return;
     const secs = pendingSections();
@@ -323,8 +339,10 @@
         const what = p ? (p.label || p.name) : (a.matched || b.matched || "the same pad");
         lines.push(`${a.folder} ${a.label} and ${b.folder} ${b.label} both read ${what}: one pad would move both.`);
       }
-    cf.hidden = !lines.length;
-    cf.replaceChildren(...(lines.length ? [el("details", {}, el("summary", { text: `⚠ ${lines.length === 1 ? "A pad is" : lines.length + " pads are"} shared between sections: one pad would move both. Details` }),
+    const xi = xinputCabs(secs).size >= 2;
+    const xiText = "XInput can't be split per cab; both cabs read every Xbox-style pad. Use DirectInput with \"Use this pad\" for each cab.";
+    cf.hidden = !lines.length && !xi;
+    cf.replaceChildren(...(xi ? [el("div", { text: "⚠ " + xiText })] : []), ...(lines.length ? [el("details", {}, el("summary", { text: `⚠ ${lines.length === 1 ? "A pad is" : lines.length + " pads are"} shared between sections: one pad would move both. Details` }),
       el("ul", { class: "plain" }, ...lines.map(c => el("li", { text: c }))))] : []));
   }
   const KEYBOARD_ONLY = "15";
@@ -346,7 +364,7 @@
     // the highlight back on the saved pad (e.g. the Razer), so clicking another pad looked like it did nothing.
     const pending = ed.padKey && srv.pads.some(p => p.key === ed.padKey) ? ed.padKey : "";
     const cur = kbOnly ? "kb" : pending || (srv.pads.find(p => matched && padKeys(p).includes(matched))?.key || "");
-    const opts = [el("option", { value: "", text: dev === "" || dev === "16" ? "Every pad (device blank / all) — pick one" : cur ? "" : `Device ${dev} (not plugged in) — pick one`, selected: !cur && !kbOnly, hidden: !!cur || kbOnly })];
+    const opts = [el("option", { value: "", text: dev === "" || dev === "16" ? "No pad picked (device blank / 16) — pick one" : cur ? "" : `Device ${dev} (not plugged in) — pick one`, selected: !cur && !kbOnly, hidden: !!cur || kbOnly })];
     for (const p of srv.pads) {
       const api = recommended(p), others = usedElsewhere(p);
       const where = api === "xinput" ? "XInput slot " + p.xinputSlot : "DirectInput #" + (p.directInputId ?? p.index);
@@ -658,7 +676,7 @@
         const d = ed.deviceId ?? s.deviceId ?? "";
         const matched = srvSection(s.id)?.matched;
         const exact = ed.padPath ?? srvSection(s.id)?.hasPath;   // identical pads: the game follows this one pad by its device path
-        summary.textContent = `${(ed.deviceName ?? s.deviceName) || (matched ? padName(matched) : "no device name")} · ${exact ? "this exact pad" : d === "" ? "default device" : d === "16" ? "all devices" : "#" + d} · ${m} · numbering: ${SCHEME[scheme[s.id] || "auto"]}`;
+        summary.textContent = `${(ed.deviceName ?? s.deviceName) || (matched ? padName(matched) : "no device name")} · ${exact ? "this exact pad" : d === "" ? "default device" : d === "16" ? "no pad by number" : "#" + d} · ${m} · numbering: ${SCHEME[scheme[s.id] || "auto"]}`;
       };
       pick.addEventListener("change", () => { scheme[s.id] = pick.value; lastPadsHtml = ""; sum(); });
       dev.addEventListener("change", () => { if (dev.value === (s.deviceId ?? "")) delete ed.deviceId; else ed.deviceId = dev.value; sum(); });
@@ -678,7 +696,7 @@
         el("ul", { class: "plain hint", "data-padadvice": s.id }, ...(srvSection(s.id)?.advice || []).map(t => el("li", { text: t }))),
         el("div", { class: "grid2" },
           el("label", {}, "Device name (as Windows names it)", name),
-          el("label", {}, "Device number (0-15, 16 = all devices)", dev),
+          el("label", {}, "Device number (0-15, 16 = no pad by number)", dev),
           el("label", {}, "Mode", mode),
           el("label", {}, "Button numbering for Bind", pick)),
         el("p", { class: "hint", text: "Values are the game's 1-based button numbers (the numbers in Windows' \"Set up USB game controllers\"). Directions come from the stick and D-pad; the game reads them itself, so they aren't in the file." }));
@@ -792,7 +810,7 @@
       return el("li", {}, el("button", { type: "button", class: "cabitem" + (id === cur || f.name === cur ? " on" : "") + (f.running ? " run" : ""),
         "aria-current": (id === cur || f.name === cur) ? "true" : "false",
         onclick: () => { const sel = $("#cab"); if (!sel) return; sel.value = id; sel.dispatchEvent(new Event("change")); },   // change redraws this list at once
-        text: f.name + (f.running ? " (running)" : "") }));
+        text: cabOptionText(f) + (f.running ? " (running)" : "") }));
     }));
   }
 

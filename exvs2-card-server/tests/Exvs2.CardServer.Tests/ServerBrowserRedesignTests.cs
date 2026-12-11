@@ -115,7 +115,7 @@ public class ServerBrowserRedesignTests
     [Fact]
     public void New_key_warning_says_stats_stay_and_is_only_in_the_edit_panel()
     {
-        var html = Encoding.UTF8.GetString(ClientWeb.Asset("servers.html")!);
+        var html = Encoding.UTF8.GetString(ClientWeb.Asset("players.html")!);
         var js = Encoding.UTF8.GetString(ClientWeb.Asset("app.js")!);
         Assert.Contains("id=\"editkeyzone\"", html);
         Assert.Contains("id=\"editnewkey\"", html);
@@ -137,18 +137,17 @@ public class ServerBrowserRedesignTests
         Assert.Contains("id=\"plsrvth\"", players);
         Assert.Contains("id=\"remote\"", players);
         Assert.Contains("id=\"here\"", players);
-        var servers = Encoding.UTF8.GetString(ClientWeb.Asset("servers.html")!);
-        Assert.DoesNotContain("data-tab=\"players\"", servers);
-        Assert.DoesNotContain("data-srvtab=\"players\"", servers);
-        Assert.DoesNotContain("id=\"plserver\"", servers);
-        Assert.DoesNotContain("id=\"srvsum\"", servers);
+        // [2026-12-08] one page: Players is the first (default) tab, then the old Server browser's tabs
+        Assert.Contains("data-tab=\"players\"", players);
+        Assert.Contains("data-srvtab=\"players\"", players);
+        Assert.Contains("data-tab=\"servers\"", players);
+        Assert.Null(ClientWeb.Asset("servers.html"));   // no separate Server browser page any more
         var parity = Encoding.UTF8.GetString(ClientWeb.Asset("parity.js")!);
-        Assert.Contains("exvs2MountPlayerCounts($(\"#srvsum\"))", parity);
+        Assert.Contains("exvs2MountPlayerCounts($(\"#srvsum\"), { onPick: pick })", parity);
         Assert.Contains("/api/op/servers/${s.id}/players", parity);
         Assert.Contains("fillPlayerPicker", parity);
         var app = Encoding.UTF8.GetString(ClientWeb.Asset("app.js")!);
-        Assert.Contains("location.replace(\"/players\")", app);
-        Assert.DoesNotContain("data-tab=\"players\"", app);
+        Assert.Contains("window.exvs2PlayersTabs", app);
         var index = Encoding.UTF8.GetString(ClientWeb.Asset("index.html")!);
         Assert.Contains("id=\"playercounts-card\"", index);
         Assert.Contains("href=\"/players\"", index);

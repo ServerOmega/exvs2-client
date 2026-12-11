@@ -48,7 +48,12 @@ public sealed class CardReaderTrust(string dataDir, IReadOnlyCollection<string>?
     public sealed record Advice(Kind Kind, string? Message, string? Sha256, bool Missing = false);
 
     private readonly object _gate = new();
+#if EXVS2_DEV_FILE_OVERRIDES
     private string OverridePath => Path.Combine(dataDir, OverrideFileName);
+#else
+    // [2026-12-10] Release builds never read the override file, but the data folder is still kept so the constructor parameter is used
+    private string DataDir => dataDir;
+#endif
 
     /// <summary>Lowercase hex SHA-256 of the folder's bngrw.dll; null when it isn't there or can't be read.</summary>
     public static string? HashOf(string folder)
@@ -69,12 +74,18 @@ public sealed class CardReaderTrust(string dataDir, IReadOnlyCollection<string>?
     /// <summary>Every supported bngrw.dll SHA-256 on the allow list (test overrides are not included), as uppercase hex. The Client never ships this file.</summary>
     public IReadOnlyList<string> SupportedHashes() => IntegrityHashCompare.HexList(supported ?? ExeFingerprints.KnownCardDllSha256);
 
-    /// <summary>SHA-256 values in <c>data/dev-cardreader-override.json</c> (a JSON array, or an object with a "sha256" array). Off by default.</summary>
+    /// <summary>SHA-256 values in <c>data/dev-cardreader-override.json</c> (a JSON array, or an object with a "sha256" array). Off by default.
+    /// [2026-12-10] Always empty in a Release build: only dev builds read the file (<see cref="DevOverrides"/>).</summary>
     public IReadOnlyList<string> DevOverrides()
     {
+#if !EXVS2_DEV_FILE_OVERRIDES
+        // [2026-12-10] Release builds ignore the override file (see DevOverrides)
+        return Array.Empty<string>();
+#else
         lock (_gate)
             try { return File.Exists(OverridePath) ? ReadList(File.ReadAllText(OverridePath)) : Array.Empty<string>(); }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return Array.Empty<string>(); }
+#endif
     }
 
     public bool DevOverride(string sha) =>

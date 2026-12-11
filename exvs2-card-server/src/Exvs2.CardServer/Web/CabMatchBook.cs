@@ -387,11 +387,14 @@ public sealed class CabMatchBook
         return id.Length == 0 ? null : id;
     }
 
+    /// <summary>[2026-12-08] Plain wording for a cab that uses the Client default while no default matchmaking server is chosen.</summary>
+    public const string NoDefaultServerChosen = "No default server chosen";
+
     string LabelOf(string? id)
     {
         var def = _rt.Config.Config.Matchmaking.Label;
         var fallback = MatchmakingCarryover.IsEmptyOrStarterUrl(_rt.Config.Config.Matchmaking.MatchUrl)
-            ? "Client default (not set)"
+            ? NoDefaultServerChosen
             : (string.IsNullOrWhiteSpace(def) ? "Client default" : "Client default (" + def + ")");
         if (string.IsNullOrWhiteSpace(id)) return fallback;
         var e = _rt.Servers.List().FirstOrDefault(s => s.Id == id);

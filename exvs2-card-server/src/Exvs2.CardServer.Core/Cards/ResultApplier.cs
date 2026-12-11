@@ -6,8 +6,8 @@ namespace Exvs2.CardServer.Core.Cards;
 /// <summary>
 /// Applies a saved result to the card's player block (what PreLoadCard / LoadCard send back). Only fields whose
 /// meaning is clear from the game schema are touched; counters and high scores never go down, and a retried result is
-/// not applied twice (the ledger's idempotency key). The mode-to-counter mapping for online versus is marked "to verify
-/// on a real cab" in docs/spec/GAME-PROTOCOL.md §6.
+/// not applied twice (the ledger's idempotency key). Win/loss counters follow the previous card server: online results
+/// count in the totals and in Class (solo/team), Fes or Free (Mix); local versus counts in the totals and Shuffle or Team.
 /// </summary>
 public static class ResultApplier
 {
@@ -63,18 +63,21 @@ public static class ResultApplier
                 if (win) p.FesWin++; else p.FesLose++;
                 break;
             case OnlineMatchingMode.OmmFree:
-                if (save.ShuffleFlag) { if (win) p.ShuffleWin++; else p.ShuffleLose++; }
-                else { if (win) p.FreeWin++; else p.FreeLose++; }
+                // [2026-12-07 win-loss] Mix (Free) counts in Free whether the player came alone or as a pair, like the previous
+                // card server; the Mix board reads these counters
+                if (win) p.FreeWin++; else p.FreeLose++;
                 break;
             default:
-                if (save.ShuffleFlag) { if (win) p.ShuffleWin++; else p.ShuffleLose++; }
+                // other online modes count in the totals only (previous card server)
                 break;
         }
         AddLevel(p, r.LevelId, r.PlayerLevelId, r.LevelExp);
-        if (r.BadgeId != 0) card.User.BadgeId = r.BadgeId;
+        // [2026-12-08 ranks-badges] points first, then the badge the game reports (it decides rank up / down itself)
         AddBadge(card, r.ObtainedBadgePoint);
+        ReportedBadge(card, r.BadgeId);
         UsedSuit(card, r.MstMobileSuitId);
         Navi(card, r.GuestNavId, r.GuestNavFamiliarity);
+        QuickStart(card, r.QuickStartInfo);
         Played(card, playedAt);
         return true;
     }
@@ -83,9 +86,16 @@ public static class ResultApplier
     {
         var r = save.Result;
         if (r is null) return false;
+        // [2026-12-07 win-loss] local versus counts in the totals and in Shuffle (shuffle_flag) or Team, like the previous
+        // card server
+        var p = card.Profile;
+        Count(p, r.WinFlag, total: true);
+        if (save.ShuffleFlag) { if (r.WinFlag) p.ShuffleWin++; else p.ShuffleLose++; }
+        else { if (r.WinFlag) p.TeamWin++; else p.TeamLose++; }
         AddLevel(card.Profile, r.LevelId, r.PlayerLevelId, r.LevelExp);
         UsedSuit(card, r.MstMobileSuitId);
         Navi(card, r.GuestNavId, r.GuestNavFamiliarity);
+        QuickStart(card, r.QuickStartInfo);
         Played(card, playedAt);
         return true;
     }
@@ -100,6 +110,7 @@ public static class ResultApplier
         UsedSuit(card, r.MstMobileSuitId);
         Navi(card, r.GuestNavId, r.GuestNavFamiliarity);
         AddBadge(card, r.ObtainedBadgePoint);
+        QuickStart(card, r.QuickStartInfo);
         Played(card, playedAt);
         return true;
     }
@@ -123,6 +134,7 @@ public static class ResultApplier
         RaiseLevel(card.Profile, save.PlayerLevelId, 0);
         if (save.HasLastMobileSuitId) UsedSuit(card, save.LastMobileSuitId);
         else if (save.Result is { } r) UsedSuit(card, r.MyMobileSuitId);
+        QuickStart(card, save.QuickStartInfo);
         Played(card, playedAt);
         return true;
     }
@@ -136,6 +148,7 @@ public static class ResultApplier
         UsedSuit(card, r.MstMobileSuitId);
         Navi(card, r.GuestNavId, r.GuestNavFamiliarity);
         var pr = Pilot(card).PracticeInfo ??= new Response.Types.LoadCard.Types.PilotDataGroup.Types.PracticeGroup();
+        QuickStart(card, r.QuickStartInfo);
         RaiseScene(pr, r.SceneSeq, r.SceneScore);
         if (r.HasCourseScore && r.CourseScore > pr.CourseScore)
         {
@@ -151,8 +164,9 @@ public static class ResultApplier
         return true;
     }
 
-    /// <summary>Route / stage battle. Best clear time is the lowest non-zero; best score is the highest. Continue
-    /// data is replaced when the result carries save_data_info, and cleared on a final-stage clear.</summary>
+    /// <summary>Route / stage battle. Best clear time is the lowest non-zero; best score is the highest, kept per
+    /// difficulty (any difficulty the game sends). Continue data is replaced when the result carries save_data_info, and
+    /// cleared on a final-stage clear or when the result has none.</summary>
     public static bool ApplyStage(CardRecord card, Request.Types.SaveStageResult save, DateTimeOffset playedAt)
     {
         var r = save.Result;
@@ -175,7 +189,9 @@ public static class ResultApplier
         if (r.HasTotalClearTime) info.TotalClearTime = BestTime(info.TotalClearTime, r.TotalClearTime);
         if (r.HasTotalClearScore && r.TotalClearScore > info.TotalClearScore) info.TotalClearScore = r.TotalClearScore;
         var mu = card.LoadCard.MobileUserGroup ??= new Response.Types.LoadCard.Types.MobileUserGroup();
-        if (r.HasFinalStageClearFlag && r.FinalStageClearFlag) mu.SaveDataInfo = null;
+        // [2026-12-08 ranks-badges] like Server-Infinite 1.13.3 (SaveStageResultCommandHandler): a stage result without
+        // save_data_info means the route ended (finished or given up), so there is nothing to continue
+        if ((r.HasFinalStageClearFlag && r.FinalStageClearFlag) || r.SaveDataInfo is null) mu.SaveDataInfo = null;
         else if (r.SaveDataInfo is { } sdi)
         {
             var ctn = new Response.Types.LoadCard.Types.MobileUserGroup.Types.SaveDataInfo
@@ -203,6 +219,17 @@ public static class ResultApplier
         Navi(card, r.GuestNavId, r.GuestNavFamiliarity);
         Played(card, playedAt);
         return true;
+    }
+
+    /// <summary>[2026-12-07] Each favorite suit's use count is the card's sortie count on that suit (LoadCard ms_skills), like
+    /// the previous card server, so a favorite added later still shows the suit's real count. A suit with no sorties
+    /// keeps the count it has.</summary>
+    public static void SyncFavoriteUseCounts(CardRecord card, Response.Types.PreLoadCard.Types.MobileUserGroup? user)
+    {
+        if (user is null || card.LoadCard.PilotDataGroup is not { } pd) return;
+        var used = pd.MsSkills.GroupBy(x => x.MstMobileSuitId).ToDictionary(g => g.Key, g => g.Max(x => x.MsUsedNum));
+        foreach (var f in user.FavoriteMobileSuits)
+            if (used.TryGetValue(f.MstMobileSuitId, out var n)) f.MsUsedNum = n;
     }
 
     /// <summary>One more sortie with this mobile suit: LoadCard's ms_skills use count (the old DB's ms_usage), and the
@@ -248,23 +275,70 @@ public static class ResultApplier
         else if (levelId == p.PlayerLevelId && exp > p.PlayerExp) p.PlayerExp = exp;
     }
 
+    /// <summary>
+    /// [2026-12-07 quick start] The Quick Start choices the result carries (mode, rule, team type, suits, bursts, stage) are kept
+    /// on the card and sent back in LoadCard, like the previous card server. A result without them
+    /// changes nothing; when the second suit or burst is left out, the stored one is kept.
+    /// </summary>
+    internal static void QuickStart(CardRecord card, QuickStartInfo? info)
+    {
+        if (info is null) return;
+        var mu = card.LoadCard.MobileUserGroup ??= new Response.Types.LoadCard.Types.MobileUserGroup();
+        var q = mu.QuickStartInfo ??= new Response.Types.LoadCard.Types.MobileUserGroup.Types.QuickStartInfo();
+        q.GameMode = info.GameMode;
+        if (info.HasRuleType) q.RuleType = info.RuleType; else q.ClearRuleType();
+        q.TeamType = info.TeamType;
+        q.MstMobileSuitId0 = info.MstMobileSuitId0;
+        q.BurstType0 = info.BurstType0;
+        if (info.HasMstMobileSuitId1) q.MstMobileSuitId1 = info.MstMobileSuitId1;
+        else if (!q.HasMstMobileSuitId1) q.MstMobileSuitId1 = 0;
+        if (info.HasBurstType1) q.BurstType1 = info.BurstType1;
+        else if (!q.HasBurstType1) q.BurstType1 = 0;
+        q.StageId = info.StageId;
+    }
+
     internal static void Navi(CardRecord card, uint id, uint familiarity)
     {
         if (id == 0) return;
         var n = card.User.GuestNavs.FirstOrDefault(x => x.GuestNavId == id);
         if (n is null)
         {
-            n = new Response.Types.PreLoadCard.Types.MobileUserGroup.Types.GuestNavGroup { GuestNavId = id, NewCostumeFlag = false };
+            // [2026-12-07 navigators] remains as the previous card server stored it for a new navigator row
+            n = new Response.Types.PreLoadCard.Types.MobileUserGroup.Types.GuestNavGroup { GuestNavId = id, NewCostumeFlag = false, GuestNavRemains = CardDefaults.NavigatorRemains };
             card.User.GuestNavs.Add(n);
         }
-        if (familiarity > n.GuestNavFamiliarity) n.GuestNavFamiliarity = familiarity;
+        // [2026-12-07 navigators] guest_nav_familiarity is what this play earned, added to the navigator like the previous card
+        // server did (familiarity += increment). A resent result is not applied twice (the result ledger).
+        n.GuestNavFamiliarity = (uint)Math.Min(uint.MaxValue, (ulong)n.GuestNavFamiliarity + familiarity);
     }
 
+    /// <summary>
+    /// [2026-12-08 ranks-badges] Badge points (VS. Route Battle rank, PreLoadCard badge_exp, a signed number). The game
+    /// sends obtained_badge_point (SaveVscResult / SaveVsmOnResult) as a signed change that is negative after a loss, and
+    /// reads badge_exp back the same way, so the total may go below zero; it is only kept inside the int range. Matches
+    /// the Server-Infinite 1.13.3 card server (SaveBadgeCommand), whose shipped settings never reset the points.
+    /// </summary>
     internal static void AddBadge(CardRecord card, int points)
     {
         if (points == 0 || card.User is not { } u) return;
-        u.BadgeExp = (int)Math.Clamp((long)u.BadgeExp + points, 0, int.MaxValue);
+        u.BadgeExp = (int)Math.Clamp((long)u.BadgeExp + points, int.MinValue, int.MaxValue);
     }
+
+    /// <summary>
+    /// [2026-12-08 ranks-badges] The badge the game reports after a play (SaveVsmOnResult badge_id, and
+    /// SaveUserPlayResearchData badge_id after every play, Route Battle included). The game decides rank up and down
+    /// itself; the server only keeps what it reports, the way Server-Infinite 1.13.3 does. False when nothing changed.
+    /// </summary>
+    public static bool ReportedBadge(CardRecord card, uint badgeId)
+    {
+        // no badge (0) changes nothing, as on release/next-20261208 (a report without a badge never clears one)
+        if (card.User is not { } u || badgeId == 0 || u.BadgeId == badgeId || badgeId > MaxBadgeId) return false;
+        u.BadgeId = badgeId;
+        return true;
+    }
+
+    /// <summary>Highest badge number kept (the game's badge pictures run 0..53; this leaves room for later ones).</summary>
+    public const uint MaxBadgeId = 65_535;
 
     private static void Count(Response.Types.PreLoadCard.Types.LoadPlayer p, bool win, bool total)
     {
@@ -272,7 +346,7 @@ public static class ResultApplier
         if (win) p.TotalWin++; else p.TotalLose++;
     }
 
-    private static void Played(CardRecord card, DateTimeOffset at)
+    internal static void Played(CardRecord card, DateTimeOffset at)
     {
         if (card.LastPlayedAt is null || at > card.LastPlayedAt) card.LastPlayedAt = at;
         card.Profile.LastPlayedAt = (ulong)card.LastPlayedAt.Value.ToUnixTimeSeconds();

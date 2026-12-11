@@ -36,12 +36,44 @@ public sealed class GameService
     public event Action<string>? Activity;
     /// <summary>Internal presence signal, never serialized; observers cannot break game requests.</summary>
     public event Action<long>? CardSeen;
+    /// <summary>[2026-12-08 presence] Per card: "card_in" (LoadCard, a new credit at the mode select) or the kind of a result just
+    /// saved ("vsm", "vsm-on", "vsc", "vst", "vsm-to", "practice", "stage"). Words only, for the player list status.</summary>
+    public event Action<long, string>? CardActivity;
+    private void CardAct(long cardId, string kind) { try { CardActivity?.Invoke(cardId, kind); } catch { /* a listener must never break the game */ } }
     /// <summary>[2026-11-20 status] An online match result was saved for this card (the match is over): presence tells
     /// the matchmaker at once so /status stops counting the cab as in a match.</summary>
     public event Action<long>? OnlineResultSaved;
+    /// <summary>[2026-12-08, from #15 by ahhlun] The cards whose open session on this cab the game's card-out/charge request
+    /// (SaveCharge) just ended. In memory only; a listener can't change the game's reply.</summary>
+    public event Action<IReadOnlyList<long>>? CardSessionsEnded;
+
+    /// <summary>[2026-12-09 auto team sync] Called when the cab reads a card, after any old session on it ended and before the
+    /// new one opens, so the teams the game loads next are current (friends made while the card was in a cab).
+    /// Waits at most <see cref="TeamSyncWaitMs"/>; a failure never stops the card login.</summary>
+    public Func<CardRecord, CancellationToken, Task>? TeamSync { get; set; }
+    public int TeamSyncWaitMs { get; set; } = 1500;
+
+    private async Task SyncTeamsForCardRead(CardRecord card, CancellationToken ct)
+    {
+        if (TeamSync is not { } sync) return;
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TeamSyncWaitMs);
+            await sync(card, cts.Token);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or Microsoft.Data.Sqlite.SqliteException or IOException)
+        {
+            _log.LogDebug("teams not refreshed at card read ({Why})", ex.GetType().Name);
+        }
+    }
     /// <summary>[2026-11-19] Same as <see cref="CardSeen"/>, with the cab's address (seat map: which card is on which seat).
     /// The address stays in this process; it is never logged or sent to a page.</summary>
     public event Action<long, System.Net.IPAddress?>? CardSeenAt;
+    /// <summary>The actual matchmaking URI generated for a cabinet boot, after its online checks; not a receipt acknowledgement.
+    /// Arguments: the cab's PCB tag, its address, the URI (null when none was given) and whether the boot was held offline by the
+    /// integrity or online gate. A held boot did not reach any server, so listeners must not treat it as a move to a new one.</summary>
+    public event Action<string, System.Net.IPAddress?, string?, bool>? CabinetMatchmakingRegistered;
     /// <summary>[2026-12-05] A cab booted, loaded game data, or had a card request answered (redacted PCB tag, no card values).
     /// Feeds the Cabs page's card line. Observers cannot break game requests.</summary>
     public event Action<string, CardEventKind>? CardEvent;
@@ -252,7 +284,7 @@ public sealed class GameService
         [MethodType.MthdSaveMedal] = Coverage.Stub,
         [MethodType.MthdSaveBattleLog] = Coverage.Stub,
         [MethodType.MthdSaveBattleLogOn] = Coverage.Stub,
-        [MethodType.MthdSaveUserPlayResearchData] = Coverage.Stub,
+        [MethodType.MthdSaveUserPlayResearchData] = Coverage.Implemented,
         [MethodType.MthdSaveResultCapture] = Coverage.Implemented,
         [MethodType.MthdSaveFailedBattleLogOn] = Coverage.Partial,
         [MethodType.MthdCheckCommunication] = Coverage.Implemented,
@@ -297,7 +329,7 @@ public sealed class GameService
                 case MethodType.MthdRegisterCard: RegisterCard(req, resp, pcb); break;
                 case MethodType.MthdLoadCard: LoadCard(req, resp); Raise("card_in"); break;
                 case MethodType.MthdSaveVsmResult: SaveVsm(req, resp); Raise("local_result"); break;
-                case MethodType.MthdSaveVsmOnResult: SaveVsmOn(req, resp); Raise("online_result"); if (OnlineModeKind(req) is { } om) Raise("mode:" + om); break;
+                case MethodType.MthdSaveVsmOnResult: if (SaveVsmOn(req, resp)) { Raise("online_result"); if (OnlineModeKind(req) is { } om) Raise("mode:" + om); } break;
                 case MethodType.MthdSaveVscResult: SaveVsc(req, resp); Raise("cpu_result"); break;
                 case MethodType.MthdSaveVstResult: SaveVst(req, resp); Raise("training_result"); break;
                 case MethodType.MthdSaveVsmToResult: SaveVsmTo(req, resp); Raise("tournament_result"); break;
@@ -308,7 +340,7 @@ public sealed class GameService
                 case MethodType.MthdSaveMedal: resp.SaveMedal = new(); break;
                 case MethodType.MthdSaveBattleLog: resp.SaveBattleLog = new(); break;
                 case MethodType.MthdSaveBattleLogOn: resp.SaveBattleLogOn = new(); break;
-                case MethodType.MthdSaveUserPlayResearchData: resp.SaveUserPlayResearchData = new(); break;
+                case MethodType.MthdSaveUserPlayResearchData: SaveResearch(req, resp); break;
                 case MethodType.MthdSaveResultCapture: SaveResultCapture(req, resp); break;
                 case MethodType.MthdSaveFailedBattleLogOn: NoteFailedBattle(req); resp.SaveFailedBattleLogOn = new(); break;
                 case MethodType.MthdCheckCommunication: NotePreBattle(req); resp.CheckCommunication = new(); break;
@@ -340,6 +372,13 @@ public sealed class GameService
         catch (GameRequestException ex)
         {
             resp = new Response { Type = req.Type, RequestId = resp.RequestId, Error = ex.Error, ErrorMsg = ex.Message };
+        }
+        catch (Exception ex) when (CardStore.IsRetryable(ex))
+        {
+            // [2026-12-07] the card kept changing (or the database stayed busy) through every retry: a plain server error
+            // the cab can retry, never an HTTP 500. Nothing was saved, so a resend still counts once.
+            _log.LogWarning("{Type}: card busy after retries ({Why})", req.Type, ex.GetType().Name);
+            resp = new Response { Type = req.Type, RequestId = resp.RequestId, Error = Error.ErrServer, ErrorMsg = "card busy, try again" };
         }
         _partial.Once(req.Type, _log);
         var response = ProtoRequired.Fill(resp);
@@ -394,16 +433,20 @@ public sealed class GameService
         if (type == PcbType.PcbCabinet) _offlineCabs[pcb] = cutOff;
         Offline.Value = cutOff;
         var mm = Mm;
+        var held = cutOff;   // held offline by a gate: this boot reaches no server
         if (!string.IsNullOrWhiteSpace(mm.MatchUrl) && type == PcbType.PcbCabinet && CabOnlineGate is { } gate)   // cabs only, never the LM
         {
             var allow = true;
             try { allow = gate(pcb, RemoteAddress.Value); } catch { }
             if (!allow)
+            {
+                held = true;
                 mm = new MatchmakingConfig
                 {
                     Label = mm.Label, MatchUrl = "", TagUrl = mm.TagUrl, TagSecretFile = mm.TagSecretFile,
                     StunHost = mm.StunHost, StunPort = mm.StunPort, SendMatchingTag = mm.SendMatchingTag, TimeoutMs = mm.TimeoutMs,
                 };
+            }
         }
         if (!string.IsNullOrWhiteSpace(mm.MatchUrl))
         {
@@ -414,13 +457,12 @@ public sealed class GameService
         // SRV_STUN is required for online play: without it the cab never runs its NAT check and never sends EntryMatching.
         // [2026-11-25 server package] a matchmaker reached on a private address (a server on this LAN) with no StunHost set
         // here: use the STUN it advertises outside its NAT, so the cabs learn their public address (docs/SERVER-PACKAGE.md 9.3)
-        if (string.IsNullOrWhiteSpace(mm.StunHost) && Uri.TryCreate(mm.MatchUrl ?? "", UriKind.Absolute, out var mu)
-            && Exvs2.CardServer.Core.Matchmaking.AdvertisedStun.IsPrivateHost(mu.Host)
-            && Exvs2.CardServer.Core.Matchmaking.AdvertisedStun.For(mm.MatchUrl) is { } adv)
-            r.ServerInfo.Add(new Rsp.RegisterPcb.Types.ServerInfo { ServerType = ServerType.SrvStun, Uri = adv.Host, Port = (uint)adv.Port });
-        else if (mm.EffectiveStunHost() is { Length: > 0 } stun)
-            r.ServerInfo.Add(new Rsp.RegisterPcb.Types.ServerInfo { ServerType = ServerType.SrvStun, Uri = stun, Port = (uint)(mm.StunPort is > 0 and <= 65535 ? mm.StunPort : 3478) });
+        if (Exvs2.CardServer.Core.Matchmaking.AdvertisedStun.CabStun(mm) is { } cabStun)
+            r.ServerInfo.Add(new Rsp.RegisterPcb.Types.ServerInfo { ServerType = ServerType.SrvStun, Uri = cabStun.Host, Port = (uint)cabStun.Port });
         resp.RegisterPcb = r;
+        if (type == PcbType.PcbCabinet)
+            try { CabinetMatchmakingRegistered?.Invoke(pcb, RemoteAddress.Value, r.ServerInfo.FirstOrDefault(s => s.ServerType == ServerType.SrvMatch)?.Uri, held); }
+            catch (Exception ex) { _log.LogWarning("cab presence boot notification failed ({Why})", ex.GetType().Name); }
         _log.LogInformation("cabinet registered {Pcb} type={Type} matchmaker={Label}", pcb, type.ToString(), cutOff ? "none (files failed the check)" : mm.Label);
     }
 
@@ -592,6 +634,7 @@ public sealed class GameService
         // the previous card on this cab is done, so its session ends here, never mid-game
         _cards.EndSessionsByPcb(pcb);
         _cards.EndSessions(card.CardId);
+        await SyncTeamsForCardRead(card, ct);
         try { _cards.NoteAccessCode(card.CardId, notedAccess); }   // access-code-only web sign-in; the code itself isn't stored
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException) { _log.LogWarning("access index not updated: {Why}", ex.GetType().Name); }
         r.SessionId = _cards.OpenSession(card.CardId, null, pcb, SessionTtl);
@@ -600,6 +643,10 @@ public sealed class GameService
         r.LoadPlayer = card.Profile.Clone();
         r.User = card.User.Clone();
         CardDefaults.Normalize(r.LoadPlayer, r.User, null);
+        ResultApplier.SyncFavoriteUseCounts(card, r.User);
+        // [2026-12-08 ranks-badges] a top-class card's place on the matchmaker's leaderboard (the user chose the matchmaker's
+        // position over this server's own count); no matchmaker or no answer = no position
+        await TopClassPosition(card, r.LoadPlayer, ct);
         if (AttachMatchingTag && await SelectedRoom(card, ct) is { } room)
             r.MatchingTag = MatchingTag(room);
         if (Offline.Value)
@@ -613,6 +660,43 @@ public sealed class GameService
         CardNote(pcb, CardEventKind.Accepted);
         _log.LogInformation("card login {Pcb} card={Card} pilot={Pilot} room={Room}", pcb, keys.Hint, card.PilotId, r.MatchingTag?.Id ?? 0);
         NoteSignedIn(pcb, keys.Uid);
+    }
+
+    /// <summary>[2026-12-08 ranks-badges] Where to ask for leaderboard positions. Null = no position is ever sent.</summary>
+    public Matchmaking.BoardPositions? Positions { get; set; }
+    /// <summary>[2026-12-08 ranks-badges] The tag secret for a matchmaker (by its settings), when the Client keeps one per saved
+    /// server. Null = the live tag secret file.</summary>
+    public Func<MatchmakingConfig, string?>? TagSecretFor { get; set; }
+
+    /// <summary>
+    /// [2026-12-08 ranks-badges] Top-class (class 4) point rank on the card reply: the card's place on the class solo / class
+    /// team leaderboard of the matchmaker this cab uses. Only a side where the card is top class gets a place, and only up to
+    /// <see cref="CardStore.TopRankLimit"/>, like Server-Infinite 1.13.3. No matchmaker connected, or no answer: 0 (no
+    /// position), and the card still loads. Only the reply changes; the saved card is not touched.
+    /// </summary>
+    private async Task TopClassPosition(CardRecord card, Rsp.PreLoadCard.Types.LoadPlayer lp, CancellationToken ct)
+    {
+        lp.TopPointRankSolo = 0;
+        lp.TopPointRankTeam = 0;
+        var soloTop = lp.ClassIdSolo == CardStore.TopClass;
+        var teamTop = lp.ClassIdTeam == CardStore.TopClass;
+        if (Positions is not { } pos || (!soloTop && !teamTop)) return;
+        try
+        {
+            var mm = Mm;
+            string? secret = null;
+            if (TagSecretFor is { } f) { try { secret = f(mm); } catch { secret = null; } }
+            secret ??= ConfigLoader.TagSecret(_lc);
+            var got = await pos.Get(mm, secret, _cards.LeaderboardKeyOf(card), ct);
+            if (got is null) return;
+            static uint Place(uint rank) => rank is > 0 and <= CardStore.TopRankLimit ? rank : 0;
+            if (soloTop) lp.TopPointRankSolo = Place(got.Solo.Rank);
+            if (teamTop) lp.TopPointRankTeam = Place(got.Team.Rank);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _log.LogDebug("leaderboard position not read: {Why}", ex.GetType().Name);
+        }
     }
 
     /// <summary>Why a RegisterCard was refused (internal log only; the game always gets the same "unknown session" error).</summary>
@@ -715,7 +799,7 @@ public sealed class GameService
     /// <summary>
     /// [2026-11-25] End-of-play charge: acknowledge each item and close this cab's card session so a later swipe
     /// (including on another cab) is not blocked as "card in use". Same-cab re-swipe already cleared the lock in
-    /// PreLoadCard; this covers ending the play. Sessions also expire after the configured session minutes (default 30).
+    /// PreLoadCard; this covers ending the play. Sessions also expire after the configured session minutes (default 30) without a request that carries them (each one renews it).
     /// The game can still show "card in use" from its own local lock after an abnormal end; a test reset or relaunch clears that.
     /// </summary>
     private void SaveCharge(Request req, Response resp, string pcb)
@@ -724,7 +808,15 @@ public sealed class GameService
         resp.SaveCharge = new();
         foreach (var _ in p.ChargeData)
             resp.SaveCharge.SaveChargeResult.Add(new Rsp.SaveCharge.Types.SaveChargeResult { Hc2Error = Rsp.SaveCharge.Types.SaveChargeResult.Types.Hc2Error.Hc2Success });
+        IReadOnlyList<long> ended = Array.Empty<long>();
+        if (CardSessionsEnded is not null)
+            try { ended = _cards.OpenSessions().Where(x => x.Pcb == pcb).Select(x => x.CardId).OfType<long>().Distinct().ToList(); }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+            { _log.LogWarning("Card-out observer metadata unavailable ({ErrorType})", ex.GetType().Name); }
         var n = _cards.EndSessionsByPcb(pcb);
+        if (n > 0 && ended.Count > 0)
+            try { CardSessionsEnded?.Invoke(ended); }
+            catch (Exception ex) { _log.LogWarning("Card-out observer failed ({ErrorType})", ex.GetType().Name); }
         _log.LogInformation("charge saved sessionsEnded={N} items={Items}", n, p.ChargeData.Count);
     }
 
@@ -735,6 +827,7 @@ public sealed class GameService
         if (Uploads is not { Enabled: true } up || UploadHost.Value is not { } host) return;
         var s = _cards.GetSession(r.SessionId);
         if (s?.CardId is not { } id || _cards.FindById(id) is not { } card || card.PilotId != r.PilotId) return;
+        _cards.RenewSession(s.SessionId, SessionTtl);
         if (up.Grant(CabUploads.Captures, card.CardId, r.PlayedAt) is { } token)
             resp.SaveResultCapture.Url.Add($"http://{host}/upload/{CabUploads.Captures}/{token}");
     }
@@ -743,7 +836,11 @@ public sealed class GameService
     {
         var s = _cards.GetSession(sessionId);
         if (s?.CardId is not { } id) throw new GameRequestException(Error.ErrTokenExpire, "session expired");
-        return _cards.FindById(id) ?? throw new GameRequestException(Error.ErrTokenExpire, "session expired");
+        var card = _cards.FindById(id) ?? throw new GameRequestException(Error.ErrTokenExpire, "session expired");
+        // [2026-12-10] Sliding: every authenticated use keeps the card "in use" for another SessionMinutes. Before this the
+        // 30 minutes ran from the card read only, so a long evening of matches ended in ErrTokenExpire mid-session.
+        _cards.RenewSession(s.SessionId, SessionTtl);
+        return card;
     }
 
     private void LoadCard(Request req, Response resp)
@@ -752,18 +849,102 @@ public sealed class GameService
         var card = SessionCard(p.SessionId);
         if (p.PilotId != 0 && p.PilotId != card.PilotId) throw new GameRequestException(Error.ErrRequest, "pilot mismatch");
         _cards.BindSession(p.SessionId, card.CardId, SessionTtl);
+        // [2026-12-07 ex tutorial] the cab says it has shown the EX tutorial notice: stop offering it on this card, like the
+        // previous card server; the PreLoadCard reply then sends ex_tutorial_playable_flag false
+        // [2026-12-07 last played] and a card loaded on a cab counts as played now
+        bool tutorialShown = p.HasExTutorialDispFlag && p.ExTutorialDispFlag;
+        var now = Now;
+        card = _cards.Update(card.CardId, c =>
+        {
+            if (tutorialShown) c.Profile.ExTutorialPlayableFlag = false;
+            ResultApplier.Played(c, now);
+            return true;
+        });
         resp.LoadCard = card.LoadCard.Clone();
         // the stored card may still hold teams made with tag_status 0, which the game hides (Online Tag greyed out)
         if (resp.LoadCard.MobileUserGroup is { } mu && TagTeamIds.MarkListed(mu.TagTeams) is > 0 and var listed)
             _log.LogDebug("tag teams listed for the cab: {Count}", listed);
+        // [2026-12-07 quick start] the saved Quick Start choices go to the cab only while Quick Start is on for the card,
+        // like the previous card server; the saved card keeps them either way
+        if (card.User?.CustomizeGroup?.QuickStartFlag != true && resp.LoadCard.MobileUserGroup is { } qmu) qmu.QuickStartInfo = null;
+        if (resp.LoadCard.MobileUserGroup is { } mut) PartnerSnapshot(mut.TagTeams, card);
         if (CardDefaults.Normalize(null, null, resp.LoadCard) is { Count: > 0 } filled)
             _log.LogDebug("card data gaps filled for the cab: {Filled}", string.Join(",", filled));
+        StickerReply(card, resp.LoadCard);
         // [2026-12-07 integrity gate] same for a cut-off cab: no mobile_user_group (and with it no mobile_user_id) in the reply; the saved card keeps it
         if (Offline.Value) resp.LoadCard.MobileUserGroup = null;
+        CardAct(card.CardId, "card_in");
         try { CardSeen?.Invoke(card.CardId); } catch { }
         try { CardSeenRoute?.Invoke(card.CardId, Route.Value); } catch { }
         try { CardSeenAt?.Invoke(card.CardId, RemoteAddress.Value); } catch { }
         _log.LogInformation("card loaded card={Card} pilot={Pilot}", card.Uid[..6], card.PilotId);
+    }
+
+    /// <summary>
+    /// [2026-12-08 ranks-badges] The partner's level, badge, team class and team grade on each tag team, read from the
+    /// partner's card when it is on this Client (TagTeamGroup partner_player_level_id / partner_badge_id /
+    /// partner_class_id / partner_grade_id / partner_name), like Server-Infinite 1.13.3 fills them. Only the reply
+    /// changes; the saved card is not touched. A partner whose card isn't here keeps what the card already holds.
+    /// </summary>
+    internal void PartnerSnapshot(IEnumerable<TagTeamGroup> teams, CardRecord self)
+    {
+        IReadOnlyList<Rsp.LoadClassMatch.Types.ClassGradeThreshold>? table = null;
+        foreach (var t in teams)
+        {
+            if (t.PartnerId == 0 || t.PartnerId == self.PilotId) continue;
+            CardRecord? partner;
+            try { partner = _cards.FindByPilot(t.PartnerId); }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or InvalidProtocolBufferException) { continue; }
+            if (partner is null) continue;
+            var p = partner.Profile;
+            if (p.PlayerLevelId > 0) t.PartnerPlayerLevelId = p.PlayerLevelId;
+            if (partner.User is { } pu) t.PartnerBadgeId = pu.BadgeId;
+            if (p.ClassIdTeam is >= ClassRank.MinClass and <= ClassRank.MaxClass)
+            {
+                t.PartnerClassId = p.ClassIdTeam;
+                try { table ??= GameTables.GradeThresholds(Cfg.GameData.TablesPath); } catch (Exception) { table = Array.Empty<Rsp.LoadClassMatch.Types.ClassGradeThreshold>(); }
+                if (ClassRank.Shown(p.GradeTeam, table, true, p.ClassIdTeam, p.RateTeam) is > 0 and var g) t.PartnerGradeId = g;
+            }
+            var name = !string.IsNullOrWhiteSpace(partner.User?.PlayerName) ? partner.User.PlayerName : partner.Name;   // the name the game shows
+            if (string.IsNullOrEmpty(t.PartnerName) && !string.IsNullOrWhiteSpace(name)) t.PartnerName = name;
+        }
+    }
+
+    /// <summary>
+    /// [2026-12-07 sticker trackers] Reads a catalog file from the operator's image folder (relative path such as
+    /// "sticker/TrackerTypes.json"), or null when there is none. Set by the Client; null = no catalog (no tracker frame rarity).
+    /// </summary>
+    public Func<string, string?>? CatalogJson { get; set; }
+    private (DateTimeOffset At, StickerStatValues.Catalog? Value)? _catalog;
+
+    private StickerStatValues.Catalog? TrackerCatalog()
+    {
+        if (CatalogJson is not { } read) return null;
+        var now = Now;
+        if (_catalog is { } c && now - c.At < TimeSpan.FromMinutes(1)) return c.Value;
+        StickerStatValues.Catalog? v = null;
+        try { v = StickerStatValues.ParseCatalog(read("sticker/TrackerTypes.json"), read("mastery/MobileSuitFamiliarity.json")); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException) { _log.LogDebug("tracker list not read: {Why}", ex.GetType().Name); }
+        _catalog = (now, v);
+        return v;
+    }
+
+    /// <summary>[2026-12-07 sticker trackers] Live tracker numbers and the cut-in pool, on the reply copy only.</summary>
+    private void StickerReply(CardRecord card, Rsp.LoadCard lc)
+    {
+        if (lc.MobileUserGroup is not { } mu) return;
+        foreach (var st in mu.PlayerSticker) StickerStatValues.CutIn(st);
+        if (!StickerStatValues.NeedsNumbers(lc)) return;
+        try
+        {
+            var n = StickerStatValues.For(card, new Play.CombatStats(_cards.Database));
+            var filled = StickerStatValues.Fill(lc, n, TrackerCatalog());
+            _log.LogDebug("sticker trackers filled for the cab: {Count}", filled);
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException or IOException)
+        {
+            _log.LogWarning("sticker tracker numbers not filled: {Why}", ex.GetType().Name);   // the card still loads
+        }
     }
 
     // ------------------------------------------------------------------ results
@@ -773,18 +954,37 @@ public sealed class GameService
         var s = req.SaveVsmResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         var card = SessionCard(s.SessionId);
         var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        CardAct(card.CardId, "vsm");
         var outcome = _cards.RecordResult(card.CardId, card.Uid, "vsm", Canonical(s), at, null, s.Result?.WinFlag, Mm.Label,
             c => ResultApplier.ApplyOffline(c, s, at));
         resp.SaveVsmResult = new();
         _log.LogInformation("result saved kind=vsm card={Card} outcome={Outcome}", card.Uid[..6], outcome.ToString());
     }
 
-    private void SaveVsmOn(Request req, Response resp)
+    /// <summary>
+    /// [2026-12-07 waiting practice] Practice-only room ids: 0x7F000000..0x7FFFFFFF (custom rooms from other servers have the
+    /// 0x80000000 bit set and are real matches). Same range as the previous card server's matchmaker.
+    /// </summary>
+    public const uint WaitingPracticeRoomBase = 0x7F000000u;
+
+    public static bool IsWaitingPracticeRoom(uint roomId) => roomId >= WaitingPracticeRoomBase && (roomId & 0x80000000u) == 0;
+
+    /// <returns>False for a waiting-practice result, which is acknowledged and otherwise ignored.</returns>
+    private bool SaveVsmOn(Request req, Response resp)
     {
         var s = req.SaveVsmOnResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
+        // [2026-12-07 waiting practice] a CPU fight while waiting for a match is not a match: no ledger row, no stats, no
+        // leaderboard claim and no "match over" signal (the player is still searching), like the previous card server
+        if (s.Result is { } wr && IsWaitingPracticeRoom(wr.RoomId))
+        {
+            resp.SaveVsmOnResult = new();
+            _log.LogInformation("result ignored kind=vsm-on (waiting practice room)");
+            return false;
+        }
         var card = SessionCard(s.SessionId);
         var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
         string? classNote = null;
+        CardAct(card.CardId, "vsm-on");
         var outcome = _cards.RecordResult(card.CardId, card.Uid, "vsm-on", Canonical(s), at, (int?)s.Result?.OnlineMatchingMode, s.Result?.WinFlag,
             Mm.Label, c =>
             {
@@ -802,6 +1002,7 @@ public sealed class GameService
             Claim(s.PilotId, r.RoomId, r.WinFlag ? ResultClaim.Win : ResultClaim.Loss,
                 ResultClaim.Hash(r.RoomId, r.PlayedAt, r.MstMobileSuitId, r.WinFlag, (int)r.OnlineMatchingMode), ResultClaim.HumansSeen(r),
                 _cards.LeaderboardKeyOf(card), ResultClaim.BoardOf(s), ResultClaim.HumanPartner(r));   // [fed-release] which leaderboard row
+        return true;
     }
 
     private void SaveVsc(Request req, Response resp)
@@ -809,6 +1010,7 @@ public sealed class GameService
         var s = req.SaveVscResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         var card = SessionCard(s.SessionId);
         var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        CardAct(card.CardId, "vsc");
         var outcome = _cards.RecordResult(card.CardId, card.Uid, "vsc", Canonical(s), at, null, s.Result?.WinFlag, Mm.Label,
             c => ResultApplier.ApplyVsc(c, s, at));
         if (outcome == ResultOutcome.Applied) _play?.ApplyVsc(card.CardId, s);
@@ -821,6 +1023,7 @@ public sealed class GameService
         var s = req.SaveVstResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         var card = SessionCard(s.SessionId);
         var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        CardAct(card.CardId, "vst");
         var outcome = _cards.RecordResult(card.CardId, card.Uid, "vst", Canonical(s), at, null, null, Mm.Label,
             c => ResultApplier.ApplyVst(c, s, at));
         resp.SaveVstResult = new();
@@ -832,6 +1035,7 @@ public sealed class GameService
         var s = req.SaveVsmToResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         var card = SessionCard(s.SessionId);
         var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        CardAct(card.CardId, "vsm-to");
         var outcome = _cards.RecordResult(card.CardId, card.Uid, "vsm-to", Canonical(s), at, null, s.Result?.WinFlag, Mm.Label,
             c => ResultApplier.ApplyVsmTo(c, s, at));
         resp.SaveVsmToResult = new();
@@ -843,10 +1047,43 @@ public sealed class GameService
         var s = req.SavePracticeResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         var card = SessionCard(s.SessionId);
         var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        CardAct(card.CardId, "practice");
         var outcome = _cards.RecordResult(card.CardId, card.Uid, "practice", Canonical(s), at, null, s.Result?.WinFlag, Mm.Label,
             c => ResultApplier.ApplyPractice(c, s, at));
         resp.SavePracticeResult = new();
         _log.LogInformation("result saved kind=practice card={Card} outcome={Outcome}", card.Uid[..6], outcome.ToString());
+    }
+
+    /// <summary>
+    /// [2026-12-08 ranks-badges] The cab sends this after every play, Route Battle and CPU included. Only its badge_id is
+    /// kept: it is the badge (VS. Route Battle rank) the game decided on, and the only place a Route Battle rank change is
+    /// reported (SaveVscResult has no badge_id). Same as Server-Infinite 1.13.3. Always answers success; an unknown or
+    /// expired session, or a pilot that isn't the session's card, changes nothing.
+    /// </summary>
+    private void SaveResearch(Request req, Response resp)
+    {
+        resp.SaveUserPlayResearchData = new();
+        var d = req.SaveUserPlayResearchData;
+        if (d is null || string.IsNullOrEmpty(d.SessionId)) return;
+        var s = _cards.GetSession(d.SessionId);
+        if (s?.CardId is not { } id || _cards.FindById(id) is not { } card || (d.PilotId != 0 && d.PilotId != card.PilotId)) return;
+        _cards.RenewSession(s.SessionId, SessionTtl);
+        // no badge (0): never clears one, and there is nothing to remember
+        if (d.BadgeId == 0) return;
+        var before = card.User?.BadgeId ?? 0;
+        try
+        {
+            // [2026-12-08 badge resend] the report goes through the result ledger (kind "badge"), so a report the cab sends
+            // again later, even in a new session or after a restart, is a duplicate and cannot put back a badge the card
+            // has since moved off. The row is written even when the badge is the one already kept, so that report is
+            // remembered too. Based on ideas and tests from PR 17.
+            var outcome = _cards.RecordResult(card.CardId, card.Uid, CardStore.BadgeReportKind, Canonical(d), Now, null, null, Mm.Label,
+                c => ResultApplier.ReportedBadge(c, d.BadgeId));
+            if (outcome == ResultOutcome.Applied && _cards.FindById(id)?.User?.BadgeId == d.BadgeId && d.BadgeId != before)
+                _log.LogInformation("badge {Dir} card={Card} {Before} -> {After}", d.BadgeId > before ? "up" : "down", card.Uid[..6], before, d.BadgeId);
+        }
+        catch (Exception ex) when (ex is KeyNotFoundException or ConcurrencyException or Microsoft.Data.Sqlite.SqliteException)
+        { _log.LogWarning("badge not saved card={Card}: {Why}", card.Uid[..6], ex.GetType().Name); }
     }
 
     private void SaveStage(Request req, Response resp)
@@ -854,6 +1091,7 @@ public sealed class GameService
         var s = req.SaveStageResult ?? throw new GameRequestException(Error.ErrRequest, "missing body");
         var card = SessionCard(s.SessionId);
         var at = ResultApplier.Time(s.Result?.PlayedAt ?? 0, Now);
+        CardAct(card.CardId, "stage");
         var outcome = _cards.RecordResult(card.CardId, card.Uid, "stage", Canonical(s), at, null, s.Result?.StageClearFlag, Mm.Label,
             c => ResultApplier.ApplyStage(c, s, at));
         resp.SaveStageResult = new();
@@ -917,6 +1155,7 @@ public sealed class GameService
         if (sessionField?.FieldType != FieldType.String) return;
         var s = _cards.GetSession((string)sessionField.Accessor.GetValue(body));
         if (s?.CardId is not { } id || _cards.FindById(id) is not { } card) return;
+        _cards.RenewSession(s.SessionId, SessionTtl);
         var outcome = _cards.RecordResult(id, card.Uid, kind, Canonical(body), Now, null, null, Mm.Label, apply: null);
         _log.LogInformation("result stored kind={Kind} card={Card} outcome={Outcome}", kind, card.Uid[..6], outcome.ToString());
     }

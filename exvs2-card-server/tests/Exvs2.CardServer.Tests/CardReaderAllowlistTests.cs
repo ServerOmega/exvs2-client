@@ -114,6 +114,13 @@ public class CardReaderAllowlistTests : IDisposable
         }
         File.WriteAllText(Path.Combine(Data(), CardReaderTrust.OverrideFileName), "[\"" + Sha(odd).ToUpperInvariant() + "\"]");
         var t2 = Trust();
+        if (!DevOverrides.HonoredInThisBuild)
+        {
+            // [2026-12-10] a Release build ignores the file: the listed bngrw.dll still blocks online
+            Assert.False(t2.OverrideActiveNow());
+            Assert.Equal(CardReaderTrust.Kind.Block, t2.Evaluate(cab, requireSupported: true).Kind);
+            return;
+        }
         Assert.True(t2.OverrideActiveNow());
         var ev = t2.Evaluate(cab, requireSupported: true);
         Assert.Equal(CardReaderTrust.Kind.Warn, ev.Kind);
@@ -189,10 +196,12 @@ public class CardReaderAllowlistTests : IDisposable
         var none = Cab("L3");
         var missingOnline = await Start(none, true, new List<string>());
         Assert.True(missingOnline.Single().Started);
-        Assert.StartsWith("Started for local play only. Bngrw.dll is missing.", missingOnline.Single().Message);
+        if (DevOverrides.HonoredInThisBuild) Assert.StartsWith("Started for local play only. Bngrw.dll is missing.", missingOnline.Single().Message);
+        else Assert.StartsWith(GameExeTrust.WarnOfflineModified, missingOnline.Single().Message);   // [2026-12-10] a Release build ignores the exe override too, so the fixture exe is a modified exe there and its warning comes first
         var missingOffline = await Start(Cab("L4"), false, new List<string>());
         Assert.True(missingOffline.Single().Started);
-        Assert.StartsWith("Started for local play only. Bngrw.dll is missing.", missingOffline.Single().Message);   // (the fixture exe is a local test exe, which only warns)
+        if (DevOverrides.HonoredInThisBuild) Assert.StartsWith("Started for local play only. Bngrw.dll is missing.", missingOffline.Single().Message);
+        else Assert.StartsWith(GameExeTrust.WarnOfflineModified, missingOffline.Single().Message);   // [2026-12-10] a Release build ignores the exe override too, so the fixture exe is a modified exe there and its warning comes first   // (the fixture exe is a local test exe, which only warns)
     }
 
     [Fact]
@@ -231,7 +240,8 @@ public class CardReaderAllowlistTests : IDisposable
         Assert.Equal(CardReaderTrust.OnlineMissing, c.Rt.HookBlocksOnline());          // the hook was installed by the Client; bngrw.dll isn't there
         Assert.Equal(CardReaderTrust.OnlineMissing, c.Rt.HookOnlineWarning);           // the banner line
         Assert.Equal(CardReaderTrust.OnlineMissing, c.Rt.Parity.ReaderLine(entry));
-        Assert.Equal("Bngrw.dll is missing. Online play is off for this cab. Use Local Match.", c.Rt.Parity.CardLine(entry, running: false));   // the red row line
+        if (DevOverrides.HonoredInThisBuild) Assert.Equal("Bngrw.dll is missing. Online play is off for this cab. Use Local Match.", c.Rt.Parity.CardLine(entry, running: false));   // the red row line
+        else Assert.StartsWith("Game exe is modified; bngrw.dll is missing.", c.Rt.Parity.CardLine(entry, running: false));   // [2026-12-10] a Release build ignores the exe override too, so the fixture exe is a modified exe there and is named first
 
         File.WriteAllBytes(Path.Combine(dir, "bngrw.dll"), RandomNumberGenerator.GetBytes(33));
         Assert.Equal(CardReaderTrust.OnlineUnsupported, c.Rt.HookBlocksOnline());
@@ -239,6 +249,11 @@ public class CardReaderAllowlistTests : IDisposable
 
         // a supported file (here: a local test override standing in for the built-in hash) clears the block
         File.WriteAllText(Path.Combine(c.Data, CardReaderTrust.OverrideFileName), "[\"" + Sha(File.ReadAllBytes(Path.Combine(dir, "bngrw.dll"))) + "\"]");
+        if (!DevOverrides.HonoredInThisBuild)
+        {
+            Assert.Equal(CardReaderTrust.OnlineUnsupported, c.Rt.HookBlocksOnline());   // [2026-12-10] Release builds ignore the file
+            return;
+        }
         Assert.Null(c.Rt.HookBlocksOnline());
         Assert.Null(c.Rt.HookOnlineWarning);
         Assert.Null(c.Rt.Parity.ReaderLine(entry));
@@ -260,6 +275,11 @@ public class CardReaderAllowlistTests : IDisposable
         File.WriteAllBytes(Path.Combine(dir, "bngrw.dll"), ParityFixtures.ReaderFixtureBytes);
         File.WriteAllText(Path.Combine(c.Data, CardReaderTrust.OverrideFileName), "[\"" + ParityFixtures.ReaderFixtureSha + "\"]");
         var ok = await c.PostRaw("api/op/games/match-server", new { id = entry.Id, serverId = sid });
+        if (!DevOverrides.HonoredInThisBuild)
+        {
+            Assert.Equal(System.Net.HttpStatusCode.Conflict, ok.StatusCode);   // [2026-12-10] Release builds ignore the file
+            return;
+        }
         Assert.True(ok.IsSuccessStatusCode, await ok.Content.ReadAsStringAsync());
     }
 

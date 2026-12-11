@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using Exvs2.CardServer.Local.GameFiles;
 using Exvs2.CardServer.Local.Lm;
+using Exvs2LmStandin.Config;
 
 namespace Exvs2.CardServer.Local.Net;
 
@@ -33,6 +34,7 @@ public static class CabIpRepair
     public const string MovedMissing = "{0} had no address, so it was given {1}.";
     public const string MovedInvalid = "{0} had an address that isn't valid, so it was moved to {1}.";
     public const string MovedNotOnPc = "{0} had an address that isn't on this PC, so it was moved to {1}.";
+    public const string MovedVpn = "{0} was set to a VPN address (Radmin, Hamachi or similar), so it was moved to {1}.";
     public const string WaitingForGame = "{0} shares an address with {1}. It gets its own address as soon as its game is closed.";
 
     /// <summary>An address a cab can bind: IPv4, not 0.x, not multicast or broadcast, not link-local, not loopback
@@ -49,12 +51,19 @@ public static class CabIpRepair
 
     static string N(IPAddress a) => a.ToString();
 
+    /// <summary>[2026-12-09] An address in a VPN program's range (Radmin 26/8, Hamachi 25/8, Tailscale and CGNAT 100.64/10). Never a cab address.</summary>
+    public static bool IsVpnAddress(string? ip) => LmLanPick.ParseV4(ip) is { } a && LanAddress.IsVpnRange(a);
+
     public static CabIpRepairPlan Plan(IReadOnlyList<RepairCab> cabs, IReadOnlyCollection<string> lmIps, IReadOnlyList<PresentIp> present)
     {
         if (cabs.Count == 0) return CabIpRepairPlan.None;
         var order = cabs.Select((c, i) => (c, i)).OrderBy(x => x.c.Seat ?? 99).ThenBy(x => x.i).Select(x => x.c).ToList();
-        var presentOk = present.Select(p => (Ip: Valid(p.Ip), p.Prefix)).Where(p => p.Ip is not null && !IPAddress.IsLoopback(p.Ip!))
+        var presentAll = present.Select(p => (Ip: Valid(p.Ip), p.Prefix)).Where(p => p.Ip is not null && !IPAddress.IsLoopback(p.Ip!))
             .Select(p => (Ip: p.Ip!, p.Prefix)).DistinctBy(p => N(p.Ip)).ToList();
+        // [2026-12-09] Never hand a cab a VPN address: while this PC has an ordinary one, VPN-range addresses are not candidates, and a cab
+        // already on one is moved. A PC with only VPN addresses keeps them (nothing better exists).
+        var presentOk = presentAll.Any(p => !LanAddress.IsVpnRange(p.Ip)) ? presentAll.Where(p => !LanAddress.IsVpnRange(p.Ip)).ToList() : presentAll;
+        var vpnMoves = presentOk.Count > 0 && !presentOk.All(p => LanAddress.IsVpnRange(p.Ip));
         var presentSet = presentOk.Select(p => N(p.Ip)).ToHashSet(StringComparer.Ordinal);
         var lm = lmIps.Select(Valid).OfType<IPAddress>().Select(N).ToHashSet(StringComparer.Ordinal);
 
@@ -73,6 +82,8 @@ public static class CabIpRepair
             }
             // Loopback or a single cab off this PC must move. A unique LAN address on a multi-cab PC is left
             // for Multi-cab IPs to add; only a second cab sharing it is a duplicate.
+            if (vpnMoves && LanAddress.IsVpnRange(a))
+            { movers.Add((c, "vpn", null)); continue; }
             if (!presentSet.Contains(N(a)) && (cabs.Count == 1 || IPAddress.IsLoopback(a)))
             { movers.Add((c, "not-on-pc", null)); continue; }
             if (claimed.TryGetValue(N(a), out var first)) movers.Add((c, "duplicate", first.Name));
@@ -85,7 +96,7 @@ public static class CabIpRepair
         var moves = new List<CabIpMove>();
         foreach (var (cab, why, sharedWith) in movers)
         {
-            var own = Valid(cab.Ip);
+            var own = Valid(cab.Ip) is { } o && !(why == "vpn") ? o : null;
             // Never assign 127.0.0.x. Prefer an address this PC already has (no admin prompt), else the next free one on the subnet.
             var baseIp = own is not null ? own : claimed.Keys.Select(IPAddress.Parse).FirstOrDefault(a => !IPAddress.IsLoopback(a)) ?? presentOk.FirstOrDefault().Ip;
             var pick = PickPresent(baseIp, presentOk, used) ?? PickFree(baseIp, presentOk, used);
@@ -124,14 +135,14 @@ public static class CabIpRepair
             .OrderBy(a => Num(MultiCabIps.V4(a.Ip)!)).Select(a => new PresentIp(a.Ip, a.Prefix))).ToList();
 
     /// <summary>The addresses this PC has on Linux (and anywhere <see cref="LmLanPick.Enumerate"/> works).</summary>
-    public static List<PresentIp> PresentFrom(IReadOnlyList<LmLanCandidate> adapters) => adapters.Where(LmLanPick.Usable)
+    public static List<PresentIp> PresentFrom(IReadOnlyList<LmLanCandidate> adapters) => LmLanPick.WithoutVpn(adapters).Where(LmLanPick.Usable)
         .OrderBy(c => LmLanPick.IsVirtual(c)).ThenByDescending(c => c.HasGateway).ThenBy(c => c.Order).ThenBy(c => Num(c.Address))
         .Select(c => new PresentIp(c.Address.ToString(), c.PrefixLength)).ToList();
 
     /// <summary>The one plain line shown on the section ("Cab 4 was moved to 10.245.0.72 because ..."). Several moves share one line.</summary>
     public static string? Line(CabIpRepairPlan p)
     {
-        var parts = p.Moves.Select(m => string.Format(m.Why switch { "duplicate" => MovedDuplicate, "missing" => MovedMissing, "not-on-pc" => MovedNotOnPc, _ => MovedInvalid }, m.Name, m.To, m.SharedWith))
+        var parts = p.Moves.Select(m => string.Format(m.Why switch { "duplicate" => MovedDuplicate, "missing" => MovedMissing, "not-on-pc" => MovedNotOnPc, "vpn" => MovedVpn, _ => MovedInvalid }, m.Name, m.To, m.SharedWith))
             .Concat(p.Waiting).ToList();
         return parts.Count == 0 ? null : string.Join(" ", parts);
     }

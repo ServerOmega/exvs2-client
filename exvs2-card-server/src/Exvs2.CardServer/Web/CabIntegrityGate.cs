@@ -107,6 +107,23 @@ public sealed class CabIntegrityGate
         return Fresh(g).Blocks;
     }
 
+    /// <summary>
+    /// [2026-12-10] What presence says about a cab's hook DLL and bngrw.dll, next to its game exe: true = passes, false = fails and the cab is
+    /// cut off (the same verdict <see cref="Check"/> acts on), null = not judged (not a game folder, or the files can't be read now).
+    /// A change on disk that only takes effect at the cab's next start (<see cref="IntegrityVerdict.Later"/>) is still true: the running
+    /// game loaded the files that passed. Flags only, never a hash or a path.
+    /// </summary>
+    public (bool? HookOk, bool? ReaderOk) FileFlags(GameFolderEntry g)
+    {
+        try
+        {
+            if (!CabIntegrity.Judged(g.Path)) return (null, null);
+            var v = Check(g);
+            return (!(v.Blocks && v.Problems.Any(p => p.Part == IntegrityPart.Hook)), !(v.Blocks && v.Problems.Any(p => p.Part == IntegrityPart.Reader)));
+        }
+        catch (Exception) { return (null, null); }
+    }
+
     string SafeName(GameFolderEntry g) { try { return _name(g.Id); } catch (Exception) { return g.Name; } }
 
     /// <summary>Every game folder that fails, with its cab name and verdict, for the banner. Read only.</summary>

@@ -967,7 +967,7 @@ public static class LegacyImport
         cmd.Transaction = tx;
         cmd.CommandText = """
             SELECT c.name, c.card_uid, l.imported_at, c.updated_at,
-                   (SELECT COUNT(*) FROM results r WHERE r.card_id = c.card_id AND r.kind <> 'legacy-battle'), c.revision,
+                   (SELECT COUNT(*) FROM results r WHERE r.card_id = c.card_id AND r.kind NOT IN ('legacy-battle', 'badge')), c.revision,
                    json_extract(l.extra, '$.importRevision')
             FROM cards c LEFT JOIN legacy_cards l ON l.card_id = c.card_id WHERE c.card_id = $c
             """;

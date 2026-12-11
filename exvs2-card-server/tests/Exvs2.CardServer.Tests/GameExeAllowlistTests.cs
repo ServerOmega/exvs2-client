@@ -132,6 +132,16 @@ public class GameExeAllowlistTests : IDisposable
         }
         File.WriteAllText(Path.Combine(Data(), GameExeTrust.OverrideFileName), "[\"" + Sha(odd).ToUpperInvariant() + "\"]");
         var t2 = Trust();
+        if (!DevOverrides.HonoredInThisBuild)
+        {
+            // [2026-12-10] a Release build ignores the file: the listed modified exe still keeps the cab offline
+            Assert.False(t2.OverrideActiveNow());
+            Assert.False(t2.DevOverride(Sha(odd)));
+            Assert.Equal(GameExeTrust.Kind.Block, t2.Evaluate(cab, requireOfficial: true).Kind);
+            Assert.Equal(GameExeTrust.OnlineModified, GameExePolicy.BlocksOnline(t2, new[] { ("TEST", cab) }));
+            Assert.Equal(GameExeTrust.Kind.Warn, t2.Evaluate(cab, requireOfficial: false).Kind);   // offline play still starts
+            return;
+        }
         Assert.True(t2.OverrideActiveNow());
         var ev = t2.Evaluate(cab, requireOfficial: true);
         Assert.Equal(GameExeTrust.Kind.Warn, ev.Kind);

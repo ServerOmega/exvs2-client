@@ -29,6 +29,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public LmModule Lm { get; }
     /// <summary>[2026-12-02 auto network] Keeps the cab, LM and firewall matched to the network this PC is on.</summary>
     public ClientAutoNetwork AutoNetwork { get; }
+    /// <summary>[2026-12-09] The cab's own check that it can reach the matchmaker's STUN server (Home health line).</summary>
+    public ClientCabLink CabLink { get; }
     /// <summary>[2026-12-05] Opens the router port of each running cab (UPnP, PCP, NAT-PMP) and removes it when the cab stops.</summary>
     public ClientPortMap PortMap { get; }
     public MatchmakerProbe Matchmaker { get; } = new();
@@ -82,7 +84,20 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     internal Func<DateTimeOffset> HttpsClock { get; set; } = () => DateTimeOffset.UtcNow;
 
     private readonly Dictionary<string, DateTimeOffset> _httpsFallbackLater = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, HttpsHealth> _httpsHealth = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Real TLS failures in a row before the prompt, when HTTPS has not answered for this server recently.</summary>
+    internal const int TlsFailuresBeforeAsk = 1;
+    /// <summary>Real TLS failures in a row before the prompt, when HTTPS answered for this server recently.</summary>
+    internal const int TlsFailuresBeforeAskAfterRecentHttps = 3;
+    /// <summary>"Recently" for the HTTPS answer that raises the TLS failures needed before the prompt.</summary>
+    internal static readonly TimeSpan RecentHttpsWindow = TimeSpan.FromMinutes(30);
+    /// <summary>One plain line while a saved HTTPS server is not answering and the Client keeps retrying it.</summary>
+    public const string ReconnectingText = "Reconnecting";
+    /// <summary>"Reconnecting" while the active saved HTTPS server is not answering and no prompt is shown; null otherwise.</summary>
+    public string? HttpsReconnecting { get; private set; }
     private DateTimeOffset _nextHttpsFailCheck = DateTimeOffset.MinValue;
+    private TimeSpan _httpsFailBackoff = TimeSpan.Zero;
     private DateTimeOffset _nextHttpsRecheck = DateTimeOffset.UtcNow.AddMinutes(5);
     private int _httpsStartupChecks;
     /// <summary>
@@ -90,7 +105,19 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     /// master list base URL and false for a matchmaker URL. Null (production) uses the built-in probe.
     /// </summary>
     public Func<string, bool, CancellationToken, Task<bool>>? HttpsFirstProbe { get; set; }
+    /// <summary>
+    /// Tests replace the HTTPS-first probe with one that also says why HTTPS did not answer (TLS failure or a passing
+    /// problem). Takes precedence over <see cref="HttpsFirstProbe"/>, whose failures count as passing problems.
+    /// </summary>
+    public Func<string, bool, CancellationToken, Task<HttpsProbeOutcome>>? HttpsFirstOutcomeProbe { get; set; }
     public Exvs2.CardServer.Local.Update.Updater? Updater { get; private set; }
+    /// <summary>[2026-12-10 update banner] For a copy that can't update itself (AppImage, Flatpak, AUR / distro package, developer
+    /// build): an updater that only checks the signed feed, so the banner can say a newer version is out. Never downloads or installs.</summary>
+    public Exvs2.CardServer.Local.Update.Updater? UpdateChecker { get; private set; }
+    /// <summary>The updater whose status the banner reads: the self-updater, else the check-only one.</summary>
+    public Exvs2.CardServer.Local.Update.Updater? BannerSource => Updater ?? UpdateChecker;
+    /// <summary>How this Client was installed (portable, AppImage, Flatpak, AUR / distro package).</summary>
+    public AppInstall Install { get; set; } = AppInstall.FromEnvironment();
     /// <summary>[2026-12-02] Signed allowed-hooks list (update feed and matchmaker); consulted by <see cref="HookTrust.Official"/>.</summary>
     public Exvs2.CardServer.Local.Update.AllowedHooksStore AllowedHooks { get; private set; } = null!;
     /// <summary>[2026-12-02] Hook-only updates from the signed feed (null until the Client has a self-updating feed).</summary>
@@ -427,6 +454,52 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         return outcome == Exvs2.CardServer.Local.Update.AllowedHooksStore.Outcome.Updated;
     }
 
+    /// <summary>[2026-12-10 update banner] Look for a newer release in the background as soon as the Client starts (the periodic
+    /// check used to be the first one, 20 s after start). Never blocks startup. A slow or offline feed gets
+    /// <see cref="StartupCheckTimeout"/>, then one quiet log line; no popup.</summary>
+    public static readonly TimeSpan StartupCheckTimeout = TimeSpan.FromSeconds(20);
+
+    private async Task StartupUpdateCheckAsync()
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+            cts.CancelAfter(StartupCheckTimeout);
+            if (Updater is { } self)
+            {
+                // only the check is timed; a download that follows keeps the normal download timeout
+                var st = await self.CheckAsync(Settings.Update, cts.Token);
+                if (st.State == Exvs2.CardServer.Local.Update.UpdateState.Available) await CheckForUpdateNowAsync(_cts.Token);
+            }
+            else if (UpdateChecker is not null) await UpdateChecker.CheckAsync(Settings.Update, cts.Token);
+            // checked: the next look is the usual interval (a failed or slow check keeps the earlier 20 s slot)
+            if (BannerSource?.Status.CheckedAt is not null && BannerSource.Status.State != Exvs2.CardServer.Local.Update.UpdateState.Failed)
+                _nextUpdateCheck = DateTimeOffset.Now.AddHours(Math.Clamp(Settings.Update.CheckHours, 1, 48));
+        }
+        catch (OperationCanceledException) when (!_cts.IsCancellationRequested)
+        { Log.Info("update", "The update check at start didn't finish in time (offline or slow). It will be tried again later."); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        { Log.Info("update", "The update check at start didn't finish (" + ex.GetType().Name + "). It will be tried again later."); }
+    }
+
+    // [2026-12-10 update banner] the version dismissed from the top banner, in memory only: it comes back at the next Client start,
+    // and right away for a newer version than the one dismissed.
+    private string? _bannerDismissed;
+
+    public void DismissUpdateBanner(string? version)
+    {
+        if (!string.IsNullOrWhiteSpace(version)) _bannerDismissed = version.Trim();
+    }
+
+    /// <param name="includeDismissed">True for viewers who aren't the operator: the operator's Dismiss doesn't hide it for them.</param>
+    public Exvs2.CardServer.Local.Update.UpdateBannerState UpdateBanner(bool includeDismissed = false)
+    {
+        var src = BannerSource;
+        var b = Exvs2.CardServer.Local.Update.UpdateBanner.Compute(src?.Status, src?.Current ?? Exvs2.CardServer.Local.Update.AppVersion.Current(),
+            Settings.Update.Notify, Settings.Update.Mode == Exvs2.CardServer.Local.Update.UpdateMode.Off, Updater is not null, Install);
+        return !includeDismissed && b.Show && b.Version == _bannerDismissed ? b with { Show = false } : b;
+    }
+
     private async Task UpdateTickAsync()
     {
         if (Settings.Update.Mode == Exvs2.CardServer.Local.Update.UpdateMode.Off) return;
@@ -435,6 +508,18 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         {
             _nextAllowedFetch = DateTimeOffset.Now.AddHours(Math.Clamp(Settings.Update.CheckHours, 1, 24));
             try { await FetchAllowedHooksNowAsync(_cts.Token); } catch (Exception ex) when (ex is not OperationCanceledException) { Log.Warn("hook", "allowed-hooks check failed: " + ex.GetType().Name); }
+        }
+        // [2026-12-10 update banner] a copy that can't update itself still re-checks the feed every CheckHours (check only)
+        if (Updater is null && UpdateChecker is { } checker && DateTimeOffset.Now >= _nextUpdateCheck)
+        {
+            _nextUpdateCheck = DateTimeOffset.Now.AddHours(Math.Clamp(Settings.Update.CheckHours, 1, 48));
+            try
+            {
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+                cts.CancelAfter(StartupCheckTimeout);
+                await checker.CheckAsync(Settings.Update, cts.Token);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !_cts.IsCancellationRequested) { Log.Info("update", "The update check didn't finish (" + ex.GetType().Name + "). It will be tried again later."); }
         }
         var u = Updater; if (u is null) return;
         if (DateTimeOffset.Now >= _nextUpdateCheck)
@@ -553,6 +638,11 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         return null;
     }
 
+    /// <summary>[2026-12-09 auto team sync] Brings these cards' online tag teams up to date from the matchmaker (set by
+    /// Web/ClientTeams.cs). Used when the cab reads a card, after a card session ends and after a friend is accepted.
+    /// Never throws; a card that is in a cab is skipped.</summary>
+    public Func<IReadOnlyCollection<long>, CancellationToken, Task>? TeamSync { get; set; }
+
     /// <summary>Launcher parity: cabs, player list, replays (Web/ClientParity.cs).</summary>
     public ClientParity Parity { get; }
     /// <summary>"Change seat and restart cab" (Cabs page and the Client window).</summary>
@@ -620,6 +710,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (serverProfile) { Settings.SetupComplete = true; Settings.StartLmOnStart = false; }
         Lm = new LmModule(lc.DataDir, Log);
         AutoNetwork = new ClientAutoNetwork(this);
+        CabLink = new ClientCabLink(this);
         PortMap = new ClientPortMap(this);
         Games = new GameFolderService(lc.DataDir, log: Log);
         Backups = new FolderBackups();
@@ -736,6 +827,14 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (Config.TimeZoneWarning is { } tz) Log.Warn("config", tz);
         Settings.Save(Config.DataDir);
         if (!ServerProfile && Updater is null && CanSelfUpdate(out var appDir)) UseUpdater(new Exvs2.CardServer.Local.Update.Updater(appDir, Config.DataDir, this, Log));
+        // [2026-12-10 update banner] copies that can't update themselves still look for a newer release (check only)
+        if (!ServerProfile && Updater is null && UpdateChecker is null)
+        {
+            UpdateChecker = new Exvs2.CardServer.Local.Update.Updater(Config.DataDir, Config.DataDir, this, Log, checkOnly: true);
+            UpdateChecker.Changed += () => Changed?.Invoke();
+        }
+        if (!ServerProfile && Settings.Update.CheckOnStart && Settings.Update.Mode != Exvs2.CardServer.Local.Update.UpdateMode.Off)
+            _ = Task.Run(StartupUpdateCheckAsync);
         // [2026-12-04] after an update, tell the waiting old process this version started (a few seconds in, so an early crash still counts)
         if (Exvs2.CardServer.Local.Update.UpdateRecovery.ReadStartCheck(Config.DataDir) is not null)
             _ = Task.Run(async () =>
@@ -1030,6 +1129,12 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             // [2026-12-05] "Last used" in Your cards = when the card last signed in on a cab (not when it was handed over)
             // [2026-12-07] a card the player named in the Client but that the card server doesn't have yet gets that name when the game registers it
             g.NewCardNameFor = uid => Games.Vault.PendingName(uid);
+            // [2026-12-07 sticker trackers] the image folder's tracker list gives the sticker tracker frames their rarity
+            g.CatalogJson = rel =>
+            {
+                var f = CardImages.ResolveServed(this, "data", rel, new[] { ".json" });
+                return f is not null && new FileInfo(f).Length <= CardImages.MaxJsonBytes ? File.ReadAllText(f) : null;
+            };
             g.CardSignedIn = (pcb, uid) => System.Threading.Tasks.Task.Run(() =>
             {
                 try { var cab = Games.List().FirstOrDefault(f => GameFolderService.IsPcbOf(f.Path, pcb))?.Name; Games.Vault.MarkUsedUid(uid, cab); }
@@ -1050,10 +1155,11 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     readonly object _namesGate = new();
 
     /// <summary>
-    /// [2026-12-07] Keeps card names and registrations settled, quietly and safely to repeat:
+    /// [2026-12-08] Keeps card names and registrations settled, quietly and safely to repeat:
     /// (1) every Client card on a cab that uses this card server is registered here (with the name the player gave it, else the default
-    /// "PILOT"), so the game never asks to set it up; (2) an older card named only in the Client, whose in-game name is still "PILOT",
-    /// gets that name as its in-game name, once. A card in a cab session is skipped and tried again later. Never changes stats or keys.
+    /// "PILOT"), so the game never asks to set it up; (2) each older card in this Client's card list is checked once: its in-game name becomes
+    /// the in-game name, or the list name when the in-game name is missing, made to fit the characters the game's font can draw. A card in a
+    /// cab session is skipped and tried again later. A backup of the card database is saved before the first change. Never changes stats or keys.
     /// Runs at start, after cards are made, and (at most every 20 seconds) when "Your cards" is read.
     /// </summary>
     public void SettleCardNames(bool force = false)
@@ -1080,21 +1186,43 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { }
                 }
+                string? backupFile = null;
+                var backupTried = false;
+                bool BackupOnce()
+                {
+                    if (backupTried) return backupFile is not null;
+                    backupTried = true;
+                    try
+                    {
+                        var dir = ctx.BackupDir;
+                        Directory.CreateDirectory(dir);
+                        var path = Path.Combine(dir, $"before-card-names-{DateTime.Now:yyyyMMdd-HHmmss}.db");
+                        ctx.Db.BackupTo(path);
+                        backupFile = path;
+                        Log.Info("cards", "Saved a backup of the card database before updating older card names.");
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+                    {
+                        Log.Warn("cards", "Couldn't save a backup of the card database, so older card names were left as they are for now.");
+                    }
+                    return backupFile is not null;
+                }
                 foreach (var (entry, card) in Games.Vault.UnsettledNames())
                 {
                     try
                     {
-                        if (CardVault.IsDefaultLabel(entry.Label)) continue;
-                        switch (ClientCardNames.AdoptListName(ctx, card, entry.Label))
+                        var outcome = ClientCardNames.AdoptName(ctx, card, entry.Label, BackupOnce);
+                        switch (outcome.Result)
                         {
-                            case ClientCardNames.AdoptResult.Done:
-                                Log.Info("cards", $"An older card ({card.Masked}) now has its list name '{entry.Label}' as its in-game name.");
+                            case ClientCardNames.AdoptResult.Changed:
+                                Log.Info("cards", $"Card {card.Masked}: in-game name changed from '{outcome.OldName}' to '{outcome.NewName}'.");
                                 Games.Vault.MarkNameChecked(entry.Id);
                                 break;
-                            case ClientCardNames.AdoptResult.AlreadyNamed:
-                            case ClientCardNames.AdoptResult.Unusable:
+                            case ClientCardNames.AdoptResult.NoChange:
+                            case ClientCardNames.AdoptResult.NotOwned:
                                 Games.Vault.MarkNameChecked(entry.Id);
                                 break;
+                            // NotOnServer, InUse, BackupFailed: try again later
                         }
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { }
@@ -1230,6 +1358,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         var from = Config.Config.Matchmaking.Label;
         var oldUrl = Config.Config.Matchmaking.MatchUrl;
         var oldSecret = ConfigLoader.TagSecret(Config);
+        Parity.PinRunningCabs(oldUrl, oldSecret);   // [2026-12-08 presence] before anything changes
         SyncLiveSecret(target);
         if (Server?.Context.Rooms is Exvs2.CardServer.Core.Matchmaking.LiveMatchmaking live)
             live.Swap(mm, ConfigLoader.TagSecret(target));
@@ -1306,6 +1435,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         {
             Log.Warn("hook", "Couldn't install or check the bundled hook: " + ex.Message);
         }
+        foreach (var note in Hooks.DefaultsMigrationNotes) Log.Info("hook", note);   // [2026-12-08] one plain line per cab moved once to the new hook defaults
         if (Parity.Cabs.Hooks.OverrideActiveNow())
             Log.Warn("hook", HookTrust.OverrideActive);
         LogCardReaders();
@@ -1374,6 +1504,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EXVS2_TAG_SECRET")))
             throw new ApiException(409, "env_secret", "EXVS2_TAG_SECRET is set for this program, so per-server secrets can't be used. Remove it and start again.");
         var e = Servers.Get(id);
+        Servers.MarkKept(id);   // [2026-12-08] picking a server makes it the player's own: a master dropping it later never hides it
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EXVS2_TAG_SECRET")) && !Servers.HasSecret(id))
         {
             try { await TagKeys.EnsureAsync(id, ct: ct); }
@@ -2004,16 +2135,29 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         : master ? HttpsFirst.ProbeMasterAsync(url, handler: null, ct)
         : HttpsFirst.ProbeMatchAsync(url, handler: null, ct, timeout);
 
+    /// <summary>Probe a saved address and say why it did not answer (TLS or certificate failure, or a passing problem).</summary>
+    private async Task<HttpsProbeOutcome> ProbeOutcomeAsync(string url, bool master, CancellationToken ct, TimeSpan? timeout = null)
+    {
+        if (HttpsFirstOutcomeProbe is { } d) return await d(url, master, ct).ConfigureAwait(false);
+        if (HttpsFirstProbe is { } f) return await f(url, master, ct).ConfigureAwait(false) ? HttpsProbeOutcome.Ok : HttpsProbeOutcome.Transient;
+        return master
+            ? await HttpsFirst.ProbeMasterOutcomeAsync(url, handler: null, ct).ConfigureAwait(false)
+            : await HttpsFirst.ProbeMatchOutcomeAsync(url, handler: null, ct, timeout).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Probe used while reconciling Auto servers. A saved HTTPS address gets a second, longer try so one slow
-    /// 3-second miss is not enough to show the fallback prompt.
+    /// 3-second miss is not enough to count. The check is a TLS failure only if both tries were.
     /// </summary>
-    private async Task<bool> ProbeAutoHttpsAsync(string url, CancellationToken ct)
+    private async Task<HttpsProbeOutcome> ProbeAutoHttpsOutcomeAsync(string url, CancellationToken ct)
     {
-        if (await ProbeHttpsFirstAsync(url, false, ct).ConfigureAwait(false)) return true;
-        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
-        if (HttpsFirstProbe is { } f) return await f(url, false, ct).ConfigureAwait(false);
-        return await HttpsFirst.ProbeMatchAsync(url, handler: null, ct, timeout: HttpsFirst.RetryTimeout).ConfigureAwait(false);
+        var first = await ProbeOutcomeAsync(url, false, ct).ConfigureAwait(false);
+        if (first == HttpsProbeOutcome.Ok) return first;
+        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return first;
+        HttpsProbeOutcome second;
+        if (HttpsFirstOutcomeProbe is not null || HttpsFirstProbe is not null) second = await ProbeOutcomeAsync(url, false, ct).ConfigureAwait(false);
+        else second = await HttpsFirst.ProbeMatchOutcomeAsync(url, handler: null, ct, timeout: HttpsFirst.RetryTimeout).ConfigureAwait(false);
+        return HttpsFailure.Combine(first, second);
     }
 
     /// <summary>
@@ -2034,20 +2178,34 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             .Where(e => !onlyPlainHttp || HttpsFirst.MatchCandidate(ClientRuntime.NormalizeMatchUrl(e.MatchUrl)) is not null)
             .ToArray();
         // probe every server at once (3 s each at most, 3+5 s for a saved HTTPS row), then apply the answers one by one
-        var answers = await Task.WhenAll(rows.Select(e => HttpsFirst.ReconcileMatchAsync(e.MatchUrl, e.HttpsMode, (u, c) => ProbeAutoHttpsAsync(u, c), ct))).ConfigureAwait(false);
+        var httpsOutcomes = new HttpsProbeOutcome?[rows.Length];
+        var answers = await Task.WhenAll(rows.Select((e, i) => HttpsFirst.ReconcileMatchAsync(e.MatchUrl, e.HttpsMode, async (u, c) =>
+        {
+            var o = await ProbeAutoHttpsOutcomeAsync(u, c).ConfigureAwait(false);
+            if (HttpsFirst.IsHttps(u)) httpsOutcomes[i] = httpsOutcomes[i] is { } had ? HttpsFailure.Combine(had, o) : o;
+            return o == HttpsProbeOutcome.Ok;
+        }, ct))).ConfigureAwait(false);
         var activeId = Servers.FindByUrl(SelectedMatchUrl())?.Id;
         string? askId = null;
+        var reconnecting = false;
         for (var i = 0; i < rows.Length; i++)
         {
             var e = rows[i];
             var (url, n) = answers[i];
             if (n != HttpsFirst.NeedsFallbackAsk && HttpsFirst.SameUrl(url, e.MatchUrl)
                 && e.MatchUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
                 ClearHttpsFallback(e.Id);
+                NoteHttpsAnswered(e.Id);
+            }
+            // an upgrade from plain HTTP to HTTPS also means HTTPS answered for this server
+            else if (httpsOutcomes[i] == HttpsProbeOutcome.Ok)
+                NoteHttpsAnswered(e.Id);
             if (n == HttpsFirst.NeedsFallbackAsk)
             {
-                if (await ShouldOfferHttpsFallbackAsync(e, ct).ConfigureAwait(false))
-                    if (askId is null || e.Id == activeId) askId = e.Id;
+                var offer = await NoteHttpsFailedAsync(e, httpsOutcomes[i] ?? HttpsProbeOutcome.Transient, ct).ConfigureAwait(false);
+                if (offer && (askId is null || e.Id == activeId)) askId = e.Id;
+                if (!offer) reconnecting = true;
                 continue;
             }
             if (string.IsNullOrEmpty(url) || HttpsFirst.SameUrl(url, e.MatchUrl)) continue;
@@ -2059,17 +2217,59 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (askId is not null) SetHttpsFallbackAsk(Servers.Get(askId));
         else if (HttpsFallbackAsk is { } have && rows.Any(e => e.Id == have.Id))
             ClearHttpsFallbackAskOnly();
+        // the periodic check of plain-HTTP rows only never says anything about the saved HTTPS servers
+        if (!onlyPlainHttp || reconnecting) SetHttpsReconnecting(reconnecting && askId is null);
         if (switched > 1) note = HttpsFirst.SomeSwitchedHttps;
         if (note is not null) HttpsNote = note;
         return note;
     }
 
-    private async Task<bool> ShouldOfferHttpsFallbackAsync(ServerBook.Entry e, CancellationToken ct)
+    /// <summary>
+    /// A saved Auto HTTPS server did not answer on HTTPS. The "Connect without encryption?" prompt is offered only
+    /// after real TLS or certificate failures: <see cref="TlsFailuresBeforeAsk"/> checks in a row, or
+    /// <see cref="TlsFailuresBeforeAskAfterRecentHttps"/> when HTTPS answered for this server in the last
+    /// <see cref="RecentHttpsWindow"/>. A passing problem (refused, reset, timeout, DNS, 502/503/504) never offers it.
+    /// </summary>
+    private async Task<bool> NoteHttpsFailedAsync(ServerBook.Entry e, HttpsProbeOutcome outcome, CancellationToken ct)
     {
+        var h = _httpsHealth.TryGetValue(e.Id, out var have) ? have : new HttpsHealth();
+        _httpsHealth[e.Id] = h;
+        if (outcome != HttpsProbeOutcome.TlsFailure)
+        {
+            h.TlsFailures = 0;
+            return false;
+        }
+        h.TlsFailures++;
+        var recent = h.LastOk is { } ok && HttpsClock() - ok <= RecentHttpsWindow;
+        var need = recent ? TlsFailuresBeforeAskAfterRecentHttps : TlsFailuresBeforeAsk;
+        if (h.TlsFailures < need) return false;
         if (_httpsFallbackLater.TryGetValue(e.Id, out var until) && until > HttpsClock()) return false;
         var http = HttpsFirst.HttpCandidate(e.MatchUrl);
         if (http is null) return false;
-        return await ProbeHttpsFirstAsync(http, false, ct).ConfigureAwait(false);
+        // offering plain HTTP only makes sense if it answers at all; a TLS failure cannot happen on http://
+        return await ProbeOutcomeAsync(http, false, ct).ConfigureAwait(false) == HttpsProbeOutcome.Ok;
+    }
+
+    private void NoteHttpsAnswered(string id)
+    {
+        var h = _httpsHealth.TryGetValue(id, out var have) ? have : new HttpsHealth();
+        _httpsHealth[id] = h;
+        h.LastOk = HttpsClock();
+        h.TlsFailures = 0;
+    }
+
+    private void SetHttpsReconnecting(bool on)
+    {
+        var next = on ? ReconnectingText : null;
+        if (HttpsReconnecting == next) return;
+        HttpsReconnecting = next;
+        NotifyChanged();
+    }
+
+    private sealed class HttpsHealth
+    {
+        public DateTimeOffset? LastOk;
+        public int TlsFailures;
     }
 
     private void SetHttpsFallbackAsk(ServerBook.Entry e)
@@ -2215,11 +2415,13 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             if (!HttpsFirst.SameUrl(was, SelectedMatchUrl()))
                 await Matchmaker.CheckAsync(Config.Config.Matchmaking.MatchUrl, ct).ConfigureAwait(false);
         }
-        if (Matchmaker.Last.State != MatchState.Unreachable) return;
+        if (Matchmaker.Last.State != MatchState.Unreachable) { _httpsFailBackoff = TimeSpan.Zero; return; }
         if (DateTimeOffset.UtcNow < _nextHttpsFailCheck) return;
         var active = Servers.FindByUrl(SelectedMatchUrl());
         if (active is null || HttpsFirst.NormalizeMode(active.HttpsMode) != HttpsFirst.ModeAuto) return;
-        _nextHttpsFailCheck = DateTimeOffset.UtcNow.AddSeconds(60);
+        // retry with backoff while it keeps not answering: 10 s, 20 s, 40 s, then every 60 s
+        _httpsFailBackoff = _httpsFailBackoff == TimeSpan.Zero ? TimeSpan.FromSeconds(10) : TimeSpan.FromTicks(Math.Min(_httpsFailBackoff.Ticks * 2, TimeSpan.FromSeconds(60).Ticks));
+        _nextHttpsFailCheck = DateTimeOffset.UtcNow + _httpsFailBackoff;
         var url = SelectedMatchUrl();
         await RefreshAutoHttpsAsync(ct, active.Id).ConfigureAwait(false);
         if (!HttpsFirst.SameUrl(url, SelectedMatchUrl()))
@@ -2340,6 +2542,7 @@ public sealed class PathPick
         "patch" => new PathPick { Title = "Choose a patch file" },
         "db" => new PathPick { Title = "Choose the old card server's database (ServerInfinite.db)", Filters = new[] { new PathPickFilter("Card server database", new[] { "*.db" }) } },
         "any" or "exe" => new PathPick { Title = "Choose a file", Filters = new[] { new PathPickFilter("Program", new[] { "*.exe" }) } },
+        "zip" => new PathPick { Title = "Choose a server or pictures .zip", Filters = new[] { new PathPickFilter("Zip file", new[] { "*.zip" }) } },
         "bngrw" or "dll" => new PathPick { Title = "Choose a supported bngrw.dll", Filters = new[] { new PathPickFilter("Card reader (bngrw.dll)", new[] { "bngrw.dll", "*.dll" }) } },
         "dir" or "folder" => new PathPick { Folder = true, Title = "Choose a folder" },
         _ => new PathPick { Title = "Choose a file" },

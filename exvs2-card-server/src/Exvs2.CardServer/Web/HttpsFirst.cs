@@ -246,6 +246,13 @@ public static class HttpsFirst
 
     /// <summary>GET {base}/status, the same public health endpoint <see cref="MatchmakerProbe"/> uses. Certificates are validated.</summary>
     public static async Task<bool> ProbeMatchAsync(string matchUrl, HttpMessageHandler? handler = null, CancellationToken ct = default, TimeSpan? timeout = null)
+        => await ProbeMatchOutcomeAsync(matchUrl, handler, ct, timeout).ConfigureAwait(false) == HttpsProbeOutcome.Ok;
+
+    /// <summary>
+    /// Like <see cref="ProbeMatchAsync"/>, but says why HTTPS did not answer: a real TLS or certificate failure,
+    /// or a passing problem (refused, reset, timed out, DNS, an error status such as 502).
+    /// </summary>
+    public static async Task<HttpsProbeOutcome> ProbeMatchOutcomeAsync(string matchUrl, HttpMessageHandler? handler = null, CancellationToken ct = default, TimeSpan? timeout = null)
     {
         // MatchmakerProbe disposes the handler it is given; wrap a caller's handler so it stays open.
         var limit = timeout ?? Timeout;
@@ -256,19 +263,36 @@ public static class HttpsFirst
             cts.CancelAfter(limit);
             var st = await probe.CheckAsync(matchUrl, cts.Token).ConfigureAwait(false);
             // any 200 is not enough (a web server that answers every path would pass): the reply must look like a matchmaker's status
-            return st.State == MatchState.Online && (st.Version is not null || st.Online is not null);
+            if (st.State == MatchState.Online && (st.Version is not null || st.Online is not null)) return HttpsProbeOutcome.Ok;
+            if (probe.LastError is not null) return HttpsFailure.Classify(probe.LastError, https: IsHttps(matchUrl));
+            // an HTTP reply came back (even 502/503/504): the TLS handshake worked
+            return HttpsProbeOutcome.Transient;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or ObjectDisposedException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or ObjectDisposedException
+            or IOException or System.Net.Sockets.SocketException)
         {
-            return false;
+            return HttpsFailure.Classify(ex, https: IsHttps(matchUrl));
         }
     }
 
+    internal static bool IsHttps(string? url) => (url ?? "").TrimStart().StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>GET {base}/api/v1/servers, the same list endpoint the Client already uses. Certificates are validated.</summary>
+    /// <summary>Like <see cref="ProbeMasterAsync"/>, but says why HTTPS did not answer (see <see cref="HttpsFailure"/>).</summary>
+    public static async Task<HttpsProbeOutcome> ProbeMasterOutcomeAsync(string masterUrl, HttpMessageHandler? handler = null, CancellationToken ct = default)
+    {
+        var (ok, error) = await ProbeMasterCoreAsync(masterUrl, handler, ct).ConfigureAwait(false);
+        if (ok) return HttpsProbeOutcome.Ok;
+        return error is null ? HttpsProbeOutcome.Transient : HttpsFailure.Classify(error, https: IsHttps(ClientMasterList.Normalize(masterUrl)));
+    }
+
     public static async Task<bool> ProbeMasterAsync(string masterUrl, HttpMessageHandler? handler = null, CancellationToken ct = default)
+        => (await ProbeMasterCoreAsync(masterUrl, handler, ct).ConfigureAwait(false)).Ok;
+
+    private static async Task<(bool Ok, Exception? Error)> ProbeMasterCoreAsync(string masterUrl, HttpMessageHandler? handler, CancellationToken ct)
     {
         var url = ClientMasterList.Normalize(masterUrl);
-        if (string.IsNullOrEmpty(url)) return false;
+        if (string.IsNullOrEmpty(url)) return (false, null);
         var own = handler is null;
         var inner = handler ?? Handler();
         try
@@ -277,7 +301,7 @@ public static class HttpsFirst
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(Timeout);
             using var res = await http.GetAsync(url + "/api/v1/servers", HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode) return false;
+            if (!res.IsSuccessStatusCode) return (false, null);
             await using var stream = await res.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
             using var ms = new MemoryStream();
             var buf = new byte[16384];
@@ -285,15 +309,15 @@ public static class HttpsFirst
             while ((n = await stream.ReadAsync(buf, cts.Token).ConfigureAwait(false)) > 0)
             {
                 ms.Write(buf, 0, n);
-                if (ms.Length > ClientMasterList.MaxBytes) return false;
+                if (ms.Length > ClientMasterList.MaxBytes) return (false, null);
             }
             var reply = JsonSerializer.Deserialize<MasterProbeReply>(ms.ToArray());
-            return string.Equals(reply?.Service, "exvs2-master", StringComparison.Ordinal);
+            return (string.Equals(reply?.Service, "exvs2-master", StringComparison.Ordinal), null);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException
-            or JsonException or IOException or ObjectDisposedException or InvalidOperationException)
+            or JsonException or IOException or ObjectDisposedException or InvalidOperationException or System.Net.Sockets.SocketException)
         {
-            return false;
+            return (false, ex);
         }
     }
 
@@ -311,3 +335,48 @@ public static class HttpsFirst
 
 /// <summary>The pending Auto HTTPS fallback prompt shown in the Client. No address, IP or location.</summary>
 public sealed record HttpsFallbackPrompt(string Id, string? Label, string Message);
+
+/// <summary>What one HTTPS probe found.</summary>
+public enum HttpsProbeOutcome
+{
+    /// <summary>The server answered over HTTPS with a valid certificate.</summary>
+    Ok,
+    /// <summary>
+    /// A passing problem: connection refused or reset, a timeout, a DNS hiccup, or an HTTP error status such as
+    /// 502, 503 or 504 (for example while the server restarts). The Client keeps HTTPS and retries quietly.
+    /// </summary>
+    Transient,
+    /// <summary>
+    /// A real TLS or certificate failure: a bad, untrusted or expired certificate, a name mismatch, or a
+    /// handshake or protocol error. Only this can lead to the "Connect without encryption?" prompt.
+    /// </summary>
+    TlsFailure,
+}
+
+/// <summary>
+/// Tells a real TLS or certificate failure apart from a passing connection problem. In .NET 8 a DNS failure or a
+/// connection closed before the handshake also reports HttpRequestError.SecureConnectionError, so that flag alone
+/// is not enough: a TLS failure needs a System.Security.Authentication.AuthenticationException in the chain (bad,
+/// untrusted or expired certificate, name mismatch, corrupt TLS frame, unsupported protocol version).
+/// </summary>
+public static class HttpsFailure
+{
+    public static HttpsProbeOutcome Classify(Exception? ex, bool https)
+    {
+        if (!https || ex is null) return HttpsProbeOutcome.Transient;
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            if (e is System.Security.Authentication.AuthenticationException) return HttpsProbeOutcome.TlsFailure;
+            if (e is AggregateException agg && agg.InnerExceptions.Any(i => Classify(i, https) == HttpsProbeOutcome.TlsFailure))
+                return HttpsProbeOutcome.TlsFailure;
+        }
+        return HttpsProbeOutcome.Transient;
+    }
+
+    /// <summary>Combines the tries of one check: OK if any try answered, TLS failure only if every failed try was one.</summary>
+    public static HttpsProbeOutcome Combine(HttpsProbeOutcome a, HttpsProbeOutcome b)
+    {
+        if (a == HttpsProbeOutcome.Ok || b == HttpsProbeOutcome.Ok) return HttpsProbeOutcome.Ok;
+        return a == HttpsProbeOutcome.TlsFailure && b == HttpsProbeOutcome.TlsFailure ? HttpsProbeOutcome.TlsFailure : HttpsProbeOutcome.Transient;
+    }
+}

@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Exvs2.CardServer.Local.GameFiles;
 using Exvs2.CardServer.Local.Lm;
+using Exvs2LmStandin.Config;
 
 namespace Exvs2.CardServer.Local.Net;
 
@@ -58,6 +59,11 @@ public sealed record AutoNetworkDecision(
     /// <summary>[2026-12-02] Every cab's and the LM's address is already one this PC has (or loopback), the LM has its own address
     /// and every cab agrees on it. A consistent setup is never rewritten, whatever the network did, and never blocks Play.</summary>
     public bool Consistent { get; init; }
+    /// <summary>[2026-12-09] A saved cab, LM or LM-setting address was a VPN address (Radmin, Hamachi, Tailscale) while this PC has an
+    /// ordinary one, so it is moved to the ordinary address. The Client says so in one plain line instead of "your network changed".</summary>
+    public bool VpnRepair { get; init; }
+    /// <summary>[2026-12-09] The only addresses this PC has belong to a VPN, so no cab or LM address can be chosen.</summary>
+    public bool OnlyVpn { get; init; }
     /// <summary>Something has to be written, added, removed or restarted for the cab and LM to work on this network.</summary>
     public bool Needed => NeedsFolderWrite || NeedsAddresses || NeedsLmRebind || StaleToRemove.Count > 0;
 
@@ -85,6 +91,8 @@ public static class AutoNetwork
     public const string NoNetworkFallback = "No network found, so the cab and the stand-in LM use this computer only. They switch to your network by themselves once you connect.";
     public const string GameRunningChanged = "Your network address changed, but the game is running so nothing was touched. Close it and the cab and the stand-in LM update by themselves.";
     public const string GameRunningSetup = "The game is running so nothing was touched. Close it and the cab and the stand-in LM are set up by themselves.";
+    /// <summary>[2026-12-09] Shown once after a saved cab or LM address that belonged to a VPN was moved to this PC's real network address.</summary>
+    public const string VpnFixed = "The cab was set to a VPN address (Radmin, Hamachi or similar), which other players can't reach. It was moved to your real network address.";
     public const string StaleRemoved = "Addresses the Client added for a network you're no longer on were taken back.";
 
     public static string FirewallLine(bool windows) => windows ? FirewallBlockedWindows : FirewallBlockedLinux;
@@ -119,7 +127,7 @@ public static class AutoNetwork
     public static NetSnapshot? Take(IReadOnlyList<LmLanCandidate> adapters, IReadOnlyDictionary<string, IPAddress> gateways, Func<string, string?> profileOf,
         IReadOnlySet<string>? clientAdded = null)
     {
-        var usable = adapters.Where(LmLanPick.Usable).ToList();
+        var usable = LmLanPick.WithoutVpn(adapters).Where(LmLanPick.Usable).ToList();   // [2026-12-09] never a VPN address while a real one exists
         if (usable.Count == 0) return null;
         var withRouter = usable.Where(c => !LmLanPick.IsVirtual(c) && gateways.ContainsKey(c.Interface)).ToList();
         LmLanCandidate? pick = null;
@@ -204,7 +212,16 @@ public static class AutoNetwork
         var snap = i.Snapshot;
         var changed = snap is not null && i.State.Key is not null && !string.Equals(i.State.Key, snap.Key, StringComparison.Ordinal);
 
-        var adaptersNow = snap is null ? i.Adapters : Clean(i.Adapters, snap);
+        // [2026-12-09] A VPN address (Radmin 26/8, Hamachi 25/8, Tailscale 100.64/10) is never
+        // "this PC's address" for a cab or LM while this PC has an ordinary one: a saved cab or LM address on it counts as not on this PC, so the
+        // normal re-plan below moves it to the real LAN address. A copied install with a VPN address in config.ini heals itself this way.
+        var onlyVpn = LmLanPick.OnlyVpnAddresses(i.Adapters);
+        var vpnAddrs = onlyVpn ? new HashSet<string>() : i.Adapters.Where(c => LmLanPick.Usable(c) && LmLanPick.IsVpnAdapter(c)).Select(c => c.Address.ToString()).ToHashSet(StringComparer.Ordinal);
+        bool OnVpn(string? ip) => LmLanPick.ParseV4(ip) is { } a && (LanAddress.IsVpnRange(a) || vpnAddrs.Contains(a.ToString()));
+        var vpnSaved = !onlyVpn && i.Adapters.Any(c => LmLanPick.Usable(c) && !LmLanPick.IsVpnAdapter(c))
+                       && (i.Folders.Any(f => OnVpn(f.PcbIp) || OnVpn(f.LmIp)) || OnVpn(i.SavedLanIp));
+        var adaptersAll = LmLanPick.WithoutVpn(i.Adapters);
+        var adaptersNow = snap is null ? adaptersAll : Clean(adaptersAll, snap);
         var local = adaptersNow.Where(LmLanPick.Usable).Select(c => c.Address.ToString()).ToHashSet(StringComparer.Ordinal);
         var consistent = IsConsistent(i.Folders, local, i.Windows);
         // A one-folder setup on loopback (or any address not on an adapter) moves to this PC's address once a network exists.
@@ -225,6 +242,9 @@ public static class AutoNetwork
 
         if (!IsLanSetup(i.Folders, i.SavedLanIp) && !fallbackUp)
             return AutoNetworkDecision.Nothing with { NetworkChanged = changed, StaleToRemove = stale };
+        // [2026-12-09] Every address this PC has belongs to a VPN: nothing real to move the cab or LM to. One plain line, nothing is rewritten.
+        if (onlyVpn)
+            return AutoNetworkDecision.Nothing with { Applicable = true, StaleToRemove = stale, Line = LmLanPick.OnlyVpn, OnlyVpn = true, Consistent = true };
         if (snap is null)
             return consistent
                 ? AutoNetworkDecision.Nothing with { Applicable = true, StaleToRemove = stale }
@@ -252,8 +272,17 @@ public static class AutoNetwork
             // Nothing to rewrite. Only the firewall can still need the player; a stale saved LM address is reset quietly, and an LM
             // that is running on a cab's own address is moved off it. A one-cab setup that already shares this PC's LAN address is left as is.
             var onCab = lmBound is not null && LmLanPick.IsCabAddress(lmBound, i.Folders.Select(f => new LmFolderLan(f.PcbIp, f.LmIp, f.Name)).ToList(), i.Windows);
-            return new(true, changed, plan, false, false, staleSaved, onCab, stale, fwBlocked, fwCmds, !i.Windows && fwBlocked,
-                fwBlocked ? FirewallLine(i.Windows) : null) { Consistent = true };
+            // [2026-12-08] The files fit this PC, but the running stand-in LM is still on an address this PC no longer has, or on
+            // another address than the one every cab's lmnfig.ini names (Multi-cab IPs or the network moved the addresses while the
+            // Client ran). Move the stand-in to the cabs' LM address; it is on this PC because the setup is consistent.
+            var folderLm = i.Folders.Select(f => LmLanPick.ParseV4(f.LmIp)?.ToString()).OfType<string>().Distinct().ToList();
+            var boundGone = lmBound is not null && !IPAddress.IsLoopback(IPAddress.Parse(lmBound)) && !local.Contains(lmBound);
+            var boundDiffers = lmBound is not null && folderLm.Count == 1 && local.Contains(folderLm[0]) && !string.Equals(lmBound, folderLm[0], StringComparison.Ordinal);
+            // A saved LM address that is still on this PC is the player's pick: never move the LM off it here.
+            var savedKeepsBound = !LmLanPick.IsAuto(i.SavedLanIp) && !staleSaved;
+            var rebindConsistent = onCab || (!savedKeepsBound && (boundGone || boundDiffers));
+            return new(true, changed, plan, false, false, staleSaved, rebindConsistent, stale, fwBlocked, fwCmds, !i.Windows && fwBlocked,
+                fwBlocked ? FirewallLine(i.Windows) : null) { Consistent = true, VpnRepair = vpnSaved };
         }
 
         // One cab: share this PC's ordinary LAN address. No extra address and no administrator prompt for addressing.
@@ -276,7 +305,7 @@ public static class AutoNetwork
         if (i.Windows && needsAddresses) line = changed ? NeedsAdminWindows : NeedsSetupWindows;
         else if (fwBlocked) line = FirewallLine(i.Windows);
 
-        return new(true, changed, plan, needsFolders, needsAddresses, resetLanIp, rebind, stale, fwBlocked, fwCmds, needsAdmin, line) { Consistent = false };
+        return new(true, changed, plan, needsFolders, needsAddresses, resetLanIp, rebind, stale, fwBlocked, fwCmds, needsAdmin, line) { Consistent = false, VpnRepair = vpnSaved };
     }
 
     // ---- small parsers for the probes ----

@@ -30,7 +30,7 @@ public static class CardImages
         if (!Directory.Exists(full)) return null;
         if (Path.GetFileName(full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)).Equals("images", StringComparison.OrdinalIgnoreCase))
             full = Path.GetDirectoryName(full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))!;
-        foreach (var c in new[] { full, Path.Combine(full, "wwwroot") })
+        foreach (var c in new[] { full, Path.Combine(full, "wwwroot"), Path.Combine(full, "WebUIInfinite", "Client", "wwwroot") })
             if (HasDir(c, "images") || HasDir(c, "data")) return c;
         return null;
     }
@@ -171,6 +171,25 @@ public static class CardImages
         app.MapGet("/cardedit.css", () => ClientWeb.Static(ClientWeb.Asset("cardedit.css"), "text/css; charset=utf-8"));
         app.MapGet("/api/img/{**path}", (HttpContext h, string? path) => Serve(h, "images", path, ImageExt, MaxImageBytes));
         app.MapGet("/api/catalog/{**path}", (HttpContext h, string? path) => Serve(h, "data", path, new[] { ".json" }, MaxJsonBytes));
+        // [2026-12-08] the game's class plates, made from this PC's own game files into the local cache (Local/GameFiles/ClassPlates)
+        IEnumerable<string> GameDirs() => SafeFolders(rt);
+        app.MapGet("/api/classplates", (HttpContext h) =>
+        {
+            Reader(h);
+            var cp = Exvs2.CardServer.Local.GameFiles.ClassPlates.For(rt.Config.DataDir);
+            cp.Ensure(GameDirs);
+            h.Response.Headers.CacheControl = "no-store";
+            return Results.Json(new { ready = cp.Ready, busy = cp.Busy });
+        });
+        app.MapGet("/api/classplate/{cls:int}", (HttpContext h, int cls) =>
+        {
+            Reader(h);
+            var file = Exvs2.CardServer.Local.GameFiles.ClassPlates.For(rt.Config.DataDir).PathOf(cls);
+            if (file is null) return Results.NotFound();
+            h.Response.Headers.CacheControl = "private, max-age=86400";
+            h.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            return Results.File(file, "image/png", enableRangeProcessing: false);
+        });
         // [2026-12-06 room data] every suit name this Client knows (image folder, own labels, learned from its servers)
         app.MapGet("/api/suit-names", (HttpContext h) =>
         {
@@ -210,7 +229,7 @@ public static class CardImages
                 import = job is null ? null : new
                 {
                     job.Running, job.Finished, job.Removed, job.Error, job.Source, job.Total, job.DoneFiles,
-                    job.Copied, job.Updated, job.Unchanged, job.Skipped, job.ImportedAt, job.Categories, job.SkipReasons,
+                    job.Copied, job.Updated, job.Unchanged, job.Skipped, job.PicturesAdded, job.PicturesSkipped, job.Kind, job.ImportedAt, job.Categories, job.SkipReasons,
                 },
             });
         });
@@ -247,7 +266,7 @@ public static class CardImages
         app.MapPost("/api/op/images/import/preview", async (HttpContext h) =>
         {
             NeedOp(h);
-            return Results.Json(CardImageImport.Preview(await ReadFolder(h)));
+            return Results.Json(CardImageImport.Preview(await ReadFolder(h), rt));
         });
         app.MapPost("/api/op/images/import", async (HttpContext h) =>
         {
@@ -263,7 +282,7 @@ public static class CardImages
             if (job is not null) return Results.Json(new
             {
                 job.Running, job.Finished, job.Removed, job.Error, job.Source, job.Destination, job.Total, job.DoneFiles,
-                job.Copied, job.Updated, job.Unchanged, job.Skipped, job.ImportedAt, job.Categories, job.SkipReasons,
+                job.Copied, job.Updated, job.Unchanged, job.Skipped, job.PicturesAdded, job.PicturesSkipped, job.Kind, job.ImportedAt, job.Categories, job.SkipReasons,
                 imported = imp is not null, importedFolder = imp, importedFrom = man?.Source,
             });
             return Results.Json(new
@@ -271,6 +290,7 @@ public static class CardImages
                 running = false, finished = man is not null, imported = imp is not null, importedFolder = imp,
                 importedFrom = man?.Source, source = man?.Source, importedAt = man?.ImportedAt, categories = man?.Categories,
                 copied = man?.Copied ?? 0, updated = man?.Updated ?? 0, unchanged = man?.Unchanged ?? 0, skipped = man?.Skipped ?? 0,
+                picturesAdded = man?.PicturesAdded ?? 0, picturesSkipped = man?.PicturesSkipped ?? 0, sources = man?.Sources,
             });
         });
         app.MapPost("/api/op/images/imported/remove", (HttpContext h) =>

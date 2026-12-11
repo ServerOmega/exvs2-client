@@ -142,8 +142,12 @@ public static class PadLogic
             if (same > 1)
                 l.Add($"{same} pads called \"{name}\" are plugged in, and the game accepts every pad with that name, so all of them move this cab. Use \"Use this pad\" to pick one.");
         }
-        if (did == "" || did == "16")
-            l.Add("Device number is " + (did == "" ? "blank" : "16 (all devices)") + ": this section reacts to every pad. Fine for one cab; with two cabs on this PC, pick one pad per section.");
+        // [2026-12-10 two cabs] The game's input hook matches a DirectInput section when its Name equals the pad's name, or its
+        // Path equals the pad's path, or DeviceId is 0-15 and the pad sits at that number. A blank DeviceId (read as 16) or 16
+        // adds no match, so with no Name and no Path the section gets no pad at all. An xinput-native section is not matched
+        // this way: the game reads the real XInput pads, and the number does nothing.
+        if (!IsXInput(mode) && (did == "" || did == "16") && string.IsNullOrWhiteSpace(name))
+            l.Add("Device number is " + (did == "" ? "blank" : "16") + " and there's no device name: this section gets no pad. Use \"Use this pad\" to pick one.");
         var m = Match(pads, mode, deviceId);
         if (pads.Count > 0 && did is not ("" or "16") && m is null)
             l.Add($"No {(IsXInput(mode) ? "XInput slot" : "DirectInput joystick")} {did} is plugged in right now. Use \"Use this pad\" to pick one that is.");
@@ -258,13 +262,16 @@ public static class PadLogic
     private static bool NameLike(string a, string b) =>
         a.Contains(b.Trim(), StringComparison.OrdinalIgnoreCase) || b.Contains(a.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    public sealed record SectionUse(string Folder, string Section, string Label, bool Enabled, string? Mode, string? DeviceId, string? Path = null);
+    public sealed record SectionUse(string Folder, string Section, string Label, bool Enabled, string? Mode, string? DeviceId, string? Path = null, string? Name = null);
 
-    /// <summary>Two enabled controller sections (on different cabs, or both of one cab) that would read the same pad.</summary>
+    /// <summary>Two enabled controller sections (on different cabs, or both of one cab) that would read the same pad, plus the
+    /// two-cab XInput warning.</summary>
     public static List<string> Conflicts(IEnumerable<SectionUse> uses)
     {
         var on = uses.Where(u => u.Enabled).ToList();
         var r = new List<string>();
+        var xiCabs = on.Where(u => IsXInput(u.Mode)).Select(u => u.Folder).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (xiCabs.Count >= 2) r.Add(XInputTwoCabs);
         for (var i = 0; i < on.Count; i++)
             for (var j = i + 1; j < on.Count; j++)
             {
@@ -274,21 +281,39 @@ public static class PadLogic
         return r;
     }
 
-    private static string Id(string? d) => string.IsNullOrWhiteSpace(d) ? "16" : d.Trim();
+    /// <summary>[2026-12-10 two cabs] Shown when two or more cabs have an enabled XInput (xinput-native) controller section.</summary>
+    public const string XInputTwoCabs = "XInput can't be split per cab; both cabs read every Xbox-style pad. Use DirectInput with \"Use this pad\" for each cab.";
 
+    private static string Id(string? d) => string.IsNullOrWhiteSpace(d) ? "16" : d.Trim();
+    private static string Nm(string? n) => (n ?? "").Trim();
+    private static bool Numbered(string? d) => int.TryParse(Id(d), out var n) && n >= 0 && n <= 15;
+
+    // [2026-12-10 two cabs] Mirrors the game's input hook. A DirectInput section reads a pad when its Path equals the pad's
+    // path, or its Name equals the pad's name, or DeviceId is 0-15 and the pad is at that number (blank / 16 add nothing).
+    // An xinput-native section is not matched by any of these, so the "same slot" check never applies to it.
     private static bool SamePad(SectionUse a, SectionUse b)
     {
-        // Two sections that each follow one exact pad (device path) only clash when it is the same pad.
-        if (!string.IsNullOrWhiteSpace(a.Path) && !string.IsNullOrWhiteSpace(b.Path))
-            return string.Equals(a.Path.Trim(), b.Path.Trim(), StringComparison.OrdinalIgnoreCase);
-        string ia = Id(a.DeviceId), ib = Id(b.DeviceId);
-        if (ia == "16" || ib == "16") return true;
-        return ia == ib && IsXInput(a.Mode) == IsXInput(b.Mode);
+        if (IsXInput(a.Mode) || IsXInput(b.Mode)) return false;
+        string pa = Nm(a.Path), pb = Nm(b.Path), na = Nm(a.Name), nb = Nm(b.Name);
+        bool samePath = pa.Length > 0 && pb.Length > 0 && string.Equals(pa, pb, StringComparison.OrdinalIgnoreCase);
+        if (samePath) return true;
+        bool sameName = na.Length > 0 && nb.Length > 0 && string.Equals(na, nb, StringComparison.OrdinalIgnoreCase);
+        if (sameName) return true;
+        bool sameNo = Numbered(a.DeviceId) && Numbered(b.DeviceId) && Id(a.DeviceId) == Id(b.DeviceId);
+        if (sameNo) return true;
+        // A name reads every pad with that name, so a number or path on the other side can't rule it out. Only a section that
+        // reads nothing at all (no name, no path, number blank or 16) stays apart from it.
+        bool readsA = na.Length > 0 || pa.Length > 0 || Numbered(a.DeviceId);
+        bool readsB = nb.Length > 0 || pb.Length > 0 || Numbered(b.DeviceId);
+        if (na.Length > 0 && nb.Length == 0 && readsB) return true;
+        if (nb.Length > 0 && na.Length == 0 && readsA) return true;
+        return false;
     }
 
     private static string Describe(SectionUse a, SectionUse b) =>
-        !string.IsNullOrWhiteSpace(a.Path) && !string.IsNullOrWhiteSpace(b.Path) ? "the same pad" :
-        Id(a.DeviceId) == "16" || Id(b.DeviceId) == "16" ? "every pad (device blank or 16)" : $"{ModeLabel(a.Mode)} device {Id(a.DeviceId)}";
+        !string.IsNullOrWhiteSpace(a.Path) && string.Equals(Nm(a.Path), Nm(b.Path), StringComparison.OrdinalIgnoreCase) ? "the same pad" :
+        Nm(a.Name).Length > 0 && string.Equals(Nm(a.Name), Nm(b.Name), StringComparison.OrdinalIgnoreCase) ? $"every pad named \"{Nm(a.Name)}\"" :
+        $"{ModeLabel(a.Mode)} device {Id(a.DeviceId)}";
 
     // ---- raw decoding (shared by the Windows source and the tests) ----
 

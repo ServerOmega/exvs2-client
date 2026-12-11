@@ -76,7 +76,8 @@ public class RemoveMissingAndDefaultServerTests
         Assert.Contains("/api/op/games/remove", app);
         Assert.Contains("remove-missing", app);
         Assert.Contains("from the Client? Game files are not touched.", app);
-        Assert.Contains("from the Client? Game files are not touched.", parity);
+        Assert.Contains("Remove this folder from the Client. Game files are not touched.", parity);
+        Assert.Contains("removeGameFolder(r.id, r.name)", parity);   // the shared confirm in app.js asks first
         Assert.Contains("No files or cards were deleted.", app);
         Assert.DoesNotContain("r.remove.hidden = !folderMissing(c)", parity);
         foreach (var js in new[] { app, parity, multi })
@@ -86,8 +87,9 @@ public class RemoveMissingAndDefaultServerTests
         }
         // folderMissing still drives "Remove all missing" and missing rows on the main lists.
         // The linked-folders table always offers Remove (list only), so multicab.js no longer gates it on folderMissing.
-        foreach (var js in new[] { app, parity })
-            Assert.Contains("folderMissing", js);
+        // parity.js marks a missing row itself (c.exists === false) and leaves "Remove all missing" to bindRemoveMissing.
+        Assert.Contains("folderMissing", app);
+        Assert.Contains("c.exists === false", parity);
         Assert.Contains("id=\"rmmissing\"", games);
         Assert.Contains("id=\"rmmissing\"", cabs);
         Assert.Contains("Remove all missing", games);
@@ -109,10 +111,12 @@ public class RemoveMissingAndDefaultServerTests
         var path = ParityFixtures.GameFolder(Path.Combine(c.Dir, "Games"), "EXVS2IB_V29");
         await c.Post("api/op/games/add", new { path, name = "Cab 1" });
         var after = (await c.Get("api/op/games")).ToJsonString();
-        Assert.Contains("Client default (not set)", after);
+        Assert.Contains("No default server chosen", after);
+        Assert.DoesNotContain("Client default (not set)", after);
         Assert.DoesNotContain("Client default (local)", after);
         var cabs = (await c.Get("api/op/cabs")).ToJsonString();
-        Assert.Contains("Client default (not set)", cabs);
+        Assert.Contains("No default server chosen", cabs);
+        Assert.DoesNotContain("Client default (not set)", cabs);
         Assert.DoesNotContain("Client default (local)", cabs);
 
         var card = FakeCard.Make(33);

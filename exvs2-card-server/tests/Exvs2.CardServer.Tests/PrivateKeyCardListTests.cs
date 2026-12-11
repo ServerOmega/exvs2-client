@@ -23,8 +23,8 @@ public class PrivateKeyCardListTests
         Assert.Contains("st === \"needs-shared-secret\"", js);
         Assert.Contains("if (showPrivateKeyButton(s)) add(\"Private key\"", js);
         Assert.DoesNotContain("act(\"Advanced: shared secret\"", js);
-        Assert.Contains("<h2>Private key for ", Text("servers.html"));
-        Assert.Contains("Private key (write-only)", Text("servers.html"));
+        Assert.Contains("<h2>Private key for ", Text("players.html"));
+        Assert.Contains("Private key (write-only)", Text("players.html"));
         Assert.Contains("Change server, invite code or private key", Text("settings.html"));
     }
 

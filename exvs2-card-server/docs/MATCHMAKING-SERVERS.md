@@ -35,6 +35,16 @@ Each saved matchmaking server has its own MatchUrl and its own tag secret. The s
 - This server hands cabinets the configured URL and uses the configured secret, as the existing licensed matchmaker already expects.
 - Private host addresses and real secrets are never examples in this repository. Labels such as "Server A", "EU", or "third-party test" are fine in docs and in stored metadata.
 
+## Servers listed by a master server
+
+If the operator adds a master server (Players and Servers, Master list tab), the servers it lists appear on the Server tab by themselves and follow the list as it refreshes. Nothing is built in: with no master added, nothing is listed and nothing changes.
+
+- Listing only. It never switches the active server, never asks a server for a key and never sends card data. A server asks for an invite code when the operator picks it (Use this server), like any other row.
+- One row per server. A server is matched by its master id and by its address, and the plain-HTTP and HTTPS addresses of one server are the same row. HTTPS is preferred when the master advertises it or the server answers on it.
+- The operator's own rows (added by hand, used, favorited, edited, keyed, or used by a cab) are never changed, renamed or removed.
+- A row that only a master listed follows that master (its name, region and address). When every master answers and none lists it any more for ten minutes, the row is hidden, not deleted: it comes back, with the same id and favorite star, if a master lists it again. A master that doesn't answer never hides anything.
+- Removing an auto-listed row keeps it off the list until the operator adds it again.
+
 ## Leaderboards
 
 There are two kinds of board, and they are not mixed.
@@ -230,3 +240,31 @@ ini can be edited by hand. So the Client also reports what its cabs actually run
 - When two game folders on one Client report different fingerprints, Home shows a one-line notice ("Your cabs use different
   delay settings. ..."), because those cabs would stall against each other.
 - Code: `src/Exvs2.CardServer.Local/GameFiles/NetcodeFingerprint.cs`, `HookPolicy.NetcodeReport`.
+
+## Which servers cross-match (Servers tab)
+
+- A master list row may carry `crossMatch`: `{ "group": "<id>", "with": ["<id>", ...] }`. `with` lists the other listed servers
+  this one cross-matches with, and `group` is the same for every server in one connected group (`""` when linked to nothing).
+  The master only counts a link when both servers confirm it. A row without `crossMatch` (an older master or server) means
+  "unknown": the Client shows nothing for it, never "Own players only".
+- The Servers tab shows a colored "Cross-match" chip (one color per group), "Matches with <names>" and "Own players only".
+  Names are the player's own saved names first, the master's names otherwise. Ids are only valid inside one master's list, so
+  the Client turns them into match addresses right after each fetch; merged lists from several masters then line up.
+- Link info is read from the last good list and is not shown once it is older than ten minutes.
+- `GET /api/op/crossmatch` says, for each saved server, whether it is `active` (the one in use), `linked` to it, `not-linked`
+  or `unknown`. Code: `Web/CrossMatchView.cs`.
+
+## Team Up status and "please update" (presence reply)
+
+Two optional, additive words at the top level of the `POST /tag/presence` reply (next to `search`). A matchmaker that doesn't send
+them shows nothing in the Client; the Client reads them even when the server uses no connection filters.
+
+- `teamUp`: `{ "state": "<word>" }` while this card waits for its tag-team partner. Words: `partner_not_searching`,
+  `partner_in_team_up` (this card searches a match alone while the partner waits in Team Up), `partner_other_mode` (the partner
+  searches, but in a search this card can't pair with) and `paired`. Unknown words are ignored.
+- `updateNeeded`: `{ "reason": "relay_unsupported" }` when this cab can't take part in rooms that need the relay. Any other reason,
+  or plain `true`, asks for an update too. The Client always writes its own words; it never shows server text for either field.
+
+The Client shows one plain line per waiting card on every page (`GET /api/op/teamup`, polled every few seconds) and, for
+`updateNeeded`, one line with an Update button. While a card is searching or waiting for a partner, its presence goes out every
+8 seconds instead of every 30. Code: `Local/Parity/TeamUpStatus.cs`, `Web/ClientParity.cs` (`TeamUpView`), `wwwroot/app.js`.

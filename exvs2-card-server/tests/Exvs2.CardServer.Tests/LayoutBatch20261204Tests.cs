@@ -69,7 +69,7 @@ public sealed class LayoutBatch20261204Tests
         var css = Asset("cardedit.css");
         Assert.Contains(".card-emblem.has-suit{width:240px;height:150px", css);
         Assert.Contains("object-fit:cover", css);
-        var servers = Asset("servers.html");
+        var servers = Asset("players.html");
         Assert.Contains("The same controls are on", servers);
         Assert.Contains("href=\"/card\"", servers);
     }

@@ -126,6 +126,7 @@ public sealed partial class LmModule
             {
                 DiscoveryPort = DiscoveryPort, SessionPort = SessionPort, Discovery = Discovery, Adapters = Adapters, LockDir = LockDir,
                 RelayId = RelayId, ExeHost = ExeHost, HubLister = HubLister, HubCacheFor = HubCacheFor,
+                WatchReplayBody = WatchReplayBody,   // [EXV-51]
                 Folders = () => new[] { new LmFolderLan(cabIp, lmIp, name, KeepsPlaying: f?.KeepsPlaying ?? false) },
                 OfficialFolders = OfficialFolders, CardKeyFor = CardKeyFor, PassHttp = PassHttp,
             };
