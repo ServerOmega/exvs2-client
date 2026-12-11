@@ -182,24 +182,29 @@ public static class ClientLmQuickStart
         app.MapPost("/api/op/lm/quick/fix", async (HttpContext h) =>
         {
             Op(h); Write(h);
-            // [2026-12-03] Fix only touches the folders ticked to launch with Play, never an unticked cab.
+            // [2026-12-03] Fix only touches the folders ticked to launch with Play, never an unticked cab. [2026-12-10] The one exception is
+            // a cab Play just refused (its own Play button gates it ticked or not): that cab gets its LM address repaired too, and only that.
             var listed = PlayFolders(rt);
-            if (listed.Count == 0) return Ok(new { ok = false, message = rt.Games.List().Count == 0 ? "Add a game folder first." : "Tick a game folder for Play first.", fix = "/setup/quick" });
+            var refused = rt.Parity.GateRefusedIds;
+            var gateIds = listed.Select(e => e.Id).Concat(refused).Distinct(StringComparer.Ordinal).ToList();
+            if (gateIds.Count == 0) return Ok(new { ok = false, message = rt.Games.List().Count == 0 ? "Add a game folder first." : "Tick a game folder for Play first.", fix = "/setup/quick" });
             var cabsUp = 0; try { cabsUp = rt.Parity.Cabs.RunningCount(); } catch { }
             if (cabsUp > 0) throw new ApiException(409, "cab_running", "Close your cabs first, then press Fix again.");
+            // After the repair, the same check Play makes must pass: "Fixed" is only said when Play would now go ahead.
+            object Done(bool ok, string message, string? fix, object? health)
+            {
+                if (ok && rt.Parity.GateProblem(gateIds, repair: true, cabAddresses: false) is { } left) { ok = false; message = left; fix = null; }
+                return new { ok, message, fix, health };
+            }
+            if (listed.Count == 0) return Ok(Done(true, "Fixed. Press Play.", null, HealthDto(Health(rt))));
             // [2026-12-02 auto network] A LAN setup follows the network: the same automatic run the Client does by itself, with
             // the one password prompt allowed (firewall, address). Nothing to type.
             var auto = await rt.AutoNetwork.InspectAsync(h.RequestAborted);
             if (auto.Applicable)
             {
                 var ar = await rt.AutoNetwork.RunAsync(user: true, h.RequestAborted, force: true);
-                return Ok(new
-                {
-                    ok = ar.Ok,
-                    message = ar.Ok ? "Fixed. Press Play." : OneLine(ar.Message),
-                    fix = !ar.Ok && OperatingSystem.IsWindows() && auto.NeedsAddresses ? "/setup/quick" : null,
-                    health = HealthDto(Health(rt)),
-                });
+                return Ok(Done(ar.Ok, ar.Ok ? "Fixed. Press Play." : OneLine(ar.Message),
+                    !ar.Ok && OperatingSystem.IsWindows() && auto.NeedsAddresses ? "/setup/quick" : null, HealthDto(Health(rt))));
             }
             var adapters = rt.AutoNetwork.Adapters();
             var local = adapters.Where(LmLanPick.Usable).Select(c => c.Address.ToString()).ToHashSet(StringComparer.Ordinal);
@@ -213,7 +218,7 @@ public static class ClientLmQuickStart
                 return Ok(new { ok = false, message = OneLine(plan.Problems.FirstOrDefault() ?? "This needs one administrator prompt. Open Quick start to finish."), fix = "/setup/quick" });
             var result = await ApplyAsync(rt, plan, false, h.RequestAborted);
             if (result.Ok) RememberFallback(rt, IsAutoFallback(fixBody, plan.Folders.Count, plan.Mode, rt.AutoNetwork.PlanningAdapters()));
-            return Ok(new { ok = result.Ok, message = result.Ok ? "Fixed. Press Play." : OneLine(result.Message), fix = result.Ok ? null : "/setup/quick", health = HealthDto(Health(rt)) });
+            return Ok(Done(result.Ok, result.Ok ? "Fixed. Press Play." : OneLine(result.Message), result.Ok ? null : "/setup/quick", HealthDto(Health(rt))));
         });
 
         app.MapPost("/api/op/lm/quick/apply", async (HttpContext h) =>

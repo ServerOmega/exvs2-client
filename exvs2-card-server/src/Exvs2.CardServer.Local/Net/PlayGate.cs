@@ -3,7 +3,19 @@ using Exvs2.CardServer.Local.Lm;
 
 namespace Exvs2.CardServer.Local.Net;
 
-public sealed record PlayGateCab(string Name, string? PcbIp, string? LmIp);
+/// <param name="LmFile">False when the folder has no lmnfig.ini at all. The cab never reads that file (it finds the LM by broadcast),
+/// so a folder without it has no LM address to check and is not held back.</param>
+/// <param name="Id">The folder's id (null in pure tests).</param>
+public sealed record PlayGateCab(string Name, string? PcbIp, string? LmIp, bool LmFile = true, string? Id = null);
+
+public enum PlayGateKind { LmMissing, LmNotHere, LmDiffers, CabNotHere }
+
+/// <summary>One cab's problem. The three LM kinds are repaired by the Client itself (it writes the stand-in LM's address into that
+/// cab's lmnfig.ini); a cab address that isn't on this PC is the network repair's job.</summary>
+public sealed record PlayGateProblem(PlayGateCab Cab, PlayGateKind Kind, string Message)
+{
+    public bool LmRepairable => Kind != PlayGateKind.CabNotHere;
+}
 
 /// <summary>Play stopped before a cab started because its addresses can't work. The message is one plain line; the page
 /// offers one Fix button (rewrite this PC's game-folder addresses).</summary>
@@ -27,18 +39,28 @@ public static class PlayGate
     public static string CabNotHere(string cab) => $"{cab} is set to a cab address that isn't on this PC. Press Fix, then Play again.";
     public static string NoLmAddress(string cab) => $"{cab} has no LM address yet. Press Fix, then Play again.";
 
-    /// <summary>The first problem as one line, or null when every cab can reach the LM.</summary>
-    public static string? Check(IEnumerable<PlayGateCab> cabs, IReadOnlyCollection<string> localIps, string? lmBound)
+    /// <summary>Every cab's first problem, in cab order (one per cab).</summary>
+    public static IReadOnlyList<PlayGateProblem> Problems(IEnumerable<PlayGateCab> cabs, IReadOnlyCollection<string> localIps, string? lmBound)
     {
         var bound = LmLanPick.ParseV4(lmBound)?.ToString();
+        var list = new List<PlayGateProblem>();
         foreach (var c in cabs)
         {
-            var lm = LmLanPick.ParseV4(c.LmIp)?.ToString();
-            if (lm is null) return NoLmAddress(c.Name);
-            if (!OnThisPc(lm, localIps)) return LmNotHere(c.Name);
-            if (bound is not null && !string.Equals(bound, lm, StringComparison.Ordinal)) return LmDiffers(c.Name);
-            if (LmLanPick.ParseV4(c.PcbIp) is not null && !OnThisPc(c.PcbIp, localIps)) return CabNotHere(c.Name);
+            PlayGateProblem? p = null;
+            if (c.LmFile)
+            {
+                var lm = LmLanPick.ParseV4(c.LmIp)?.ToString();
+                if (lm is null) p = new(c, PlayGateKind.LmMissing, NoLmAddress(c.Name));
+                else if (!OnThisPc(lm, localIps)) p = new(c, PlayGateKind.LmNotHere, LmNotHere(c.Name));
+                else if (bound is not null && !string.Equals(bound, lm, StringComparison.Ordinal)) p = new(c, PlayGateKind.LmDiffers, LmDiffers(c.Name));
+            }
+            if (p is null && LmLanPick.ParseV4(c.PcbIp) is not null && !OnThisPc(c.PcbIp, localIps)) p = new(c, PlayGateKind.CabNotHere, CabNotHere(c.Name));
+            if (p is not null) list.Add(p);
         }
-        return null;
+        return list;
     }
+
+    /// <summary>The first problem as one line, or null when every cab can reach the LM.</summary>
+    public static string? Check(IEnumerable<PlayGateCab> cabs, IReadOnlyCollection<string> localIps, string? lmBound)
+        => Problems(cabs, localIps, lmBound).FirstOrDefault()?.Message;
 }

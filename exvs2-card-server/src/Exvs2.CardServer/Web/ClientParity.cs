@@ -1150,26 +1150,72 @@ public sealed class ClientParity : IAsyncDisposable
         }
     }
 
+    /// <summary>The cabs the last Play gate refused (folder ids), so Fix repairs those too, even when they aren't ticked for Play
+    /// (a cab's own Play button gates that cab whether or not it is ticked). Cleared when a gate passes.</summary>
+    internal IReadOnlyList<string> GateRefusedIds { get; private set; } = Array.Empty<string>();
+
+    /// <summary>Tests only: this PC's addresses and the stand-in LM's address, in place of asking a running LM.</summary>
+    internal Func<(IReadOnlySet<string> Local, string? LanIp)>? GateEnv { get; set; }
+
     /// <summary>[2026-12-02 item 2] Before any cab starts on the built-in stand-in LM (one LM for this PC): stop with one
     /// plain line when a cab's LM or own address isn't on this PC, or its LM address isn't the one the stand-in uses.
     /// Official / Lite / Custom / Relay, one-LM-per-cab, "Another LM is already running" and start-without-LM are not gated.</summary>
     internal void GateAddresses(IEnumerable<string> ids)
     {
-        if (Settings.ExternalLm) return;
-        var lm = _rt.Settings.Lm;
-        if (lm.Mode != LmMode.Local || lm.OneLmPerCab) return;
-        var st = _rt.Lm.Status();
-        if (st.State != LmState.Running) return;   // ReadyAsync explains an LM that isn't up
-        IReadOnlyList<LmLanCandidate> adapters;
-        try { adapters = _rt.Lm.Adapters() ?? Array.Empty<LmLanCandidate>(); } catch { return; }
-        var local = adapters.Where(LmLanPick.Usable).Select(a => a.Address.ToString()).ToHashSet(StringComparer.Ordinal);
-        try
+        if (GateProblem(ids, repair: true) is { } why)
         {
-            var present = CabIpRepair.PresentFrom(adapters);
-            var fix = CabIpAutoFix.Run(_rt.Games, new[] { st.LanIp }, present, m => _rt.Log.Info("netip", m), m => _rt.Log.Warn("netip", m));
-            if (!string.IsNullOrWhiteSpace(fix.Line)) _rt.Log.Info("cabs", fix.Line);
+            _rt.Log.Warn("cabs", why);
+            throw new PlayGateException(why);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException) { _rt.Log.Warn("netip", "Could not repair cab addresses: " + ex.Message); }
+    }
+
+    /// <summary>
+    /// The gate's one-line problem, or null when every cab can reach the LM. With <paramref name="repair"/> (Play and Fix) a cab whose
+    /// LM address is missing, not on this PC, or not the stand-in LM's is repaired first: the stand-in LM's own address (the one
+    /// Settings shows, or the automatic pick) is written into that cab's lmnfig.ini (backed up first), so nothing is typed and a
+    /// cab that isn't ticked for Play is repaired too. A folder with no lmnfig.ini has no LM address to hold back.
+    /// <paramref name="cabAddresses"/> false (Fix) leaves every cab's own address alone and only repairs LM addresses.
+    /// </summary>
+    internal string? GateProblem(IEnumerable<string> ids, bool repair, bool cabAddresses = true)
+    {
+        if (Settings.ExternalLm) return null;
+        var lm = _rt.Settings.Lm;
+        if (lm.Mode != LmMode.Local || lm.OneLmPerCab) return null;
+        if (GateEnv is { } probe) { var env = probe(); return GateCore(ids, env.Local, env.LanIp, repair); }
+        var st = _rt.Lm.Status();
+        if (st.State != LmState.Running) return null;   // ReadyAsync explains an LM that isn't up
+        IReadOnlyList<LmLanCandidate> adapters;
+        try { adapters = _rt.Lm.Adapters() ?? Array.Empty<LmLanCandidate>(); } catch { return null; }
+        var local = adapters.Where(LmLanPick.Usable).Select(a => a.Address.ToString()).ToHashSet(StringComparer.Ordinal);
+        if (repair && cabAddresses)
+        {
+            try
+            {
+                var present = CabIpRepair.PresentFrom(adapters);
+                var fix = CabIpAutoFix.Run(_rt.Games, new[] { st.LanIp }, present, m => _rt.Log.Info("netip", m), m => _rt.Log.Warn("netip", m));
+                if (!string.IsNullOrWhiteSpace(fix.Line)) _rt.Log.Info("cabs", fix.Line);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { _rt.Log.Warn("netip", "Could not repair cab addresses: " + ex.Message); }
+        }
+        return GateCore(ids, local, st.LanIp, repair);
+    }
+
+    /// <summary>The check and the LM-address repair, given this PC's addresses and the address the stand-in LM is on (tested without an LM).</summary>
+    internal string? GateCore(IEnumerable<string> ids, IReadOnlySet<string> local, string? lanIp, bool repair)
+    {
+        var idList = ids.ToList();
+        var problems = ReadGate(idList, local, lanIp);
+        if (repair && problems.Any(p => p.LmRepairable))
+        {
+            RepairLmAddresses(problems.Where(p => p.LmRepairable), local, lanIp);
+            problems = ReadGate(idList, local, lanIp);
+        }
+        GateRefusedIds = problems.Select(p => p.Cab.Id).OfType<string>().Distinct().ToList();
+        return problems.FirstOrDefault()?.Message;
+    }
+
+    IReadOnlyList<PlayGateProblem> ReadGate(IEnumerable<string> ids, IReadOnlySet<string> local, string? lanIp)
+    {
         var cabs = new List<PlayGateCab>();
         foreach (var id in ids)
         {
@@ -1178,14 +1224,35 @@ public sealed class ClientParity : IAsyncDisposable
                 var g = _rt.Games.Find(id);
                 if (g.StartWithoutLm) continue;
                 var f = GameFolderDetect.ReadFolder(g.Path, true, g.Name);
-                cabs.Add(new PlayGateCab(_rt.CabName(g.Id), f.PcbIp, f.LmIp));
+                // The cab's own name in the line: the folder label only, never the matchmaking server it points at.
+                cabs.Add(new PlayGateCab(g.Name, f.PcbIp, f.LmIp, File.Exists(Path.Combine(g.Path, GameFolderService.LmIni)), g.Id));
             }
             catch (GameFolderException) { }
         }
-        if (PlayGate.Check(cabs, local, st.LanIp) is { } why)
+        return PlayGate.Problems(cabs, local, lanIp);
+    }
+
+    /// <summary>Writes the stand-in LM's address into each listed cab's lmnfig.ini (and SnowLauncher's LM_IpAddress when that key is there),
+    /// with a backup. Skips a cab whose game is open and any address the game can't use (not on this PC, or loopback). Never throws.</summary>
+    void RepairLmAddresses(IEnumerable<PlayGateProblem> problems, IReadOnlySet<string> local, string? lanIp)
+    {
+        var bound = LmLanPick.ParseV4(lanIp);
+        if (bound is null || System.Net.IPAddress.IsLoopback(bound) || !local.Contains(bound.ToString())) return;
+        foreach (var p in problems.Where(x => x.Cab.Id is not null).DistinctBy(x => x.Cab.Id))
         {
-            _rt.Log.Warn("cabs", why);
-            throw new PlayGateException(why);
+            try
+            {
+                var pv = _rt.Games.Preview(p.Cab.Id!, new GameFolderEdit { LmIp = bound.ToString(), SnowForceAddresses = true });
+                if (pv.Running is not null) continue;
+                if (pv.Rows.Count == 0) continue;
+                var r = _rt.Games.Apply(pv.Id);
+                if (r.Ok) _rt.Log.Info("cabs", $"{p.Cab.Name}: its LM address was set to the stand-in LM's address (lmnfig.ini backed up first).");
+                else _rt.Log.Warn("cabs", $"{p.Cab.Name}: couldn't set its LM address: {r.Message}");
+            }
+            catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException)
+            {
+                _rt.Log.Warn("cabs", $"{p.Cab.Name}: couldn't set its LM address: {ex.Message}");
+            }
         }
     }
 
