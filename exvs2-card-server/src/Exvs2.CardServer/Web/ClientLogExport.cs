@@ -209,7 +209,7 @@ public static class ClientLogExport
         {
             var file = System.IO.Path.Combine(folder, "config.ini");
             if (!File.Exists(file)) return l;
-            var ini = IniText.Parse(File.ReadAllText(file));
+            var ini = IniText.Parse(File.ReadAllBytes(file));
             foreach (var sec in new[] { "controller", "controller-1" })
             {
                 if (!ini.HasSection(sec)) continue;
