@@ -252,6 +252,13 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
             catch (Exception ex) when (ex is not OperationCanceledException) { NoteWatchFailure("asking about a card's room", ex); }
         }
         foreach (var k in _relay.Keys) if (!active.Contains(k)) _relay.TryRemove(k, out _);
+        // [2026-12-11 room issues] remember what the hooks here say about each live room
+        foreach (var kv in _cards)
+        {
+            RoomSnap? lr; DateTimeOffset fs; bool lv;
+            lock (kv.Value) { lr = kv.Value.Room; fs = kv.Value.FirstSeen; lv = kv.Value.Live; }
+            if (lv && lr is not null) NoteLocalHook(lr, fs, now);
+        }
         try { UpdateRelayGrants(); } catch (Exception ex) { NoteWatchFailure("the relay grant hand-off", ex); }
         // [2026-12-06 room data] other players' shared reports, and suit names from the servers
         try { await FetchWantedReportsAsync(ct); } catch (Exception ex) when (ex is not OperationCanceledException) { }
@@ -349,6 +356,9 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
                     break;
                 case RoomAnswer.NotInRoom:
                     if (st.Live) { st.Live = false; st.EndedAt = now; }
+                    // [2026-12-11 room issues] the matchmaker no longer has the room but remembers why it failed: a stub with the seats'
+                    // words, put onto the finished room this card still holds
+                    if (room is not null && st.Room is not null && st.Room.RoomId == room.RoomId) st.Room = RoomIssueWire.Merge(st.Room, room);
                     break;
             }
         }
@@ -429,6 +439,8 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
             if (was is null) return s;
             var dropped = s.Dropped || was.Dropped;
             var first = s.FirstDrop || was.FirstDrop;
+            // [2026-12-11 room issues] words already known about the seat stay
+            if (s.Issues is not { Count: > 0 } && was.Issues is { Count: > 0 }) s = s with { Issues = was.Issues, DeadKind = was.DeadKind };
             return dropped || first ? s with { Dropped = dropped, FirstDrop = first } : s;
         }).ToList();
         var known = old.Seats.FirstOrDefault(s => s.FirstDrop)?.Pk ?? room.Seats.FirstOrDefault(s => s.FirstDrop)?.Pk;
@@ -484,6 +496,56 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
     /// <summary>An opaque key per room sighting (the page opens itself once per key). Not the room id.</summary>
     public static string RoomKey(uint roomId, DateTimeOffset firstSeen) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"exvs2-room-view|{roomId}|{firstSeen.ToUnixTimeSeconds() / 600}")))[..12].ToLowerInvariant();
+
+    // [2026-12-11 room issues] what the hooks of the cabs here last said about a room (relay state, FastRoomFail seats, IPv6), kept after the room ends
+    private readonly ConcurrentDictionary<(uint Room, string Sk), HookRoomMemo> _hookMemo = new();
+    private const int HookMemoMax = 32;
+
+    /// <summary>Reads the hooks of the cabs here that sit in this live room and remembers what they say. Never throws.</summary>
+    internal void NoteLocalHook(RoomSnap room, DateTimeOffset since, DateTimeOffset now)
+    {
+        try
+        {
+            var cabs = RelaySeatMarks.LocalCabFolders(room.RoomId, _rt.Games.List(), room.Seats.Select(x => x.Sk), now);
+            foreach (var (sk, folder, state) in cabs)
+            {
+                var facts = HookRoomLog.Read(folder);
+                var fails = facts.Fails.Where(f => f.At >= since.LocalDateTime.AddSeconds(-30)).ToList();
+                _hookMemo.AddOrUpdate((room.RoomId, sk),
+                    _ => new HookRoomMemo(now, sk, folder, state, fails, facts.HasIpv6),
+                    (_, old) => new HookRoomMemo(now, sk, folder, state is not null && state.Relay != "none" ? state : old.State, fails.Count > 0 ? fails : old.Fails, facts.HasIpv6 ?? old.HasIpv6));
+            }
+            if (_hookMemo.Count > HookMemoMax)
+                foreach (var k in _hookMemo.OrderBy(kv => kv.Value.At).Take(_hookMemo.Count - HookMemoMax).Select(kv => kv.Key).ToList()) _hookMemo.TryRemove(k, out _);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { }
+    }
+
+    /// <summary>Tests: put what a hook said about a room straight into the memory.</summary>
+    internal void InjectHookMemoForTest(uint roomId, HookRoomMemo memo) => _hookMemo[(roomId, memo.OwnSk)] = memo;
+
+    /// <summary>The memos of this room. <paramref name="refresh"/> (a room that is over): look at each cab's log once more, because the
+    /// last FastRoomFail line is often written after the last poll.</summary>
+    internal IReadOnlyList<HookRoomMemo> HookMemos(uint roomId, DateTimeOffset since, bool refresh)
+    {
+        var list = new List<HookRoomMemo>();
+        foreach (var kv in _hookMemo)
+        {
+            if (kv.Key.Room != roomId) continue;
+            var m = kv.Value;
+            if (refresh)
+                try
+                {
+                    var facts = HookRoomLog.Read(m.Folder);
+                    var fails = facts.Fails.Where(f => f.At >= since.LocalDateTime.AddSeconds(-30)).ToList();
+                    m = m with { Fails = fails.Count > 0 ? fails : m.Fails, HasIpv6 = facts.HasIpv6 ?? m.HasIpv6 };
+                    _hookMemo[kv.Key] = m;
+                }
+                catch (Exception) { }
+            list.Add(m);
+        }
+        return list;
+    }
 
     /// <summary>[2026-11-21 live ping] P2P readings from local hook files (or a test override).</summary>
     public IReadOnlyDictionary<string, LivePing> HookPings(uint roomId)
@@ -954,6 +1016,18 @@ public static class ClientCurrentRoom
             uint PreOf(Dictionary<string, uint> d, RoomSeat s) => (s.Pk is not null && d.TryGetValue(s.Pk, out var a) ? a : 0) is var v && v != 0 ? v : (s.Sk is not null && d.TryGetValue(s.Sk, out var b) ? b : 0);
             // [2026-12-09 relay indicator] seats on the relay: what the matchmaker says, plus what the hooks of the cabs here say
             var relayMarks = live && relayCabs.Count > 0 ? RelaySeatMarks.Marked(snap.Seats, relayCabs) : new HashSet<string>(StringComparer.Ordinal);
+            // [2026-12-11 room issues] who had trouble and why: the matchmaker's per-seat words (every view of the room), plus what the
+            // hooks here saw (kept after the room is gone, so an older matchmaker still gets an answer). IPv6 of this PC for the advice line.
+            var memos = watch.HookMemos(snap.RoomId, first, refresh: !live);
+            var v6 = ClientRoomIssues.V6State(memos);
+            var (localIssues, unmatchedLocal) = ClientRoomIssues.LocalIssues(snap, memos);
+            var serverIssues = g.SelectMany(x => x.Room.Room!.Seats).Where(x => x.Pk is not null && x.Issues is { Count: > 0 }).GroupBy(x => x.Pk!)
+                .ToDictionary(x => x.Key, x => (Codes: x.SelectMany(y => y.Issues!).Distinct().ToList(), Kind: x.Select(y => y.DeadKind).FirstOrDefault(k => k is not null)));
+            // a room that was played has nothing to explain (a dropped player is already shown)
+            var issuesOn = !(endReason == "played" && ended != "drop");
+            var lastRelayMarks = !live && memos.Count > 0 ? RelaySeatMarks.Marked(snap.Seats, memos.Select(m => (m.OwnSk, m.State)).ToList()) : new HashSet<string>(StringComparer.Ordinal);
+            var issueLines = new List<string>();
+            var ownPortIssue = false; var ownRelayed = false;
             var seats = snap.Seats.Select(s =>
             {
                 var here = s.Pk is not null && localPk.ContainsKey(s.Pk);
@@ -981,6 +1055,18 @@ public static class ClientCurrentRoom
                     var server = s.ServerRttMs is int sr ? new LivePing(sr, null, LivePingSource.Server) : LivePing.Unknown;
                     ping = LivePing.Prefer(game, server);
                 }
+                var relayedNow = live && !s.Cpu && (s.Relayed || (s.Sk is not null && relayMarks.Contains(s.Sk)));
+                var shownName = s.Hidden && name is null ? "Hidden player" : name ?? "A player";
+                var codes = new List<string>(); string? deadKind = null;
+                if (issuesOn && !s.Cpu && s.Pk is not null)
+                {
+                    if (serverIssues.TryGetValue(s.Pk, out var si)) { codes.AddRange(si.Codes); deadKind = si.Kind; }
+                    if (localIssues.TryGetValue(s.Pk, out var li)) { codes.AddRange(li.Codes.Where(c => !codes.Contains(c))); deadKind ??= li.DeadKind; }
+                }
+                var issue = codes.Count > 0 ? ClientRoomIssues.Describe(shownName, you, codes, deadKind) : null;
+                if (issue is not null && !RoomIssueWire.IsSelfOnly(issue.Code)) issueLines.Add(issue.Line);
+                if (you && codes.Any(RoomIssueWire.IsSelfOnly)) ownPortIssue = true;
+                if (you && relayedNow) ownRelayed = true;
                 return new
                 {
                     team = gameTeam is not null && gameTeam.TryGetValue(SeatId(snap.Seats, s), out var gt) ? gt : sides.IndexOf(s.Side) + 1,
@@ -1002,14 +1088,22 @@ public static class ClientCurrentRoom
                     shared = !here && sum?.Players.FirstOrDefault(x => x.Pk == s.Pk)?.Battle?.Source == "shared",
                     // [2026-11-22 ping] the matchmaker's last probe round trip for the bars tooltip ("42 ms to server")
                     serverRttMs = live && !s.Cpu ? s.ServerRttMs ?? ClientParity.RttOf(cs) : null,
-                    relayed = live && !s.Cpu && (s.Relayed || (s.Sk is not null && relayMarks.Contains(s.Sk))),
+                    relayed = relayedNow,
+                    // [2026-12-11 room issues] was on the relay when the room ended (a finished room keeps its last relay state)
+                    relayedLast = !live && !s.Cpu && s.Sk is not null && lastRelayMarks.Contains(s.Sk),
+                    issue = issue is null ? null : (object)new { code = issue.Code, pill = issue.Pill, tip = issue.Tip, line = issue.Line },
                     dropped = !s.Cpu && (s.Dropped || (s.Pk is not null && droppedPks.Contains(s.Pk))),
                     firstDrop = !s.Cpu && (s.Pk is not null && s.Pk == firstPk) && (s.Dropped || droppedPks.Contains(s.Pk) || s.FirstDrop),
                 };
             }).ToList();
+            if (issuesOn && unmatchedLocal && issueLines.Count == 0) issueLines.Add(ClientRoomIssues.UnnamedLine);
+            // one line about the player's own connection: a port problem recommends IPv6 / UPnP / a forwarded port; relayed with no IPv6 gets a tip
+            var selfHint = ownPortIssue ? ClientRoomIssues.SelfPortHint(v6) : live && ownRelayed && v6 == "none" ? ClientRoomIssues.SelfRelayHint() : null;
             output.Add((live, first, new
             {
                 key = g.Key.Key,
+                issueLines = issueLines.Distinct().Take(3).ToList(),
+                selfHint,
                 state = live ? "live" : "finished",
                 mode = snap.Mode, crossServer = snap.CrossServer, hostServer = snap.HostServer,
                 teamsFromGame = gameTeam is not null,

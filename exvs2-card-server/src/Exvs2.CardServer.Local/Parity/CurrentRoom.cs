@@ -46,7 +46,7 @@ public sealed partial record RoomSeat(
 
     public MatchNet.SeatInfo Info() => new(Pk, Sk, Name, Hidden, Server, Region, Bars, Connection, Quality, Home);
     /// <summary>[2026-11-21 live ping] Snapshot copies drop live numbers so a later view doesn't show a stale ping.</summary>
-    public RoomSeat WithoutLive() => this with { PingMs = null, PingMaxMs = null, PingSource = null, ServerRttMs = null, Shared = null, LiveShared = null, Relayed = false, RelaySlot = null };
+    public RoomSeat WithoutLive() => this with { PingMs = null, PingMaxMs = null, PingSource = null, ServerRttMs = null, Shared = null, LiveShared = null, Relayed = false, RelaySlot = null, Issues = RoomIssueWire.WithoutSelfOnly(Issues) };
 }
 
 public sealed partial record RoomSnap(
@@ -82,6 +82,16 @@ public sealed partial record RoomSeat
     /// slot + 1. Lets this Client match its own cab's relay state to seats. Null = no relay for the room, or an older matchmaker.</summary>
     [JsonPropertyName("relaySlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? RelaySlot { get; init; }
+
+    /// <summary>[2026-12-11 room issues] Why this seat had trouble in this room, as words from <see cref="RoomIssueWire"/> (never joined,
+    /// never reached the relay, old hook, could not be heard; port words only on the asking player's own seat). Null = nothing
+    /// known, or an older matchmaker. Kept in snapshots (not a live number) except the self-only port words.</summary>
+    [JsonPropertyName("issues"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Issues { get; init; }
+
+    /// <summary>[2026-12-11 room issues] With the "dead" word: "silent" (it stopped responding) or "unreachable" (nothing came through).</summary>
+    [JsonPropertyName("deadKind"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DeadKind { get; init; }
 }
 
 /// <summary>[2026-11-22 drops] "drop" when the matchmaker ended this room because a player dropped out (null = still on,
@@ -205,6 +215,10 @@ public sealed class CurrentRoomClient
     public static (RoomAnswer, RoomSnap?) Parse(JsonObject? o)
     {
         var (answer, snap) = ParseCore(o);
+        // [2026-12-11 room issues] not in a room any more, but the matchmaker still remembers why the last one failed: a stub
+        // (room id + seat keys + words) that the room watch merges into the finished room it already holds
+        if (answer == RoomAnswer.NotInRoom && snap is null && RoomIssueWire.ParseLastRoom(o?[RoomIssueWire.LastRoomField]) is { } last)
+            return (answer, last);
         if (snap is null || o?["room"] is not JsonObject r) return (answer, snap);
         var raw = (r["seats"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Take(MaxSeats).ToList();
         var seats = snap.Seats.Select((s, i) =>
@@ -216,6 +230,9 @@ public sealed class CurrentRoomClient
             var shared = MatchShare.Parse(raw[i]["shared"]) is { } sh && sh.Pk == s.Pk ? sh : null;
             var live = ParseLive(raw[i]["live"] as JsonObject, s.Sk);
             if (shared is not null || live is not null) s = s with { Shared = shared, LiveShared = live };
+            // [2026-12-11 room issues] the matchmaker's per-seat trouble words (port words only on the asking player's own seat)
+            if (RoomIssueWire.ParseCodes(raw[i]["issues"], s.You) is { } codes)
+                s = s with { Issues = codes, DeadKind = codes.Contains(RoomIssueWire.Dead) ? RoomIssueWire.ParseDeadKind(raw[i]["deadKind"]) : null };
             return dropped ? s with { Dropped = true, FirstDrop = first } : s;
         }).ToList();
         if (!seats.Any(s => s.FirstDrop) && seats.Count(s => s.Dropped) == 1)
@@ -405,6 +422,13 @@ public sealed class RoomSnapshotStore
                 if (oldDrop is null) continue;
                 if (!merged[i].Dropped && oldDrop.Dropped) merged[i] = merged[i] with { Dropped = true };
                 if (!merged[i].FirstDrop && oldDrop.FirstDrop) merged[i] = merged[i] with { Dropped = true, FirstDrop = true };
+            }
+            // [2026-12-11 room issues] trouble words stay with the seat once known
+            for (var i = 0; i < merged.Count; i++)
+            {
+                if (merged[i].Pk is not { } ik || merged[i].Issues is { Count: > 0 }) continue;
+                var oldIssue = e.Seats.FirstOrDefault(o => o.Pk == ik);
+                if (oldIssue?.Issues is { Count: > 0 }) merged[i] = merged[i] with { Issues = oldIssue.Issues, DeadKind = oldIssue.DeadKind };
             }
             if (!merged.Any(s => s.FirstDrop) && merged.Count(s => s.Dropped && !s.Cpu) == 1)
                 merged = merged.Select(s => s.Dropped && !s.Cpu ? s with { FirstDrop = true } : s).ToList();

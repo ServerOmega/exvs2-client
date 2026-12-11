@@ -259,9 +259,15 @@ public static class RelaySeatMarks
     /// <summary>The cabs here whose live hook says it is in this room (a seat key of the room is its own), with their relay state.
     /// A hook that isn't running (no fresh live file) or a cab in another room gives nothing. Read-only; never throws.</summary>
     public static List<(string OwnSk, HookRelayGrant.State? State)> LocalCabs(uint roomId, IEnumerable<GameFolderEntry> folders,
+        IEnumerable<string?> seatSerialKeys, DateTimeOffset now) =>
+        LocalCabFolders(roomId, folders, seatSerialKeys, now).Select(x => (x.OwnSk, x.State)).ToList();
+
+    /// <summary>[2026-12-11 room issues] <see cref="LocalCabs"/> plus the cab's game folder, so a caller can read the cab's other
+    /// hook files (the log) the same way. The folder never leaves this machine.</summary>
+    public static List<(string OwnSk, string Folder, HookRelayGrant.State? State)> LocalCabFolders(uint roomId, IEnumerable<GameFolderEntry> folders,
         IEnumerable<string?> seatSerialKeys, DateTimeOffset now)
     {
-        var list = new List<(string, HookRelayGrant.State?)>();
+        var list = new List<(string, string, HookRelayGrant.State?)>();
         if (roomId == 0) return list;
         var keys = seatSerialKeys.Where(k => !string.IsNullOrEmpty(k)).ToHashSet(StringComparer.Ordinal);
         if (keys.Count == 0) return list;
@@ -274,7 +280,7 @@ public static class RelaySeatMarks
                 var serial = HookLiveStats.FolderFullSerial(f.Path);
                 if (serial is null) continue;
                 var sk = Core.Play.SeatKeys.Serial(roomId, serial);
-                if (keys.Contains(sk)) list.Add((sk, HookRelayGrant.ReadState(f.Path)));
+                if (keys.Contains(sk)) list.Add((sk, f.Path, HookRelayGrant.ReadState(f.Path)));
             }
             catch (Exception) { }
         }
