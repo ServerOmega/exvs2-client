@@ -38,10 +38,12 @@ public static class ExeFingerprints
 
     /// <summary>[2026-11-19] Our XINPUT9_1_0.dll hook (in-memory patches; the exe on disk stays original). Hash only.</summary>
     public const string HookDllName = "XINPUT9_1_0.dll";
-    /// <summary>[0.1.0-pre.10] The hook this Client ships: 1.3.9 (1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1). It is 1.3.8 plus the frame pacer, the relay fallback and
-    /// coordinated hole punch, the fast room fail, the texture upload guard and the shared input delay (the test switches are off unless the ini turns them on).
+    /// <summary>[0.1.0-pre.11] The hook this Client ships: 1.3.10 (1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2). It is 1.3.9 plus direct IPv6 connections, hole punching and the faster recovery when a room fails (they are on in the hook and the Client keeps them on).
     /// A newer one comes through the signed allowed-hooks list or a newer Client.</summary>
-    public const string CurrentHookDllSha256 = "9b01565dc9faad8e0d1a330b5c46a343ab5ba86cbaca4bef0d1b520ab6f628b4";
+    public const string CurrentHookDllSha256 = "16dc2a36961395f7e027f7fa8b14ea554549baf9c07741ca0256cc1c5b43111c";
+    /// <summary>[0.1.0-pre.11] Hook 1.3.9 (shipped in 0.1.0-pre.10). Still official so a cab that has it can play online;
+    /// Play replaces it with the bundled hook when the cab is closed.</summary>
+    public const string Hook139Sha256 = "9b01565dc9faad8e0d1a330b5c46a343ab5ba86cbaca4bef0d1b520ab6f628b4";
     /// <summary>[0.1.0-pre.9] Hook 1.3.8 (shipped in 0.1.0-pre.9). Still official so a cab that has it can play online;
     /// Play replaces it with the bundled hook when the cab is closed.</summary>
     public const string Hook138Sha256 = "a772abf75361a6cd9b7c4f9664f172f13f275e037c72f4fa9fba7a0bb35a29e3";
@@ -75,7 +77,7 @@ public static class ExeFingerprints
     /// <summary>[0.1.0-pre.4] Hook 1.3.1, shipped in 0.1.0-pre.3. Still official so a cab that still has it (for example one that was
     /// running when the Client updated) can play online. Play still replaces it with the bundled hook when the cab is closed.</summary>
     public const string Hook131Sha256 = "c4a4e0a47937a9251cce35cf0d0f852f4890711b3adf755c6392605317c1a641";
-    public static readonly IReadOnlyList<string> KnownHookDllSha256 = new[] { CurrentHookDllSha256, Hook138Sha256, Hook137Sha256, Hook136Sha256, HookNnm1Sha256, HookAsd2TestSha256, Hook135Sha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
+    public static readonly IReadOnlyList<string> KnownHookDllSha256 = new[] { CurrentHookDllSha256, Hook139Sha256, Hook138Sha256, Hook137Sha256, Hook136Sha256, HookNnm1Sha256, HookAsd2TestSha256, Hook135Sha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
     /// <summary>[0.1.0-pre.7] Official hooks built before ExactMath existed: they always run the CPU's approximate reciprocal math, whatever
     /// their ini says, so their cabs count as ExactMath off in the netcode fingerprint and never share a match with a cab that has it on.</summary>
     public static readonly IReadOnlyList<string> HooksWithoutExactMath = new[] { Hook135Sha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
