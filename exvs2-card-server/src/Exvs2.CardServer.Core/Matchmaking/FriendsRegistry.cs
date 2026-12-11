@@ -19,6 +19,14 @@ public enum FriendResult
 /// <param name="FavMsId">[2026-12-04] Optional favorite suit / class the matchmaker may send on the friends row.</param>
 public sealed record FriendEntry(uint PilotId, string Name, string Kind, DateTimeOffset? Added, DateTimeOffset? LastPlayed, bool HasTagTeam, string? ProfileKey = null, uint FavMsId = 0, string? FavName = null, uint ClassId = 0, uint Grade = 0);
 public sealed record FriendCounts(int Friends, int Incoming, int Outgoing, int Blocked);
+public sealed record FriendCapabilities(bool SharedAuthority, bool AutoCreateTagTeam, bool DeleteTagTeams, bool CardProofRequired);
+public sealed class FriendRegistryException(string code, string message, HttpStatusCode status) : HttpRequestException(message, null, status)
+{
+    public string Code { get; } = code;
+    public int Status { get; } = (int)status;
+    public CachedFriendRead? CachedRead { get; init; }
+}
+public sealed record CachedFriendRead(FriendPage Page, DateTimeOffset CachedAtUtc, int AgeSeconds, int MaxAgeSeconds);
 public sealed record FriendPage(string Tab, int Page, int PageSize, int Total, int TotalPages, IReadOnlyList<FriendEntry> Items, FriendCounts Counts);
 public sealed record FriendOutcome(uint PilotId, FriendResult Result)
 {
@@ -34,6 +42,8 @@ public sealed record FriendOutcome(uint PilotId, FriendResult Result)
 /// </summary>
 public interface IFriendsRegistry
 {
+    /// <summary>Optional sharing metadata; null is unknown, not confirmation of sharing or service health.</summary>
+    Task<FriendCapabilities?> Capabilities(CancellationToken ct) => Task.FromResult<FriendCapabilities?>(null);
     Task<FriendPage?> Friends(uint pilotId, string tab, string? q, int page, int pageSize, CancellationToken ct);
     Task<FriendOutcome> Request(uint fromPilotId, string fromName, uint toPilotId, string source, CancellationToken ct);
     /// <summary>op: accept | decline | remove | block | unblock.</summary>
@@ -92,10 +102,38 @@ public static class FriendOps
 
 public sealed partial class RoomRegistryClient : IFriendsRegistry
 {
+    public async Task<FriendCapabilities?> Capabilities(CancellationToken ct)
+    {
+        JsonNode? node;
+        try { node = await Get("/friends/capabilities", ct); }
+        catch (FriendRegistryException ex)
+        {
+            _log.LogWarning("friend capabilities unavailable: {Code}", ex.Code);
+            return null;
+        }
+        if (node is null) return null;
+        if (node is not JsonObject o
+            || o["sharedAuthority"] is not JsonValue shared || !shared.TryGetValue<bool>(out var s)
+            || o["autoCreateTagTeam"] is not JsonValue autoTeam || !autoTeam.TryGetValue<bool>(out var a)
+            || o["deleteTagTeams"] is not JsonValue delete || !delete.TryGetValue<bool>(out var d)
+            || o["cardProofRequired"] is not JsonValue proof || !proof.TryGetValue<bool>(out var p))
+        {
+            _log.LogWarning("friend capabilities malformed or incomplete");
+            return null;
+        }
+        return new FriendCapabilities(s, a, d, p);
+    }
+
     public async Task<FriendPage?> Friends(uint pilotId, string tab, string? q, int page, int pageSize, CancellationToken ct)
     {
         var url = $"/friends/{pilotId}?tab={Uri.EscapeDataString(tab)}&page={page}&pageSize={pageSize}" + (string.IsNullOrWhiteSpace(q) ? "" : "&q=" + Uri.EscapeDataString(q.Trim()));
         var node = await Get(url, ct);
+        if (node is JsonObject o && (o.ContainsKey("cachedPage") || o.ContainsKey("cachedFor")
+            || o["stale"] is JsonValue stale && stale.TryGetValue<bool>(out var s) && s
+            || o["readOnly"] is JsonValue readOnly && readOnly.TryGetValue<bool>(out var r) && r))
+            throw new FriendRegistryException("friends-authority-unavailable",
+                "The friends service could not confirm the outcome. It may have changed. Refresh the list before sending another action.",
+                HttpStatusCode.BadGateway);
         return node is null ? null : FriendOps.Page(node, tab);
     }
 
@@ -147,14 +185,105 @@ public sealed partial class RoomRegistryClient : IFriendsRegistry
                 _log.LogWarning("tag {What}: HTTP 403 (this player is already claimed on the matchmaker)", what);
                 return (null, FriendResult.PilotClaimed);
             }
+            await ThrowFriendFailure(resp, ct);
             if (!resp.IsSuccessStatusCode) { _log.LogWarning("tag {What}: HTTP {Status}", what, (int)resp.StatusCode); return (null, FriendResult.Down); }
             var text = await resp.Content.ReadAsStringAsync(ct);
             return (string.IsNullOrWhiteSpace(text) ? new JsonObject() : JsonNode.Parse(text), null);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        catch (Exception ex) when (ex is (HttpRequestException or TaskCanceledException or JsonException) and not FriendRegistryException)
         {
             _log.LogWarning("tag registry unreachable: {Error}", Redact.Text(ex.Message));
             return (null, FriendResult.Down);
         }
+    }
+
+    private async Task ThrowFriendFailure(HttpResponseMessage response, CancellationToken ct, string? requestedPath = null)
+    {
+        if (response.IsSuccessStatusCode) return;
+        string? code;
+        JsonNode? node = null;
+        if (IsPilotClaimed(response)) code = "pilot-claimed";
+        else
+        {
+            try { node = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct)); }
+            catch (JsonException) { return; }
+            code = node is JsonObject o && o["error"] is JsonValue v && v.TryGetValue<string>(out var error) ? error : null;
+        }
+        var message = code switch
+        {
+            "pilot-claimed" =>
+                "This Friend ID belongs to another card. Ask the server operator to check it. Don't create a new card.",
+            "friends-identity-conflict" or "friends-identity-diverged" =>
+                "This card and Friend ID don't match. Ask the server operator to check them. Don't create a new card.",
+            "friends-identity-unseeded" =>
+                "One of these cards or Friend IDs isn't ready for shared friends yet. Ask the server operator for help. Don't create a new card.",
+            "friends-proof-required" or "pilot-proof-mismatch" =>
+                "We couldn't confirm this card's Friend ID. Sign in with the correct card, or ask the server operator for help.",
+            "friends-restricted-key-required" or "friends-authority-auth" =>
+                "The shared friends connection needs the operator's attention. Do not replace this Client's key.",
+            "friends-tags-local" =>
+                "Shared friends do not delete regional tag teams. Remove the friendship without deleting teams, then manage teams separately.",
+            "friends-proof-replayed" =>
+                "This friends action was already submitted. Refresh the list before choosing another action.",
+            "friends-identity-limit" or "friends-proof-limit" or "friends-authority-busy" =>
+                "The friends service is at its limit. Refresh the list before another action; ask the operator if this continues.",
+            "friends-card-proof-limit" =>
+                "This card has sent too many friend changes for now. Wait a few minutes, then refresh the list before making another change.",
+            "friends-storage-unavailable" or "friends-authority-unavailable" or "friends-authority-timeout" =>
+                "The friends service could not confirm the outcome. It may have changed. Refresh the list before sending another action.",
+            "friends-forwarding-loop" =>
+                "The shared friends connection has a routing error. Ask the operator to check its authority configuration.",
+            "friends-authority-required" =>
+                "Shared friends are not set up on this server, so nothing was changed. Ask the operator to check its friends configuration.",
+            _ => null,
+        };
+        if (message is null || code is null) return;
+        _log.LogWarning("friend registry refused request: {Code} (HTTP {Status})", code, (int)response.StatusCode);
+        // The matchmaker answers 503 when its routing is missing. Report it as a bad upstream (502), not as this Client being unavailable.
+        var status = code == "friends-authority-required" && response.StatusCode == HttpStatusCode.ServiceUnavailable
+            ? HttpStatusCode.BadGateway : response.StatusCode;
+        throw new FriendRegistryException(code, message, status)
+        {
+            CachedRead = ParseCachedRead(node, code, status, requestedPath),
+        };
+    }
+
+    private static CachedFriendRead? ParseCachedRead(JsonNode? node, string code, HttpStatusCode status, string? path)
+    {
+        static bool True(JsonNode? n) => n is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+        static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        static int Number(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : -1;
+        if (path is null || !((status == HttpStatusCode.BadGateway && code == "friends-authority-unavailable")
+            || (status == HttpStatusCode.GatewayTimeout && code == "friends-authority-timeout"))
+            || node is not JsonObject o || o["ok"] is not JsonValue ok || !ok.TryGetValue<bool>(out var success) || success
+            || !True(o["stale"]) || !True(o["readOnly"])
+            || o["cachedFor"] is not JsonObject who || o["cachedPage"] is not JsonObject cached) return null;
+        var uri = new Uri("http://registry.invalid" + path);
+        var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length != 2 || segments[0] != "friends" || !uint.TryParse(segments[1], out var pilot)
+            || who["pilotId"] is not JsonValue pv || !pv.TryGetValue<uint>(out var cachedPilot) || pilot != cachedPilot) return null;
+        var args = System.Web.HttpUtility.ParseQueryString(uri.Query);
+        var tab = args["tab"] ?? "friends";
+        if (Text(who["tab"]) != tab || !FriendOps.Tabs.Contains(tab)
+            || Text(who["q"]) != (args["q"] ?? "") || Text(who["sort"]) != (args["sort"] ?? "")
+            || Text(who["dir"]) != (args["dir"] ?? "")
+            || Number(who["page"]) != (int.TryParse(args["page"], out var page) ? page : 1)
+            || Number(who["pageSize"]) != (int.TryParse(args["pageSize"], out var size) ? size : 25)) return null;
+        var age = Number(o["cacheAgeSeconds"]);
+        var max = Number(o["cacheMaxAgeSeconds"]);
+        var savedAt = Text(o["cachedAtUtc"]);
+        if (max is < 1 or > 300 || age < 0 || age > max
+            || savedAt is null || !savedAt.Contains('T') || !(savedAt.EndsWith('Z') || savedAt.EndsWith("+00:00", StringComparison.Ordinal))
+            || !DateTimeOffset.TryParse(savedAt, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var at) || at.Offset != TimeSpan.Zero
+            || Text(cached["tab"]) != tab || Number(cached["page"]) < 1 || Number(cached["pageSize"]) < 1
+            || Number(cached["total"]) < 0 || Number(cached["totalPages"]) < 1
+            || cached["items"] is not JsonArray items || items.Count > 100
+            || cached["counts"] is not JsonObject counts
+            || new[] { "friends", "incoming", "outgoing", "blocked" }.Any(k => Number(counts[k]) < 0)
+            || items.Any(x => x is not JsonObject row || row["pilotId"] is not JsonValue id
+                || !id.TryGetValue<uint>(out var value) || value == 0)) return null;
+        var parsed = FriendOps.Page(cached, tab);
+        return parsed is null ? null : new CachedFriendRead(parsed, at, age, max);
     }
 }

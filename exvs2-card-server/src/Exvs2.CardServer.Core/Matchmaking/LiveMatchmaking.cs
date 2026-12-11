@@ -87,8 +87,19 @@ public sealed class LiveMatchmaking : IRoomRegistry, IRoomManager, IFriendsRegis
 
     // [2026-11-19] friends and block lists (matchmaker /tag/friends); none configured = down
     private IFriendsRegistry? FriendsReg => Current as IFriendsRegistry;
-    public Task<FriendPage?> Friends(uint pilotId, string tab, string? q, int page, int pageSize, CancellationToken ct) =>
-        FriendsReg?.Friends(pilotId, tab, q, page, pageSize, ct) ?? Task.FromResult<FriendPage?>(null);
+    public Task<FriendCapabilities?> Capabilities(CancellationToken ct) =>
+        FriendsReg?.Capabilities(ct) ?? Task.FromResult<FriendCapabilities?>(null);
+    public async Task<FriendPage?> Friends(uint pilotId, string tab, string? q, int page, int pageSize, CancellationToken ct)
+    {
+        var state = Volatile.Read(ref _s);
+        try
+        {
+            var result = state.Rooms is IFriendsRegistry friends ? await friends.Friends(pilotId, tab, q, page, pageSize, ct) : null;
+            if (ReferenceEquals(state, Volatile.Read(ref _s))) return result;
+        }
+        catch (FriendRegistryException) when (!ReferenceEquals(state, Volatile.Read(ref _s))) { }
+        throw new FriendRegistryException("friends-registry-changed", "The active friends server changed. Refresh the list.", System.Net.HttpStatusCode.Conflict);
+    }
     public Task<FriendOutcome> Request(uint fromPilotId, string fromName, uint toPilotId, string source, CancellationToken ct) =>
         FriendsReg?.Request(fromPilotId, fromName, toPilotId, source, ct) ?? Task.FromResult(new FriendOutcome(toPilotId, FriendResult.Down));
     public Task<IReadOnlyList<FriendOutcome>> Act(string op, uint pilotId, string name, IReadOnlyList<uint> others, bool deleteTagTeams, string source, CancellationToken ct) =>

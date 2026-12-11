@@ -1011,32 +1011,35 @@ pages.cabs = async () => {
     $("#profdlg").close(); banner("Saved."); draw();
   }));
   // [2026-11-28] Cabs › Linux launch tab (Linux only): what was found, global variables, GameMode, Gamescope.
-  const lxEnv = lxEnvEditor($("#lx-env")), lxGs = lxGamescopeForm($("#lx-gs"));
-  const lxDraw = () => {
-    const sc = lxScan || { runners: [] };
-    $("#lx-found").textContent = sc.runners.length ? `Found ${sc.runners.length} runner(s) in ${(sc.steamRoots || []).length} Steam folder(s), PATH, Lutris and Bottles.` : "No Steam Proton or Wine was found. Install one (or Steam), then press Refresh.";
-    $("#lx-runners").replaceChildren(...sc.runners.map(r => el("tr", {},
-      el("td", { translate: "no", text: r.name }), el("td", { text: r.kind === "proton" ? "Proton" + (r.flavor && r.flavor !== "Valve" ? " · " + r.flavor : "") : r.kind === "umu" ? "umu-run" : "Wine" }),
-      el("td", { translate: "no", text: r.version || "—" }), el("td", { text: r.source }), el("td", { class: "path", translate: "no", text: r.path }))));
-    const tool = (name, t, pkg) => el("div", { class: "lx-tool" }, el("b", { text: name }), el("span", { class: "pill " + (t && t.available ? "ok" : "warn"), text: t && t.available ? "Installed" : "Not installed" }),
-      el("small", { translate: "no", text: t && t.available ? t.path + (t.version ? " · " + t.version : "") : "" }),
-      t && t.available ? null : el("small", { text: `Install the ${pkg} package from your distribution to use it.` }));
-    $("#lx-tools").replaceChildren(tool("GameMode (Feral)", sc.gameMode, "gamemode"), tool("Gamescope", sc.gamescope, "gamescope"));
-    lxToolState($("#lx-gmstate"), sc.gameMode); lxToolState($("#lx-gsstate"), sc.gamescope);
-    $("#lx-gm").disabled = !(sc.gameMode && sc.gameMode.available) && !$("#lx-gm").checked;
-    $("#lx-gson").disabled = !(sc.gamescope && sc.gamescope.available) && !$("#lx-gson").checked;
+  const initLinuxTab = () => {
+    const lxEnv = lxEnvEditor($("#lx-env")), lxGs = lxGamescopeForm($("#lx-gs"));
+    const lxDraw = () => {
+      const sc = lxScan || { runners: [] };
+      $("#lx-found").textContent = sc.runners.length ? `Found ${sc.runners.length} runner(s) in ${(sc.steamRoots || []).length} Steam folder(s), PATH, Lutris and Bottles.` : "No Steam Proton or Wine was found. Install one (or Steam), then press Refresh.";
+      $("#lx-runners").replaceChildren(...sc.runners.map(r => el("tr", {},
+        el("td", { translate: "no", text: r.name }), el("td", { text: r.kind === "proton" ? "Proton" + (r.flavor && r.flavor !== "Valve" ? " · " + r.flavor : "") : r.kind === "umu" ? "umu-run" : "Wine" }),
+        el("td", { translate: "no", text: r.version || "—" }), el("td", { text: r.source }), el("td", { class: "path", translate: "no", text: r.path }))));
+      const tool = (name, t, pkg) => el("div", { class: "lx-tool" }, el("b", { text: name }), el("span", { class: "pill " + (t && t.available ? "ok" : "warn"), text: t && t.available ? "Installed" : "Not installed" }),
+        el("small", { translate: "no", text: t && t.available ? t.path + (t.version ? " · " + t.version : "") : "" }),
+        t && t.available ? null : el("small", { text: `Install the ${pkg} package from your distribution to use it.` }));
+      $("#lx-tools").replaceChildren(tool("GameMode (Feral)", sc.gameMode, "gamemode"), tool("Gamescope", sc.gamescope, "gamescope"));
+      lxToolState($("#lx-gmstate"), sc.gameMode); lxToolState($("#lx-gsstate"), sc.gamescope);
+      $("#lx-gm").disabled = !(sc.gameMode && sc.gameMode.available) && !$("#lx-gm").checked;
+      $("#lx-gson").disabled = !(sc.gamescope && sc.gamescope.available) && !$("#lx-gson").checked;
+    };
+    const lxLoad = async refresh => {
+      const g = await api("/api/op/linux/global");
+      lxEnv.set(g.env); $("#lx-gm").checked = !!g.gameMode; $("#lx-gson").checked = !!(g.gamescope && g.gamescope.enabled); lxGs.set(g.gamescope);
+      try { await lxRunners(refresh); } catch (e) { lxScan = { runners: [] }; $("#lx-msg").textContent = e.message; }
+      lxDraw();
+    };
+    $("#lx-refresh").addEventListener("click", e => busy(e.target, async () => { await lxRunners(true); lxDraw(); }));
+    $("#lx-save").addEventListener("click", e => busy(e.target, async () => {
+      await api("/api/op/linux/global", { env: lxEnv.get(), gameMode: $("#lx-gm").checked, gamescope: lxGs.get($("#lx-gson").checked) });
+      $("#lx-msg").textContent = "Saved. Takes effect the next time each cab starts."; banner("Saved.");
+    }));
+    lxLoad(false).catch(e => { if ($("#lx-msg")) $("#lx-msg").textContent = e.message; });
   };
-  const lxLoad = async refresh => {
-    const g = await api("/api/op/linux/global");
-    lxEnv.set(g.env); $("#lx-gm").checked = !!g.gameMode; $("#lx-gson").checked = !!(g.gamescope && g.gamescope.enabled); lxGs.set(g.gamescope);
-    try { await lxRunners(refresh); } catch (e) { lxScan = { runners: [] }; $("#lx-msg").textContent = e.message; }
-    lxDraw();
-  };
-  $("#lx-refresh").addEventListener("click", e => busy(e.target, async () => { await lxRunners(true); lxDraw(); }));
-  $("#lx-save").addEventListener("click", e => busy(e.target, async () => {
-    await api("/api/op/linux/global", { env: lxEnv.get(), gameMode: $("#lx-gm").checked, gamescope: lxGs.get($("#lx-gson").checked) });
-    $("#lx-msg").textContent = "Saved. Takes effect the next time each cab starts."; banner("Saved.");
-  }));
   // Same folder settings panel as Game folders (Network, Graphics, Dev menu, Controls, Preview / save / undo).
   const openSettings = async id => {
     if (!ed.data) await ed.load();
@@ -1052,7 +1055,7 @@ pages.cabs = async () => {
   await draw();
   if ($("#seatmap")) await drawMap();
   // [2026-11-28] Linux launch tab: Linux only (Windows starts the exe itself).
-  if (!data.windows && $("#cabtab-btn-linux")) { $("#cabtab-btn-linux").hidden = false; lxLoad(false).catch(e => { if ($("#lx-msg")) $("#lx-msg").textContent = e.message; }); }
+  if (!data.windows && $("#cabtab-btn-linux")) { $("#cabtab-btn-linux").hidden = false; initLinuxTab(); }
   else if ((location.hash || "").replace(/^#/, "") in { linux: 1, proton: 1, runners: 1, gamescope: 1, gamemode: 1 } && window.exvs2ShowCabTab) window.exvs2ShowCabTab("seatmap");
   if ($("#extlm")) $("#extlm").checked = data.externalLm;
   if ($("#delay")) { $("#delay").value = data.delaySeconds; $("#delay").addEventListener("change", () => busy(null, () => api("/api/op/parity", { cabDelaySeconds: +$("#delay").value || 0 }))); }

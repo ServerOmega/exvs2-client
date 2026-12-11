@@ -83,6 +83,21 @@ Each match history row stored on this card server records the matchmaking server
 - A player who played on Server A, then EU, then a third-party server, then Server A again keeps all of those matches, each tagged with the server they were played on.
 - Views in the launcher and the CLI can show that label next to each match.
 
+## Saved match delay summaries
+
+A finished match can retain its hook delay range in the existing shared-report
+cache even after a later game or practice session overwrites the live hook file.
+If the current cab-to-seat lookup no longer supplies a range, the summary reuses
+only saved delay minimum/maximum/average, source and label for the exact same
+room, player, cab, rematch number and nonzero game start time. It does not substitute
+the shared copy's game input delay, start delay, stall counters, battle stats or
+RTT links for the authoritative local result.
+
+This recovers already captured observations; it does not enable logging or add
+background sampling. The saved copy must come from the same cab (the same player
+and cab keys). Matches without a matching saved range keep their existing fallback
+label; the "Hook off" label by itself does not prove the hook was disabled.
+
 ## Trust model
 
 A matchmaker, especially one run by someone else, is **untrusted**.
@@ -173,6 +188,37 @@ the player keeps working when the card moves to another Client or server. Older 
   mark the key as rejected. `pilot-proof-mismatch` (`X-Tag-Key: pilot-claimed`) means another card owns that player id.
 - Code: `src/Exvs2.CardServer.Core/Matchmaking/PilotProofSigner.cs` (used by the room/friends/invites client, the player
   list, current room and result claims).
+
+## Friends across matchmaking servers
+
+Friends use the signed-in card's pilot ID and the active matchmaker's `/tag` registry, not the master directory.
+Operators can configure participating matchmakers to use one shared friends authority; this Client does not enable
+it, merge identities, migrate lists, or change server credentials. See [server support](https://github.com/ServerOmega/exvs2-server/pull/3).
+
+The optional `/tag/friends/capabilities` response reports `sharedAuthority`, `autoCreateTagTeam`, `deleteTagTeams`
+and `cardProofRequired`. Missing, incomplete or unreachable capabilities remain unknown. The Friends page only
+claims shared service scope or automatic team creation when the corresponding complete capability response confirms it.
+Shared friends do not imply shared tag teams. Older servers continue to work without this endpoint.
+
+Identity, migration, proof and authority-connection failures are shown explicitly. An authority timeout can leave
+the outcome unknown: refresh the list before choosing another action. The Client does not automatically retry those mutations.
+
+An operator can opt into a short, bounded list-read cache on the gateway. During an authority outage, only a
+`502`/`504` response with explicit read-only/stale metadata, a UTC save time, an age within the advertised maximum
+(at most 300 seconds), and matching card/pilot and request parameters can expose its cached page. The Client keeps
+the outage status and displays that one page as a saved, read-only snapshot with its timestamp. It does not merge
+an outgoing-request snapshot with fresh incoming requests, and it offers no friend or team actions in the saved view.
+A refresh returning a fresh list restores the normal view.
+
+The Client does not cache contact lists locally, replay mutations, use cached blocked IDs, synchronize the card's NG
+list, report names, or enrich profiles from a cached response. Missing or invalid cache metadata remains an ordinary
+outage error. The gateway must authenticate the current card, isolate cached entries by verified identity and authority,
+and invalidate old entries and in-flight fills on mutation attempts; this UI does not replace those server protections.
+
+Legacy servers and servers with shared friends off keep the original order: local names are reported before the friends
+list is fetched. Only a complete capability response explicitly confirming shared friends enables the read-first path;
+it reports names after a fresh read and performs no such writes on a saved view. If capabilities are missing or unavailable,
+the legacy order remains and a cached page is not displayed.
 
 ## Netcode settings fingerprint
 

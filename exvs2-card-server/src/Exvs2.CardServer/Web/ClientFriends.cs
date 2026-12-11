@@ -49,8 +49,17 @@ public static class ClientFriends
 
         app.MapGet("/api/card/friends", async Task<IResult> (HttpContext h, string? tab, string? q, int? page) =>
         {
+            h.Response.Headers.CacheControl = "private, no-store";
             if (!rt.Settings.Friends) return Results.Json(new { enabled = false }, Json);
-            return Results.Json(await f.List(Owner(h), tab, q, page ?? 1, h.RequestAborted), Json);
+            var who = Owner(h);
+            var generation = (ctx.Rooms as LiveMatchmaking)?.Generation;
+            var result = await f.List(who, tab, q, page ?? 1, h.RequestAborted);
+            if (sec.OwnerSession(h)?.CardId != who.CardId) throw new ApiException(401, "signed_out", "Sign in with your card first.");
+            if ((ctx.Rooms as LiveMatchmaking)?.Generation != generation)
+                throw new ApiException(409, "friends-registry-changed", "The active friends server changed. Refresh the list.");
+            return result is CachedList cached
+                ? Results.Json(cached.Body, Json, statusCode: cached.Status)
+                : Results.Json(result, Json);
         });
         app.MapPost("/api/card/friends/request", async Task<IResult> (HttpContext h) =>
         {
@@ -122,6 +131,12 @@ public static class ClientFriends
         private IFriendsRegistry R => registry.Configured && reg is not null ? reg
             : throw new ApiException(503, "no_registry", "Friends need a matchmaker (Servers). This Client has none.");
 
+        private static async Task<T> FromRegistry<T>(Task<T> call)
+        {
+            try { return await call; }
+            catch (FriendRegistryException ex) { throw new ApiException(ex.Status, ex.Code, ex.Message); }
+        }
+
         public async Task<object> List(OwnerSession s, string? tab, string? q, int page, CancellationToken ct)
         {
             var c = Card(s);
@@ -129,16 +144,33 @@ public static class ClientFriends
             if (!FriendOps.Tabs.Contains(tab)) throw new ApiException(400, "tab", "Tab is friends, incoming, outgoing, requests or blocked.");
             var mine = new { friendId = c.PilotId, name = c.Name, ngCount = CardNgList.Get(c).Count, inCab = cards.ActiveCabinet(c.CardId) is not null };
             if (!registry.Configured || reg is null) return new { enabled = true, configured = false, me = mine };
-            await ReportLocalNames(reg, ct);
-            var p = await reg.Friends(c.PilotId, tab, q, Math.Max(1, page), 25, ct);
+            var capabilities = await reg.Capabilities(ct);
+            var shared = capabilities?.SharedAuthority == true;
+            if (!shared) await ReportLocalNames(reg, ct);
+            FriendPage? p;
+            try { p = await reg.Friends(c.PilotId, tab, q, Math.Max(1, page), 25, ct); }
+            catch (FriendRegistryException ex) when (shared && ex.CachedRead is { })
+            {
+                var cached = ex.CachedRead;
+                return new CachedList(ex.Status, new
+                {
+                    ok = false, enabled = true, configured = true, down = true,
+                    error = ex.Code, message = ex.Message, stale = true, readOnly = true,
+                    cachedAtUtc = cached.CachedAtUtc, cacheAgeSeconds = cached.AgeSeconds, cacheMaxAgeSeconds = cached.MaxAgeSeconds,
+                    cachedFor = new { pilotId = c.PilotId, tab, page = Math.Max(1, page), pageSize = 25, q = (q ?? "").Trim(), sort = "", dir = "" },
+                    me = mine, cachedPage = Page(cached.Page, null),
+                });
+            }
+            catch (FriendRegistryException ex) { throw new ApiException(ex.Status, ex.Code, ex.Message); }
             if (p is null) return new { enabled = true, configured = true, down = true, rejected = Rejected, rejectedMessage = Rejected ? RejectedText : null, me = mine };
+            if (shared) await ReportLocalNames(reg, ct);
             // keep the card's NG list in step with the registry's block list (what the cab reads on the next insert)
-            if (cards.ActiveCabinet(c.CardId) is null && await reg.BlockedIds(c.PilotId, CardNgList.Max, ct) is { } ng) cards.Update(c.CardId, x => CardNgList.Set(x, ng));
+            if (cards.ActiveCabinet(c.CardId) is null && await FromRegistry(reg.BlockedIds(c.PilotId, CardNgList.Max, ct)) is { } ng) cards.Update(c.CardId, x => CardNgList.Set(x, ng));
             p = p with { Items = p.Items.Select(e => e with { Name = ResolveName(e), ProfileKey = KeyOf(e) }).ToList() };
             IReadOnlyDictionary<uint, FriendSnippets.Public>? extras = null;
             try { extras = SnippetsAsync is not null ? await SnippetsAsync(p.Items, ct) : Snippets?.Invoke(p.Items); }
             catch (Exception) { /* a missed snippet must not fail the friends list */ }
-            return new { enabled = true, configured = true, down = false, me = new { friendId = c.PilotId, name = c.Name, ngCount = CardNgList.Get(Card(s)).Count, inCab = cards.ActiveCabinet(c.CardId) is not null }, page = Page(p, extras) };
+            return new { enabled = true, configured = true, down = false, capabilities, me = new { friendId = c.PilotId, name = c.Name, ngCount = CardNgList.Get(Card(s)).Count, inCab = cards.ActiveCabinet(c.CardId) is not null }, page = Page(p, extras) };
         }
 
         public async Task<object> Request(OwnerSession s, string? friendId, CancellationToken ct)
@@ -146,7 +178,7 @@ public static class ClientFriends
             var c = Card(s);
             var id = ParseId(friendId);
             if (id == c.PilotId) throw new ApiException(400, "self", "That's your own Friend ID.");
-            var r = await R.Request(c.PilotId, c.Name, id, "web", ct);
+            var r = await FromRegistry(R.Request(c.PilotId, c.Name, id, "web", ct));
             if (r.Result == FriendResult.Down) throw Down();
             if (r.Ok)
             {
@@ -165,7 +197,7 @@ public static class ClientFriends
             var list = (ids ?? new()).Where(x => x != 0 && x != c.PilotId).Distinct().ToList();
             if (list.Count == 0) throw new ApiException(400, "ids", "Pick at least one player.");
             if (list.Count > FriendOps.MaxBulk) throw new ApiException(400, "ids", $"Up to {FriendOps.MaxBulk} players at a time.");
-            var results = await R.Act(op, c.PilotId, c.Name, list, deleteTagTeams, "web", ct);
+            var results = await FromRegistry(R.Act(op, c.PilotId, c.Name, list, deleteTagTeams, "web", ct));
             if (results.Count > 0 && results.All(r => r.Result == FriendResult.Down)) throw Down();
             // the card's own NG list follows at once (the cab reads it on the next insert); while the card is in a cab
             // it's left alone and the next friends-page visit brings it in step with the registry
@@ -241,5 +273,8 @@ public static class ClientFriends
             if (t.Length is 0 or > 10 || !uint.TryParse(t, out var id) || id == 0) throw new ApiException(400, "friend_id", "Type their Friend ID (the number on their My card).");
             return id;
         }
+
     }
+
+    internal sealed record CachedList(int Status, object Body);
 }

@@ -8,6 +8,7 @@ using Exvs2.CardServer.Protocol.Game;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
 using Microsoft.Extensions.Logging;
+using System.Globalization;
 using Rsp = Exvs2.CardServer.Protocol.Game.Response.Types;
 
 namespace Exvs2.CardServer.Core.Game;
@@ -380,7 +381,32 @@ public sealed class GameService
             resp = new Response { Type = req.Type, RequestId = resp.RequestId, Error = Error.ErrServer, ErrorMsg = "card busy, try again" };
         }
         _partial.Once(req.Type, _log);
-        return ProtoRequired.Fill(resp);
+        var response = ProtoRequired.Fill(resp);
+        try { LogBootSchedule(response); }
+        catch (Exception) { /* Optional diagnostics must not fail the game; the logger itself may be unavailable. */ }
+        return response;
+    }
+
+    private void LogBootSchedule(Response response)
+    {
+        if (response.Error != Error.Success || response.Type is not (MethodType.MthdLoadGameData or MethodType.MthdCheckTime)) return;
+        var now = Now;
+        var zone = Zone;
+        var utc = now.ToString("O", CultureInfo.InvariantCulture);
+        var local = TimeZoneInfo.ConvertTime(now, zone).ToString("O", CultureInfo.InvariantCulture);
+        if (response.Type == MethodType.MthdLoadGameData)
+        {
+            var data = response.LoadGameData;
+            var fes = data?.FesSetting;
+            _log.LogInformation(
+                "Generated LoadGameData event schedule (not receipt): generatedUtc={GeneratedUtc} timeZone={TimeZone} localTime={LocalTime} version={LoadGameDataVersion} fesPresent={FesPresent} ruleType={RuleType} startDate={StartDate} endDate={EndDate} playableStartDate={PlayableStartDate} playableEndDate={PlayableEndDate}",
+                utc, zone.Id, local, data?.LoadGameDataVer, fes is not null, fes?.RuleType,
+                fes?.StartDate, fes?.EndDate, fes?.PlayableStartDate, fes?.PlayableEndDate);
+        }
+        else
+            _log.LogInformation(
+                "Generated CheckTime response (not receipt): generatedUtc={GeneratedUtc} timeZone={TimeZone} localTime={LocalTime} at={CheckTimeAt}",
+                utc, zone.Id, local, response.CheckTime?.At);
     }
 
     // ------------------------------------------------------------------ boot

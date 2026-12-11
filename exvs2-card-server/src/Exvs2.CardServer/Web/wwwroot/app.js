@@ -102,7 +102,7 @@ async function api(path, body, limit) {
   catch (e) { if (e && e.name === "AbortError") throw new Error("The Client didn't answer in time."); throw e; }
   finally { if (timer) clearTimeout(timer); }
   let j = null; try { j = await r.json(); } catch { }
-  if (!r.ok) { const e = new Error(errorText(j, `Request failed (${r.status}).`)); e.status = r.status; e.code = j && typeof j.error === "string" ? j.error : ""; throw e; }
+  if (!r.ok) { const e = new Error(errorText(j, `Request failed (${r.status}).`)); e.status = r.status; e.code = j && typeof j.error === "string" ? j.error : ""; e.payload = j; throw e; }
   if (body !== undefined) editDirty = false;   // a save went through: nothing left unsaved
   return j;
 }

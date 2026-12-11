@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Exvs2.CardServer.Core.Cards;
 using Exvs2.CardServer.Core.Matchmaking;
 using Exvs2.CardServer.Http;
@@ -373,6 +374,331 @@ public class FriendsTeamsWebTests
         Assert.DoesNotContain("didn't answer", aj);
     }
 
+    [Theory]
+    [InlineData("friends-identity-conflict", 409)]
+    [InlineData("friends-identity-diverged", 409)]
+    [InlineData("friends-identity-unseeded", 403)]
+    [InlineData("friends-proof-required", 403)]
+    [InlineData("pilot-proof-mismatch", 403)]
+    [InlineData("pilot-claimed", 403)]
+    [InlineData("friends-restricted-key-required", 403)]
+    [InlineData("friends-tags-local", 409)]
+    [InlineData("friends-proof-replayed", 409)]
+    [InlineData("friends-identity-limit", 503)]
+    [InlineData("friends-proof-limit", 503)]
+    [InlineData("friends-card-proof-limit", 503)]
+    [InlineData("friends-storage-unavailable", 503)]
+    [InlineData("friends-authority-unavailable", 502)]
+    [InlineData("friends-authority-timeout", 504)]
+    [InlineData("friends-forwarding-loop", 508)]
+    [InlineData("friends-authority-auth", 503)]
+    [InlineData("friends-authority-busy", 429)]
+    [InlineData("friends-authority-required", 503)]
+    public async Task Typed_friends_failures_survive_list_request_and_bulk_without_success_or_local_writes(string code, int status)
+    {
+        var mm = new FakeMatchmaker();
+        var (s, a, _, _, pb) = await Two(mm);
+        await using var _ = s;
+        mm.FriendsErrorCode = code;
+        mm.FriendsErrorStatus = (System.Net.HttpStatusCode)status;
+        var f = new ClientFriends.Friends(s.Ctx.Cards, s.Ctx.Rooms, s.Ctx.Rooms as IFriendsRegistry);
+        foreach (var call in new Func<Task<object>>[]
+        {
+            () => f.Request(Session(a), pb.ToString(), default),
+            () => f.Act(Session(a), "block", new() { pb }, false, default),
+            () => f.List(Session(a), "friends", null, 1, default),
+        })
+        {
+            var error = await Assert.ThrowsAsync<ApiException>(call);
+            // the matchmaker's "routing missing" 503 is reported as a bad upstream (502)
+            Assert.Equal(code == "friends-authority-required" ? 502 : status, error.Status);
+            Assert.Equal(code, error.Code);
+            Assert.DoesNotContain("untrusted upstream detail", error.Message);
+            Assert.DoesNotContain("didn't answer", error.Message);
+            Assert.DoesNotContain("Try again", error.Message);
+            if (code is "friends-storage-unavailable" or "friends-authority-unavailable" or "friends-authority-timeout")
+                Assert.Contains("Refresh the list before", error.Message);
+            if (code == "friends-authority-required")
+                Assert.Contains("nothing was changed", error.Message);
+            if (code == "friends-identity-unseeded")
+            {
+                Assert.Contains("cards or Friend IDs", error.Message);
+                Assert.DoesNotContain("enroll", error.Message, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("offline", error.Message, StringComparison.OrdinalIgnoreCase);
+            }
+            if (code == "friends-card-proof-limit")
+                Assert.Contains("Wait a few minutes, then refresh", error.Message);
+        }
+        Assert.Empty(CardNgList.Get(s.Ctx.Cards.FindById(a)!));
+        Assert.Empty(mm.Blocked);
+        Assert.Empty(mm.Pending);
+        Assert.Single(mm.Calls, c => c == "POST /tag/friends/request");
+        Assert.Single(mm.Calls, c => c == "POST /tag/friends/block");
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Verified_friend_capabilities_are_additive_and_do_not_change_requests(bool shared, bool autoTeam)
+    {
+        var mm = new FakeMatchmaker
+        {
+            FriendsCapabilities = new JsonObject
+            {
+                ["sharedAuthority"] = shared, ["autoCreateTagTeam"] = autoTeam,
+                ["deleteTagTeams"] = !shared, ["cardProofRequired"] = shared,
+            },
+        };
+        var (s, a, _, _, pb) = await Two(mm);
+        await using var _ = s;
+        var f = new ClientFriends.Friends(s.Ctx.Cards, s.Ctx.Rooms, s.Ctx.Rooms as IFriendsRegistry);
+        var page = JsonSerializer.SerializeToElement(await f.List(Session(a), "friends", null, 1, default), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.False(page.GetProperty("down").GetBoolean());
+        var caps = page.GetProperty("capabilities");
+        Assert.Equal(shared, caps.GetProperty("sharedAuthority").GetBoolean());
+        Assert.Equal(autoTeam, caps.GetProperty("autoCreateTagTeam").GetBoolean());
+        Assert.Contains("\"result\":\"Sent\"", J(await f.Request(Session(a), pb.ToString(), default)));
+        Assert.Contains(mm.Bodies, b => b.Contains("\"toPilotId\":" + pb) && b.Contains("\"source\":\"web\""));
+    }
+
+    [Theory]
+    [InlineData("legacy")]
+    [InlineData("missing-fields")]
+    [InlineData("wrong-type")]
+    [InlineData("unreachable")]
+    public async Task Missing_or_unreachable_capabilities_remain_unknown_without_breaking_legacy_friends(string mode)
+    {
+        var mm = new FakeMatchmaker
+        {
+            FriendsCapabilities = mode switch
+            {
+                "missing-fields" => new JsonObject { ["sharedAuthority"] = true },
+                "wrong-type" => new JsonObject
+                {
+                    ["sharedAuthority"] = "true", ["autoCreateTagTeam"] = false,
+                    ["deleteTagTeams"] = false, ["cardProofRequired"] = true,
+                },
+                _ => null,
+            },
+            CapabilitiesUnreachable = mode == "unreachable",
+        };
+        var (s, a, _, _, pb) = await Two(mm);
+        await using var _ = s;
+        var f = new ClientFriends.Friends(s.Ctx.Cards, s.Ctx.Rooms, s.Ctx.Rooms as IFriendsRegistry);
+        var page = JsonSerializer.SerializeToElement(await f.List(Session(a), "friends", null, 1, default), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.False(page.GetProperty("down").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, page.GetProperty("capabilities").ValueKind);
+        Assert.Contains("\"result\":\"Sent\"", J(await f.Request(Session(a), pb.ToString(), default)));
+    }
+
+    private static JsonObject SharedCapabilities() => new()
+    {
+        ["sharedAuthority"] = true, ["autoCreateTagTeam"] = false,
+        ["deleteTagTeams"] = false, ["cardProofRequired"] = true,
+    };
+
+    [Theory]
+    [InlineData("legacy")]
+    [InlineData("feature-off")]
+    [InlineData("capabilities-down")]
+    public async Task Legacy_and_feature_off_report_names_before_fetching_friends(string mode)
+    {
+        var mm = new FakeMatchmaker
+        {
+            FriendsCapabilities = mode == "feature-off" ? new JsonObject
+            {
+                ["sharedAuthority"] = false, ["autoCreateTagTeam"] = true,
+                ["deleteTagTeams"] = true, ["cardProofRequired"] = false,
+            } : null,
+            CapabilitiesUnreachable = mode == "capabilities-down",
+        };
+        var (s, a, b, pa, pb) = await Two(mm);
+        await using var _ = s;
+        s.Ctx.Cards.Update(b, c => { c.User.PlayerName = "Current name"; c.Name = "Current name"; return true; });
+        mm.Names[pb] = "Old name";
+        mm.BeforeFriendRead = () =>
+        {
+            Assert.Equal("Current name", mm.Names[pb]);
+            return Task.CompletedTask;
+        };
+        mm.Calls.Clear();
+        var f = new ClientFriends.Friends(s.Ctx.Cards, s.Ctx.Rooms, s.Ctx.Rooms as IFriendsRegistry);
+        var result = await f.List(Session(a), "friends", null, 1, default);
+        Assert.Contains("\"down\":false", J(result));
+        var fetch = mm.Calls.IndexOf($"GET /tag/friends/{pa}");
+        Assert.InRange(mm.Calls.IndexOf("POST /tag/names"), 0, fetch - 1);
+        Assert.DoesNotContain("POST /tag/names", mm.Calls.Skip(fetch));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Unknown_or_feature_off_sharing_never_exposes_cached_pages(bool featureOff)
+    {
+        var mm = new FakeMatchmaker
+        {
+            FriendsCapabilities = featureOff ? new JsonObject
+            {
+                ["sharedAuthority"] = false, ["autoCreateTagTeam"] = true,
+                ["deleteTagTeams"] = true, ["cardProofRequired"] = false,
+            } : null,
+        };
+        var (s, a, _, pa, _) = await Two(mm);
+        await using var _ = s;
+        mm.FriendsErrorBody = CachedFailure(pa);
+        mm.FriendsErrorCode = "friends-authority-unavailable";
+        mm.FriendsErrorStatus = System.Net.HttpStatusCode.BadGateway;
+        mm.Calls.Clear();
+        var f = new ClientFriends.Friends(s.Ctx.Cards, s.Ctx.Rooms, s.Ctx.Rooms as IFriendsRegistry);
+        var ex = await Assert.ThrowsAsync<ApiException>(() => f.List(Session(a), "friends", null, 1, default));
+        Assert.Equal(502, ex.Status);
+        var fetch = mm.Calls.IndexOf($"GET /tag/friends/{pa}");
+        Assert.InRange(mm.Calls.IndexOf("POST /tag/names"), 0, fetch - 1);
+        Assert.DoesNotContain(mm.Calls, c => c.EndsWith("/blocked", StringComparison.Ordinal));
+    }
+
+    private static JsonObject CachedFailure(uint pilot, string tab = "friends") => new()
+    {
+        ["ok"] = false, ["error"] = "friends-authority-unavailable", ["message"] = "untrusted error",
+        ["stale"] = true, ["readOnly"] = true, ["cachedAtUtc"] = DateTimeOffset.UtcNow.AddSeconds(-5).ToString("O"),
+        ["cacheAgeSeconds"] = 5, ["cacheMaxAgeSeconds"] = 60,
+        ["cachedFor"] = new JsonObject
+        {
+            ["pilotId"] = pilot, ["tab"] = tab, ["page"] = 1, ["pageSize"] = 25,
+            ["q"] = "", ["sort"] = "", ["dir"] = "",
+        },
+        ["cachedPage"] = new JsonObject
+        {
+            ["tab"] = tab, ["page"] = 1, ["pageSize"] = 25, ["total"] = 1, ["totalPages"] = 1,
+            ["items"] = new JsonArray(new JsonObject { ["pilotId"] = 777, ["name"] = "Synthetic", ["kind"] = tab }),
+            ["counts"] = new JsonObject { ["friends"] = 1, ["incoming"] = 0, ["outgoing"] = 0, ["blocked"] = 0 },
+        },
+    };
+
+    [Theory]
+    [InlineData(502, "friends-authority-unavailable")]
+    [InlineData(504, "friends-authority-timeout")]
+    public async Task Authorized_cached_page_retains_outage_without_NG_sync_names_or_enrichment_then_recovers(int status, string code)
+    {
+        var mm = new FakeMatchmaker { FriendsCapabilities = SharedCapabilities() };
+        var (s, a, _, pa, _) = await Two(mm);
+        await using var _ = s;
+        s.Ctx.Cards.Update(a, c => CardNgList.Add(c, 222));
+        mm.FriendsErrorBody = CachedFailure(pa);
+        mm.FriendsErrorBody["error"] = code;
+        mm.FriendsErrorCode = code;
+        mm.FriendsErrorStatus = (System.Net.HttpStatusCode)status;
+        var f = new ClientFriends.Friends(s.Ctx.Cards, s.Ctx.Rooms, s.Ctx.Rooms as IFriendsRegistry)
+        {
+            Snippets = _ => throw new InvalidOperationException("Cached reads must not enrich"),
+        };
+        mm.Calls.Clear();
+        var result = Assert.IsType<ClientFriends.CachedList>(await f.List(Session(a), "friends", null, 1, default));
+        Assert.Equal(status, result.Status);
+        var body = JsonSerializer.SerializeToElement(result.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.False(body.GetProperty("ok").GetBoolean());
+        Assert.True(body.GetProperty("readOnly").GetBoolean());
+        Assert.True(body.GetProperty("stale").GetBoolean());
+        Assert.Equal(pa, body.GetProperty("cachedFor").GetProperty("pilotId").GetUInt32());
+        Assert.Equal(777u, body.GetProperty("cachedPage").GetProperty("items")[0].GetProperty("pilotId").GetUInt32());
+        Assert.DoesNotContain("untrusted error", J(result.Body));
+        Assert.Equal(new uint[] { 222 }, CardNgList.Get(s.Ctx.Cards.FindById(a)!));
+        Assert.Equal(new[] { "GET /tag/friends/capabilities", $"GET /tag/friends/{pa}" }, mm.Calls);
+        mm.FriendsErrorCode = null;
+        mm.Calls.Clear();
+        var fresh = await f.List(Session(a), "friends", null, 1, default);
+        Assert.IsNotType<ClientFriends.CachedList>(fresh);
+        Assert.Contains("\"down\":false", J(fresh));
+        Assert.True(mm.Calls.IndexOf("POST /tag/names") > mm.Calls.IndexOf($"GET /tag/friends/{pa}"));
+    }
+
+    [Theory]
+    [InlineData("wrong-pilot")]
+    [InlineData("wrong-tab")]
+    [InlineData("wrong-query")]
+    [InlineData("wrong-page")]
+    [InlineData("wrong-size")]
+    [InlineData("wrong-sort")]
+    [InlineData("wrong-dir")]
+    [InlineData("missing-binding")]
+    [InlineData("missing-time")]
+    [InlineData("missing-page")]
+    [InlineData("missing-flag")]
+    [InlineData("mutable")]
+    [InlineData("expired")]
+    [InlineData("unbounded")]
+    [InlineData("negative-age")]
+    [InlineData("bad-time")]
+    [InlineData("not-utc-iso")]
+    [InlineData("wrong-age-type")]
+    [InlineData("success-envelope")]
+    [InlineData("malformed-page")]
+    [InlineData("auth-failure")]
+    public async Task Unbound_or_invalid_cached_metadata_remains_an_honest_failure(string invalid)
+    {
+        var mm = new FakeMatchmaker { FriendsCapabilities = SharedCapabilities() };
+        var (s, a, _, pa, _) = await Two(mm);
+        await using var _ = s;
+        var envelope = CachedFailure(pa);
+        switch (invalid)
+        {
+            case "wrong-pilot": envelope["cachedFor"]!["pilotId"] = pa + 1; break;
+            case "wrong-tab": envelope["cachedFor"]!["tab"] = "incoming"; break;
+            case "wrong-query": envelope["cachedFor"]!["q"] = "other"; break;
+            case "wrong-page": envelope["cachedFor"]!["page"] = 2; break;
+            case "wrong-size": envelope["cachedFor"]!["pageSize"] = 10; break;
+            case "wrong-sort": envelope["cachedFor"]!["sort"] = "name"; break;
+            case "wrong-dir": envelope["cachedFor"]!["dir"] = "desc"; break;
+            case "missing-binding": envelope.Remove("cachedFor"); break;
+            case "missing-time": envelope.Remove("cachedAtUtc"); break;
+            case "missing-page": envelope.Remove("cachedPage"); break;
+            case "missing-flag": envelope.Remove("stale"); break;
+            case "mutable": envelope["readOnly"] = false; break;
+            case "expired": envelope["cacheAgeSeconds"] = 61; break;
+            case "unbounded": envelope["cacheMaxAgeSeconds"] = 301; break;
+            case "negative-age": envelope["cacheAgeSeconds"] = -1; break;
+            case "bad-time": envelope["cachedAtUtc"] = "not-a-date"; break;
+            case "not-utc-iso": envelope["cachedAtUtc"] = "2026-12-09"; break;
+            case "wrong-age-type": envelope["cacheAgeSeconds"] = "5"; break;
+            case "malformed-page": envelope["cachedPage"]!["items"] = new JsonArray("not-a-row"); break;
+            case "auth-failure": envelope["error"] = "friends-proof-required"; break;
+        }
+        mm.FriendsErrorBody = envelope;
+        mm.FriendsErrorCode = "friends-authority-unavailable";
+        mm.FriendsErrorStatus = invalid switch
+        {
+            "auth-failure" => System.Net.HttpStatusCode.Forbidden,
+            "success-envelope" => System.Net.HttpStatusCode.OK,
+            _ => System.Net.HttpStatusCode.BadGateway,
+        };
+        var f = new ClientFriends.Friends(s.Ctx.Cards, s.Ctx.Rooms, s.Ctx.Rooms as IFriendsRegistry);
+        await Assert.ThrowsAsync<ApiException>(() => f.List(Session(a), "friends", null, 1, default));
+    }
+
+    [Fact]
+    public async Task Cached_metadata_never_falls_back_for_blocked_IDs_or_mutations_and_inflight_registry_switch_rejects_it()
+    {
+        var mm = new FakeMatchmaker();
+        var (s, _, _, pa, pb) = await Two(mm);
+        await using var _ = s;
+        mm.FriendsErrorBody = CachedFailure(pa);
+        mm.FriendsErrorCode = "friends-authority-unavailable";
+        mm.FriendsErrorStatus = System.Net.HttpStatusCode.BadGateway;
+        var registry = (LiveMatchmaking)s.Ctx.Rooms;
+        var blocked = await Assert.ThrowsAsync<FriendRegistryException>(() => registry.BlockedIds(pa, 100, default));
+        Assert.Null(blocked.CachedRead);
+        var write = await Assert.ThrowsAsync<FriendRegistryException>(() => registry.Request(pa, "Synthetic", pb, "web", default));
+        Assert.Null(write.CachedRead);
+        mm.BeforeFriendRead = () =>
+        {
+            registry.Swap(new Core.Config.MatchmakingConfig(), null);
+            return Task.CompletedTask;
+        };
+        var switched = await Assert.ThrowsAsync<FriendRegistryException>(() => registry.Friends(pa, "friends", null, 1, 25, default));
+        Assert.Equal("friends-registry-changed", switched.Code);
+        Assert.Null(switched.CachedRead);
+    }
+
     [Fact]
     public void Local_card_snippet_falls_back_to_the_most_used_suit_and_remote_rows_fill_a_missing_favorite()
     {
@@ -462,7 +788,7 @@ public class FriendsTeamsWebTests
     {
         var social = Encoding.UTF8.GetString(ClientWeb.Asset("social.js")!);
         var css = Encoding.UTF8.GetString(ClientWeb.Asset("friends.css")!);
-        Assert.Contains("class: \"ft-id-k\", text: \"Pilot ID\"", social);
+        Assert.Contains("class: \"ft-id-k\", text: \"Friend ID\"", social);
         Assert.Contains(".ft-id-k{white-space:nowrap", css);
         Assert.Contains(".ft-team .ft-id{display:flex;flex-wrap:wrap", css);
         Assert.Contains(".ft-id code{min-width:0;overflow-wrap:anywhere", css);

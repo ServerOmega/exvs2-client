@@ -111,13 +111,14 @@ public sealed partial class RoomRegistryClient : IRoomRegistry, IDisposable
             if (resp.StatusCode == HttpStatusCode.NoContent) return new JsonObject();
             if (!resp.IsSuccessStatusCode)
             {
+                if (path.StartsWith("/friends/", StringComparison.Ordinal)) await ThrowFriendFailure(resp, ct, path);
                 _log.LogWarning("room registry {Path}: HTTP {Status}", path.Split('/')[1], (int)resp.StatusCode);
                 return null;
             }
             var text = await resp.Content.ReadAsStringAsync(ct);
             return string.IsNullOrWhiteSpace(text) ? new JsonObject() : JsonNode.Parse(text);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        catch (Exception ex) when (ex is (HttpRequestException or TaskCanceledException or JsonException) and not FriendRegistryException)
         {
             _log.LogWarning("room registry unreachable: {Error}", Redact.Text(ex.Message));
             return null;

@@ -28,7 +28,7 @@ Join the [EXVS2 matchmaking Discord](https://discord.gg/YENXAmjkYX) for help, gu
 - **Cross-server matchmaking**: matchmakers that link up share their queues, so if no match turns up on your own server after a few seconds, you can match with players on linked servers.
   - Custom rooms can be joined from linked servers too.
   - In-store matches still work when cabs in the same shop use different servers.
-  - Friends, teams and player profiles work across servers.
+  - Player profiles can be shared across linked servers. Friends require the same social registry or an operator-configured shared friends service; tag teams remain regional.
 - **Rooms and lobbies**: browse rooms and see who's online.
 - **Friends, player profiles and player lookup.**
 
