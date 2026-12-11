@@ -6,6 +6,30 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+## [0.1.0-pre.11] - 2026-12-10
+
+### Added
+
+- **Hook 1.3.10:** bundled in place of 1.3.9. It adds direct IPv6 connections between players, a hole punch that helps two players reach each other directly, and a faster recovery when a room fails. Play replaces 1.3.9 with 1.3.10 when the cab is closed.
+- **Update notice in the Client:** the Client looks for a newer release when it starts, and a banner across the top of every page says "A new version of the Client is available" with the version number. On Windows and Linux builds that can update themselves, the button installs it. AppImage, Flatpak and distro-package copies get one plain line on how to update, plus a link to the release page. Anyone who opens the Client in a browser sees the notice; the Update button is for the operator.
+- **Team-up status:** one plain line for each card that is waiting for a partner: your partner is waiting in Team Up, you are waiting for your partner to start searching, your partner is in another mode, or your partner was found. If the matchmaker says your Client is too old, there is one "please update" line with an Update button. While a card is searching or waiting for its partner, the Client reports its status every 8 seconds instead of every 30. This needs a matchmaking server with the matching update.
+- **Direct IPv6 connections:** when your PC and another player both have IPv6, the game's data goes straight between you over IPv6, with no port forwarding and no relay. Anyone without IPv6 connects as before.
+- **Hole punching and faster recovery when a room fails:** both are on by default. Two players who can't reach each other directly try a coordinated hole punch, and a room with a player your cab can't hear now fails in seconds instead of 15 to 30 seconds, so you are back to searching sooner.
+
+### Changed
+
+- **Connection bars:** a server that doesn't measure connection quality now shows a dash with "This server doesn't measure connection quality" in the Players page instead of dim "Not measured yet" bars. On servers that do measure, your Client shows its own bars too.
+- **Clearer Current room card:** the card says "Searching · N of M players" while the matchmaker is filling a room, and "Match didn't start" with a plain reason when no battle was played or a player never joined. An older finished room is labeled "Earlier room" while you search again.
+- **Modified game files keep the cab offline:** a modified game exe, hook or bngrw.dll can no longer be allowed online. The cab stays offline, the red banner and the cab's row name the file, and offline and local play still work. The Client also tells the matchmaker whether the cab's hook and bngrw.dll pass the check.
+- **Controller checks match the game:** the Controls page now says exactly when a controller section gets no pad, warns when two cabs are both set to XInput (every cab reads every Xbox-style pad), and adds a short hint that in-game button layout is set on the card, with a Steam Input tip for PlayStation-mode pads.
+- **Always-on network settings:** HolePunch, Ipv6Direct and FastRoomFail are on in every cab's xinput-hook.ini, and the Client sets them back to 1 each time it sets up a cab. They are not in the Hook settings page.
+
+### Compatibility
+
+- Once your matchmaking server has the matching update, everyone needs 0.1.0-pre.11 to be matched together. The server only puts players in a room when their cabs run the same hook build, and this release ships hook 1.3.10. Players on earlier pre-releases can still play, but they are not matched with players on 0.1.0-pre.11 until they update, and their in-app updater offers this release. Servers you run yourself choose whether to turn the hook lock on (the HookLock setting).
+- Team-up status, the room card's player count and the connection bars' dash need a matchmaking server with the matching update. Without it, those parts look as before.
+- Online play needs a game exe, hook and bngrw.dll that this Client supports. If a cab shows the red banner, check which file it names. Offline play always works.
+
 ## [0.1.0-pre.10] - 2026-12-09
 
 ### Added
