@@ -4924,5 +4924,6 @@
   "extra.update_banner_dev": "이 사본은 스스로 업데이트할 수 없습니다. 릴리스 페이지에서 새 버전을 받으세요.",
   "extra.update_banner_dismiss": "닫기",
   "extra.update_banner_dismiss_title": "클라이언트를 다시 시작할 때까지 숨깁니다",
-  "extra.update_banner_dismiss_tab_title": "이 브라우저 탭에서 숨깁니다"
+  "extra.update_banner_dismiss_tab_title": "이 브라우저 탭에서 숨깁니다",
+  "app.this_server_doesnt_measure": "이 서버는 연결 품질을 측정하지 않습니다"
 }

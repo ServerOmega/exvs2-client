@@ -401,6 +401,8 @@ public sealed record ConnReply(bool Enabled, int ProbePort, string? ProbeSession
     public ConnSearch? Search { get; init; }
     /// <summary>[2026-12-02] The server's hook-compatibility verdict for this card (null = the server doesn't check, or is too old to say).</summary>
     public HookCompatReply? HookCompat { get; init; }
+    /// <summary>[2026-12-10 bars] The server measures bars for this card even though its connection filter is off (a probe session was given).</summary>
+    public bool BarsMeasured { get; init; }
     /// <summary>[2026-12-10 team-up status] One of <see cref="TeamUpWire.States"/> while this card waits for its tag-team partner, else null.</summary>
     public string? TeamUp { get; init; }
     /// <summary>[2026-12-10] Set when the matchmaker asks for an update: <see cref="TeamUpWire.ReasonRelayUnsupported"/> or "update".</summary>
@@ -513,6 +515,9 @@ public sealed record RemotePlayers(string State, string Message, IReadOnlyList<P
     /// <summary>[2026-12-08 private rooms] Today's private custom rooms, redacted (room id to ask for the code against, name if set,
     /// counts, mode, class range, open). Empty: none, or an older matchmaker that doesn't list them.</summary>
     public IReadOnlyList<PlayerRoom> PrivateRooms { get; init; } = Array.Empty<PlayerRoom>();
+    /// <summary>[2026-12-10 bars] The server's own "barsMeasured": true = it measures connection bars for its players,
+    /// false = it doesn't. Null: an older server that doesn't say (the master list's connection-filter info is the fallback).</summary>
+    public bool? BarsMeasured { get; init; }
 }
 
 /// <summary>
@@ -775,11 +780,22 @@ public sealed class PlayerListClient
         // matchmakers may have put the server's region there).
         var playerRegion = RegionCodes.Clean(Str(o["playerRegion"]));
         if (o["connFilter"] is not JsonObject cf || cf["enabled"] is not JsonValue ev || !ev.TryGetValue<bool>(out var en) || !en)
+        {
+            // [2026-12-10 bars] a server with the connection filter off that still measures bars hands out a probe session
+            // (barsMeasured: true). Keep the filter off, but keep the probe so this Client answers it.
+            if (o["barsMeasured"] is JsonValue mbv && mbv.TryGetValue<bool>(out var mb) && mb && ProbeOf(o) is { Port: > 0, Session: not null } bp)
+            {
+                var bc = o["connection"] as JsonObject;
+                static double BD(JsonNode? n) => n is JsonValue v && v.TryGetValue<double>(out var d) && double.IsFinite(d) ? Math.Round(Math.Clamp(d, 0, 100000), 2) : 0;
+                return ConnReply.NoFilters with
+                {
+                    PlayerRegion = playerRegion, ProbePort = bp.Port, ProbeSession = bp.Session, IntervalMs = bp.Interval,
+                    BarsMeasured = true, Bars = (int)Math.Clamp(BD(bc?["bars"]), 0, 5), RttMs = BD(bc?["rttMs"]),
+                };
+            }
             return ConnReply.NoFilters with { PlayerRegion = playerRegion };
-        var probe = o["probe"] as JsonObject;
-        var port = probe?["port"] is JsonValue pv && pv.TryGetValue<int>(out var p) && p is > 0 and < 65536 ? p : 0;
-        var session = Str(probe?["session"]) is { } s && Net.LinkProbeClient.ValidSession(s) ? s : null;
-        var interval = probe?["intervalMs"] is JsonValue iv && iv.TryGetValue<int>(out var i) ? i : 0;
+        }
+        var (port, session, interval) = ProbeOf(o);
         var c = o["connection"] as JsonObject;
         static string Word(string? v, params string[] ok) => v is not null && ok.Contains(v) ? v : "unknown";
         static double D(JsonNode? n) => n is JsonValue v && v.TryGetValue<double>(out var d) && double.IsFinite(d) ? Math.Round(Math.Clamp(d, 0, 100000), 2) : 0;
@@ -807,6 +823,16 @@ public sealed class PlayerListClient
                 : null,
         };
         static bool B(JsonNode? n) => n is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+    }
+
+    /// <summary>The probe port, session and interval of a presence reply (port 0 / no session when missing or invalid).</summary>
+    private static (int Port, string? Session, int Interval) ProbeOf(JsonObject o)
+    {
+        var probe = o["probe"] as JsonObject;
+        var port = probe?["port"] is JsonValue pv && pv.TryGetValue<int>(out var p) && p is > 0 and < 65536 ? p : 0;
+        var session = Str(probe?["session"]) is { } s && Net.LinkProbeClient.ValidSession(s) ? s : null;
+        var interval = probe?["intervalMs"] is JsonValue iv && iv.TryGetValue<int>(out var i) ? i : 0;
+        return (port, session, interval);
     }
 
     private static int? Count(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? Math.Clamp(i, 0, 100_000) : null;
@@ -845,7 +871,8 @@ public sealed class PlayerListClient
             var pub = j?["publicRooms"] is JsonArray pr ? pr.Take(50).Select(PlayerRoom.Clean).Where(x => x is { IsPublic: true }).Select(x => x!).ToList() : new List<PlayerRoom>();
             return new("online", "", rows, (j?["truncated"] as JsonValue)?.TryGetValue<bool>(out var t) == true && t || (j?["players"] as JsonArray)?.Count > MaxRows, region)
             { PublicRooms = pub, InCustom = Count(j?["inCustom"]), AtMenu = Count(j?["atMenu"]),
-              PrivateRooms = j?["privateRooms"] is JsonArray pv ? pv.Take(50).Select(PlayerRoom.CleanLocked).Where(x => x is not null).Select(x => x!).ToList() : new List<PlayerRoom>() };
+              PrivateRooms = j?["privateRooms"] is JsonArray pv ? pv.Take(50).Select(PlayerRoom.CleanLocked).Where(x => x is not null).Select(x => x!).ToList() : new List<PlayerRoom>(),
+              BarsMeasured = j?["barsMeasured"] is JsonValue bmv && bmv.TryGetValue<bool>(out var bmb) ? bmb : null };
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {

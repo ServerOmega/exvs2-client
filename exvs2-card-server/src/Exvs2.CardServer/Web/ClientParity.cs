@@ -819,7 +819,8 @@ public sealed partial class ClientParity : IAsyncDisposable
             if (reply.PlayerRegion.Length > 0) AutoRegion[id] = reply.PlayerRegion;
             else if (RegionCodes.IsAuto(Regions.Get(id))) AutoRegion.TryRemove(id, out _);
             // [2026-11-20 quality] bug 5: "server doesn't use filters" is kept as a status (Enabled = false), not dropped
-            if (!reply.Enabled) { _sessionByCard.TryRemove(id, out _); continue; }
+            // [2026-12-10 bars] filter off but the server measures bars: answer its probes anyway
+            if (!reply.Enabled) { if (reply.BarsMeasured && host is not null) UseProbe(id, host, reply); else _sessionByCard.TryRemove(id, out _); continue; }
             if (host is not null) UseProbe(id, host, reply);
         }
     }
@@ -977,7 +978,7 @@ public sealed partial class ClientParity : IAsyncDisposable
             conn ??= Connection(); q ??= Quality(); game ??= GameVersion();
             var fl = CardFlair.From(c);
             // [2026-11-20 quality] with the matchmaker's probes: its word and bars, not this PC's own guess
-            var srv = ConnStatus.TryGetValue(id, out var cs) && cs.Enabled ? cs : null;
+            var srv = ConnStatus.TryGetValue(id, out var cs) && (cs.Enabled || cs.BarsMeasured) ? cs : null;
             rtts.Add(RttOf(srv));
             var region = ShownRegion(id);
             rows.Add(new PlayerRow(PlayerListClient.CleanName(c.Name), "card_in", null, Shown(srv, conn), q, fl.ClassId, Core.BuildInfo.ClientVersion, game,
@@ -988,7 +989,7 @@ public sealed partial class ClientParity : IAsyncDisposable
     }
 
     /// <summary>[2026-11-22 ping] Whole ms to the matchmaker from its last probe round, or null when not measured.</summary>
-    internal static int? RttOf(ConnReply? s) => s is { Enabled: true, Bars: > 0 } && double.IsFinite(s.RttMs) && s.RttMs > 0 ? (int)Math.Clamp(Math.Round(s.RttMs), 1, 5000) : null;
+    internal static int? RttOf(ConnReply? s) => s is { Bars: > 0 } && (s.Enabled || s.BarsMeasured) && double.IsFinite(s.RttMs) && s.RttMs > 0 ? (int)Math.Clamp(Math.Round(s.RttMs), 1, 5000) : null;
 
     internal string ShownRegion(long cardId)
     {
@@ -1426,6 +1427,23 @@ public sealed partial class ClientParity : IAsyncDisposable
         app.MapGet("/replays.js", () => ClientWeb.Static(ClientWeb.Asset("replays.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/parity.css", () => ClientWeb.Static(ClientWeb.Asset("parity.css"), "text/css; charset=utf-8"));
 
+        // [2026-12-10 bars] Whether a server measures connection bars for its players. Its own /players "barsMeasured" wins.
+        // An older server doesn't say: then the master list's connection-filter info decides. Older servers only measure
+        // bars while their connection filter is on, so a listed server whose connFilter is missing or disabled measures none.
+        // Unknown (not listed anywhere) = null: the page keeps showing bars as before.
+        var barsMasters = new System.Runtime.CompilerServices.ConditionalWeakTable<ClientRuntime, ClientMasterList>();
+        bool? BarsMeasuredOf(ClientRuntime rt, string? matchUrl, Local.Parity.RemotePlayers remote)
+        {
+            if (remote.BarsMeasured is bool said) return said;
+            if (remote.State != "online" || string.IsNullOrWhiteSpace(matchUrl)) return null;
+            try
+            {
+                var (found, conn) = barsMasters.GetValue(rt, r => new ClientMasterList(r.Config.DataDir)).ListedConnFilter(matchUrl);
+                return found ? conn is { Enabled: true } : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { return null; }
+        }
+
         // ---- player list: public on the LAN, no identifiers of any kind ----
         app.MapGet("/api/players", async (HttpContext h) =>
         {
@@ -1436,7 +1454,7 @@ public sealed partial class ClientParity : IAsyncDisposable
             var here = p.HereRows(remote.Region);
             // [2026-12-08 presence] id: which saved server this is (the page joins its public rooms through it); publicRooms: today's public rooms there
             var activeId = rt.Servers.FindByUrl(rt.Config.Config.Matchmaking.MatchUrl)?.Id;
-            return Ok(new { enabled = true, here, server = new { id = activeId, label = rt.Config.Config.Matchmaking.Label, version = rt.Matchmaker.Last.Version, remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, remote.PrivateRooms },
+            return Ok(new { enabled = true, here, server = new { id = activeId, label = rt.Config.Config.Matchmaking.Label, version = rt.Matchmaker.Last.Version, remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, remote.PrivateRooms, barsMeasured = BarsMeasuredOf(rt, rt.Config.Config.Matchmaking.MatchUrl, remote) },
                 labels = FlairLabels.Load(rt.Config.DataDir) });
         });
 
@@ -1449,7 +1467,7 @@ public sealed partial class ClientParity : IAsyncDisposable
             var e = rt.Servers.Get(id);
             // [2026-12-08, from #15] a row only listed automatically from the player's master is a public discovered read
             var remote = await p.Remote.FetchAsync(e.MatchUrl, privateRooms: true, publicRead: e.AutoListed && !activeOf(e.Id), h.RequestAborted);
-            return Ok(new { id = e.Id, label = e.Label, active = activeOf(e.Id), remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, remote.PrivateRooms, labels = FlairLabels.Load(rt.Config.DataDir) });
+            return Ok(new { id = e.Id, label = e.Label, active = activeOf(e.Id), remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, remote.PrivateRooms, barsMeasured = BarsMeasuredOf(rt, e.MatchUrl, remote), labels = FlairLabels.Load(rt.Config.DataDir) });
         });
 
         // ---- [2026-11-20] connection filter: the signed-in card owner only (the operator has no route that changes it) ----

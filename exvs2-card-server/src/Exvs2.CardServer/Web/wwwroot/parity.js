@@ -9,7 +9,10 @@ const STATE = { card_in: "Card in", searching: "Searching", in_match: "In a matc
 // [2026-11-20 quality] bars + wired/Wi-Fi from the matchmaker's probes. [2026-11-22] No relay link-quality word:
 // only bars and the connection type are shown; the rating is still reported, never shown.
 // [2026-11-20 region] + the server's region chip
-const badges = r => el("span", { class: "badges" }, window.exvs2QIcon(r.bars, r.connection, r.rttMs), window.exvs2RegionChip?.(r.region), window.exvs2ViaChip?.(r.via));
+// [2026-12-10 bars] r.barsMeasured === false: that player's server doesn't measure bars, so show a dash.
+// withBarsFlag copies a list reply's barsMeasured (false only) onto each of its rows.
+const withBarsFlag = (p, list) => list?.barsMeasured === false ? { ...p, barsMeasured: false } : p;
+const badges = r => el("span", { class: "badges" }, r.barsMeasured === false && window.exvs2QNone ? window.exvs2QNone() : window.exvs2QIcon(r.bars, r.connection, r.rttMs), window.exvs2RegionChip?.(r.region), window.exvs2ViaChip?.(r.via));
 const ver = v => el("td", { class: "ver" + (!v || v === "unknown" ? " muted" : ""), text: v || "unknown" });
 // 2026-11-19 flair: numbers from the card, named from the operator's own labels file (no art, no shipped names)
 const CLASS = { 1: "Pilot", 2: "Valiant", 3: "Ace", 4: "Extreme" };
@@ -443,7 +446,7 @@ pages.players = async () => {
       if ($("#plserver") && $("#plserver").value !== s.id) return;
       const title = "On the matchmaking server" + (s.label ? " · " + s.label : "") + (s.version ? " · v" + s.version : "");
       paintRemote(title, r.message || (r.truncated ? "Showing the first players only." : ""),
-        (r.players || []).map(p => ({ p, labels: r.labels, serverLabel: s.label, serverId: s.id })), false,
+        (r.players || []).map(p => ({ p: withBarsFlag(p, r), labels: r.labels, serverLabel: s.label, serverId: s.id })), false,
         r.state === "online" ? "Nobody on this server right now." : "—");
       return;
     }
@@ -457,7 +460,7 @@ pages.players = async () => {
       if (r.message) msg = r.message;
       if (r.truncated) truncated = true;
       if (r.state === "online") anyOnline = true;
-      for (const p of r.players || []) out.push({ p, labels: r.labels || labels, serverLabel: s.label, serverId: s.id });
+      for (const p of r.players || []) out.push({ p: withBarsFlag(p, r), labels: r.labels || labels, serverLabel: s.label, serverId: s.id });
     }
     paintRemote("On the matchmaking server · all servers", msg || (truncated ? "Showing the first players only." : ""), out, true,
       anyOnline ? "Nobody on these servers right now." : "—");
@@ -472,6 +475,7 @@ pages.players = async () => {
     await window.exvs2LoadSuitNames?.();
     const [r] = await Promise.all([api("/api/players"), loadRoom(), plLoadPlates(), loadCrossRel()]);
     $("#listoff").hidden = r.enabled;
+    r.here = (r.here || []).map(p => withBarsFlag(p, r.server));   // [2026-12-10 bars] dash when the server in use doesn't measure bars
     $("#here").replaceChildren(...(r.here.length ? plRoomFirst(r.here, p => !!seatOf(p)).map(p => hereRow(p, r.labels))
       : [emptyRow(7, r.enabled ? "No cards in right now." : "Off.")]));
     if (status.operatorAccess) {
@@ -481,7 +485,7 @@ pages.players = async () => {
     const s = r.server;
     paintRemote("On the matchmaking server" + (s?.label ? " · " + s.label : "") + (s?.version ? " · v" + s.version : ""),
       s ? (s.message || (s.truncated ? "Showing the first players only." : "")) : "",
-      (s?.players || []).map(p => ({ p, labels: r.labels, serverLabel: s.label, serverId: s.id })), false,
+      (s?.players || []).map(p => ({ p: withBarsFlag(p, s), labels: r.labels, serverLabel: s.label, serverId: s.id })), false,
       s?.state === "online" ? "Nobody on the list right now." : "—");
   };
   if (status.operatorAccess) {

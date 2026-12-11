@@ -4924,5 +4924,6 @@
   "extra.update_banner_dev": "此副本无法自行更新。请从发布页面获取新版本。",
   "extra.update_banner_dismiss": "关闭",
   "extra.update_banner_dismiss_title": "隐藏此提示，直到客户端再次启动",
-  "extra.update_banner_dismiss_tab_title": "在此浏览器标签页中隐藏"
+  "extra.update_banner_dismiss_tab_title": "在此浏览器标签页中隐藏",
+  "app.this_server_doesnt_measure": "此服务器不测量连接质量"
 }
