@@ -112,7 +112,8 @@ public class ReuseShimTests
                 delay: (_, _) => Task.CompletedTask, hooks: ParityFixtures.BundledHook(data, root, folder), reuseShim: () => "/pack/native/libexvs2reuse.so");
             var r = await with.StartAsync(new[] { "V29" }, _ => Task.CompletedTask, TimeSpan.Zero);
             Assert.True(r.Single().Started);
-            Assert.StartsWith(CabLauncher.LocalPlayOnly, r.Single().Message);   // the fixture exe is a local test exe: local play only (integrity gate)
+            if (DevOverrides.HonoredInThisBuild) Assert.StartsWith(CabLauncher.LocalPlayOnly, r.Single().Message);   // the fixture exe is a local test exe: local play only (integrity gate)
+            else Assert.StartsWith(GameExeTrust.WarnOfflineModified, r.Single().Message);   // [2026-12-10] a Release build ignores the exe override too, so the fixture exe is a modified exe there and its warning comes first
             Assert.Equal("/pack/native/libexvs2reuse.so", seen!.Environment["LD_PRELOAD"]);
 
             var g2 = new GameFolderService(Path.Combine(root, "data2"), running: new NoCab());
@@ -121,7 +122,8 @@ public class ReuseShimTests
                 delay: (_, _) => Task.CompletedTask, hooks: ParityFixtures.BundledHook(Path.Combine(root, "data2"), root), reuseShim: () => null);
             var r2 = await without.StartAsync(new[] { "V29" }, _ => Task.CompletedTask, TimeSpan.Zero);
             Assert.True(r2.Single().Started);
-            Assert.StartsWith(CabLauncher.LocalPlayOnly, r2.Single().Message);   // the fixture exe is a local test exe: local play only (integrity gate)
+            if (DevOverrides.HonoredInThisBuild) Assert.StartsWith(CabLauncher.LocalPlayOnly, r2.Single().Message);   // the fixture exe is a local test exe: local play only (integrity gate)
+            else Assert.StartsWith(GameExeTrust.WarnOfflineModified, r2.Single().Message);   // [2026-12-10] a Release build ignores the exe override too, so the fixture exe is a modified exe there and its warning comes first
             Assert.Contains(ReuseShim.Missing, r2.Single().Message);
         }
         finally { try { Directory.Delete(root, true); } catch { } }

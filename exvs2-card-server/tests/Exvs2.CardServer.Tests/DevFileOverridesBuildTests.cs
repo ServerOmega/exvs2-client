@@ -8,7 +8,7 @@ namespace Exvs2.CardServer.Tests;
 /// <summary>
 /// [2026-12-10] data/dev-hook-override.json and data/dev-cardreader-override.json only count in dev builds (Debug, or
 /// -p:DevFileOverrides=true). A Release build ignores them, so they can't let an unapproved hook or an unsupported bngrw.dll online.
-/// data/dev-exe-override.json is left as it was and still counts in every build.
+/// [2026-12-10] data/dev-exe-override.json follows the same rule: in a Release build a listed modified exe keeps the cab offline.
 /// </summary>
 public class DevFileOverridesBuildTests : IDisposable
 {
@@ -53,18 +53,31 @@ public class DevFileOverridesBuildTests : IDisposable
     }
 
     [Fact]
-    public void The_exe_override_still_counts_in_every_build()
+    public void A_listed_exe_counts_only_in_a_dev_build()
     {
         var exe = RandomNumberGenerator.GetBytes(24);
         var cab = Cab(exe, new byte[] { 2 }, new byte[] { 3 });
         Override(GameExeTrust.OverrideFileName, Sha(exe));
         var trust = new GameExeTrust(Data);
-        Assert.True(trust.DevOverride(Sha(exe)));
-        Assert.Equal(GameExeTrust.Kind.Warn, trust.Evaluate(cab, requireOfficial: true).Kind);
+        Assert.Equal(DevOverrides.HonoredInThisBuild, trust.DevOverride(Sha(exe)));
+        Assert.Equal(DevOverrides.HonoredInThisBuild ? GameExeTrust.Kind.Warn : GameExeTrust.Kind.Block, trust.Evaluate(cab, requireOfficial: true).Kind);
+        if (!DevOverrides.HonoredInThisBuild)
+            Assert.Equal(GameExeTrust.OnlineModified, GameExePolicy.BlocksOnline(trust, new[] { ("CAB", cab) }));
     }
 
     [Fact]
-    public void The_integrity_verdict_follows_the_build_for_hook_and_bngrw_but_not_for_the_exe()
+    public void A_listed_lm_exe_counts_only_in_a_dev_build()
+    {
+        var lm = RandomNumberGenerator.GetBytes(24);
+        var lmPath = Path.Combine(_root, "LM"); Directory.CreateDirectory(lmPath);
+        var exe = Path.Combine(lmPath, GameExeTrust.LmFileName); File.WriteAllBytes(exe, lm);
+        Override(GameExeTrust.OverrideFileName, Sha(lm));
+        var trust = new GameExeTrust(Data);
+        Assert.Equal(DevOverrides.HonoredInThisBuild ? GameExeTrust.Kind.Warn : GameExeTrust.Kind.Block, trust.EvaluateLm(exe, requireOfficial: true).Kind);
+    }
+
+    [Fact]
+    public void The_integrity_verdict_follows_the_build_for_the_exe_hook_and_bngrw()
     {
         var exe = RandomNumberGenerator.GetBytes(16); var hook = RandomNumberGenerator.GetBytes(16); var reader = RandomNumberGenerator.GetBytes(16);
         var cab = Cab(exe, hook, reader);
@@ -73,6 +86,6 @@ public class DevFileOverridesBuildTests : IDisposable
         Override(CardReaderTrust.OverrideFileName, Sha(reader));
         var check = new CabIntegrity(new GameExeTrust(Data), new HookTrust(Data), new CardReaderTrust(Data));
         var parts = check.Evaluate(cab).Problems.Select(p => p.Part).ToArray();
-        Assert.Equal(DevOverrides.HonoredInThisBuild ? Array.Empty<IntegrityPart>() : new[] { IntegrityPart.Hook, IntegrityPart.Reader }, parts);
+        Assert.Equal(DevOverrides.HonoredInThisBuild ? Array.Empty<IntegrityPart>() : new[] { IntegrityPart.Exe, IntegrityPart.Hook, IntegrityPart.Reader }, parts);
     }
 }

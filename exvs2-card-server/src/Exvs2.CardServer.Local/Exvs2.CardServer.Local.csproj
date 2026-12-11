@@ -9,8 +9,9 @@
          Release builds trust only UpdateSignature.ReleaseKeys (docs/RELEASES.md). -->
     <UpdateTestKey Condition="'$(UpdateTestKey)' == '' and '$(Configuration)' == 'Debug'">true</UpdateTestKey>
     <DefineConstants Condition="'$(UpdateTestKey)' == 'true'">$(DefineConstants);EXVS2_UPDATE_TEST_KEY</DefineConstants>
-    <!-- [2026-12-10] the local test override files for the hook DLL and bngrw.dll (data/dev-hook-override.json,
-         data/dev-cardreader-override.json) are read only by dev builds: Debug, or -p:DevFileOverrides=true. Release builds ignore them. -->
+    <!-- [2026-12-10] the local test override files for the game exe, hook DLL and bngrw.dll (data/dev-exe-override.json,
+         data/dev-hook-override.json, data/dev-cardreader-override.json) are read only by dev builds: Debug, or
+         -p:DevFileOverrides=true. Release builds ignore them. -->
     <DevFileOverrides Condition="'$(DevFileOverrides)' == '' and '$(Configuration)' == 'Debug'">true</DevFileOverrides>
     <DefineConstants Condition="'$(DevFileOverrides)' == 'true'">$(DefineConstants);EXVS2_DEV_FILE_OVERRIDES</DefineConstants>
     <!-- [2026-12-04 0.1.0-pre.1] Release public keys and the update feed come from build input, never from code:

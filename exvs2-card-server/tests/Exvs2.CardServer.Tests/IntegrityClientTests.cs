@@ -246,7 +246,8 @@ public class IntegrityClientTests
             var started = new List<string>();
             var noReader = await Play("CAB1", exeOk: true, started);
             Assert.True(noReader.Started, noReader.Message);
-            Assert.StartsWith("Started for local play only. Bngrw.dll is missing. Online play is off for this cab.", noReader.Message);
+            if (DevOverrides.HonoredInThisBuild) Assert.StartsWith("Started for local play only. Bngrw.dll is missing. Online play is off for this cab.", noReader.Message);
+            else Assert.StartsWith(GameExeTrust.WarnOfflineModified, noReader.Message);   // [2026-12-10] a Release build ignores the exe override too, so the fixture exe is a modified exe there and its warning comes first
             var modified = await Play("CAB2", exeOk: false, started);
             Assert.True(modified.Started, modified.Message);
             Assert.StartsWith(GameExeTrust.WarnOfflineModified, modified.Message);   // the existing modified-exe warning names it first

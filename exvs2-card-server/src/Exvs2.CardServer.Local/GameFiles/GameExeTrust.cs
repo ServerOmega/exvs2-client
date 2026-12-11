@@ -8,7 +8,9 @@ namespace Exvs2.CardServer.Local.GameFiles;
 /// exe <c>vsac29_Release_LM.exe</c> when the Client starts it. A SHA-256 on <see cref="ExeFingerprints.KnownCabExeSha256"/> (or
 /// <see cref="ExeFingerprints.KnownLmExeSha256"/>) is the unmodified game and may go online. A SHA-256 listed in
 /// <c>data/dev-exe-override.json</c> is a local test override: it may go online, and the Client does not call it official.
-/// Off when the file is missing or empty. Offline and local play always start; a modified, unreadable or missing exe blocks online
+/// Off when the file is missing or empty. [2026-12-10] Only dev builds read that file (Debug, or -p:DevFileOverrides=true,
+/// <see cref="DevOverrides"/>); a Release build ignores it, so a modified exe always keeps the cab offline there. Offline and local play always start;
+/// a modified, unreadable or missing exe blocks online
 /// play only. It judges the file on disk: the hook patches the running game in memory and never changes the file, so a cab
 /// running our hook still matches. An exe that is already running is judged by its file the same way (the Client never touches
 /// a running game).
@@ -67,7 +69,12 @@ public sealed class GameExeTrust(string dataDir, IReadOnlyCollection<string>? ca
     public sealed record Advice(Kind Kind, string? Message, string? Sha256, bool Missing = false);
 
     private readonly object _gate = new();
+#if EXVS2_DEV_FILE_OVERRIDES
     private string OverridePath => Path.Combine(dataDir, OverrideFileName);
+#else
+    // [2026-12-10] Release builds never read the override file, but the data folder is still kept so the constructor parameter is used
+    private string DataDir => dataDir;
+#endif
 
     /// <summary>Lowercase hex SHA-256 of a game exe; null when it isn't there or can't be read. Remembered by size and write time.</summary>
     public static string? HashOf(string exePath)
@@ -89,12 +96,18 @@ public sealed class GameExeTrust(string dataDir, IReadOnlyCollection<string>? ca
     public bool OfficialLm(string sha) =>
         !string.IsNullOrWhiteSpace(sha) && (lmOfficial ?? ExeFingerprints.KnownLmExeSha256).Contains(sha, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>SHA-256 values in <c>data/dev-exe-override.json</c> (a JSON array, or an object with a "sha256" array). Off by default.</summary>
+    /// <summary>SHA-256 values in <c>data/dev-exe-override.json</c> (a JSON array, or an object with a "sha256" array). Off by default.
+    /// [2026-12-10] Always empty in a Release build: only dev builds read the file (<see cref="DevOverrides"/>).</summary>
     public IReadOnlyList<string> DevOverrides()
     {
+#if !EXVS2_DEV_FILE_OVERRIDES
+        // [2026-12-10] Release builds ignore the override file (see DevOverrides): a modified exe always keeps the cab offline
+        return Array.Empty<string>();
+#else
         lock (_gate)
             try { return File.Exists(OverridePath) ? ReadList(File.ReadAllText(OverridePath)) : Array.Empty<string>(); }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return Array.Empty<string>(); }
+#endif
     }
 
     public bool DevOverride(string sha) =>
