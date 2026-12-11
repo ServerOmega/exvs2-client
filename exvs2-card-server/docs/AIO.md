@@ -38,8 +38,9 @@ window, and the operator commands (`import-legacy`, `admin`, ...).
   Presence and hook metadata stay with that running cab's boot server. A new cabinet registration rebinds them to
   the matchmaking URI actually generated for that boot, even when a quick restart falls between process-down checks.
   This prevents an unnamed searcher with an unknown hook on the new server while the named presence stays on the old
-  one. A boot that a gate holds offline (file check or online check) reaches no server, so it keeps the cab's earlier
-  binding. The cab's folder is found by its PCB tag first, then its address. Live-monitor registrations do not rebind
+  one. A boot that a gate holds offline, supplies no matchmaking URI, or has no usable scoped presence key keeps the
+  cab's earlier binding instead of falling back to the selected server. The cab's folder is found by its PCB tag first,
+  then its address. Live-monitor registrations do not rebind
   cabinets; hook compatibility and authentication checks are unchanged.
 - Change seat and restart cab (Cabs page and Home): confirm (warns if that cab is queued or in a match;
   refuses a seat another cab uses, the same seat, or when the card server or LM isn't running) → close only that cab's

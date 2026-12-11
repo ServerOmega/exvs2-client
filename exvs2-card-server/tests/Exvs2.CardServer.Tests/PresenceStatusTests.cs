@@ -261,9 +261,11 @@ public sealed class PresenceStatusTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_boot_held_offline_keeps_the_running_cabs_presence_pin(bool onlineGate)
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task A_boot_without_a_usable_presence_target_keeps_the_running_cabs_pin(int reason)
     {
         var (c, _) = await ParityWebTests.Start();
         await using var _ = c;
@@ -285,38 +287,60 @@ public sealed class PresenceStatusTests
             Array.Empty<Exvs2.CardServer.Local.GameFiles.HookLivePeer>(), null,
             new(true, 1, 1, 9, 0, 1, 7, 1, 1));
         var game = c.Rt.Server!.Context.Game;
-        if (onlineGate) game.CabOnlineGate = (_, _) => false;
-        else game.CabIntegrityBoot = (_, _) => false;
+        game.CabIntegrityBoot = (_, _) => reason != 0;
+        game.CabOnlineGate = (_, _) => reason != 1;
+        if (reason == 2) game.GateMatchmaking = _ => new() { MatchUrl = "" };
+        if (reason == 3)
+        {
+            c.Rt.Servers.ClearSecret(b);
+            File.WriteAllText(Path.Combine(c.Data, "tag.secret"), "");
+        }
         var held = await game.HandleAsync(new FakeCab().RegisterPcb(), IPAddress.Loopback, default);
-        Assert.DoesNotContain(held.RegisterPcb.ServerInfo, s => s.ServerType == ServerType.SrvMatch);
+        if (reason != 3) Assert.DoesNotContain(held.RegisterPcb.ServerInfo, s => s.ServerType == ServerType.SrvMatch);
+        else Assert.Contains(held.RegisterPcb.ServerInfo, s => s.ServerType == ServerType.SrvMatch);
         Assert.Equal("fake-tag-secret-for-tests", c.Rt.Parity.PresenceTarget(id)!.Value.Secret);
 
         // the next boot that passes its checks does move it to the server it was given
-        if (onlineGate) game.CabOnlineGate = (_, _) => true;
-        else game.CabIntegrityBoot = (_, _) => true;
+        game.CabOnlineGate = (_, _) => true;
+        game.CabIntegrityBoot = (_, _) => true;
+        game.GateMatchmaking = null;
+        File.WriteAllText(Path.Combine(c.Data, "tag.secret"), "fake-b");
         var ok = await game.HandleAsync(new FakeCab().RegisterPcb(), IPAddress.Loopback, default);
         Assert.Contains(ok.RegisterPcb.ServerInfo, s => s.ServerType == ServerType.SrvMatch && s.Uri == "http://127.0.0.1:2/match");
         Assert.Equal("fake-b", c.Rt.Parity.PresenceTarget(id)!.Value.Secret);
     }
 
-    [Fact]
-    public async Task The_boot_rebind_finds_the_cab_by_its_pcb_tag_when_the_address_matches_no_folder()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_boot_rebind_uses_the_pcb_tag_when_the_address_is_missing_or_ambiguous(bool sharedAddress)
     {
         var (c, _) = await ParityWebTests.Start();
         await using var _ = c;
         var dir = ParityFixtures.GameFolderOnline(c.Dir, "CAB1");
         // config.ini lists another address than the one the request comes from, so only the PCB tag identifies the folder
-        File.AppendAllText(Path.Combine(dir, "config.ini"), "IpAddress=127.0.0.9\r\nserial=" + FakeCab.DefaultSerial + "\r\n");
+        var address = sharedAddress ? "127.0.0.1" : "127.0.0.9";
+        File.AppendAllText(Path.Combine(dir, "config.ini"), "IpAddress=" + address + "\r\nserial=" + FakeCab.DefaultSerial + "\r\n");
         var folder = c.Rt.Games.Add(dir, "CAB1");
+        c.Rt.Parity.CabRunningOverride = _ => true;
+        if (sharedAddress)
+        {
+            var other = ParityFixtures.GameFolderOnline(c.Dir, "CAB2");
+            File.AppendAllText(Path.Combine(other, "config.ini"), "IpAddress=127.0.0.1\r\nserial=OTHER-CAB\r\n");
+            c.Rt.Games.Add(other, "CAB2");
+            c.Rt.Parity.CabPins.Pin(other, "http://old.example/match", "other-secret");
+        }
         c.Rt.MatchBusyCheck = () => false;
         var b = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:2", label = "Server B", tagSecret = "fake-b" }))["id"]!.GetValue<string>();
         await c.Post($"api/op/servers/{b}/use", new { });
         c.Rt.Parity.NetGate.ReadLive = (_, now) => new(now, -1, null, null, null, null,
             Array.Empty<Exvs2.CardServer.Local.GameFiles.HookLivePeer>(), null,
             new(true, 1, 1, 9, 0, 1, 7, 1, 1));
-        Assert.Null(c.Rt.Parity.CabPins.For(new[] { folder.Path }));
+        Assert.Equal("fake-tag-secret-for-tests", c.Rt.Parity.CabPins.For(new[] { folder.Path })!.Value.Secret);
         var response = await c.Rt.Server!.Context.Game.HandleAsync(new FakeCab().RegisterPcb(), IPAddress.Loopback, default);
         Assert.Contains(response.RegisterPcb.ServerInfo, s => s.ServerType == ServerType.SrvMatch && s.Uri == "http://127.0.0.1:2/match");
         Assert.Equal("fake-b", c.Rt.Parity.CabPins.For(new[] { folder.Path })!.Value.Secret);
+        if (sharedAddress)
+            Assert.Equal("other-secret", c.Rt.Parity.CabPins.For(new[] { Path.Combine(c.Dir, "CAB2") })!.Value.Secret);
     }
 }

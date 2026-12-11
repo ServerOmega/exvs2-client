@@ -413,7 +413,6 @@ public sealed partial class ClientParity : IAsyncDisposable
             var route = Match.PresenceRouteForIp(ip);
             if (route is null) _routeByCard.TryRemove(cc.CardId, out _);
             else _routeByCard[cc.CardId] = route;
-            if (Sending(new[] { cc.CardId })) _ = Task.Run(() => SendAsync(new[] { cc.CardId }, _cts.Token));
         };
         ctx.Game.CardSeenRoute += (id, route) =>
         {
@@ -423,11 +422,11 @@ public sealed partial class ClientParity : IAsyncDisposable
         ctx.Game.CabinetMatchmakingRegistered += (pcb, ip, url, held) =>
         {
             // A boot held offline by a gate reached no server: keep the cab's current pin, do not move it to the new server.
-            if (held) return;
+            if (held || string.IsNullOrWhiteSpace(url) || SecretForMatchUrl(url) is not { Length: > 0 } secret) return;
             // Same lookup as the integrity check: the cab's PCB tag first, then its address (an address shared by two
             // folders, or one that is not in config.ini, finds nothing).
             if (Integrity.FolderFor(pcb, ip) is not { } folder) return;
-            CabPins.Registered(folder.Path, url, url is null ? null : SecretForMatchUrl(url));
+            CabPins.Registered(folder.Path, url, secret);
             var ids = CardsInFolder(folder.Path);
             if (Sending(ids)) _ = Task.Run(() => SendAsync(ids, _cts.Token));
         };
