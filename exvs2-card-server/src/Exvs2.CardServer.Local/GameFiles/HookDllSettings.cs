@@ -279,7 +279,7 @@ public sealed class HookDllSettings
         ["PingProfileLow.MaxInputDelay"] = "9",
         ["PingProfileLow.StallTrigger"] = "3",
         ["PingProfileLow.InputRedundancy"] = "3",
-        ["PingProfileLow.SmartDelayMargin"] = "0",
+        ["PingProfileLow.SmartDelayMargin"] = "1",
         ["PingProfileLow.SmartDelayJitter"] = "",
         ["PingProfileLow.SmartDelayLower"] = "1",
         ["PingProfileLow.AgreedStartDelayMargin"] = "1",

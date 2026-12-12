@@ -62,6 +62,7 @@ public sealed class NetcodeFingerprintTests : IDisposable
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "PingProfileHigh.MaxInputDelay", 9))));      // High cap 9
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "PingProfileHigh.SmartDelayMargin", 0))));   // High margin 0
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "PingProfileMid.SmartDelayMargin", 0))));    // Mid margin 0
+        Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "PingProfileLow.SmartDelayMargin", 0))));    // Low margin 0
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "SubFrameTimeSync", 0))));                    // sub-frame time sync off
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Replace(Locked(), "PingProfileMid.MaxInputDelay", 10))));      // Mid stays at 9
         Assert.NotEqual(shared, NetcodeFingerprint.Of(Ini(Locked().Replace("FramePacer=1\r\n", "FramePacer=0\r\n"))));
