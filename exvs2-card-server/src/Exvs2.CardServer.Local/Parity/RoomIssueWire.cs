@@ -12,9 +12,10 @@ namespace Exvs2.CardServer.Local.Parity;
 /// GET /tag/room/{pilotId} when the card is not in a room any more but the matchmaker still remembers why its last room failed:
 ///   "lastRoom": { "roomId": 123, "seats": [ { "pk": "16 hex", "you": true, "issues": [ ... ], "deadKind": "..." } ] }
 /// </code>
-/// "dead" is only sent for a seat that two or more other cabs could not hear. The two port words are about the asking player's own
-/// router and are only ever sent on that player's own seat; this reader drops them on any other seat as well. Words only: no ids,
-/// no addresses.
+/// "dead" is only sent for a seat that two or more other cabs could not hear. The two port words say that a seat's own router did not
+/// open or kept its game port; the matchmaker sends them on that seat to every player of the room, so nobody has to guess who has
+/// the bad network setup. The fix advice is not part of the wire: only the player on that seat is told how to fix their router.
+/// Words only: no ids, no addresses, no port numbers.
 /// </summary>
 public static class RoomIssueWire
 {
@@ -31,12 +32,11 @@ public static class RoomIssueWire
 
     public static readonly IReadOnlyList<string> Codes = new[] { NoShowFetch, NoShowRelay, NoRelaySupport, Dead, PortClosed, PortRemapped };
 
-    /// <summary>The words about a player's own router. Never shown for anyone else.</summary>
-    public static bool IsSelfOnly(string code) => code is PortClosed or PortRemapped;
+    /// <summary>The words about a seat's router (shown on that seat for everyone; the fix advice is for the seat's own player only).</summary>
+    public static bool IsPort(string code) => code is PortClosed or PortRemapped;
 
-    /// <summary>The known words of a seat's "issues" array. <paramref name="you"/>: this is the asking player's own seat (only then
-    /// are the port words kept). Null when there is nothing usable.</summary>
-    public static IReadOnlyList<string>? ParseCodes(JsonNode? n, bool you)
+    /// <summary>The known words of a seat's "issues" array, router words included on any seat. Null when there is nothing usable.</summary>
+    public static IReadOnlyList<string>? ParseCodes(JsonNode? n)
     {
         if (n is not JsonArray a) return null;
         var list = new List<string>();
@@ -44,7 +44,6 @@ public static class RoomIssueWire
         {
             var c = x is JsonValue v && v.TryGetValue<string>(out var s) ? s.Trim().ToLowerInvariant() : null;
             if (c is null || !Codes.Contains(c) || list.Contains(c)) continue;
-            if (IsSelfOnly(c) && !you) continue;
             list.Add(c);
             if (list.Count >= MaxCodes) break;
         }
@@ -55,14 +54,6 @@ public static class RoomIssueWire
     {
         var s = n is JsonValue v && v.TryGetValue<string>(out var x) ? x.Trim().ToLowerInvariant() : null;
         return s is DeadSilent or DeadUnreachable ? s : null;
-    }
-
-    /// <summary>The same words without the self-only ones (snapshots kept on disk never hold a router fact). Null stays null.</summary>
-    public static IReadOnlyList<string>? WithoutSelfOnly(IReadOnlyList<string>? codes)
-    {
-        if (codes is null) return null;
-        var kept = codes.Where(c => !IsSelfOnly(c)).ToList();
-        return kept.Count == 0 ? null : kept;
     }
 
     /// <summary>
@@ -79,7 +70,7 @@ public static class RoomIssueWire
         {
             var pk = CurrentRoomClient.Key(s["pk"] is JsonValue pv && pv.TryGetValue<string>(out var ps) ? ps : null);
             var you = s["you"] is JsonValue yv && yv.TryGetValue<bool>(out var yb) && yb;
-            var codes = ParseCodes(s["issues"], you);
+            var codes = ParseCodes(s["issues"]);
             if (pk is null || codes is null) continue;
             seats.Add(new RoomSeat(0, you, false, "unknown", null, null, false, null, 0, "unknown", "unknown", 0, 0, 0, pk, null)
             {
@@ -101,7 +92,7 @@ public static class RoomIssueWire
             var from = s.Pk is null ? null : stub.Seats.FirstOrDefault(x => x.Pk == s.Pk);
             if (from?.Issues is not { Count: > 0 } add) return s;
             var have = s.Issues ?? Array.Empty<string>();
-            var all = have.Concat(add.Where(c => !have.Contains(c) && (!IsSelfOnly(c) || s.You))).Take(MaxCodes).ToList();
+            var all = have.Concat(add.Where(c => !have.Contains(c))).Take(MaxCodes).ToList();
             if (all.Count == have.Count) return s;
             changed = true;
             return s with { Issues = all, DeadKind = s.DeadKind ?? from.DeadKind };

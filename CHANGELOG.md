@@ -9,7 +9,7 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 ### Added
 
 - **Who had trouble, and why:** when a room fails to start or a player drops out, Current room now names the player and says why in plain words, on the banner and on that player's row: "never joined", "never connected to the relay", "couldn't be reached", "stopped responding" or "is on an older hook". A player is only named when the matchmaker or your own cab is sure, so one bad moment never blames the wrong person. The words stay on the finished room after you search again. This needs a matchmaking server with the matching update; without it, your own cab's view still names players it couldn't hear.
-- **Help for your own connection:** if the matchmaker could not reach your game port, the room card says so in one line and recommends enabling IPv6 (when your PC has none), turning on UPnP, or forwarding your UDP port. While you are on the relay and your PC has no IPv6, a short tip says that IPv6 or UPnP lets other players reach you directly. Nobody else's router or network details are ever shown.
+- **Help for your own connection:** if the matchmaker could not reach your game port, the room card says so in one line and recommends enabling IPv6 (when your PC has none), turning on UPnP, or forwarding your UDP port. While you are on the relay and your PC has no IPv6, a short tip says that IPv6 or UPnP lets other players reach you directly. If a player's router isn't letting connections through, everyone in the room sees "Port closed" or "Port changed" next to that player's name, so nobody has to guess who has the bad network setup. Only that player is told how to fix it; no addresses or port numbers are ever shown.
 
 ## [0.1.0-pre.11] - 2026-12-10
 

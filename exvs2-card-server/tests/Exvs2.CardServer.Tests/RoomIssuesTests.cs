@@ -22,7 +22,7 @@ public class RoomIssuesTests
     // ---- the matchmaker's words on the room view ----
 
     [Fact]
-    public void Parse_reads_the_issue_words_and_keeps_port_words_only_on_your_own_seat()
+    public void Parse_reads_the_issue_words_and_keeps_router_words_on_every_seat()
     {
         var (ans, room) = CurrentRoomClient.Parse(JsonNode.Parse("""
             {"inRoom":true,"room":{"roomId":42,"mode":"free","ageSeconds":9,"endReason":"noshow","seats":[
@@ -34,7 +34,7 @@ public class RoomIssuesTests
             """)!.AsObject());
         Assert.Equal(RoomAnswer.InRoom, ans);
         Assert.Equal(new[] { "port_closed", "noshow_relay" }, room!.Seats[0].Issues);
-        Assert.Equal(new[] { "dead" }, room.Seats[1].Issues);            // another player's router words are dropped
+        Assert.Equal(new[] { "dead", "port_remapped", "port_closed" }, room.Seats[1].Issues);   // another player's router words are kept: everyone sees them
         Assert.Equal("unreachable", room.Seats[1].DeadKind);
         Assert.Equal(new[] { "noshow_fetch" }, room.Seats[2].Issues);   // unknown words are dropped
         Assert.Null(room.Seats[3].Issues);                                // an older matchmaker sends nothing
@@ -55,12 +55,13 @@ public class RoomIssuesTests
     }
 
     [Fact]
-    public void A_snapshot_copy_keeps_the_trouble_words_but_never_a_router_word()
+    public void A_snapshot_copy_keeps_the_trouble_words_and_the_router_words()
     {
         var seat = Seat(1, "ALPHA", you: true) with { Issues = new[] { "port_closed", "noshow_relay" } };
-        Assert.Equal(new[] { "noshow_relay" }, seat.WithoutLive().Issues);
-        Assert.Null((seat with { Issues = new[] { "port_remapped" } }).WithoutLive().Issues);
-        Assert.DoesNotContain("port_", JsonSerializer.Serialize(seat.WithoutLive()));
+        Assert.Equal(new[] { "port_closed", "noshow_relay" }, seat.WithoutLive().Issues);
+        Assert.Equal(new[] { "port_remapped" }, (seat with { Issues = new[] { "port_remapped" } }).WithoutLive().Issues);
+        // words only: no address or port number
+        Assert.DoesNotMatch(@"\d+\.\d+\.\d+\.\d+", JsonSerializer.Serialize(seat.WithoutLive()));
     }
 
     // ---- the words that outlive the room ----
@@ -80,7 +81,7 @@ public class RoomIssuesTests
         Assert.Equal(42u, stub!.RoomId);
         Assert.Equal(2, stub.Seats.Count);
         Assert.Equal(new[] { "port_remapped" }, stub.Seats[0].Issues);
-        Assert.Equal(new[] { "dead" }, stub.Seats[1].Issues);
+        Assert.Equal(new[] { "dead", "port_closed" }, stub.Seats[1].Issues);   // another seat's router word is kept too
         Assert.Equal("silent", stub.Seats[1].DeadKind);
 
         var (a2, none) = CurrentRoomClient.Parse(JsonNode.Parse("""{"inRoom":false}""")!.AsObject());
@@ -96,13 +97,13 @@ public class RoomIssuesTests
         {
             Seat(2, "x") with { Issues = new[] { "dead" }, DeadKind = "unreachable" },
             Seat(1, "x", you: true) with { Issues = new[] { "port_closed" } },
-            Seat(3, "x") with { Issues = new[] { "port_closed" } },   // not that seat's own router: never merged
+            Seat(3, "x") with { Issues = new[] { "port_remapped" } },   // another player's router word: merged, everyone sees it
         });
         var merged = RoomIssueWire.Merge(room, stub);
         Assert.Equal(new[] { "port_closed" }, merged.Seats[0].Issues);
         Assert.Equal(new[] { "dead" }, merged.Seats[1].Issues);
         Assert.Equal("unreachable", merged.Seats[1].DeadKind);
-        Assert.Null(merged.Seats[2].Issues);
+        Assert.Equal(new[] { "port_remapped" }, merged.Seats[2].Issues);
         Assert.Same(room, RoomIssueWire.Merge(room, stub with { RoomId = Room + 1 }));
     }
 
@@ -153,15 +154,80 @@ public class RoomIssuesTests
         Assert.Equal("Hidden player never joined", ClientRoomIssues.Describe("Hidden player", false, new[] { "noshow_fetch" }, null)!.Line);
     }
 
-    [Fact]
-    public void A_router_word_says_nothing_about_a_seat_that_is_not_your_own()
+    [Theory]
+    [InlineData("port_closed", "Port closed", "MATE's router isn't opening their game port")]
+    [InlineData("port_remapped", "Port changed", "MATE's router changed their game port")]
+    public void A_router_word_is_shown_on_another_players_seat_in_plain_words(string code, string pill, string line)
     {
-        Assert.Null(ClientRoomIssues.Describe("MATE", false, new[] { "port_closed" }, null));
-        Assert.Null(ClientRoomIssues.Describe("MATE", false, new[] { "port_remapped" }, null));
+        var d = ClientRoomIssues.Describe("MATE", false, new[] { code }, null)!;
+        Assert.Equal(code, d.Code);
+        Assert.Equal(pill, d.Pill);
+        Assert.Equal(line, d.Line);
+        Assert.DoesNotContain("Your", d.Tip);
+        Assert.DoesNotContain("UPnP", d.Tip + d.Line);   // the fix advice is only for the player's own seat
+        Assert.DoesNotMatch(@"\d+\.\d+\.\d+\.\d+", d.Tip + d.Line);
+    }
+
+    [Fact]
+    public void A_router_word_on_your_own_seat_reads_in_the_second_person()
+    {
         var own = ClientRoomIssues.Describe("ALPHA", true, new[] { "port_closed" }, null)!;
-        Assert.Equal("Port issue", own.Pill);
-        Assert.Equal(new[] { "noshow_relay", "port_closed" }, ClientRoomIssues.Sorted(new[] { "port_closed", "noshow_relay" }, true));
-        Assert.Equal(new[] { "noshow_relay" }, ClientRoomIssues.Sorted(new[] { "port_closed", "noshow_relay" }, false));
+        Assert.Equal("Port closed", own.Pill);
+        Assert.Equal("Your router isn't opening your game port", own.Line);
+        Assert.Equal("Your router changed your game port", ClientRoomIssues.Describe("ALPHA", true, new[] { "port_remapped" }, null)!.Line);
+        Assert.Equal(new[] { "noshow_relay", "port_closed" }, ClientRoomIssues.Sorted(new[] { "port_closed", "noshow_relay" }));
+    }
+
+    [Fact]
+    public void A_router_word_next_to_another_word_gets_its_own_pill()
+    {
+        var codes = new[] { "port_remapped", "dead" };
+        var main = ClientRoomIssues.Describe("MATE", false, codes, "silent")!;
+        Assert.Equal("dead", main.Code);
+        var extra = ClientRoomIssues.DescribePort("MATE", false, codes, main.Code)!;
+        Assert.Equal("port_remapped", extra.Code);
+        Assert.Null(ClientRoomIssues.DescribePort("MATE", false, new[] { "port_remapped" }, "port_remapped"));   // already the main pill
+        Assert.Null(ClientRoomIssues.DescribePort("MATE", false, new[] { "dead" }, "dead"));
+    }
+
+    [Fact]
+    public async Task Every_player_sees_a_router_word_on_the_seat_but_only_the_local_cab_gets_the_fix_advice()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        var a = await CurrentRoomTests.MakeCard(c, 562, "ALPHA");
+        c.Rt.Parity.Here.Seen(a.Id);
+        var now = DateTimeOffset.UtcNow;
+        var live = Snap(Seat(a.Pilot, "ALPHA", you: true) with { Issues = new[] { "port_remapped" } },
+            Seat(9000, "MATE") with { Issues = new[] { "port_closed" } }, Seat(9001, "PIERRE") with { Issues = new[] { "dead" }, DeadKind = "silent" });
+        c.Rt.Parity.Room.Apply(a.Id, RoomAnswer.InRoom, live, now);
+        var room = (await c.Get("api/room/current"))["rooms"]!.AsArray().Single()!;
+        JsonNode? SeatOf(string n) => room["seats"]!.AsArray().Single(s => s!["name"]?.GetValue<string>() == n)!;
+        Assert.Equal("Port closed", SeatOf("MATE")!["issue"]!["pill"]!.GetValue<string>());
+        Assert.Equal("Stopped responding", SeatOf("PIERRE")!["issue"]!["pill"]!.GetValue<string>());
+        Assert.Equal("Port changed", SeatOf("ALPHA")!["issue"]!["pill"]!.GetValue<string>());
+        var lines = room["issueLines"]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
+        Assert.Contains("MATE's router isn't opening their game port", lines);
+        Assert.Contains("ALPHA's router changed their game port", lines);   // the PC owner's view reads every seat in the third person
+        // the fix advice (UPnP / UDP port / IPv6) is one line for the router of a cab at this PC, never about a remote player's
+        var hint = room["selfHint"]!.GetValue<string>();
+        Assert.Contains("UPnP", hint);
+        Assert.DoesNotContain("MATE", hint);
+        Assert.DoesNotMatch(@"\d+\.\d+\.\d+\.\d+", room.ToJsonString());
+    }
+
+    [Fact]
+    public async Task Another_players_router_word_gets_no_fix_advice()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        var a = await CurrentRoomTests.MakeCard(c, 563, "ALPHA");
+        c.Rt.Parity.Here.Seen(a.Id);
+        var live = Snap(Seat(a.Pilot, "ALPHA", you: true), Seat(9000, "MATE") with { Issues = new[] { "port_closed" } });
+        c.Rt.Parity.Room.Apply(a.Id, RoomAnswer.InRoom, live, DateTimeOffset.UtcNow);
+        var room = (await c.Get("api/room/current"))["rooms"]!.AsArray().Single()!;
+        Assert.Equal("Port closed", room["seats"]!.AsArray().Single(s => s!["name"]?.GetValue<string>() == "MATE")!["issue"]!["pill"]!.GetValue<string>());
+        Assert.Null(room["selfHint"]);
     }
 
     [Fact]

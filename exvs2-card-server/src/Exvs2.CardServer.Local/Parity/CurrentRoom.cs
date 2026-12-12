@@ -46,7 +46,7 @@ public sealed partial record RoomSeat(
 
     public MatchNet.SeatInfo Info() => new(Pk, Sk, Name, Hidden, Server, Region, Bars, Connection, Quality, Home);
     /// <summary>[2026-11-21 live ping] Snapshot copies drop live numbers so a later view doesn't show a stale ping.</summary>
-    public RoomSeat WithoutLive() => this with { PingMs = null, PingMaxMs = null, PingSource = null, ServerRttMs = null, Shared = null, LiveShared = null, Relayed = false, RelaySlot = null, Issues = RoomIssueWire.WithoutSelfOnly(Issues) };
+    public RoomSeat WithoutLive() => this with { PingMs = null, PingMaxMs = null, PingSource = null, ServerRttMs = null, Shared = null, LiveShared = null, Relayed = false, RelaySlot = null };
 }
 
 public sealed partial record RoomSnap(
@@ -230,8 +230,8 @@ public sealed class CurrentRoomClient
             var shared = MatchShare.Parse(raw[i]["shared"]) is { } sh && sh.Pk == s.Pk ? sh : null;
             var live = ParseLive(raw[i]["live"] as JsonObject, s.Sk);
             if (shared is not null || live is not null) s = s with { Shared = shared, LiveShared = live };
-            // [2026-12-11 room issues] the matchmaker's per-seat trouble words (port words only on the asking player's own seat)
-            if (RoomIssueWire.ParseCodes(raw[i]["issues"], s.You) is { } codes)
+            // [2026-12-11 room issues] the matchmaker's per-seat trouble words (router words are on every affected seat)
+            if (RoomIssueWire.ParseCodes(raw[i]["issues"]) is { } codes)
                 s = s with { Issues = codes, DeadKind = codes.Contains(RoomIssueWire.Dead) ? RoomIssueWire.ParseDeadKind(raw[i]["deadKind"]) : null };
             return dropped ? s with { Dropped = true, FirstDrop = first } : s;
         }).ToList();

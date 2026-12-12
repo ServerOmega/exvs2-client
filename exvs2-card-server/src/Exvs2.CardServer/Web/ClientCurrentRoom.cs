@@ -1064,8 +1064,11 @@ public static class ClientCurrentRoom
                     if (localIssues.TryGetValue(s.Pk, out var li)) { codes.AddRange(li.Codes.Where(c => !codes.Contains(c))); deadKind ??= li.DeadKind; }
                 }
                 var issue = codes.Count > 0 ? ClientRoomIssues.Describe(shownName, you, codes, deadKind) : null;
-                if (issue is not null && !RoomIssueWire.IsSelfOnly(issue.Code)) issueLines.Add(issue.Line);
-                if (you && codes.Any(RoomIssueWire.IsSelfOnly)) ownPortIssue = true;
+                // a router word is shown on the affected seat to everyone in the room; only the seat's own player gets the fix advice
+                var portIssue = codes.Count > 0 ? ClientRoomIssues.DescribePort(shownName, you, codes, issue?.Code) : null;
+                if (issue is not null) issueLines.Add(issue.Line);
+                if (portIssue is not null) issueLines.Add(portIssue.Line);
+                if ((you || here && onlyCard is null) && codes.Any(RoomIssueWire.IsPort)) ownPortIssue = true;   // your own seat (or a cab at this PC in the operator view); never a remote player's
                 if (you && relayedNow) ownRelayed = true;
                 return new
                 {
@@ -1092,6 +1095,7 @@ public static class ClientCurrentRoom
                     // [2026-12-11 room issues] was on the relay when the room ended (a finished room keeps its last relay state)
                     relayedLast = !live && !s.Cpu && s.Sk is not null && lastRelayMarks.Contains(s.Sk),
                     issue = issue is null ? null : (object)new { code = issue.Code, pill = issue.Pill, tip = issue.Tip, line = issue.Line },
+                    portIssue = portIssue is null ? null : (object)new { code = portIssue.Code, pill = portIssue.Pill, tip = portIssue.Tip, line = portIssue.Line },
                     dropped = !s.Cpu && (s.Dropped || (s.Pk is not null && droppedPks.Contains(s.Pk))),
                     firstDrop = !s.Cpu && (s.Pk is not null && s.Pk == firstPk) && (s.Dropped || droppedPks.Contains(s.Pk) || s.FirstDrop),
                 };
@@ -1102,7 +1106,7 @@ public static class ClientCurrentRoom
             output.Add((live, first, new
             {
                 key = g.Key.Key,
-                issueLines = issueLines.Distinct().Take(3).ToList(),
+                issueLines = issueLines.Distinct().Take(4).ToList(),
                 selfHint,
                 state = live ? "live" : "finished",
                 mode = snap.Mode, crossServer = snap.CrossServer, hostServer = snap.HostServer,

@@ -51,6 +51,8 @@
       else if (s.relayedLast) nameCell.append(" ", el("span", { class: "pill relay", title: "Was connected through the server relay when the room ended", text: "Relay" }));
       // [2026-12-11 room issues] why this player had trouble (plain words from the Client; never an address or an id)
       if (s.issue && s.issue.pill) nameCell.append(" ", el("span", { class: "pill bad", "data-room-issue": s.issue.code || "", title: s.issue.tip || "", text: s.issue.pill }));
+      // [2026-12-12 room issues] a router problem (port closed / changed) shows on that seat for everyone in the room, also next to another word
+      if (s.portIssue && s.portIssue.pill) nameCell.append(" ", el("span", { class: "pill bad", "data-room-issue": s.portIssue.code || "", title: s.portIssue.tip || "", text: s.portIssue.pill }));
       // [2026-11-22 drops] this player disconnected (or failed to load) and the match ended early
       if (s.dropped) nameCell.append(" ", el("span", { class: "pill bad", title: "Disconnected or failed to load, so the match ended early.", text: "Disconnected" }));
     }
@@ -230,7 +232,7 @@
     // [2026-12-11 room issues] say who and why when the Client knows; otherwise the general line
     if (notStarted) box.append(el("p", { class: "banner", "data-room-notstarted": "", text: why.length ? `Match didn't start: ${why.join("; ")}.` : noShowLine(r) }));
     else if (live && why.length) box.append(el("p", { class: "banner bad", "data-room-trouble": "", text: `Trouble connecting: ${why.join("; ")}.` }));
-    // [2026-12-11 room issues] the player's own connection: enable IPv6, UPnP or a forwarded UDP port
+    // [2026-12-11 room issues] the player's own connection: enable IPv6, UPnP or a forwarded UDP port (only sent for your own seat's router problem)
     if (r.selfHint) box.append(el("p", { class: "hint", "data-room-selfhint": "", text: r.selfHint }));
     if (drop) {
       const first = (r.seats || []).find(s => s.firstDrop && !s.cpu);

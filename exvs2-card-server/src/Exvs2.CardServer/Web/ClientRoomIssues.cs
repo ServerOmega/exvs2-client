@@ -17,7 +17,8 @@ public sealed record HookRoomMemo(DateTimeOffset At, string OwnSk, string Folder
 /// <summary>
 /// [2026-12-11 room issues] The plain-English side of Current room's "who had trouble and why": per-seat pills and lines, the
 /// banner pieces, and the one-line hint for the player's own connection (which recommends IPv6, UPnP or a forwarded UDP port).
-/// One place for every sentence so the page only shows what it is given. Never shows another player's router, address or ids.
+/// One place for every sentence so the page only shows what it is given. A router word (port closed / port changed) is shown on the
+/// affected seat to everyone in the room; the advice on how to fix it is only ever for the player's own seat. Never an address, port number or id.
 /// </summary>
 public static class ClientRoomIssues
 {
@@ -33,15 +34,14 @@ public static class ClientRoomIssues
         RoomIssueWire.PortClosed, RoomIssueWire.PortRemapped,
     };
 
-    /// <summary>The words about a seat in the order the page cares about, one primary first. Port words only when <paramref name="you"/>.</summary>
-    public static List<string> Sorted(IEnumerable<string> codes, bool you) =>
-        Order.Where(c => codes.Contains(c) && (you || !RoomIssueWire.IsSelfOnly(c))).ToList();
+    /// <summary>The words about a seat in the order the page cares about, one primary first (router words last, on any seat).</summary>
+    public static List<string> Sorted(IEnumerable<string> codes) => Order.Where(codes.Contains).ToList();
 
     /// <summary>The primary issue of a seat as pill + tooltip + one line, or null when it has none. <paramref name="name"/> is the
     /// shown name ("Hidden player" for a hidden one).</summary>
     public static SeatIssue? Describe(string name, bool you, IEnumerable<string> codes, string? deadKind)
     {
-        var sorted = Sorted(codes, you);
+        var sorted = Sorted(codes);
         if (sorted.Count == 0) return null;
         var code = sorted[0];
         var unreachable = deadKind == RoomIssueWire.DeadUnreachable;
@@ -60,9 +60,21 @@ public static class ClientRoomIssues
             case RoomIssueWire.Dead:
                 return new(code, "Stopped responding", "This player stopped sending data to the other players.",
                     you ? "Your game stopped responding" : $"{name} stopped responding");
-            default:   // port words, own seat only
-                return new(code, "Port issue", "The matchmaker could not reach your game port from the internet.", "Your connection couldn't be reached");
+            case RoomIssueWire.PortClosed:
+                return new(code, "Port closed", you ? "Your router isn't letting other players connect to your game port." : "This player's router isn't letting other players connect to their game port, so a direct connection may fail.",
+                    you ? "Your router isn't opening your game port" : $"{name}'s router isn't opening their game port");
+            default:   // port_remapped
+                return new(code, "Port changed", you ? "Your router changed your game port, so other players may not reach you directly." : "This player's router changed their game port, so a direct connection may fail.",
+                    you ? "Your router changed your game port" : $"{name}'s router changed their game port");
         }
+    }
+
+    /// <summary>The router word of a seat as its own pill and line when the seat's primary word is another one (so a player who also
+    /// stopped responding still shows the router problem), else null.</summary>
+    public static SeatIssue? DescribePort(string name, bool you, IEnumerable<string> codes, string? primary)
+    {
+        var port = Sorted(codes).FirstOrDefault(RoomIssueWire.IsPort);
+        return port is null || primary == port ? null : Describe(name, you, new[] { port }, null);
     }
 
     /// <summary>One line of advice for the player's own connection after a port word on their seat. Recommends IPv6 first when this PC
