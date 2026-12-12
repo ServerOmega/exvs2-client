@@ -6,6 +6,11 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+### Added
+
+- **Pick one server on the Leaderboards tab:** the Server menu lists "All servers" first (still the default), then every server on your server list by the name you see there. Pick a server and its own board loads right then, so the page opens as fast as before. If that server can't be reached or doesn't share its board, you get one plain line saying so.
+- **"Use this server" on the Master list tab:** a listed server that is already on your server list now has a Use this server button, or says Active when it is the one in use, so you can switch without going to the Server tab. A server that needs an invite code says so.
+
 ## [0.1.0-pre.11] - 2026-12-10
 
 ### Added
