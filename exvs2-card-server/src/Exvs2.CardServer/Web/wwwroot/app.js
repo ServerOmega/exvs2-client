@@ -4393,7 +4393,9 @@ function bindFolderSettings(opts) {
     const lres = pick(resOpts, canon(resOpts, f.lmResolution), "Not set"), lmode = pick(Object.entries(MODES), modeOf(f.lmWindowed, f.lmBorderlessWindow), "Not set");
     const lfl = pick(ynOpts, canon(ynOpts, f.lmFramerateLimit), "Not set"), lskip = pick(skipOpts, canon(skipOpts, f.lmOpeningScreenSkip), "Not set");
     // [2026-12-08] VsyncOff in this cab's own xinput-hook.ini (per cab; shown in the Graphics tab).
-    const vsyncOff = el("input", { type: "checkbox", checked: f.vsyncOff === true, "aria-label": "Vsync off (lower input lag, may show tearing)" });
+    // [2026-12-12] The box now reads "VSync on": checked = VsyncOff=0, unchecked = VsyncOff=1 (VSync off, still the default).
+    // Only the display is inverted; the saved key, the API field (vsyncOff) and the defaults are unchanged.
+    const vsyncOn = el("input", { type: "checkbox", checked: f.vsyncOff !== true, "aria-label": "VSync on" });
     const snow = el("input", { type: "checkbox", checked: true });
     const note8k = el("p", { class: "hint" });
     const check8k = () => { const bad = (r, m) => r.value === "8k" && m.value !== "borderless"; note8k.textContent = bad(res, dmode) || bad(lres, lmode) ? "8k needs Borderless window (Windowed and Borderless both on)." : ""; };
@@ -4457,7 +4459,7 @@ function bindFolderSettings(opts) {
       modeEdit(e, lmode, f.lmWindowed, f.lmBorderlessWindow, "lmWindowed", "lmBorderlessWindow");
       if (lfl.value && lfl.value !== canon(ynOpts, f.lmFramerateLimit)) e.lmFramerateLimit = lfl.value === "True";
       if (lskip.value && lskip.value !== canon(skipOpts, f.lmOpeningScreenSkip)) e.lmOpeningScreenSkip = lskip.value;
-      if (vsyncOff.checked !== (f.vsyncOff === true)) e.vsyncOff = vsyncOff.checked;
+      if (vsyncOn.checked !== (f.vsyncOff !== true)) e.vsyncOff = !vsyncOn.checked;
       e.alsoSnowLauncher = snow.checked;
       e.battleModeOnline = bm.checked;
       if (f.dllSupportsDevMenu === true && devmenu.checked !== !!f.fullDevMenu) e.fullDevMenu = devmenu.checked;
@@ -4541,8 +4543,8 @@ function bindFolderSettings(opts) {
       el("div", { class: "grid2" }, el("label", {}, "LM resolution", lres), el("label", {}, "LM display mode", lmode), el("label", {}, "LM frame limit", lfl), el("label", {}, "LM opening screens", lskip)),
       el("p", { class: "hint", text: "Frame limit keeps the game at 60 fps. The game only uses it in a window or borderless, and only after the cab restarts." }),
       note8k,
-      el("label", { class: "check" }, vsyncOff, " Vsync off (lower input lag, may show tearing)", el("span", { class: "pill", text: "Default: on" })),
-      el("p", { class: "hint", text: "Shows each frame as soon as it is drawn instead of waiting for the screen refresh. Only this cab's xinput-hook.ini changes (backed up first). Needs the hook build with VsyncOff; older hooks ignore it." }),
+      el("label", { class: "check" }, vsyncOn, " VSync on", el("span", { class: "pill", text: "Default: off" })),
+      el("p", { class: "hint", text: "On: the game waits for the screen refresh before showing each frame. Off: each frame is shown as soon as it is drawn, which lowers input lag but can show a tear line. Only this cab's xinput-hook.ini changes (backed up first). Needs the hook build with VsyncOff; older hooks ignore it." }),
       f.hasSnowLauncher ? el("label", { class: "check" }, snow, "Also update SnowLauncher.ini (server, IPs, serial, frame limit, skip-all), so SnowLauncher doesn't put the old values back") : null,
       f.hasSnowLauncher && f.snowOutOfSync?.length ? el("p", { class: "banner warn", text: `SnowLauncher.ini differs from the game files for: ${f.snowOutOfSync.join(", ")}. SnowLauncher may write its values back when it starts the game.` }) : null]],
       ["test", "Test menu", [

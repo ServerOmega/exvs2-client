@@ -6,6 +6,10 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+### Changed
+
+- **VSync on box:** each cab's Graphics tab now has a "VSync on" box instead of "Vsync off". Checked means VSync is on. VSync is still off by default, and each cab keeps the VSync setting it already had.
+
 ## [0.1.0-pre.11] - 2026-12-10
 
 ### Added
