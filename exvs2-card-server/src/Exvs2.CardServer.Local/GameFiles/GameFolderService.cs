@@ -1154,7 +1154,7 @@ public sealed class GameFolderService
         {
             var hookPath = System.IO.Path.Combine(e.Path, HookDllSettings.IniName);
             var hookB = Read(hookPath);
-            if (hookB is null) notes.Add("xinput-hook.ini not found in this folder (the hook isn't installed here), so Vsync off was not changed.");
+            if (hookB is null) notes.Add("xinput-hook.ini not found in this folder (the hook isn't installed here), so VSync on was not changed.");
             else
             {
                 var hook = IniText.Parse(hookB);
@@ -1169,7 +1169,8 @@ public sealed class GameFolderService
                         hook.Set(HookDllSettings.Section, "VsyncOff", want);
                     var hb = HookDllSettings.CrlfNoBom(hook.ToBytes());
                     writes.Add(new FileWrite(hookPath, hookB, hb));
-                    rows.Add(new ChangeRow(HookDllSettings.IniName, "[hook] VsyncOff", had is null ? "(none: off)" : had.Trim() + (wasOn ? " (on)" : " (off)"), want + (vo ? " (on)" : " (off)")));
+                    // [2026-12-12] The Graphics tab shows "VSync on", so the preview speaks in VSync terms too (VsyncOff=1 means VSync off).
+                    rows.Add(new ChangeRow(HookDllSettings.IniName, "[hook] VSync on (VsyncOff)", (had is null ? "(none)" : had.Trim()) + (wasOn ? ": VSync off" : ": VSync on"), want + (vo ? ": VSync off" : ": VSync on")));
                 }
             }
         }

@@ -38,7 +38,10 @@ public class CabGraphicsVsyncOffTests : IDisposable
         var row = Assert.Single(p.Rows);
         Assert.Equal("xinput-hook.ini", row.File);
         Assert.Contains("VsyncOff", row.Setting);
-        Assert.Contains("(on)", row.After);
+        // [2026-12-12] The preview speaks in VSync terms, like the "VSync on" box: turning VsyncOff on turns VSync off.
+        Assert.Contains("VSync on", row.Setting);
+        Assert.Equal("0: VSync on", row.Before);
+        Assert.Equal("1: VSync off", row.After);
         var r = g.Apply(p.Id);
         Assert.True(r.Ok, r.Message);
 
@@ -70,6 +73,38 @@ public class CabGraphicsVsyncOffTests : IDisposable
         Assert.Empty(p.Rows);
         Assert.Contains(p.Notes, n => n.Contains("xinput-hook.ini not found"));
         Assert.False(File.Exists(Path.Combine(a, HookDllSettings.IniName)));
+    }
+
+    [Fact]
+    public void Graphics_tab_box_reads_VSync_on_and_new_hook_inis_still_default_to_VSync_off()
+    {
+        // [2026-12-12] The box is "VSync on" (checked = VSync on), but the default stays VSync off (VsyncOff=1 in new hook inis).
+        var js = Encoding.UTF8.GetString(Exvs2.CardServer.Web.ClientWeb.Asset("app.js")!);
+        Assert.Contains("}, vsyncOn, \" VSync on\", el(\"span\", { class: \"pill\", text: \"Default: off\" }))", js);
+        Assert.Contains("checked: f.vsyncOff !== true, \"aria-label\": \"VSync on\"", js);
+        Assert.Contains("if (vsyncOn.checked !== (f.vsyncOff !== true)) e.vsyncOff = !vsyncOn.checked;", js);
+        Assert.DoesNotContain("Vsync off (lower input lag", js);
+        Assert.DoesNotContain("vsyncOff.checked", js);
+        Assert.Contains("\r\nVsyncOff=1\r\n", HookDllSettings.DefaultIni());
+
+        // A fresh cab (new hook ini, VsyncOff=1) reads back VsyncOff = true, so the "VSync on" box shows unchecked.
+        var a = Cab("FRESH", HookDllSettings.DefaultIni());
+        var g = new GameFolderService(Path.Combine(_root, "data"));
+        g.Add(a, "FRESH");
+        Assert.True(g.State("FRESH").VsyncOff);
+
+        // Checking "VSync on" sends vsyncOff = false, which writes VsyncOff=0; unchecking writes VsyncOff=1 again.
+        var on = g.Preview("FRESH", new GameFolderEdit { VsyncOff = false });
+        var row = Assert.Single(on.Rows);
+        Assert.Equal("1: VSync off", row.Before);
+        Assert.Equal("0: VSync on", row.After);
+        Assert.True(g.Apply(on.Id).Ok);
+        Assert.Contains("\r\nVsyncOff=0\r\n", File.ReadAllText(Path.Combine(a, HookDllSettings.IniName)));
+        Assert.False(g.State("FRESH").VsyncOff);
+        var off = g.Preview("FRESH", new GameFolderEdit { VsyncOff = true });
+        Assert.True(g.Apply(off.Id).Ok);
+        Assert.Contains("\r\nVsyncOff=1\r\n", File.ReadAllText(Path.Combine(a, HookDllSettings.IniName)));
+        Assert.True(g.State("FRESH").VsyncOff);
     }
 
     [Fact]
