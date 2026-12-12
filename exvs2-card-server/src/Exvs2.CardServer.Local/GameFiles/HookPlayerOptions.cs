@@ -150,6 +150,8 @@ public static class HookPlayerOptions
         "LoadHitchLog",
         // [2026-12-08] input timing log (diagnostic) and the held timing keys; set in the cab ini by hand
         "LatencyProbe", "LatencyProbeSummarySec", "LateFrameStart", "LateFrameStartMarginMs",
+        // [2026-12-12] low latency defaults (LateFrameStart on, UltraLowDelayRttMs 20, ShortWaitRescueMs auto); set in the cab ini by hand
+        "ShortWaitRescueMs", "UltraLowDelayRttMs",
         // [2026-12-07] on for every cab; set in the cab ini by hand (not a player switch)
         "NoNightMixMatch",
         // [0.1.0-pre.7] exact reciprocal math: part of the locked netcode profile, on for every cab (not a player switch)

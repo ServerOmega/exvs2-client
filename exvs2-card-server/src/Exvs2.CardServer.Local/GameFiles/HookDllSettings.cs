@@ -159,12 +159,15 @@ public sealed class HookDllSettings
         // [2026-12-06] Hook 1.3.5 (older hooks ignore this key). Diagnostic log only; off by default.
         ("LoadHitchLog", "Loading timings log", "1 = write boot and loading timings to xinput-hook.log, 0 = off. Off by default.", "0", "onoff"),
         // [2026-12-08] Hook lat1/esc1 (older hooks ignore these keys). LatencyProbe is a timing log only and changes no timing.
-        // LateFrameStart and its margin are held at their off values (see HeldKeys) until they are decided.
+        // [2026-12-12] LateFrameStart is on (1) by default; its margin stays held at 2 (see HeldKeys).
         // [2026-12-08] EarlySendDelayCredit is on by default (input delay defaults approved after an online test with all three on).
         ("LatencyProbe", "Input timing log", "1 = log input-to-display timing (pad read, frame start, present, display time) to exvs2-frametiming\\latency-* files; it changes no timing. 0 = off. Off by default.", "0", "onoff"),
         ("LatencyProbeSummarySec", "Input timing log: summary every (s)", "Seconds per input timing log summary entry, 2-60. Built-in default is 10.", "10", "int"),
-        ("LateFrameStart", "Late frame start", "1 = start each frame later so the pad is read closer to the moment the frame is shown, 2 = same plus lined up with the display refresh offline (online it acts like 1), 0 = off. Needs FramePacer=1 and HalfRateDraw=0. Off by default.", "0", "int"),
+        ("LateFrameStart", "Late frame start", "1 = start each frame later so the pad is read closer to the moment the frame is shown, 2 = same plus lined up with the display refresh offline (online it acts like 1), 0 = off. Needs FramePacer=1 and HalfRateDraw=0. Works together with VsyncOff=1. On by default.", "1", "int"),
         ("LateFrameStartMarginMs", "Late frame start: margin (ms)", "Safety margin in ms added to the measured frame work for LateFrameStart, 0.5-8. Built-in default is 2.", "2", "text"),
+        // [2026-12-12] ShortWaitRescueMs and UltraLowDelayRttMs (older hooks ignore these keys). Not player switches; set in the cab ini by hand.
+        ("ShortWaitRescueMs", "Short wait rescue (ms)", "In an online match, when a frame would freeze because another player's input is a little late, keep checking for it for up to this many ms before giving up the frame. auto (default) = follow the match ping profile (Low 0, Mid 5, High 5); 0 = off; 1-10 = that many ms in every match.", "auto", "text"),
+        ("UltraLowDelayRttMs", "Ultra low delay: max ping (ms)", "Max p95 ping (RTT, ms) that lets online battles step input delay down to 1 frame while EarlyInputSend works; needs MinInputDelay 1 or 2; back to 2 or more above this + 6 ms or after 2 stalls in 10 s. 0 = off; 20 = default (on).", "20", "int"),
         ("EarlySendDelayCredit", "Early send delay credit", "1 = while EarlyInputSend is on and working in a match, SmartDelay and JitterAwareDelay leave out the extra frame of delay that early send already saves (it comes back at once if early send stops working; the start delay is not changed). 0 = off. On by default.", "1", "onoff"),
         // [2026-11-27 ping overlay] In-game ping overlay drawn by the hook itself into the game's own frame (D3D12 Present
         // hook). Needs the hook build that adds PingOverlay; older hooks
@@ -355,6 +358,7 @@ public sealed class HookDllSettings
         ["NoFullscreenFlash"] = (0, 2),
         ["LatencyProbeSummarySec"] = (2, 60),
         ["LateFrameStart"] = (0, 2),
+        ["UltraLowDelayRttMs"] = (0, 60),   // [2026-12-12] 0 = off, 20 = default
         ["LmDiscoveryAltPort"] = (0, 65535),
     };
 
@@ -420,9 +424,10 @@ public sealed class HookDllSettings
         var movedDelay = ApplyInputDelayDefaults(doc, out var delayChanges);   // [2026-12-08] input delay defaults, its own marker
         var movedFrf = ApplyFastRoomFailDefaultOn(doc, out var frfChange);   // [2026-12-10] FastRoomFail on once, its own marker
         var movedHpV6 = ApplyHolePunchIpv6DefaultOn(doc, out var hpV6Changes);   // [2026-12-10] HolePunch and Ipv6Direct on once, its own marker
-        if (!movedEarlier && !movedDelay && !movedFrf && !movedHpV6) return null;
+        var movedLow = ApplyLowLatencyDefaults(doc, out var lowChanges);   // [2026-12-12] low latency defaults, its own marker
+        if (!movedEarlier && !movedDelay && !movedFrf && !movedHpV6 && !movedLow) return null;
         if (Busy(folder) is not null) return null;   // started while we read: leave it for the next chance
-        Catalog?.Snapshot(folder, path, force: false, move: false, note: movedEarlier || movedDelay ? "Before the 2026-12-08 hook defaults" : movedFrf ? "Before the 2026-12-10 FastRoomFail default" : "Before the 2026-12-10 hole punch and IPv6 defaults");
+        Catalog?.Snapshot(folder, path, force: false, move: false, note: movedEarlier || movedDelay ? "Before the 2026-12-08 hook defaults" : movedFrf ? "Before the 2026-12-10 FastRoomFail default" : movedHpV6 ? "Before the 2026-12-10 hole punch and IPv6 defaults" : "Before the 2026-12-12 low latency defaults");
         File.Copy(path, BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
         var tmp = path + ".tmp-defaults";
         File.WriteAllBytes(tmp, CrlfNoBom(doc.ToBytes()));   // [2026-12-08] a saved hook ini is always CRLF without BOM
@@ -445,6 +450,10 @@ public sealed class HookDllSettings
             notes.Add(hpV6Changes.Count == 0
                 ? $"{name}: HolePunch and Ipv6Direct are always on."
                 : $"{name}: turned hole punching and IPv6 direct back on; they are always on ({string.Join(", ", hpV6Changes)}).");
+        if (movedLow)
+            notes.Add(lowChanges.Count == 0
+                ? $"{name}: low latency settings were already at the new defaults (LateFrameStart=1, UltraLowDelayRttMs=20, ShortWaitRescueMs=auto); marked as done so they are not changed again."
+                : $"{name}: switched low latency settings to the new defaults once ({string.Join(", ", lowChanges)}).");
         return string.Join(" ", notes);
     }
 
@@ -557,6 +566,45 @@ public sealed class HookDllSettings
     /// <summary>Hook ini keys of the old separate overlay window. The hook no longer reads them; the Client removes them (with their
     /// comment line) from a cab's xinput-hook.ini the next time it writes that file.</summary>
     public static readonly string[] RetiredKeys = { "Overlay", "OverlayShow", "OverlayKey", "OverlayPos" };
+
+    /// <summary>[2026-12-12] Marker the Client writes into a cab's xinput-hook.ini once it has switched that cab to the low latency
+    /// defaults (LateFrameStart=1, UltraLowDelayRttMs=20, ShortWaitRescueMs=auto). The hook ignores it. With the marker present, the
+    /// player's own later choices for these keys are left alone.</summary>
+    public const string LowLatencyDefaultsMarker = "ClientLowLatencyDefaultsOn";
+    const string LowLatencyDefaultsMarkerNote = "Set by the EXVS2 Client after it switched this cab once to the low latency defaults (LateFrameStart=1, UltraLowDelayRttMs=20, ShortWaitRescueMs=auto). Changing them again stays as you set it.";
+
+    /// <summary>
+    /// [2026-12-12] One-time move of an existing xinput-hook.ini to the low latency defaults: an ini without
+    /// <see cref="LowLatencyDefaultsMarker"/> gets LateFrameStart=1, UltraLowDelayRttMs=20 and ShortWaitRescueMs=auto where the key
+    /// is missing or 0 (or blank). LateFrameStart=2 and any other
+    /// value stay as they are. Then the marker is added, so this never runs again for that ini. Every other line stays as it is.
+    /// <paramref name="changes"/> lists what changed ("Key old -> new", or "Key added=new"). True when the document changed.
+    /// </summary>
+    public static bool ApplyLowLatencyDefaults(IniText doc, out List<string> changes)
+    {
+        var list = new List<string>();
+        changes = list;
+        if (doc.Get(Section, LowLatencyDefaultsMarker) is not null) return false;
+        void Raise(string key, string value, bool addIfMissing)
+        {
+            var have = doc.Get(Section, key);
+            if (have is null)
+            {
+                if (!addIfMissing) return;
+                doc.AddMissing(Section, key, value, Extra.Single(k => k.Key == key).Note);
+                list.Add($"{key} added={value}");
+                return;
+            }
+            var cur = have.Trim();
+            if (cur.Length != 0 && cur != "0") return;
+            if (doc.Set(Section, key, value)) list.Add($"{key} {(cur.Length == 0 ? "(blank)" : cur)} -> {value}");
+        }
+        Raise("LateFrameStart", "1", addIfMissing: true);
+        Raise("UltraLowDelayRttMs", "20", addIfMissing: true);
+        Raise("ShortWaitRescueMs", "auto", addIfMissing: true);
+        doc.AddMissing(Section, LowLatencyDefaultsMarker, "1", LowLatencyDefaultsMarkerNote);
+        return true;
+    }
 
     /// <summary>[2026-12-06] Marker the Client writes once it has applied the ping overlay's new default (on) to a cab's
     /// xinput-hook.ini. The hook ignores it. With the marker present, a player's PingOverlay=0 is left alone.</summary>
@@ -829,9 +877,18 @@ public sealed class HookDllSettings
     /// (template and key backfill) but does not offer them in Settings, and only ever writes their off values. A value a player
     /// already has in an ini is never changed or removed.
     /// </summary>
-    public static readonly string[] HeldKeys = { "LateFrameStart", "LateFrameStartMarginMs" };
+    public static readonly string[] HeldKeys = { "LateFrameStartMarginMs" };   // [2026-12-12] LateFrameStart is no longer held: on (1) by default
     public static bool IsHeldKey(string key) => HeldKeys.Contains(key, StringComparer.Ordinal);
     static string HeldOffValue(string key) => key == "LateFrameStartMarginMs" ? "2" : "0";
+
+    /// <summary>[2026-12-12] ShortWaitRescueMs: auto (follow the match ping profile), or a whole number 0-10.</summary>
+    public static string NormalizeShortWaitRescue(string value)
+    {
+        if (value.Length == 0 || string.Equals(value, "auto", StringComparison.OrdinalIgnoreCase)) return "auto";
+        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) || n < 0 || n > 10)
+            throw new GameFolderException("ShortWaitRescueMs is auto or a number from 0 to 10.");
+        return n.ToString(CultureInfo.InvariantCulture);
+    }
 
     public static bool IsKnownKey(string key) =>
         key == "Enabled" || Known.Any(k => k.Key == key) || Extra.Any(k => k.Key == key);
@@ -844,6 +901,7 @@ public sealed class HookDllSettings
         value = (value ?? "").Trim().Replace("\r", "").Replace("\n", "");
         if (IsHiddenScalerKey(key) && value != ScalerOffValue(key)) throw new GameFolderException("Window size and 3D render scale are not available yet.");
         if (IsHeldKey(key) && value != HeldOffValue(key)) throw new GameFolderException("That hook setting is not available yet.");
+        if (key == "ShortWaitRescueMs") return NormalizeShortWaitRescue(value);
         if (value.Length > 128) throw new GameFolderException("That hook setting is too long.");
         if ((key == "InputRedundancy" || key.EndsWith(".InputRedundancy", StringComparison.Ordinal)) && value.Length > 0)
         {
@@ -883,6 +941,7 @@ public sealed class HookDllSettings
         ApplyInputDelayDefaults(doc, out _);   // [2026-12-08] input delay defaults: same rule
         ApplyFastRoomFailDefaultOn(doc, out _);   // [2026-12-10] FastRoomFail: same rule
         ApplyHolePunchIpv6DefaultOn(doc, out _);   // [2026-12-10] HolePunch and Ipv6Direct: same rule
+        ApplyLowLatencyDefaults(doc, out _);   // [2026-12-12] low latency defaults: same rule
         var firstTesterMove = before is not null && doc.Get(Section, TesterDefaultsMarker) is null;
         if (before is not null) ApplyTesterDefaults(doc);   // same rule for the spike hold: the player's own value written below wins
         doc.Set(Section, key, value);
@@ -1065,6 +1124,7 @@ public sealed class HookDllSettings
         updated |= ApplyInputDelayDefaults(doc, out _);   // [2026-12-08] input delay defaults, one-time move
         updated |= ApplyFastRoomFailDefaultOn(doc, out _);   // [2026-12-10] FastRoomFail on once, one-time move
         updated |= ApplyHolePunchIpv6DefaultOn(doc, out _);   // [2026-12-10] HolePunch and Ipv6Direct on once, one-time move
+        updated |= ApplyLowLatencyDefaults(doc, out _);   // [2026-12-12] low latency defaults, one-time move
         if (LockNetcode)
             foreach (var (k, v) in NetcodeProfile)
                 if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) updated |= doc.Set(Section, k, v);
@@ -1311,6 +1371,8 @@ public sealed class HookDllSettings
         sb.Append($"{Defaults20261208Marker}=1\r\n");
         sb.Append($"; {InputDelayDefaultsMarker}: {InputDelayDefaultsMarkerNote}\r\n");
         sb.Append($"{InputDelayDefaultsMarker}=1\r\n");
+        sb.Append($"; {LowLatencyDefaultsMarker}: {LowLatencyDefaultsMarkerNote}\r\n");
+        sb.Append($"{LowLatencyDefaultsMarker}=1\r\n");
         return sb.ToString();
     }
 }
