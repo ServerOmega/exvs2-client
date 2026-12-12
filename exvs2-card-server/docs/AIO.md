@@ -47,6 +47,25 @@ window, and the operator commands (`import-legacy`, `admin`, ...).
   exact exe (graceful close first, exact-PID kill as fallback; V29 and V29_P2 are separate) → wait for it to exit →
   back up and write `29\testmode_pcb.json` TERMINAL No. (battleMode untouched) → start it again from its folder.
   Every step is logged. Undo puts the backup back and restarts the cab the same way.
+- Post-match diagnostics: after a successful online-result request, Information-level `Post-match observation v1`
+  lines record the handled request and generated response status, not delivery or a player's button choice.
+  The result line includes the actual room, numeric matching mode, win, shuffle, consecutive wins, presence of a
+  tag-team ID and partner message, the partner CPU flag, instant-team and partner-recruit flags. Missing flags are
+  `null`, not false. Later lines cover cabinet registration, card preload/load, charge, practice results and the
+  first communication-check states, with receipt UTC and elapsed milliseconds from the result.
+  `DiagnosticRun` is random per service instance; cab, observed boot, session and result-episode numbers are local
+  counters, not identities. Session tokens and exact cabinet request tags are used only in bounded memory, never logged.
+  Counters do not identify
+  the same player across Clients or restarts; correlate with server logs using room ID and receipt UTC.
+  At most 32 cab contexts are retained, with a ten-minute post-result window and at most 16 observations per result.
+  Retries of the 32 most recent result keys and repeated same-state polls do not extend the window or spam the logs. Waiting-practice
+  pseudo-results do not start an episode. A diagnostic/logger failure cannot fail a game request.
+  Existing Settings log export includes these lines with its usual redaction and retention. No raw PCB/card/pilot
+  identifiers, addresses, session tokens, partner names, settings payloads or additional network traffic are added.
+  The Client does **not** receive the game's MMS `IssueNodeId` / queue / cancel requests or a definitive Continue,
+  disband or credit-button event. A handled charge is not a recorded button press; card preload is not proof of
+  voluntary quitting. Hook options such as `PairKeepContinuePair` are not inferred from these request flags.
+  Room/time correlation can still be ambiguous between cabinets; never assign an actor from a loose identifier or name match.
 - `--headless`, or no `DISPLAY`/`WAYLAND_DISPLAY` on Linux: no window, log to the terminal.
 - Single instance per data folder (`data/client.lock`) plus a busy-port check (the old card server on 28080 is
   reported clearly).
