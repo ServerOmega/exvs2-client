@@ -298,8 +298,8 @@ public class HookDllSettingsTests
         Assert.Equal("9", HookDllSettings.NetcodeProfile["PingProfileMid.MaxInputDelay"]);
         Assert.Equal("10", HookDllSettings.NetcodeProfile["PingProfileHigh.MaxInputDelay"]);   // only the over-154 ms profile may go to 10
         Assert.Equal("0", HookDllSettings.NetcodeProfile["PingProfileLow.SmartDelayMargin"]);
-        Assert.Equal("0", HookDllSettings.NetcodeProfile["PingProfileMid.SmartDelayMargin"]);   // [2026-12-12] Mid and High margin 0 (one frame less delay)
-        Assert.Equal("0", HookDllSettings.NetcodeProfile["PingProfileHigh.SmartDelayMargin"]);
+        Assert.Equal("1", HookDllSettings.NetcodeProfile["PingProfileMid.SmartDelayMargin"]);
+        Assert.Equal("1", HookDllSettings.NetcodeProfile["PingProfileHigh.SmartDelayMargin"]);
         Assert.Equal("1", HookDllSettings.NetcodeProfile["SubFrameTimeSync"]);
         Assert.Contains("\r\nSubFrameTimeSync=1\r\n", ini);
         Assert.Equal("1", HookDllSettings.NetcodeProfile["AgreedStartDelay"]);
@@ -343,26 +343,26 @@ public class HookDllSettingsTests
     }
 
     [Fact]
-    public void EnsureIniKeys_moves_an_older_locked_ini_to_the_start_delay_on_and_High_cap_10_margin_0_profile()
+    public void EnsureIniKeys_moves_an_older_locked_ini_to_the_start_delay_on_and_High_cap_10_margin_1_profile()
     {
         var cab = Tmp();
         var s = new HookDllSettings(new Run(), Tmp());
         Assert.True(s.LockNetcode);
-        // an ini written by 0.1.0-pre.5: start delay agreement off, High cap 9, High margin 1
+        // an ini written by 0.1.0-pre.5: start delay agreement off, High cap 9, High margin 0
         var old = HookDllSettings.DefaultIni(lockNetcode: true)
             .Replace("\r\nAgreedStartDelay=1\r\n", "\r\nAgreedStartDelay=0\r\n")
             .Replace("\r\nPingProfileHigh.MaxInputDelay=10\r\n", "\r\nPingProfileHigh.MaxInputDelay=9\r\n")
-            .Replace("\r\nPingProfileHigh.SmartDelayMargin=0\r\n", "\r\nPingProfileHigh.SmartDelayMargin=1\r\n");
+            .Replace("\r\nPingProfileHigh.SmartDelayMargin=1\r\n", "\r\nPingProfileHigh.SmartDelayMargin=0\r\n");
         Assert.Contains("\r\nAgreedStartDelay=0\r\n", old);
         Assert.Contains("\r\nPingProfileHigh.MaxInputDelay=9\r\n", old);
-        Assert.Contains("\r\nPingProfileHigh.SmartDelayMargin=1\r\n", old);
+        Assert.Contains("\r\nPingProfileHigh.SmartDelayMargin=0\r\n", old);
         File.WriteAllText(Path.Combine(cab, HookDllSettings.IniName), old);
         Assert.NotEqual(NetcodeFingerprint.Shared, NetcodeFingerprint.OfFolder(cab));   // pre.5 cabs no longer share the profile
         s.EnsureIniKeys(cab);
         var text = File.ReadAllText(Path.Combine(cab, HookDllSettings.IniName));
         Assert.Contains("AgreedStartDelay=1", text);
         Assert.Contains("PingProfileHigh.MaxInputDelay=10", text);
-        Assert.Contains("PingProfileHigh.SmartDelayMargin=0", text);
+        Assert.Contains("PingProfileHigh.SmartDelayMargin=1", text);
         // the base, Low and Mid caps stay at 9
         Assert.Contains("\r\nMaxInputDelay=9\r\n", text);
         Assert.Contains("PingProfileLow.MaxInputDelay=9", text);
