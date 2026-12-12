@@ -60,9 +60,20 @@ pages.leaderboards = async () => {
   // row per player) when the player's master list offers it, and the server this Client is set to. No address is
   // ever shown: a server with no saved name reads "This server".
   const cmb = data.combined || {};
+  // [2026-12-12 server picker] After "All servers" come the player's saved servers (the master list's servers are saved by themselves),
+  // by saved name only. The server this Client is set to already has its board in this answer; every other server's board is asked for
+  // when it is picked (/api/leaderboards/server?id=), so the page doesn't wait on servers nobody looked at.
   const sources = [];
   if (cmb.available && (cmb.boards || []).length) sources.push({ id: "all", label: L("extra.lb_all_servers", "All servers"), boards: cmb.boards });
-  if (available.length) sources.push({ id: "server", label: data.matchmaker && !/:\/\//.test(data.matchmaker) ? String(data.matchmaker) : L("extra.lb_this_server", "This server"), boards: available });
+  const saved = Array.isArray(data.servers) ? data.servers : [];
+  const activeSaved = data.activeServerId ? saved.find(x => x.id === data.activeServerId) : null;
+  const thisServerLabel = activeSaved ? activeSaved.name : (data.matchmaker && !/:\/\//.test(data.matchmaker) ? String(data.matchmaker) : L("extra.lb_this_server", "This server"));
+  const activeSource = available.length ? { id: "server", label: thisServerLabel, boards: available, active: true } : null;
+  if (activeSource && !activeSaved) sources.push(activeSource);
+  for (const sv of saved) {
+    if (activeSource && activeSaved && sv.id === activeSaved.id) sources.push({ ...activeSource, id: "s:" + sv.id });
+    else sources.push({ id: "s:" + sv.id, sid: sv.id, label: sv.name, boards: null });
+  }
   if (!sources.length) {
     const reason = (comm[0] && comm[0].reason) || cmb.reason || "Community boards are unavailable.";
     if (hint) hint.textContent = reason;
@@ -79,12 +90,31 @@ pages.leaderboards = async () => {
     else why = "This Client's records could not be sent.";
   }
   const src = { cur: sources[0] };   // "All servers" first when there is one
+  const BOARDS = ["class-solo", "class-team", "mix"];
+  // [2026-12-12 server picker] A server's board is asked for once, when it is first picked. One plain line when it can't be read.
+  let loadSeq = 0;
+  const loadSource = x => {
+    if (x.boards || x.pending) return x.pending || Promise.resolve();
+    x.loading = true; x.error = "";
+    x.pending = (async () => {
+      try {
+        const r = await api("/api/leaderboards/server?id=" + encodeURIComponent(x.sid));
+        if (r.available && (r.boards || []).length) x.boards = r.boards;
+        else x.error = r.reason || `${x.label} didn't return a leaderboard.`;
+      } catch (err) { x.error = (err && err.message) || `${x.label} didn't return a leaderboard.`; }
+      x.loading = false; x.pending = null;
+    })();
+    return x.pending;
+  };
+  await loadSource(src.cur);   // only when there is no "All servers" board and this Client's own server has none either
   const setHint = () => {
     if (!hint) return;
     const rule = data.communityRule || L("extra.lb_confirmed_only", "These boards only count confirmed online matches. Matches on this PC stay on This Client.");
     if (src.cur.id === "all") { const base = cmb.merged ? L("extra.lb_all_hint_merged", "Every server on the master list in one board. A pilot who played on more than one server appears once, with all their confirmed online matches added together.") : L("extra.lb_all_hint", "Every server on the master list in one board. A pilot who played on more than one server appears once per server. Only confirmed online matches are counted.");
       hint.textContent = base + (cmb.note ? " " + cmb.note : ""); hint.classList.toggle("warn", !!cmb.note); }
-    else { hint.textContent = [data.matchmaker && !/:\/\//.test(data.matchmaker) ? `From ${data.matchmaker}.` : "", rule, why].filter(Boolean).join(" "); hint.classList.toggle("warn", !!why); }
+    else if (src.cur.error) { hint.textContent = src.cur.error; hint.classList.add("warn"); }
+    else if (src.cur.loading) { hint.textContent = `Loading ${src.cur.label}…`; hint.classList.remove("warn"); }
+    else { const own = src.cur.active ? why : ""; hint.textContent = [`From ${src.cur.label}.`, rule, own].filter(Boolean).join(" "); hint.classList.toggle("warn", !!own); }
   };
   setHint();
   const title = { "class-solo": "Class (solo)", "class-team": "Class (team)", mix: "Mix" };
@@ -99,10 +129,10 @@ pages.leaderboards = async () => {
   let me = null;
   try { me = await api("/api/card/me"); } catch { }
   const myName = me && me.name ? String(me.name) : "";
-  const cf = { board: src.cur.boards[0].board, name: { name: "", exact: false }, suit: { suit: "" }, shown: 50 };
+  const cf = { board: src.cur.boards ? src.cur.boards[0].board : BOARDS[0], name: { name: "", exact: false }, suit: { suit: "" }, shown: 50 };
   const PAGE = 50;
   const boardRows = b => [...(b.rows || []).map(r => ({ r, prov: false })), ...((b.showProvisional && b.provisional) ? b.provisional : []).map(r => ({ r, prov: true }))];
-  const curBoard = () => src.cur.boards.find(b => b.board === cf.board) || src.cur.boards[0];
+  const curBoard = () => (src.cur.boards || []).find(b => b.board === cf.board) || (src.cur.boards || [])[0] || { board: cf.board, rows: [] };
   const filtered = () => {
     const q = MF.norm(cf.name.name), want = cf.suit.suit ? Number(cf.suit.suit) : 0;
     return boardRows(curBoard()).filter(({ r }) => {
@@ -133,7 +163,9 @@ pages.leaderboards = async () => {
   const drawList = () => {
     const all = filtered(), cut = all.slice(0, cf.shown);
     list.replaceChildren(...cut.map(rowEl));
-    if (!all.length) list.replaceChildren(el("li", { class: "muted lbx-none", text: curBoard().rows?.length || curBoard().provisional?.length ? "No pilots match these filters." : (curBoard().minMatches ? `No ranked pilots yet (a pilot is ranked after ${curBoard().minMatches} confirmed matches).` : "No rows yet.") }));
+    if (!all.length && src.cur.loading) list.replaceChildren(el("li", { class: "muted lbx-none", text: "Loading…" }));
+    else if (!all.length && src.cur.error) list.replaceChildren(el("li", { class: "muted lbx-none", text: src.cur.error }));
+    else if (!all.length) list.replaceChildren(el("li", { class: "muted lbx-none", text: curBoard().rows?.length || curBoard().provisional?.length ? "No pilots match these filters." : (curBoard().minMatches ? `No ranked pilots yet (a pilot is ranked after ${curBoard().minMatches} confirmed matches).` : "No rows yet.") }));
     count.textContent = all.length ? L("extra.lb_showing", "Showing {0} of {1}", cut.length, all.length) : "";
     more.hidden = cut.length >= all.length;
     setTimeout(() => window.exvs2DecorateNames?.(list), 0);
@@ -141,16 +173,27 @@ pages.leaderboards = async () => {
   const redraw = () => { cf.shown = PAGE; note.hidden = true; drawList(); };
   // game mode = the board
   const modeSel = el("select", { "aria-label": "Game mode" });
-  const fillModes = () => { modeSel.replaceChildren(...src.cur.boards.map(b => el("option", { value: b.board, text: title[b.board] || b.board }))); modeSel.value = cf.board; };
+  const fillModes = () => { modeSel.replaceChildren(...(src.cur.boards ? src.cur.boards.map(b => b.board) : BOARDS).map(id => el("option", { value: id, text: title[id] || id }))); modeSel.value = cf.board; };
   fillModes();
   modeSel.addEventListener("change", () => { cf.board = modeSel.value; redraw(); });
   // server = which board set: "All servers" or this Client's server (only when there is a choice)
   const srvSel = el("select", { "aria-label": "Server" }, ...sources.map(x => el("option", { value: x.id, text: x.label })));
-  srvSel.addEventListener("change", () => {
-    src.cur = sources.find(x => x.id === srvSel.value) || sources[0];
-    if (!src.cur.boards.some(b => b.board === cf.board)) cf.board = src.cur.boards[0].board;
+  const showSource = () => {
+    if (src.cur.boards && !src.cur.boards.some(b => b.board === cf.board)) cf.board = src.cur.boards[0].board;
     fillModes(); setHint(); redraw();
     nameSlot.replaceChildren(el("span", { text: "Player" }), mkName()); suitSlot.replaceChildren(el("span", { text: "Suit" }), mkSuit());
+  };
+  srvSel.addEventListener("change", async () => {
+    const want = sources.find(x => x.id === srvSel.value) || sources[0], seq = ++loadSeq;
+    src.cur = want;
+    if (!want.boards) {
+      want.error = "";   // picking it again tries again
+      const wait = loadSource(want);
+      showSource();   // "Loading…" while the server answers
+      await wait;
+      if (seq !== loadSeq) return;   // picked something else meanwhile
+    }
+    showSource();
   });
   const srvSlot = sources.length > 1 ? el("label", { class: "lbx-field" }, el("span", { text: "Server" }), srvSel) : null;
   const namesOf = () => { const m = new Map(); for (const { r } of boardRows(curBoard())) if (!r.hidden && r.name) m.set(r.name, (m.get(r.name) || 0) + 1); return [...m].map(([name, count]) => ({ name, count })).sort((x, y) => x.name.localeCompare(y.name)); };

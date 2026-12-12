@@ -27,6 +27,21 @@
       return el("div", { class: "mlpolicy" }, ...chips);
     };
     const hostOf = u => { try { return new URL(u).host; } catch { return u; } };
+    // [2026-12-12 server picker] A listed server that is in your list: "Active" when it is the one in use, "Use this server" to switch to it
+    // right here (same switch as the Server tab: live, and it waits for a running match to end), or a plain note when it needs an invite code.
+    const useCell = s => {
+      if (s.active) return el("span", { class: "pill ok", text: "Active" });
+      if (s.pending) return el("span", { class: "pill warn", text: "Switches after the match" });
+      if (s.locked || !s.savedId) return el("span", { class: "pill", title: s.locked ? "This server is invite-only. Enter its invite code on the Server tab." : "", text: s.locked ? "Invite needed" : "In your list" });
+      return el("button", { type: "button", class: "ghost", text: "Use this server", onclick: async e => {
+        e.target.disabled = true;
+        try {
+          const x = await api(`/api/op/servers/${s.savedId}/use`, {});
+          banner(x.pending ? `${s.name} is next: it switches when the game or match on this PC ends.` : `Now using ${s.name}. No restart needed; cabs pick it up when they next start.`);
+          await draw();
+        } catch (err) { banner(err.code === "needs_invite" ? (err.message || "This server needs an invite. Enter it on the Server tab.") : err.message, err.code === "needs_invite" ? "warn" : "bad"); e.target.disabled = false; }
+      } });
+    };
     const draw = async () => {
       let r;
       try { r = await api("/api/op/servers/master"); } catch (e) { $("#mlmsg").textContent = e.status === 403 ? "Operator only." : e.message; return; }
@@ -51,7 +66,7 @@
         el("td", { text: `${s.online} online · ${s.searching} searching` }),
         el("td", { text: (s.lms || []).map(l => `${l.name} (${l.maxCabs})`).join(", ") || "—" }),
         el("td", { text: s.version || "—" }),
-        el("td", {}, s.inMyList ? el("span", { class: "pill ok", text: "In your list" })
+        el("td", {}, s.inMyList ? useCell(s)
           : el("button", { type: "button", class: "ghost", text: "Add to my list", onclick: async e => {
               e.target.disabled = true;
               try { await api("/api/op/servers/add", { matchUrl: s.matchUrl, label: s.name, region: s.region }); banner(`${s.name} added to your servers.`); setTimeout(() => location.reload(), 600); }

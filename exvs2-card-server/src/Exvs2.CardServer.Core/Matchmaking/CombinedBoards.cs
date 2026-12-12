@@ -142,6 +142,61 @@ public sealed class CombinedBoards(HttpMessageHandler? handler = null) : IDispos
         return result;
     }
 
+    /// <summary>
+    /// [2026-12-12 server picker] One listed or saved server's own public board, asked on demand when the player picks that server
+    /// in the Leaderboards Server menu (the page never loads it with the "All servers" board). Returns the same shape as
+    /// <see cref="Fetch"/> for a single server. Failure is one plain line that names the server by its saved name only:
+    /// refused (401/403), no public board (404), not answering, or any other answer. Never throws, never carries an address.
+    /// </summary>
+    public async Task<Result> FetchOne(string name, string? matchUrl, string? httpsUrl = null, int limit = MaxRows, CancellationToken ct = default)
+    {
+        var label = CleanText(name, MaxNameChars);
+        if (label.Length == 0) label = "This server";
+        var origin = BoardOrigin(matchUrl, httpsUrl);
+        if (origin is null) return Unavailable($"{label} has no address its leaderboard can be read from.");
+        using var http = handler is null ? MmHttp.Client(MmHttp.Handler(), Timeout)
+            : MmHttp.Client(handler, Timeout, disposeHandler: false);
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("exvs2-client/1");
+        var cap = Math.Clamp(limit, 1, MaxRows);
+        var got = await Task.WhenAll(CommunityBoards.Boards.Select(async b => (Board: b, Got: await Probe(http, origin, b, cap, ct))));
+        var pages = got.Where(g => g.Got.Page is not null).Select(g => (g.Board, g.Got.Page!)).ToList();
+        if (pages.Count == 0)
+        {
+            var fails = got.Select(g => g.Got.Failure).ToList();
+            var why = fails.Contains(Failure.Refused) ? Failure.Refused : fails.Contains(Failure.Missing) ? Failure.Missing
+                : fails.Contains(Failure.Down) ? Failure.Down : Failure.Other;
+            return Unavailable(why switch
+            {
+                Failure.Refused => $"{label} doesn't share its leaderboard publicly.",
+                Failure.Missing => $"{label} doesn't offer a public leaderboard.",
+                Failure.Down => $"{label} isn't answering right now.",
+                _ => $"{label} didn't return a leaderboard.",
+            });
+        }
+        var answered = new List<(string Name, bool Ok, List<(string Board, Reply Page)> Pages)> { (label, true, pages) };
+        var note = new ServersNote { Listed = 1, Answered = 1 };
+        return new Result { Available = true, Servers = note, Pages = CommunityBoards.Boards.Select(b => Merge(b, cap, answered)).ToList(), Note = "" };
+    }
+
+    private enum Failure { None, Refused, Missing, Down, Other }
+
+    private static async Task<(Reply? Page, Failure Failure)> Probe(HttpClient http, string origin, string board, int limit, CancellationToken ct)
+    {
+        try
+        {
+            using var resp = await http.GetAsync($"{origin}/leaderboard/data?board={board}&limit={limit}", ct);
+            if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) return (null, Failure.Refused);
+            if (resp.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed) return (null, Failure.Missing);
+            if (!resp.IsSuccessStatusCode) return (null, Failure.Other);
+            await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+            var r = await JsonSerializer.DeserializeAsync<Reply>(stream, Json, ct);
+            return r is null ? (null, Failure.Other) : (r, Failure.None);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return (null, Failure.Down); }
+        catch (HttpRequestException) { return (null, Failure.Down); }
+        catch (JsonException) { return (null, Failure.Other); }
+    }
+
     private static async Task<(string Name, bool Ok, List<(string Board, Reply Page)> Pages)> FromServer(
         HttpClient http, string name, string origin, int limit, CancellationToken ct)
     {

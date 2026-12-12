@@ -453,6 +453,11 @@ public sealed class ClientMasterList
             // [2026-12-08] the list just refreshed: list any new servers on the Servers tab too (no-op with no master)
             if (autoList is not null) { try { await autoList.RunAsync(h.RequestAborted); } catch (OperationCanceledException) { } }
             var mine = rt.Servers.List().Select(e => ServerBook.Key(e.MatchUrl)).ToHashSet();
+            // [2026-12-12 server picker] what each row needs for a "Use this server" button: the saved row's id, and whether it is in use, next, or locked behind an invite
+            var savedBy = new Dictionary<string, ServerBook.Entry>();
+            foreach (var e in rt.Servers.List()) savedBy.TryAdd(ServerBook.Key(e.MatchUrl), e);
+            var activeUrl = rt.Config.Config.Matchmaking.MatchUrl;
+            var pendingUrl = rt.PendingMatchSwitch is null ? null : rt.SelectedMatchUrl();
             return Results.Json(new
             {
                 url = list.Url, masters = list.Masters, ok = r.Ok, message = r.Message, fetchedAt = r.FetchedAt, stale = r.Stale,
@@ -464,6 +469,10 @@ public sealed class ClientMasterList
                     // [2026-11-20 card sign-in] where this server signs hub passes: its own address (matchUrl without /match)
                     passUrl = x.Hub?.CardSignin == true ? Exvs2.CardServer.Local.Lm.LmSettings.NormalizePassUrl(x.MatchUrl) : null,
                     inMyList = mine.Contains(ServerBook.Key(x.MatchUrl)),
+                    savedId = savedBy.TryGetValue(ServerBook.Key(x.MatchUrl), out var sv) ? sv.Id : null,
+                    active = activeUrl.Length > 0 && ServerBook.Key(x.MatchUrl) == ServerBook.Key(activeUrl),
+                    pending = pendingUrl is { Length: > 0 } && ServerBook.Key(x.MatchUrl) == ServerBook.Key(pendingUrl),
+                    locked = sv is not null && rt.TagKeys.AccessBlocked(sv.Id),
                 }),
             }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         });
