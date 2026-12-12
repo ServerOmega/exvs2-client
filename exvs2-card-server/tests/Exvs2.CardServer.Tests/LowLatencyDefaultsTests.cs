@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Exvs2.CardServer.Tests;
 
-/// <summary>[2026-12-12] Low latency defaults: LateFrameStart=1, UltraLowDelayRttMs=20 and ShortWaitRescueMs=auto in new inis, and a
+/// <summary>[2026-12-12] Low latency defaults: LateFrameStart=1, UltraLowDelayRttMs=26 and ShortWaitRescueMs=auto in new inis, and a
 /// one-time move of existing cab inis to them (marker ClientLowLatencyDefaultsOn in that cab's xinput-hook.ini). The move runs once
 /// per cab, skips a running cab without marking it, keeps LateFrameStart=2 and other values, and keeps the player's later changes.
 /// None of the three is a player switch in Hook settings.</summary>
@@ -32,7 +32,7 @@ public class LowLatencyDefaultsTests
         var ini = HookDllSettings.DefaultIni();
         Assert.Contains("\r\nLateFrameStart=1\r\n", ini);
         Assert.Contains("\r\nLateFrameStartMarginMs=2\r\n", ini);
-        Assert.Contains("\r\nUltraLowDelayRttMs=20\r\n", ini);
+        Assert.Contains("\r\nUltraLowDelayRttMs=26\r\n", ini);
         Assert.Contains("\r\nShortWaitRescueMs=auto\r\n", ini);
         Assert.Contains("\r\nMinInputDelay=2\r\n", ini);
         Assert.Contains($"\r\n{Marker}=1\r\n", ini);
@@ -55,14 +55,14 @@ public class LowLatencyDefaultsTests
         Assert.Empty(HookPlayerOptions.UnclassifiedKeys());
         Assert.Equal("1", HookDllSettings.Normalize("LateFrameStart", "1"));
         Assert.Equal("0", HookDllSettings.Normalize("LateFrameStart", "0"));
-        Assert.Equal("20", HookDllSettings.Normalize("UltraLowDelayRttMs", "20"));
+        Assert.Equal("26", HookDllSettings.Normalize("UltraLowDelayRttMs", "26"));
         Assert.Equal("0", HookDllSettings.Normalize("UltraLowDelayRttMs", "0"));
         Assert.Throws<GameFolderException>(() => HookDllSettings.Normalize("UltraLowDelayRttMs", "61"));
         Assert.Equal("auto", HookDllSettings.Normalize("ShortWaitRescueMs", "AUTO"));
         Assert.Equal("5", HookDllSettings.Normalize("ShortWaitRescueMs", "5"));
         Assert.Throws<GameFolderException>(() => HookDllSettings.Normalize("ShortWaitRescueMs", "11"));
         Assert.Throws<GameFolderException>(() => HookDllSettings.Normalize("ShortWaitRescueMs", "soon"));
-        Assert.Equal((2, 4), HookDllSettings.Ranges["MinInputDelay"]);   // unchanged: UltraLowDelayRttMs=20 works with MinInputDelay=2
+        Assert.Equal((2, 4), HookDllSettings.Ranges["MinInputDelay"]);   // unchanged: UltraLowDelayRttMs=26 works with MinInputDelay=2
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public class LowLatencyDefaultsTests
         s.AutoInstallAll(new[] { cab });
         var text = File.ReadAllText(Ini(cab));
         Assert.Contains("\r\nLateFrameStart=1\r\n", text);
-        Assert.Contains("\r\nUltraLowDelayRttMs=20\r\n", text);
+        Assert.Contains("\r\nUltraLowDelayRttMs=26\r\n", text);
         Assert.Contains("\r\nShortWaitRescueMs=auto\r\n", text);
         Assert.Contains($"\r\n{Marker}=1\r\n", text);
         Assert.Contains("; old Client ini\r\n", text);
@@ -100,7 +100,7 @@ public class LowLatencyDefaultsTests
         s.AutoInstallAll(new[] { cab });
         var text = File.ReadAllText(Ini(cab));
         Assert.Contains("\r\nLateFrameStart=1\r\n", text);
-        Assert.Contains("\r\nUltraLowDelayRttMs=20\r\n", text);
+        Assert.Contains("\r\nUltraLowDelayRttMs=26\r\n", text);
         Assert.Contains("\r\nShortWaitRescueMs=auto\r\n", text);
         Assert.Contains($"\r\n{Marker}=1\r\n", text);
     }
@@ -164,11 +164,84 @@ public class LowLatencyDefaultsTests
     public void Already_at_the_defaults_only_gets_the_marker()
     {
         var cab = Tmp();
-        File.WriteAllText(Ini(cab), "[hook]\r\nEnabled=1\r\nLateFrameStart=1\r\nUltraLowDelayRttMs=20\r\nShortWaitRescueMs=auto\r\nClientHookDefaults20261208=1\r\nClientInputDelayDefaultsOn=1\r\n", Encoding.ASCII);
+        File.WriteAllText(Ini(cab), "[hook]\r\nEnabled=1\r\nLateFrameStart=1\r\nUltraLowDelayRttMs=26\r\nShortWaitRescueMs=auto\r\nClientHookDefaults20261208=1\r\nClientInputDelayDefaultsOn=1\r\n", Encoding.ASCII);
         var s = new HookDllSettings(new Run(), Tmp());
         s.AutoInstallAll(new[] { cab });
         var text = File.ReadAllText(Ini(cab));
         Assert.Contains($"\r\n{Marker}=1\r\n", text);
         Assert.Contains("low latency settings were already at the new defaults", Assert.Single(s.DefaultsMigrationNotes));
+    }
+
+    private static string Marker26 => HookDllSettings.UltraLow26Marker;
+    // a cab that already ran the first low latency move (value 20, marker present) and has not seen the 26 move yet
+    private const string At20Ini =
+        "[hook]\r\nEnabled=1\r\nLateFrameStart=1\r\nUltraLowDelayRttMs=20\r\nShortWaitRescueMs=auto\r\nClientHookDefaults20261208=1\r\nClientInputDelayDefaultsOn=1\r\nClientLowLatencyDefaultsOn=1\r\n";
+
+    [Fact]
+    public void Cab_already_moved_at_20_is_raised_to_26_once_and_marked()
+    {
+        var cab = Tmp();
+        File.WriteAllText(Ini(cab), At20Ini, Encoding.ASCII);
+        var s = new HookDllSettings(new Run(), Tmp());
+        s.AutoInstallAll(new[] { cab });
+        var text = File.ReadAllText(Ini(cab));
+        Assert.Contains("\r\nUltraLowDelayRttMs=26\r\n", text);
+        Assert.DoesNotContain("UltraLowDelayRttMs=20", text);
+        Assert.Equal(1, Count(text, "\r\nUltraLowDelayRttMs="));
+        Assert.Contains($"\r\n{Marker26}=1\r\n", text);
+        Assert.Contains("UltraLowDelayRttMs 20 -> 26", Assert.Single(s.DefaultsMigrationNotes));
+    }
+
+    [Fact]
+    public void The_26_move_keeps_0_and_values_above_26_and_runs_only_once()
+    {
+        foreach (var v in new[] { "0", "30", "40", "25" })
+        {
+            var cab = Tmp();
+            File.WriteAllText(Ini(cab), At20Ini.Replace("UltraLowDelayRttMs=20", "UltraLowDelayRttMs=" + v), Encoding.ASCII);
+            var s = new HookDllSettings(new Run(), Tmp());
+            s.AutoInstallAll(new[] { cab });
+            var text = File.ReadAllText(Ini(cab));
+            Assert.Contains($"\r\nUltraLowDelayRttMs={v}\r\n", text);
+            Assert.Contains($"\r\n{Marker26}=1\r\n", text);
+            Assert.Empty(s.DefaultsMigrationNotes);   // only the marker was added: no message for the player
+        }
+        var c2 = Tmp();
+        File.WriteAllText(Ini(c2), At20Ini, Encoding.ASCII);
+        var s2 = new HookDllSettings(new Run(), Tmp());
+        s2.AutoInstallAll(new[] { c2 });
+        s2.SetValue(c2, "UltraLowDelayRttMs", "20");   // the player picks 20 again after the move
+        s2.AutoInstallAll(new[] { c2 });
+        s2.EnsureIniKeys(c2);
+        var text2 = File.ReadAllText(Ini(c2));
+        Assert.Contains("\r\nUltraLowDelayRttMs=20\r\n", text2);
+        Assert.Equal(1, Count(text2, $"\r\n{Marker26}="));
+    }
+
+    [Fact]
+    public void Old_ini_without_either_marker_goes_straight_to_26()
+    {
+        var cab = Tmp();
+        File.WriteAllText(Ini(cab), OldIni, Encoding.ASCII);
+        var s = new HookDllSettings(new Run(), Tmp());
+        s.AutoInstallAll(new[] { cab });
+        var text = File.ReadAllText(Ini(cab));
+        Assert.Contains("\r\nUltraLowDelayRttMs=26\r\n", text);
+        Assert.Contains($"\r\n{Marker}=1\r\n", text);
+        Assert.Contains($"\r\n{Marker26}=1\r\n", text);
+    }
+
+    [Fact]
+    public void New_hook_keys_are_in_new_inis_and_are_not_player_switches()
+    {
+        var ini = HookDllSettings.DefaultIni();
+        Assert.Contains("\r\nLateFrameStartMarginMinMs=1\r\n", ini);
+        Assert.Contains("\r\nMicroDupOnLossMs=2\r\n", ini);
+        Assert.Contains("\r\n; MicroDupOnLossMs: ", ini);
+        Assert.Contains($"\r\n{Marker26}=1\r\n", ini);
+        Assert.Equal("2", HookDllSettings.Normalize("MicroDupOnLossMs", "2"));
+        Assert.Throws<GameFolderException>(() => HookDllSettings.Normalize("MicroDupOnLossMs", "9"));
+        Assert.Contains("MicroDupOnLossMs", HookPlayerOptions.ExcludedKeys);
+        Assert.Contains("LateFrameStartMarginMinMs", HookPlayerOptions.ExcludedKeys);
     }
 }
