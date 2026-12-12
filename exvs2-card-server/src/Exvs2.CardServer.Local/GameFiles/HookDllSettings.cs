@@ -86,6 +86,8 @@ public sealed class HookDllSettings
         ("TimeSync", "Time sync", "An experimental time-sync switch. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
         ("TimeSyncTarget", "Time sync target", "Time-sync target. Used only when TimeSync is on. Built-in default is 1.", "1", "int"),
         ("TimeSyncMaxUs", "Time sync max (µs)", "Maximum time-sync adjustment in microseconds. Used only when TimeSync is on. Built-in default is 1000.", "1000", "int"),
+        // [2026-12-12] Hooks with sub-frame time sync (older hooks ignore this key). Part of the shared netcode profile: on for every cab.
+        ("SubFrameTimeSync", "Sub-frame time sync", "1 = in an online match, hooked cabs time each other's frames and gently even out frame timing (within 59.4-60.6 fps) so inputs arrive with room to spare; on by default; 0 = off.", "1", "onoff"),
         ("SmartDelay", "Smart delay", "Raises input delay when peer ping needs it, up to MaxInputDelay. Off by default; every cab in a match should use the same setting.", "0", "onoff"),
         ("SmartDelayMargin", "Smart delay margin (frames)", "Extra frames SmartDelay adds on top of the ping-based delay. Built-in default is 1.", "1", "int"),
         ("SmartDelayJitter", "Smart delay jitter (%)", "How much ping jitter SmartDelay counts, as a percent. Built-in default is 100.", "100", "int"),
@@ -268,6 +270,7 @@ public sealed class HookDllSettings
         ["TimeSync"] = "1",
         ["TimeSyncTarget"] = "1.0",
         ["TimeSyncMaxUs"] = "1000",
+        ["SubFrameTimeSync"] = "1",   // [2026-12-12] hooks that have it time each other's frames in an online match; older hooks ignore the key
         ["PingProfiles"] = "1",
         ["PingProfileLowMaxMs"] = "89",
         ["PingProfileMidMaxMs"] = "154",
@@ -276,7 +279,7 @@ public sealed class HookDllSettings
         ["PingProfileLow.MaxInputDelay"] = "9",
         ["PingProfileLow.StallTrigger"] = "3",
         ["PingProfileLow.InputRedundancy"] = "3",
-        ["PingProfileLow.SmartDelayMargin"] = "0",
+        ["PingProfileLow.SmartDelayMargin"] = "1",
         ["PingProfileLow.SmartDelayJitter"] = "",
         ["PingProfileLow.SmartDelayLower"] = "1",
         ["PingProfileLow.AgreedStartDelayMargin"] = "1",

@@ -297,9 +297,11 @@ public class HookDllSettingsTests
         Assert.Equal("9", HookDllSettings.NetcodeProfile["PingProfileLow.MaxInputDelay"]);
         Assert.Equal("9", HookDllSettings.NetcodeProfile["PingProfileMid.MaxInputDelay"]);
         Assert.Equal("10", HookDllSettings.NetcodeProfile["PingProfileHigh.MaxInputDelay"]);   // only the over-154 ms profile may go to 10
-        Assert.Equal("0", HookDllSettings.NetcodeProfile["PingProfileLow.SmartDelayMargin"]);
+        Assert.Equal("1", HookDllSettings.NetcodeProfile["PingProfileLow.SmartDelayMargin"]);
         Assert.Equal("1", HookDllSettings.NetcodeProfile["PingProfileMid.SmartDelayMargin"]);
         Assert.Equal("1", HookDllSettings.NetcodeProfile["PingProfileHigh.SmartDelayMargin"]);
+        Assert.Equal("1", HookDllSettings.NetcodeProfile["SubFrameTimeSync"]);
+        Assert.Contains("\r\nSubFrameTimeSync=1\r\n", ini);
         Assert.Equal("1", HookDllSettings.NetcodeProfile["AgreedStartDelay"]);
 
         File.WriteAllText(Path.Combine(cab, HookDllSettings.IniName), ini);
