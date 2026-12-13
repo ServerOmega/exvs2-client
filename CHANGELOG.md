@@ -10,6 +10,10 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 - **An out-of-date Client plays offline:** when a newer Client release is out (for example 0.1.0-pre.14 while you are on 0.1.0-pre.13), or your matchmaking server says your Client is too old, online play turns off until you update. The banner across the top says so and has the Update button right there. Cabs you start while it is off get no online matchmaking, and the Cabs page and Play say "Online play is off because this Client is out of date." Offline play, including Local Match through the stand-in LM, keeps working. A cab that is already running keeps its connection until you close it. Updating clears it. Developer and test builds are not held back by the release check.
 
+### Fixed
+
+- **Linux: controls bind with your own stick:** on Linux the Client now reads controllers itself, so Controls shows your stick (a Razer Panthera, an Xbox pad, a PlayStation pad) and Bind captures the same button numbers the game uses, in any browser. Before, Linux only had the browser's pad test, and a Razer Panthera showed "not bindable" on some buttons (and Circle bound as the wrong button). If Linux won't let the Client read a controller, Controls says so and the browser test still works. Firefox's own 19-button layout for such a stick is also numbered correctly now.
+
 ## [0.1.0-pre.12] - 2026-12-12
 
 ### Added

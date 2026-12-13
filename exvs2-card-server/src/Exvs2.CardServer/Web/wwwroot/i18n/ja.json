@@ -3947,6 +3947,7 @@
   "server.this_pc_s_firewall_firewalld": "このPCのファイアウォール（firewalld）は、筐体のネットワークからLMのUDPポートを遮断しているように見えます。筐体の起動後に 21-31 と出ることがあります。次のコマンドを実行してから Start LM を押してください（Client は実行しません）:",
   "server.this_pc_s_firewall_ufw": "このPCのファイアウォール（ufw）は、筐体のネットワークからLMのUDPポートを遮断しているように見えます。筐体の起動後に 21-31 と出ることがあります。次のコマンドを実行してから Start LM を押してください（Client は実行しません）:",
   "server.this_program_can_only_list": "このプログラムがパッドを一覧できるのはWindowsだけです。このPCではブラウザーのコントローラーテストを使う（このPCでページを開く）か、番号を入力してください。",
+  "server.linux_isn_t_letting_the": "Linux がクライアントにコントローラーの読み取りを許可していません。ユーザーを「input」グループに追加してからサインアウトして再度サインインするか、下のブラウザーテストを使ってください。",
   "server.this_room_is_for_class": "このルームはクラス{0}～{1}用です。あなたのカードはクラス{2}です。",
   "server.this_server_doesn_t_hand_out": "このサーバーはキーを発行しません。運営者から受け取ったプライベートキーを貼り付けてください。",
   "server.this_server_is_invite_only_type": "このサーバーは招待制です。運営者から渡された招待コードを入力してください。",

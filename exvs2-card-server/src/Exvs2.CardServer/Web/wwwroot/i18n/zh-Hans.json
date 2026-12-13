@@ -3947,6 +3947,7 @@
   "server.this_pc_s_firewall_firewalld": "这台电脑的防火墙（firewalld）似乎不开放机台网络对 LM UDP 端口的连接。机台启动后可能出现 21-31。请运行这些命令，再按 Start LM（Client 不会代为运行）:",
   "server.this_pc_s_firewall_ufw": "这台电脑的防火墙（ufw）似乎不开放机台网络对 LM UDP 端口的连接。机台启动后可能出现 21-31。请运行这些命令，再按 Start LM（Client 不会代为运行）:",
   "server.this_program_can_only_list": "此程序只能在 Windows 上列出手柄。在此电脑上请使用浏览器的控制器测试（在此电脑上打开页面），或直接输入编号。",
+  "server.linux_isn_t_letting_the": "Linux 不允许客户端读取控制器。请将你的用户加入“input”组，然后退出登录再重新登录，或使用下方的浏览器测试。",
   "server.this_room_is_for_class": "此房间限阶级 {0}–{1}；你的卡片是阶级 {2}。",
   "server.this_server_doesn_t_hand_out": "此服务器不发放密钥。请粘贴管理员提供的私人密钥。",
   "server.this_server_is_invite_only_type": "此服务器为邀请制。请输入其管理员给你的邀请码。",

@@ -3947,6 +3947,7 @@
   "server.this_pc_s_firewall_firewalld": "이 PC의 방화벽(firewalld)이 캐비 네트워크에서 LM UDP 포트를 막는 것으로 보입니다. 캐비 시작 후 21-31이 나올 수 있습니다. 다음 커맨드를 실행한 뒤 Start LM을 누르세요(Client는 실행하지 않습니다):",
   "server.this_pc_s_firewall_ufw": "이 PC의 방화벽(ufw)이 캐비 네트워크에서 LM UDP 포트를 막는 것으로 보입니다. 캐비 시작 후 21-31이 나올 수 있습니다. 다음 커맨드를 실행한 뒤 Start LM을 누르세요(Client는 실행하지 않습니다):",
   "server.this_program_can_only_list": "이 프로그램은 Windows에서만 패드를 나열할 수 있습니다. 이 PC에서는 브라우저의 컨트롤러 테스트를 쓰거나 (이 PC에서 페이지 열기) 번호를 입력하세요.",
+  "server.linux_isn_t_letting_the": "Linux에서 클라이언트가 컨트롤러를 읽도록 허용하지 않습니다. 사용자를 \"input\" 그룹에 추가한 뒤 로그아웃했다가 다시 로그인하거나, 아래 브라우저 테스트를 사용하세요.",
   "server.this_room_is_for_class": "이 룸은 클래스 {0}-{1}용입니다. 내 카드는 클래스 {2}입니다.",
   "server.this_server_doesn_t_hand_out": "이 서버는 키를 주지 않습니다. 운영자가 준 비공개 키를 붙여 넣으세요.",
   "server.this_server_is_invite_only_type": "이 서버는 초대제입니다. 운영자가 준 초대 코드를 입력하세요.",
