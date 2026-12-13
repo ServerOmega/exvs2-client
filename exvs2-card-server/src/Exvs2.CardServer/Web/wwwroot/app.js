@@ -496,12 +496,8 @@ async function openProfile({ key = "", name = "", pilot = "", label = "" } = {})
   d.addEventListener("close", () => d.remove());
   d.addEventListener("click", e => { if (e.target === d) d.close(); });
   document.body.append(d); d.showModal();
-  try {
-    const q = new URLSearchParams(); if (key) q.set("key", key); if (name) q.set("name", name);
-    if (/^[1-9][0-9]{0,9}$/.test(String(pilot))) q.set("pilot", String(pilot));
-    const [p] = await Promise.all([api("/api/profile?" + q.toString()), window.exvs2LoadSuitNames?.(), pfLoadPics()]);
-    body.replaceChildren(...profileView(p, name || label));
-  } catch (err) { body.replaceChildren(el("p", { class: "bad", text: err.message || String(err) })); }
+  // [2026-12-13 inline profile] the same load and render, shared by the popup and the inline profile (My card, Stats)
+  await fillProfile(body, { key, name, pilot, label });
 }
 // [2026-11-23] "1 battle" / "2 battles": the ending sits in a glued placeholder ("{0} battle{1}"), which i18n.js empties
 // for every other language, so translations stay one string.
@@ -754,6 +750,34 @@ function profileView(p, asked) {
   return [banner, cols, foot];
 }
 window.exvs2OpenProfile = openProfile;
+// [2026-12-13 inline profile] Loads one profile (/api/profile) and draws it with profileView, the same view the popup shows.
+async function fillProfile(body, { key = "", name = "", pilot = "", label = "" } = {}) {
+  try {
+    const q = new URLSearchParams(); if (key) q.set("key", key); if (name) q.set("name", name);
+    if (/^[1-9][0-9]{0,9}$/.test(String(pilot))) q.set("pilot", String(pilot));
+    const [p] = await Promise.all([api("/api/profile?" + q.toString()), window.exvs2LoadSuitNames?.(), pfLoadPics()]);
+    body.replaceChildren(...profileView(p, name || label));
+  } catch (err) { body.replaceChildren(el("p", { class: "bad", text: err.message || String(err) })); }
+}
+// [2026-12-13 inline profile] Draws a profile straight into a page (no popup): the signed-in card's own profile with
+// { mine: true } (its profile key comes from /api/card/profile-share, else its name), or any player by key / name.
+// The wrapper carries the popup's "pf pfx" classes so the profile looks the same as other players see it.
+async function renderProfile(host, { key = "", name = "", pilot = "", label = "", mine = false } = {}) {
+  if (!host) return;
+  host.classList.add("pf", "pfx", "pf-inline");
+  const body = el("div", { class: "pf-body" }, el("p", { class: "muted mo-loading", text: "Loading…" }));
+  host.replaceChildren(body);
+  if (mine && !key) {
+    try { key = (await api("/api/card/profile-share")).key || ""; } catch { /* fall back to the name */ }
+    if (!key && !name) { try { name = (await api("/api/card/me")).name || ""; } catch { } }
+  }
+  if (!key && !name && !/^[1-9][0-9]{0,9}$/.test(String(pilot))) {
+    body.replaceChildren(el("p", { class: "muted", text: "Sign in with your card on My card to see your profile here." }));
+    return;
+  }
+  await fillProfile(body, { key, name: key ? "" : name, pilot, label });
+}
+window.exvs2RenderProfile = renderProfile;
 window.exvs2MarkProfileLinks = markProfileLinks;
 
 // 2026-11-19: ONE nav for every page (order and Play button the same everywhere). The static <nav> in each page is a

@@ -4701,6 +4701,7 @@
   "stats.no_cards_yet": "아직 카드가 없습니다.",
   "stats.no_online_battles_yet": "아직 온라인 대전이 없습니다.",
   "stats.nobody_in_the_top_class": "아직 최상위 클래스에 아무도 없습니다.",
+  "stats.profile": "프로필",
   "stats.sign_in_with_your_card": "통계를 보려면 내 카드에서 카드로 로그인하세요.",
   "stats.sign_in_with_your_card_ee9b": "전투 통계를 보려면 내 카드에서 카드로 로그인하세요 (또는 Client PC에서 이 페이지를 여세요).",
   "stats.stats_sections": "통계 항목",

@@ -37,15 +37,15 @@
 // and Burst types inside), Player level, Class rate. The choice is kept in the URL hash (#combat, #suits, #level, #class).
 (() => {
   const bar = document.getElementById("stattabs"); if (!bar) return;
-  const ids = ["combat", "suits", "level", "class"];
-  const alias = { combat: "combat", "combat-stats": "combat", totals: "combat", suits: "suits", suit: "suits", usage: "suits", bursts: "suits", level: "level", "player-level": "level", class: "class", rate: "class", "class-rate": "class" };
+  const ids = ["profile", "combat", "suits", "level", "class"];   // [2026-12-13 profile tab] Profile is first and the default
+  const alias = { profile: "profile", combat: "combat", "combat-stats": "combat", totals: "combat", suits: "suits", suit: "suits", usage: "suits", bursts: "suits", level: "level", "player-level": "level", class: "class", rate: "class", "class-rate": "class" };
   const apply = (id, write) => {
-    if (!ids.includes(id)) id = "combat";
+    if (!ids.includes(id)) id = "profile";
     bar.querySelectorAll(".tab").forEach(b => { const on = b.dataset.tab === id; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
     document.querySelectorAll("[data-stattab]").forEach(p => { p.hidden = p.dataset.stattab !== id; });
     if (write && location.hash !== "#" + id) history.replaceState(null, "", location.pathname + location.search + "#" + id);
   };
-  const fromHash = () => alias[(location.hash || "").replace(/^#/, "").toLowerCase()] || "combat";
+  const fromHash = () => alias[(location.hash || "").replace(/^#/, "").toLowerCase()] || "profile";
   bar.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => apply(b.dataset.tab, true)));
   window.addEventListener("hashchange", () => apply(fromHash(), false));
   apply(fromHash(), false);
@@ -90,4 +90,17 @@
   }
   const go = () => start().catch(e => msg(e.message || String(e)));
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go); else go();
+})();
+
+// [2026-12-13 profile tab] Stats > Profile tab: the signed-in card's own profile, drawn inline with the shared renderer
+// (window.exvs2RenderProfile in app.js), the same view other players see. Without a card sign-in the tab shows one plain line.
+(() => {
+  if (document.body?.dataset.page !== "stats") return;
+  const body = document.getElementById("statsprofilebody");
+  if (!body) return;
+  (async () => {
+    try { await api("/api/card/profile-share"); }
+    catch { body.classList.remove("pf", "pfx", "pf-inline"); body.replaceChildren(el("p", { class: "muted", text: "Sign in with your card on My card to see your profile here." })); return; }
+    await window.exvs2RenderProfile?.(body, { mine: true });
+  })();
 })();

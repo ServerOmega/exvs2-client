@@ -385,13 +385,15 @@
   };
 
   // [2026-12-08 profiles] Every profile is always shared; the old per-card profile sharing switch is gone.
-  // The Profile page only has the "View my profile" button, which opens the owner's profile as other players see it.
+  // [2026-12-13 inline profile] The Profile page shows the owner's profile right in the panel, as other players see it
+  // (the same renderer as the profile popup, window.exvs2RenderProfile in app.js). The old button and its popup are gone.
   const tProfile = () => {
-    const view = el("button", { type: "button", class: "oe-btn", text: "View my profile", onclick: () => window.exvs2OpenProfile?.({ key: view.dataset.key || "", name: ed?.name || "" }) });
-    api("/api/card/profile-share").then(s => { view.dataset.key = s.key || ""; }).catch(() => {});
+    const box = el("div", { class: "pf pfx pf-inline oe-myprofile", "aria-label": "Your profile as other players see it" });
+    // Every page is built on each redraw, so load the profile only while the Profile page is the one shown.
+    if (TABS[tab] === "Profile") window.exvs2RenderProfile?.(box, { mine: true, name: ed?.name || "" });
     return panel("Profile", null,
-      el("div", { class: "oe-inner", "data-nodirty": "" },
-        el("div", { class: "oe-help", text: "Your profile is shared with other players." }), view));
+      el("div", { class: "oe-inner oe-profileinner", "data-nodirty": "" },
+        el("div", { class: "oe-help", text: "Your profile is shared with other players." }), box));
   };
 
   const tBgm = () => {
@@ -839,7 +841,7 @@
     "Gamepad": () => "Style " + (ed.controls.gamePadStyle ?? 0),
     "Play options": () => "Quick Start " + (ed.profile.quickStart ? "on" : "off"),
     "Region": () => "Your region tag",
-    "Profile": () => "View my profile",
+    "Profile": () => "As other players see it",
     "Connection": () => "Match preferences",
     "Triad": () => "Legacy",
   };
@@ -889,9 +891,10 @@
     // Reuse these nodes across tab redraws, including their event listeners and loaded values.
     document.getElementById("card-panels")?.append(playerListHost, legacyTriadHost);
     const built = BUILD.map(f => { const before = sections.length; let node; try { node = f(); } catch (err) { node = el("p", { class: "oe-note", text: "This section couldn't be drawn: " + err.message }); } return { node, parts: sections.slice(before) }; });
+    // [2026-12-13] Player settings is listed above Customize (Justin). Items inside each group keep their order.
     const MENUS = [
-      { id: "customize", label: "Customize", note: "How you look in battle", pages: ["Titles", "Gauge", "Navi", "Pilot costumes", "MS skins", "Battle BGM", "Stickers"] },
       { id: "settings", label: "Player settings", note: "How you play", pages: ["Name", "Favorite suits", "Messages", "Training", "Gamepad", "Play options", "Region", "Profile", "Connection", ...(TABS[tab] === "Triad" ? ["Triad"] : [])] },
+      { id: "customize", label: "Customize", note: "How you look in battle", pages: ["Titles", "Gauge", "Navi", "Pilot costumes", "MS skins", "Battle BGM", "Stickers"] },
     ];
     const page = TABS[tab] || TABS[0];
     const menu = MENUS.find(m => m.pages.includes(page)) || MENUS[0];
