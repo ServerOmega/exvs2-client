@@ -164,6 +164,8 @@ public static class HookPlayerOptions
         "VsyncOff",
         // [0.1.0-pre.9] testers turn it on in the cab ini by hand (not a player switch)
         "DesyncFinder",
+        // [2026-12-13] hook dsg1: DesyncGuard on for every cab; EndMatch / Test set by testers in the cab ini by hand (not player switches)
+        "DesyncGuard", "DesyncGuardEndMatch", "DesyncGuardTest",
         "RelayTestBlockDirect",   // test only: drops direct packets to the listed seats
         "HolePunch",              // [2026-12-09] set by hand in the cab ini (not a player switch); [2026-12-10] on by default
         "Ipv6Direct",             // [2026-12-10] set by hand in the cab ini (no player switch); on by default

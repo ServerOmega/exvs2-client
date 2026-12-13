@@ -26,7 +26,7 @@ public sealed record HookLivePeer(string Serial, int Rtt, int? Max, float? Loss,
 /// [2026-12-06 desync warning] <see cref="Sync"/> is the optional <c>"sync"</c> field of the same block: this cab's own
 /// verdict on whether its match still agrees with the other players (<see cref="SyncOk"/>, <see cref="SyncCheck"/>,
 /// <see cref="SyncBad"/>, the same three states the hook's overlay hook point uses). Absent = the hook does not say,
-/// and the Client shows nothing. WAITING ON THE HOOK: no shipped hook writes this field yet (see docs/DESYNC-WARNING.md).
+/// and the Client shows nothing. [2026-12-13] Hook dsg1 (DesyncGuard) writes it (see docs/DESYNC-WARNING.md).
 /// </summary>
 public sealed record HookLiveNet(bool Pacer, bool TimeSync, bool SmartDelay, int? Asd, int Redundancy, int? Start,
     float? Fps, float? FrameMs, float? FrameMaxMs, long? StallFrames, long? StallEvents, float? StallsPerMin, int? Buffered,
