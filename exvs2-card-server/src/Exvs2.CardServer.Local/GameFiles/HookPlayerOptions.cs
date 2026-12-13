@@ -152,6 +152,8 @@ public static class HookPlayerOptions
         "LatencyProbe", "LatencyProbeSummarySec", "LateFrameStart", "LateFrameStartMarginMs",
         // [2026-12-12] low latency defaults (LateFrameStart on, UltraLowDelayRttMs 26, ShortWaitRescueMs auto, LateFrameStartMarginMinMs 1, MicroDupOnLossMs 2); set in the cab ini by hand
         "ShortWaitRescueMs", "UltraLowDelayRttMs", "LateFrameStartMarginMinMs", "MicroDupOnLossMs",
+        // [2026-12-12] loss resilience, low latency present and stuck results rescue (shipped defaults); set in the cab ini by hand
+        "SmartDelayLossMargin", "MicroDupSendMs", "LowLatencyPresent", "StuckResultsRescueMs",
         // [2026-12-07] on for every cab; set in the cab ini by hand (not a player switch)
         "NoNightMixMatch",
         // [0.1.0-pre.7] exact reciprocal math: part of the locked netcode profile, on for every cab (not a player switch)
