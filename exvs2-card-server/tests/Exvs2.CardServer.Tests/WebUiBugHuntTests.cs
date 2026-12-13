@@ -459,7 +459,7 @@ public class WebUiBugHuntTests
         Assert.Contains("folder-foot", js);
         Assert.Contains(".folder-tabs .tab.dirty::after", Asset("app.css"));
         var parity = Asset("parity.js");
-        Assert.Contains("apply(fromHash(), false)", parity);   // [2026-12-13] nothing open by default; a #hash opens a More panel
+        Assert.Contains("apply(initial(), false)", parity);   // [2026-12-13] Cabs tabs: a #hash, then ?cab=, then the session tab, then Cabs
         Assert.Contains("await openSettings(wantCab)", parity);
         foreach (var f in new[] { "app.js", "parity.js", "cabs.html", "games.html" })
             Assert.DoesNotContain("can't match each other", Asset(f));

@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Exvs2.CardServer.Tests;
 
-/// <summary>[2026-12-13] Cabs facelift: status strip, cab cards, one Add cab menu, a closed More drawer, and Cab Settings in
+/// <summary>[2026-12-13] Cabs facelift: status strip, cab cards, one Add cab menu, tabs across the top, and Cab Settings in
 /// four tabs (Play, Controls, Card &amp; Network, Advanced). /games and /settings/games open Cabs.</summary>
 public class CabsFaceliftTests
 {
@@ -24,7 +24,7 @@ public class CabsFaceliftTests
         Assert.Contains("Create extra cabs", html);
         Assert.DoesNotContain("<table class=\"tbl cabfolders\">", html);
         var more = html.IndexOf("id=\"cabtabs\"", StringComparison.Ordinal);
-        Assert.True(more > html.IndexOf("id=\"cabrows\"", StringComparison.Ordinal), "More sits under the cab cards");
+        Assert.True(more < html.IndexOf("id=\"cabrows\"", StringComparison.Ordinal), "the tabs sit above the cab cards");   // [2026-12-13] tabs across the top replaced the More rows
         foreach (var t in new[] { "cards", "seatmap", "arrange", "advanced" }) Assert.Contains("data-tab=\"" + t + "\"", html);
         Assert.Contains("data-cabtab=\"advanced\"", html);
         Assert.Contains("id=\"extlm\"", html);

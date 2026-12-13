@@ -9,6 +9,15 @@
 <aside class="side" aria-label="Player pages"><nav class="sidenav"><a href="/card">My card</a><a href="/history">Match history</a><a href="/friends">Friends</a><a href="/friends#teams">Teams</a><a href="/rooms">Custom rooms</a><a href="/replays" data-op>Replays</a><a href="/leaderboards">Leaderboards</a><a href="/stats">Stats</a></nav></aside>
 <main>
 <h1>Cabs</h1>
+<!-- [2026-12-13] tabs across the top: Cabs (default), Cards, Seat map, Arrange windows, Advanced -->
+<div class="tabs cabtabs" id="cabtabs" role="tablist" aria-label="Cabs sections">
+<button type="button" class="tab on" role="tab" id="cabtab-btn-cabs" data-tab="cabs" aria-selected="true" aria-controls="cabpanel-cabs" tabindex="0">Cabs</button>
+<button type="button" class="tab" role="tab" id="cabtab-btn-cards" data-tab="cards" aria-selected="false" aria-controls="mc-cards" tabindex="-1">Cards</button>
+<button type="button" class="tab multi-only" role="tab" id="cabtab-btn-seatmap" data-tab="seatmap" aria-selected="false" aria-controls="seatcard" tabindex="-1">Seat map</button>
+<button type="button" class="tab multi-only" role="tab" id="cabtab-btn-arrange" data-tab="arrange" aria-selected="false" aria-controls="arrangecard" tabindex="-1">Arrange windows</button>
+<button type="button" class="tab" role="tab" id="cabtab-btn-advanced" data-tab="advanced" aria-selected="false" aria-controls="cabadv" tabindex="-1">Advanced</button>
+</div>
+<div id="cabpanel-cabs" data-cabtab="cabs" role="tabpanel" aria-labelledby="cabtab-btn-cabs">
 <!-- [2026-12-13 facelift] one status line, Play all / Stop all, the cabs as cards, one Add cab menu and a closed More drawer -->
 <div class="cabstrip"><div id="order" class="cabstrip-st" aria-live="polite"></div>
 <div class="cabstrip-acts multi-only"><button type="button" id="startcabs">Play all</button><button type="button" class="danger" id="stopall" aria-label="Stop all cabs" title="Force-quit every running cab at the same time">Stop all</button></div></div>
@@ -21,13 +30,7 @@
 <div class="row addfolder-row cab-addmenu" id="addmenu" hidden><button type="button" class="ghost" id="addfolderbtn">Add existing folder</button><button type="button" class="ghost" id="addlinked">Create extra cabs</button><button type="button" class="ghost" id="rmmissing" hidden>Remove all missing</button></div></div>
 <form id="addform" class="row card" hidden><input id="path" placeholder="Full path, e.g. C:\Games\EXVS2IB_V29"><button type="button" class="browse" hidden>Browse…</button><input id="fname" placeholder="Name (optional)" maxlength="40"><label class="check" title="Turns on EnableFullDevMenu and sets debugParams #6 = 1 (connect during ALL.Net maintenance) and #27 = 1. Every file is backed up first; untick to leave this folder as it is."><input type="checkbox" id="adddev" checked> Full dev menu with #6 and #27 on</label><label class="check" title="Turns on the TEST menu Coin options → Free play setting in 29/testmode_pcb.json. Every file is backed up first; tick to turn it on for this folder. The cab must be closed."><input type="checkbox" id="addfree"> Free play on</label><label class="check" title="Copies the hook DLL (XINPUT9_1_0.dll) and xinput-hook.ini into the folder with the patches you chose in Setup (Game patches). The game exe is never changed; a different XINPUT9_1_0.dll is backed up first and an existing xinput-hook.ini is kept. Skipped while that game is running."><input type="checkbox" id="addhook" checked> Install patches (hook DLL, your Setup choice)</label><button>Add folder</button><button type="button" class="ghost" id="addcancel">Cancel</button></form>
 </div>
-<section class="cabmore" aria-label="More"><h2 class="cabmore-h">More</h2>
-<div class="cabmore-rows" id="cabtabs" role="tablist" aria-label="More cab tools">
-<button type="button" class="tab cab-mrow" role="tab" id="cabtab-btn-cards" data-tab="cards" aria-selected="false" aria-controls="mc-cards"><b>Cards</b><span class="muted">Swap, save and back up your cards</span></button>
-<button type="button" class="tab cab-mrow multi-only" role="tab" id="cabtab-btn-seatmap" data-tab="seatmap" aria-selected="false" aria-controls="seatcard"><b>Seat map</b><span class="muted">Move cabs between seats</span></button>
-<button type="button" class="tab cab-mrow multi-only" role="tab" id="cabtab-btn-arrange" data-tab="arrange" aria-selected="false" aria-controls="arrangecard"><b>Arrange windows</b><span class="muted">Tile cab windows on one screen</span></button>
-<button type="button" class="tab cab-mrow" role="tab" id="cabtab-btn-advanced" data-tab="advanced" aria-selected="false" aria-controls="cabadv"><b>Advanced</b><span class="muted">LM options, launch timing, extra cabs, network</span></button>
-</div></section>
+</div>
 <section class="card" id="seatcard" data-cabtab="seatmap" role="tabpanel" aria-labelledby="cabtab-btn-seatmap" hidden><h2>Seat map <span class="muted" id="seatlm"></span></h2>
 <p class="muted">Each LM has 16 seats (TERMINAL No. 1-16, PCB_00-PCB_15). Click a free seat to move a cab there — with one cab it is a single click; with more than one you pick the cab in the confirm dialog. You can also click a cab first, then a free seat. The move uses "Change and restart" or "Change and save", with the same seat protection and a confirm. Click another cab's seat to swap the two.</p>
 <div id="seatmap" class="seatmap" aria-live="polite"></div><p class="muted" id="seathub" hidden></p>
@@ -36,7 +39,7 @@
 <section class="card" id="arrangecard" data-cabtab="arrange" role="tabpanel" aria-labelledby="cabtab-btn-arrange" hidden><h2>Arrange cab windows</h2>
 <p class="muted">Tiles the game windows of your cabs (cabs 1–4) on one monitor, inside its work area so the taskbar stays visible. Only cabs started from your own game folders are moved, and only their window: nothing in the game is changed.</p>
 <div class="arr-body"></div></section>
-<div data-cabtab="advanced" hidden><section class="card" id="lxcard" hidden><h2>Linux launch</h2>
+<div data-cabtab="advanced" role="tabpanel" aria-labelledby="cabtab-btn-advanced" hidden><section class="card" id="lxcard" hidden><h2>Linux launch</h2>
 <p class="muted">Settings for every cab on this PC. Each cab's own Linux runner settings (the runner button on its row in Game folders) are layered on top: a cab can pick its own runner, add its own variables and turn GameMode or Gamescope on or off for itself.</p>
 <h3>Runners found on this PC</h3>
 <div class="row spread"><span class="muted" id="lx-found">Looking for Steam, Proton and Wine…</span><button type="button" class="ghost" id="lx-refresh">Refresh</button></div>
@@ -53,12 +56,12 @@
 <p class="hint">Launch order: gamemoderun, then gamescope [options] --, then the runner (Proton, Wine or umu) with the game. A wrapper that isn't installed is skipped and the Start result says so.</p>
 <div class="row end"><button type="button" id="lx-save">Save</button></div>
 <p id="lx-msg" class="hint"></p></section></div>
-<div data-cabtab="advanced" hidden><section class="card" id="cabadv"><h2>Advanced</h2>
+<div data-cabtab="advanced" role="tabpanel" aria-labelledby="cabtab-btn-advanced" hidden><section class="card" id="cabadv"><h2>Advanced</h2>
 <label class="check"><input type="checkbox" id="extlm"> Another LM or relay is already running on this network (use it instead of the built-in LM)</label>
 <label class="cab-delay">Seconds between cabs <input type="number" id="delay" min="0" max="60"></label>
 <label class="check"><input type="checkbox" id="nolm"> Start without LM (next Play all only)</label>
 <p class="hint" id="nolmhint">The game will show an LM error and online matchmaking won't work. To always skip the LM for one cab, use its ⋯ menu.</p></section></div>
-<div data-cabtab="advanced" hidden>
+<div data-cabtab="advanced" role="tabpanel" aria-labelledby="cabtab-btn-advanced" hidden>
 <section class="card" id="mc-linked" hidden><h2>Create cab folders from main folder</h2>
 <div id="mc-leftovers" hidden></div>
 <p id="mc-empty" class="hint" hidden>Add your main game folder first (Add folder), then create extra cabs from it.</p>
@@ -70,7 +73,7 @@
 <h3>Linked folders</h3><div class="linked-wrap"><table class="tbl linked-folders"><thead><tr><th>Folder</th><th>data and mods</th><th>Actions</th></tr></thead><tbody id="mc-status"></tbody></table></div>
 <p class="hint">Remove takes a folder off this list only. It never deletes files or unlinks data or mods. Undo links is a separate step: it removes the data and mods links inside that cab folder (never the main folder's files) and puts back its own copy if it had one. If there is no own copy, the cab will not be able to start. Cards on the card server are never deleted, and no files are deleted.</p></section>
 </div>
-<div data-cabtab="cards" hidden><section class="card" id="mc-cards" role="tabpanel" aria-labelledby="cabtab-btn-cards"><h2>Cards</h2>
+<div data-cabtab="cards" role="tabpanel" aria-labelledby="cabtab-btn-cards" hidden><section class="card" id="mc-cards" role="tabpanel" aria-labelledby="cabtab-btn-cards"><h2>Cards</h2>
 <p class="muted">Pick a card and press Swap. A running cab uses the new card the next time it reads a card. One card can only be in one cab. Undo puts the previous card back. Only the last 4 characters of a card's access code are shown.</p>
 <div class="scrollx"><table class="tbl"><thead><tr><th>Cab</th><th>Card now</th><th>Swap to</th><th>Actions</th></tr></thead><tbody id="mc-cabcards"></tbody></table></div>
 <h3>Card in each cab</h3>
@@ -106,7 +109,7 @@
 <p class="muted">Save your cards to a file to move them to another PC. Stats are included.</p>
 <div class="row"><input type="password" id="cv-pass" placeholder="Password (optional)" autocomplete="new-password" maxlength="200"><button type="button" class="ghost" id="cv-export">Save a backup file</button></div>
 <p class="hint">A backup without a password holds your cards in plain text. Anyone who has the file can play as you.</p></div></section></div>
-<div data-cabtab="advanced" class="multi-only" hidden><section class="card" id="mc-ips" role="tabpanel" aria-labelledby="cabtab-btn-ips"><h2>Multi-cab IPs <span id="mc-ipstate" class="pill">Off</span></h2>
+<div data-cabtab="advanced" class="multi-only" role="tabpanel" aria-labelledby="cabtab-btn-advanced" hidden><section class="card" id="mc-ips" role="tabpanel" aria-labelledby="cabtab-btn-ips"><h2>Multi-cab IPs <span id="mc-ipstate" class="pill">Off</span></h2>
 <p class="muted" id="mc-ipintro-linux" hidden>Every cab on this PC binds its own IPv4 address (config.ini IpAddress), and Linux can't bind an address this PC doesn't have. Turn on adds the missing ones to your network connection in NetworkManager; Turn off removes only what Turn on added.</p>
 <p class="muted" id="mc-ipintro-win">Every cab on this PC binds its own IPv4 address (config.ini IpAddress). On adds only the missing addresses to the network adapter until the next restart, so a crash or restart always turns it back off. Off removes only what On added; addresses you made yourself are never removed. Each switch asks for Windows admin once.</p>
 <div id="mc-ipwarn"></div>

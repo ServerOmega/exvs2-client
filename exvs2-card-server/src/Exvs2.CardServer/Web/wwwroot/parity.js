@@ -496,44 +496,74 @@ pages.players = async () => {
   await draw(); pollVisible(() => draw(), 10000);
 };
 
-// [2026-12-04] Cabs sub-tabs: Game folders first (default), then Seat map, Cards in cabs, Multi-cab IPs, Arrange windows.
-// The 1-2-3 startup strip stays above the tabs. A URL hash (#seatmap, #folders, #cards, #ips) wins.
+// [2026-12-13] Cabs tabs across the top: Cabs (default), Cards, Seat map, Arrange windows, Advanced.
+// A URL hash wins (#cards, #seatmap, #ips, old #folders…), then /cabs?cab=<folder> (the Client's per-cab Settings button,
+// which opens on the Cabs tab), then the tab picked earlier in this session, then Cabs.
 function mountCabTabs() {
-  // [2026-12-13 facelift] Cabs › More: Cards, Seat map, Arrange windows and Advanced are closed rows under the cab cards.
-  // Clicking a row opens its panel (click again to close). Old #hash links (#ips, #linux, #folders…) still land somewhere sensible.
   const bar = document.getElementById("cabtabs");
   if (!bar || bar.dataset.ready) return;
   bar.dataset.ready = "1";
-  const ids = ["cards", "seatmap", "arrange", "advanced"];
-  const alias = { seatmap: "seatmap", seat: "seatmap", seats: "seatmap",
-    folders: "", folder: "", gamefolders: "", games: "",
+  const ids = ["cabs", "cards", "seatmap", "arrange", "advanced"];
+  const alias = { cabs: "cabs", cab: "cabs",
+    seatmap: "seatmap", seat: "seatmap", seats: "seatmap",
+    folders: "cabs", folder: "cabs", gamefolders: "cabs", games: "cabs",
     cards: "cards", card: "cards", cabcards: "cards",
     ips: "advanced", ip: "advanced", multicab: "advanced", "multi-cab": "advanced", "mc-ips": "advanced", advanced: "advanced",
     linked: "advanced", linux: "advanced", proton: "advanced", runners: "advanced", gamescope: "advanced", gamemode: "advanced",
     arrange: "arrange", tile: "arrange", tiles: "arrange", windows: "arrange" };
-  let cur = "";
-  const fromHash = () => alias[(location.hash || "").replace(/^#/, "").toLowerCase()] || "";
+  const KEY = "exvs2.cabs.tab";
+  const tabs = () => [...bar.querySelectorAll('[role="tab"]')];
+  // Seat map and Arrange windows are multi-cab only (hidden with one cab or none).
+  const shown = b => !b.hidden && !(b.classList.contains("multi-only") && ["one", "none"].includes(document.body.dataset.cabs));
+  const usable = id => { const b = tabs().find(t => t.dataset.tab === id); return !!b && shown(b); };
+  const hashName = () => { try { return decodeURIComponent((location.hash || "").replace(/^#/, "")).toLowerCase(); } catch { return ""; } };
+  const fromHash = () => alias[hashName()] || "";
+  const fromStore = () => { try { return sessionStorage.getItem(KEY) || ""; } catch { return ""; } };
+  const wantCab = () => { try { return !!new URLSearchParams(location.search).get("cab"); } catch { return false; } };
+  let cur = "cabs";
   const apply = (id, writeHash) => {
-    if (!ids.includes(id)) id = "";
+    if (!ids.includes(id) || !usable(id)) id = "cabs";
     cur = id;
-    bar.querySelectorAll(".tab").forEach(b => {
+    tabs().forEach(b => {
       const on = b.dataset.tab === id;
       b.classList.toggle("on", on);
       b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
     });
     document.querySelectorAll("[data-cabtab]").forEach(p => { p.hidden = p.dataset.cabtab !== id; });
     if (writeHash) {
-      const want = id ? "#" + id : "";
-      if (location.hash !== want) history.replaceState(null, "", location.pathname + location.search + want);
+      const want = id === "cabs" ? "" : "#" + id;
+      if (location.hash !== want && (location.hash || want)) history.replaceState(null, "", location.pathname + location.search + want);
     }
   };
-  bar.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => apply(cur === b.dataset.tab ? "" : b.dataset.tab, true)));
-  window.addEventListener("hashchange", () => apply(fromHash(), false));
-  apply(fromHash(), false);
+  const remember = id => { try { sessionStorage.setItem(KEY, id); } catch { } };
+  const pick = id => { apply(id, true); remember(cur); };
+  tabs().forEach(b => b.addEventListener("click", () => pick(b.dataset.tab)));
+  // Arrow keys move between the visible tabs (Left/Right, Up/Down, Home/End) and open the one they land on.
+  bar.addEventListener("keydown", e => {
+    const list = tabs().filter(shown);
+    const i = list.indexOf(document.activeElement);
+    if (i < 0 || !list.length) return;
+    let j;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") j = (i + 1) % list.length;
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") j = (i - 1 + list.length) % list.length;
+    else if (e.key === "Home") j = 0;
+    else if (e.key === "End") j = list.length - 1;
+    else return;
+    e.preventDefault();
+    list[j].focus();
+    pick(list[j].dataset.tab);
+  });
+  const initial = () => fromHash() || (wantCab() ? "cabs" : "") || fromStore() || "cabs";
+  window.addEventListener("hashchange", () => { const h = fromHash(); apply(h || "cabs", false); if (h) remember(cur); });
+  // When the cab count is known (or changes), a tab that is no longer shown falls back to Cabs.
+  if (window.MutationObserver) new MutationObserver(() => { if (!usable(cur)) apply("cabs", false); }).observe(document.body, { attributes: true, attributeFilter: ["data-cabs"] });
+  apply(initial(), false);
+  if (fromHash() || wantCab()) remember(cur);   // a deep link counts as the tab picked this session
   window.exvs2ShowCabTab = id => {
-    apply(alias[id] ?? id, true);
+    pick(alias[id] ?? id);
     const p = document.querySelector('[data-cabtab="' + cur + '"]:not([hidden])');
-    if (p) p.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (p && cur !== "cabs") p.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 }
 
@@ -1109,7 +1139,7 @@ pages.cabs = async () => {
   if ($("#seatmap")) await drawMap();
   // [2026-11-28] Linux launch tab: Linux only (Windows starts the exe itself).
   if (!data.windows && $("#lxcard")) { $("#lxcard").hidden = false; initLinuxTab(); }
-  else if ((location.hash || "").replace(/^#/, "") in { linux: 1, proton: 1, runners: 1, gamescope: 1, gamemode: 1 } && window.exvs2ShowCabTab) window.exvs2ShowCabTab("seatmap");
+  else if ((location.hash || "").replace(/^#/, "") in { linux: 1, proton: 1, runners: 1, gamescope: 1, gamemode: 1 } && window.exvs2ShowCabTab) window.exvs2ShowCabTab("advanced");
   if ($("#extlm")) $("#extlm").checked = data.externalLm;
   if ($("#delay")) { $("#delay").value = data.delaySeconds; $("#delay").addEventListener("change", () => busy(null, () => api("/api/op/parity", { cabDelaySeconds: +$("#delay").value || 0 }))); }
   $("#selall")?.addEventListener("click", () => busy(null, async () => { for (const r of rows.values()) if (!r.pick.disabled && !r.pick.checked) {
