@@ -117,15 +117,7 @@ body[data-page=home] main{width:100%;box-sizing:border-box}
 .home .h-mlrows li .ct{grid-column:2/-1;font-size:12.5px}
 /* log: folded by default to one line */
 .home .h-log.folded h2{margin:0}
-/* Customize drawer */
-.home .h-cust-dim{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.45)}
-.home .h-cust{position:fixed;z-index:81;top:0;right:0;bottom:0;width:min(392px,100vw);display:flex;flex-direction:column;background:var(--panel);border-left:1px solid var(--accent);box-shadow:-14px 0 40px #000b}
-.home .h-cust[hidden],.home .h-cust-dim[hidden]{display:none}
-.home .h-cust-head{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
-.home .h-cust-head h2{margin:0;flex:1;font-size:19px}
-.home .h-cust-x{padding:4px 11px}
-.home .h-cust-body{flex:1;overflow:auto;padding:10px 18px 4px}
-.home .h-cust-sect{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);font-weight:700;margin:8px 0 6px}
+/* Customize bar (above the cards) and the cards' handle bars */
 .home .h-seg{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:9px;overflow:hidden}
 .home .h-seg button{border:0;border-right:1px solid var(--line);border-radius:0;background:transparent;color:var(--muted);padding:8px 6px}
 .home .h-seg button:last-child{border-right:0}
@@ -149,7 +141,52 @@ body[data-page=home] main{width:100%;box-sizing:border-box}
 .home input.h-switch:checked{background:var(--ok);border-color:var(--ok)}
 .home input.h-switch:checked::after{left:20px;background:#fff}
 .home input.h-switch:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.home .h-cust-note{padding:4px 18px 8px;margin:0}
-.home .h-cust-foot{display:flex;align-items:center;gap:10px;padding:13px 18px;border-top:1px solid var(--line)}
 @media (max-width:1059px){.home .h-strip-row{flex-wrap:wrap}.home .h-strip .lights{flex-wrap:wrap;flex-basis:100%}.home .h-strip .light{flex:1 1 220px;border-right:0}.home .h-strip button.play{margin:0 0 10px 16px}}
 .home .h-w-players .srvsum-tile:is([data-sum=online],[data-sum=searching],[data-sum=inMatch]) span{white-space:normal;overflow:visible;line-height:1.25}
+
+/* [2026-12-13 Home layout] Customize bar: sticky above the cards, with the cards' own handle bars for dragging. Flat: no tilt or shine. */
+.home .h-cust{position:sticky;top:0;z-index:40;margin:0 0 14px;padding:10px 14px 8px;background:var(--panel);border:1px solid var(--accent);border-radius:var(--radius);box-shadow:0 8px 22px #0006}
+.home .h-cust[hidden]{display:none}
+.home .h-cust-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.home .h-cust-bar .h-cust-tx{flex:1 1 220px}
+.home .h-cust-bar h2{margin:0;font-size:18px}
+.home .h-cust-hint{margin:2px 0 0;color:var(--accent);font-weight:700;font-size:14px}
+.home .h-cust-bar .h-seg{flex:0 1 300px}
+.home .h-cust-note{margin:6px 0 0;font-size:12.5px}
+.home .h-cust-more{margin-top:6px}
+.home .h-cust-more>summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--accent)}
+.home .h-cust-more .h-cust-list{margin-top:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:0 10px;max-height:320px;overflow:auto}
+.home .h-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.home .h-handle{display:none}
+.home .h-grid.h-editing .h-handle{display:flex;align-items:center;gap:8px;margin:0 0 10px;padding:3px 4px;border:1px dashed var(--accent);border-radius:8px;background:color-mix(in srgb,var(--accent) 14%,transparent);user-select:none}
+.home .h-grid.h-editing .h-w-help>.h-handle{margin-bottom:0}
+.home .h-grab{flex:none;cursor:grab;touch-action:none;min-width:44px;padding:6px 10px;border:1px solid var(--accent);border-radius:6px;background:var(--panel);color:var(--accent);font:700 17px/1 sans-serif;letter-spacing:-2px}
+.home .h-grab:active{cursor:grabbing}
+.home .h-grab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.home .h-hname{flex:1;min-width:0;font-weight:700;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home .h-hide{flex:none;padding:3px 12px;font-size:12.5px}
+.home .h-grid.h-editing [data-w]:not([data-off]){outline:1px dashed color-mix(in srgb,var(--accent) 50%,transparent);outline-offset:3px}
+.home .h-grid.h-editing .h-col{min-height:64px}
+.home .h-grid.h-editing .h-col:empty{display:flex;align-items:center;justify-content:center;min-height:90px;border:2px dashed var(--line);border-radius:12px;color:var(--muted)}
+.home .h-grid.h-editing .h-col:empty::after{content:"Drop cards here"}
+.home .h-grid.h-editing[data-cols="1"] .h-col:empty{display:none}
+.home .h-grid [data-w].h-dragging{position:relative;z-index:60;opacity:.85;pointer-events:none;transition:none;box-shadow:0 14px 34px #000a}
+.home .h-grid.h-dragging-any{cursor:grabbing;user-select:none}
+.h-drop{position:fixed;z-index:70;border-radius:3px;background:var(--accent);pointer-events:none;box-shadow:0 0 0 1px #0006}
+.h-drop[hidden]{display:none}
+.h-drop.zone{background:color-mix(in srgb,var(--accent) 18%,transparent);border:2px solid var(--accent)}
+
+/* [2026-12-13 Home layout] Cabs card: every row fits the card at any width. The name column is the one that shrinks (it wraps to
+   two lines, then cuts with an ellipsis; the full name is the tooltip), the buttons stay whole inside the card. Before, the
+   nowrap name and the nowrap buttons set the table's minimum width past the card, so Settings and ··· hung over the next
+   column (on top of the Players card) and the page scrolled sideways. */
+.home .h-cabs,.home .h-cabs tbody{display:block;width:100%;max-width:100%}
+.home .h-cabs tr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:8px;border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
+.home .h-cabs tr:last-child{border-bottom:0}
+.home .h-cabs td{min-width:0;border:0}
+.home .h-cabs td.nm{max-width:none;width:auto;white-space:normal;overflow-wrap:anywhere}
+.home .h-cabs .h-nmrow .nmt{flex:1 1 auto;min-width:0;white-space:normal;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.home .h-cabs .cab-hash-line,.home .h-cabs .cab-hash-bit,.home .h-cabs .cabcard{white-space:normal;overflow-wrap:anywhere;min-width:0}
+.home .h-cabs td.acts{flex-wrap:wrap;gap:6px;justify-content:flex-end;min-width:0}
+@media (max-width:760px){.home .h-cabs tr{grid-template-columns:auto minmax(0,1fr)}.home .h-cabs td.acts{grid-column:1/-1;justify-content:flex-start;padding-top:0;padding-left:34px}}
+.home .h-cabs-wrap{overflow-x:visible;max-width:100%}

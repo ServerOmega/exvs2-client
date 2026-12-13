@@ -25,6 +25,14 @@
 <div class="row" id="lmhealth-actions"></div>
 <p class="hint">This checks that the card server, the stand-in LM and your cab folders agree, so a first boot is less likely to show 21-01 or 21-31. <a href="/setup/quick">Open Quick start</a></p>
 </section>
+<section class="h-cust" id="h-cust" role="region" aria-labelledby="h-cust-title" hidden>
+<div class="h-cust-bar"><div class="h-cust-tx"><h2 id="h-cust-title">Customize Home</h2><p class="h-cust-hint">Drag cards to rearrange</p></div>
+<div class="h-seg" id="h-cust-cols" role="radiogroup" aria-label="Columns"><button type="button" role="radio" data-cols="auto">Auto</button><button type="button" role="radio" data-cols="2">2 columns</button><button type="button" role="radio" data-cols="1">1 column</button></div>
+<button type="button" class="ghost" id="h-cust-reset">Reset layout</button><button type="button" id="h-cust-done">Done</button></div>
+<p class="hint h-cust-note">Grab a card by its handle (⋮⋮) and drop it where you want it, or use the arrow keys on the handle. Saved on this PC for the Client window and your browser.</p>
+<details class="h-cust-more" id="h-cust-more"><summary>Show or hide cards</summary><ol class="h-cust-list" id="h-cust-list"></ol></details>
+<p class="h-sr" id="h-cust-live" role="status" aria-live="polite"></p>
+</section>
 <div class="h-grid" id="h-grid">
 <section class="card h-local h-w-cabs" data-w="cabs" hidden><div class="row spread h-wh"><h2>Cabs</h2><span class="muted h-cabsum" id="h-cabsum"></span><a class="h-wlink" href="/cabs">Open Cabs ›</a></div>
 <div class="h-cabs-wrap"><table class="tbl h-cabs"><tbody id="h-cabs"></tbody></table></div>
@@ -80,17 +88,6 @@
 <dialog id="h-portdlg"><h2>Card server port</h2><p>The port your cabs' card server address and the web UI use (28080 unless you change it). Only the card server restarts; the LM and cabs keep running.</p>
 <div id="h-portbox"></div>
 <div class="row end"><button type="button" class="ghost" id="h-portclose">Close</button></div></dialog>
-<div class="h-cust-dim" id="h-cust-dim" hidden></div>
-<aside class="h-cust" id="h-cust" role="dialog" aria-modal="false" aria-labelledby="h-cust-title" hidden>
-<div class="h-cust-head"><h2 id="h-cust-title">Customize Home</h2><button type="button" class="ghost h-cust-x" id="h-cust-x" aria-label="Close">✕</button></div>
-<div class="h-cust-body"><p class="h-cust-sect">Columns</p>
-<div class="h-seg" id="h-cust-cols" role="radiogroup" aria-label="Columns"><button type="button" role="radio" data-cols="auto">Auto</button><button type="button" role="radio" data-cols="2">2 columns</button><button type="button" role="radio" data-cols="1">1 column</button></div>
-<p class="hint">Auto uses two columns when the window is wide.</p>
-<p class="h-cust-sect">Cards</p><p class="hint">Drag a card or use the arrows to move it. Cards below the line go in the right column.</p>
-<ol class="h-cust-list" id="h-cust-list"></ol></div>
-<p class="hint h-cust-note">Saved on this PC for the Client window and your browser. Update and warning notices always show.</p>
-<div class="h-cust-foot"><button type="button" class="ghost" id="h-cust-reset">Reset to default</button><span class="h-grow"></span><button type="button" id="h-cust-done">Done</button></div>
-</aside>
 <section class="card" id="oplogin" hidden><h2>Operator sign-in</h2><p class="muted">Manage this server from another device with the operator password.</p>
 <form id="opform" class="row"><input type="password" id="oppw" autocomplete="current-password" placeholder="Operator password"><button>Sign in</button></form></section>
 </main>
