@@ -246,7 +246,7 @@ public sealed class PlayersPageRedesignTests
         Assert.DoesNotContain("exvs2DecorateNames?.($(\"#remote\"))", js);
         Assert.DoesNotContain("exvs2DecorateNames?.($(\"#here\"))", js);
         Assert.Contains("const connCell = (p, seat) => {", js);
-        Assert.Contains("const td = el(\"td\", {}, badges(p));", js);
+        Assert.Contains("const td = el(\"td\", { \"data-label\": \"Connection\" }, badges(p));", js);
         Assert.Contains("() => connCell(p, seat)],\n      ...flairParts(p, labels),", js);
         int a = js.IndexOf("const nameCell = (p, seat) => {", StringComparison.Ordinal), b = js.IndexOf("const connCell", StringComparison.Ordinal);
         Assert.True(a > 0 && b > a);

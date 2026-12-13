@@ -113,7 +113,7 @@ public class I18nTests
         foreach (var tier in new[] { "Pilot", "Valiant", "Ace", "Extreme" })
             Assert.Equal(2, Regex.Matches(html, $"<option value=\"\\d\"( selected)? translate=\"no\">{tier}</option>").Count);
         Assert.Contains("translate: \"no\", text: `${CLS[r.classMin]", Text("rooms.js"));
-        Assert.Contains("el(\"td\", { class: \"plclass\", translate: \"no\" }", Text("parity.js"));
+        Assert.Contains("el(\"td\", { class: \"plclass\", \"data-label\": \"Class/Grade\", translate: \"no\" }", Text("parity.js"));
         Assert.Equal("クラス", Table("ja")["common.class"]);
         Assert.Equal("클래스", Table("ko")["common.class"]);
         Assert.DoesNotContain(Table("ja").Values, v => v.Contains("階級"));

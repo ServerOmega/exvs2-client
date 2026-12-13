@@ -324,3 +324,59 @@ dialog.privroomdlg .roomcode-in { flex: 1 1 160px; min-width: 0; text-transform:
 .crplayers { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .crplayers li { padding: 2px 0; }
 .plroomchip .plroomname { font-weight: 600; }
+
+/* [2026-12-13 players fit] Players page tables (#pltbl "On the matchmaking server" and the "At this Client" table) stay
+   inside their card at every window width. The .plfit wrapper is a size container and, as a last resort, scrolls sideways inside
+   the card. Columns shrink and wrap at spaces; long version strings are shortened with an ellipsis (full text in the tooltip). */
+.plfit { container: plfit / inline-size; max-width: 100%; overflow-x: auto; }
+.plfit > table { width: 100%; max-width: 100%; }
+.plfit td.plstate, .plfit td:first-child { overflow-wrap: break-word; }
+.plfit td.plstate .pill, .plfit td.plstate button, .plfit td.plstate .linkbtn { white-space: normal; overflow-wrap: break-word; max-width: 100%; text-align: left; }
+.plfit td.plstate .pill { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
+.plfit .plsuit, .plfit .plclass, .plfit .pllevel { white-space: normal; }
+.plfit td.ver { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
+.plfit .badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; white-space: normal; }
+.plfit .plvers { display: none; }
+.plfit td.plvers span { display: block; max-width: 8.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.plfit td.plvers .plvers-g { color: var(--muted); }
+/* Medium panels: tighter padding, smaller pictures */
+@container plfit (max-width: 1240px) {
+  .plfit th, .plfit td { padding: 6px 5px; }
+  .plfit .plsuit-pic { width: 28px; height: 28px; margin-right: 4px; }
+  .plfit .plplate { height: 24px; margin-right: 4px; }
+  .plfit .pllevel-pic { height: 24px; margin-right: 4px; }
+  .plfit td.ver { max-width: 9rem; }
+  .plfit td.plvers span { max-width: 5.5rem; }
+}
+/* Narrow panels: Client and Game become one small stacked "Versions" column */
+@container plfit (max-width: 1040px) {
+  .plfit .plcli, .plfit .plgame { display: none; }
+  .plfit .plvers { display: table-cell; }
+}
+@container plfit (max-width: 860px) {
+  .plfit th, .plfit td { padding: 5px 4px; font-size: 13px; }
+  .plfit .plplate { height: 22px; }
+  .plfit .plsuit-pic { width: 24px; height: 24px; }
+}
+/* Smallest panels: each player becomes a small card with labeled lines, so nothing is cut off and nothing needs scrolling.
+   Client and Game show again as their own lines; the merged Versions column is only for the narrow table layout. */
+@container plfit (max-width: 700px) {
+  .plfit > table, .plfit tbody, .plfit tr, .plfit td { display: block; width: auto; max-width: none; }
+  .plfit thead { display: none; }
+  .plfit tr { border: 1px solid var(--line, #1d4a5c); border-radius: 8px; margin: 8px 0; padding: 6px 10px; }
+  .plfit td { border: 0; padding: 3px 0; font-size: 13px; white-space: normal; overflow: visible; text-overflow: clip; }
+  .plfit td[data-label]::before { content: attr(data-label) ": "; color: var(--muted, #9ab0b6); font-size: .85em; }
+  .plfit td[data-label="Player"] { font-weight: 700; font-size: 1.05rem; }
+  .plfit td[data-label="Player"]::before { content: ""; }
+  .plfit td:empty { display: none; }
+  .plfit .plcli, .plfit .plgame, .plfit .plsuit, .plfit .pllevel { display: block; }
+  .plfit .plvers { display: none; }
+  .plfit .plplate { height: 24px; }
+}
+/* [2026-12-13 players fit] Server tab: rows were one line each, so at narrow widths the Online features column was cut off by
+   the card (overflow: hidden). Let the cells wrap there, and scroll sideways inside the card only if it still cannot fit. */
+.srvbrowser { overflow-x: auto; }
+@media (max-width: 1100px) {
+  .srvbrowser .srvlist .tbl tr.srvrow td, .srvbrowser .srvtbl tr.srvrow td { white-space: normal; }
+  .srvbrowser .srvtbl th, .srvbrowser .srvtbl td { padding-left: 5px; padding-right: 5px; }
+}

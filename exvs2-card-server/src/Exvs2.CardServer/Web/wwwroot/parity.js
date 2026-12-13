@@ -13,7 +13,15 @@ const STATE = { card_in: "Card in", searching: "Searching", in_match: "In a matc
 // withBarsFlag copies a list reply's barsMeasured (false only) onto each of its rows.
 const withBarsFlag = (p, list) => list?.barsMeasured === false ? { ...p, barsMeasured: false } : p;
 const badges = r => el("span", { class: "badges" }, r.barsMeasured === false && window.exvs2QNone ? window.exvs2QNone() : window.exvs2QIcon(r.bars, r.connection, r.rttMs), window.exvs2RegionChip?.(r.region), window.exvs2ViaChip?.(r.via));
-const ver = v => el("td", { class: "ver" + (!v || v === "unknown" ? " muted" : ""), text: v || "unknown" });
+const ver = (v, col = "") => el("td", { "data-label": col === " plgame" ? "Game" : "Client", class: "ver" + col + (!v || v === "unknown" ? " muted" : ""), text: v || "unknown", title: v && v !== "unknown" ? v : null });
+// [2026-12-13 players fit] On a narrow panel the Client and Game columns are hidden (parity.css, container queries on .plfit) and
+// this one "Versions" cell shows both, stacked and shortened with an ellipsis; the full text is in its tooltip.
+const versCell = p => {
+  const c = p.clientVersion && p.clientVersion !== "unknown" ? p.clientVersion : "", g = p.gameVersion && p.gameVersion !== "unknown" ? p.gameVersion : "";
+  const td = el("td", { "data-label": "Versions", class: "plvers" + (!c && !g ? " muted" : ""), title: `Client: ${c || "unknown"}\nGame: ${g || "unknown"}` },
+    el("span", { class: "plvers-c", text: c || "unknown" }), el("span", { class: "plvers-g", text: g || "unknown" }));
+  return td;
+};
 // 2026-11-19 flair: numbers from the card, named from the operator's own labels file (no art, no shipped names)
 const CLASS = { 1: "Pilot", 2: "Valiant", 3: "Ace", 4: "Extreme" };
 // [2026-12-08] No Badge column. Favorite suit: the suit's picture from the player's own image folder (/api/img, never
@@ -21,9 +29,9 @@ const CLASS = { 1: "Pilot", 2: "Valiant", 3: "Ace", 4: "Extreme" };
 // (the game's class art isn't in any image folder) and the name, e.g. "Extreme 2".
 const suitNameOf = (p, labels) => (labels?.suits || {})[String(p.favMsId)] || (window.exvs2SuitDisplay ? window.exvs2SuitDisplay(p.favMsId) : `MS #${p.favMsId}`);
 const suitCell = (p, labels) => {
-  if (!p.favMsId) return el("td", { text: "—" });
+  if (!p.favMsId) return el("td", { class: "plsuit", "data-label": "Favorite suit", text: "—" });
   const name = suitNameOf(p, labels);
-  const td = el("td", { class: "plsuit" });
+  const td = el("td", { class: "plsuit", "data-label": "Favorite suit" });
   const path = window.exvs2GamePicPath ? window.exvs2GamePicPath("suit", p.favMsId) : "";
   if (path) {
     const img = el("img", { class: "plsuit-pic", src: path, alt: "", loading: "lazy", decoding: "async" });
@@ -43,7 +51,7 @@ const plLoadPlates = async () => {
 };
 const classChip = (cls, g) => el("span", { class: "clschip t" + cls, "aria-hidden": "true" }, el("b", { text: CLASS[cls][0] }), g ? el("i", { text: String(g) }) : null);
 const classCell = p => {
-  if (!CLASS[p.classId]) return el("td", { text: "—" });
+  if (!CLASS[p.classId]) return el("td", { class: "plclass", "data-label": "Class/Grade", text: "—" });
   const g = p.grade >= 1 && p.grade <= 10 ? p.grade : 0;
   let art = classChip(p.classId, g);
   if (PL_PLATES) {
@@ -51,15 +59,15 @@ const classCell = p => {
     art = el("span", { class: "plplate", "aria-hidden": "true" }, img, g ? el("b", { text: String(g) }) : null);
     img.addEventListener("error", () => art.replaceWith(classChip(p.classId, g)), { once: true });
   }
-  return el("td", { class: "plclass", translate: "no" }, art, el("span", { text: CLASS[p.classId] + (g ? " " + g : "") }));
+  return el("td", { class: "plclass", "data-label": "Class/Grade", translate: "no" }, art, el("span", { text: CLASS[p.classId] + (g ? " " + g : "") }));
 };
 // [2026-12-13] Player level: the player-level picture from the Client's image source (the same /api/img folder Leaderboards and My card
 // use; nothing is bundled) and "Lv. N" beside it. Without the picture just the text shows. 0 / not sent (an older matchmaker, or a
 // player who hides it in the game's own card settings) shows a dash.
 const levelCell = p => {
   const n = Math.floor(Number(p.level));
-  if (!(n >= 1)) return el("td", { class: "pllevel muted", text: "—" });
-  const td = el("td", { class: "pllevel", translate: "no" });
+  if (!(n >= 1)) return el("td", { class: "pllevel muted", "data-label": "Level", text: "—" });
+  const td = el("td", { class: "pllevel", "data-label": "Level", translate: "no" });
   if (n <= 1000) {
     const img = el("img", { class: "pllevel-pic", src: `/api/img/player_level/0/${n}.webp`, alt: "", loading: "lazy", decoding: "async" });
     img.addEventListener("error", () => img.remove(), { once: true });
@@ -456,7 +464,7 @@ pages.players = async () => {
   const relayPill = (p, seat) => p.relayed || seat?.relayed
     ? el("span", { class: "pill relay", title: "Connected through the server relay", text: "Relay" }) : null;
   const statusCell = (p, serverId, serverLabel = null) => {
-    const td = el("td", { class: "plstate" });
+    const td = el("td", { class: "plstate", "data-label": "Status" });
     const base = p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state);
     if (p.room) {
       const word = p.state === "in_match" ? "In a custom room match" : p.state === "searching" ? "Searching in a custom room" : "In a custom room";
@@ -493,8 +501,9 @@ pages.players = async () => {
     if (p.state === "searching" && p.waiting) td.append(" ", el("small", { class: "muted", text: "(waiting in practice)" }));
     return td;
   };
+  // [2026-12-13 players fit] data-label names the column, used as the label when a narrow panel stacks each row (parity.css)
   const nameCell = (p, seat) => {
-    const td = el("td", {});
+    const td = el("td", { "data-label": "Player" });
     const n = el("span", { class: "plname", text: p.name || "Unnamed player",
       "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null,
       title: seat ? (seat.dropped ? "Disconnected from your room" : "In your room") : null });
@@ -504,7 +513,7 @@ pages.players = async () => {
   // [2026-12-08] Connection column: the bars and wired/Wi-Fi icon (only here, not under the name), plus the hook's
   // cab-to-cab ping for players in your current match
   const connCell = (p, seat) => {
-    const td = el("td", {}, badges(p));
+    const td = el("td", { "data-label": "Connection" }, badges(p));
     const ms = p2p(seat);
     if (ms != null) td.append(" ", el("small", { class: "plp2p " + (ms < 80 ? "ping-ok" : ms < 150 ? "ping-mid" : "ping-bad"), text: `${ms} ms cab to cab`, title: "Measured by the hook in your current match" }));
     return td;
@@ -527,6 +536,16 @@ pages.players = async () => {
   // [2026-12-13 perf] Every row is described as { key, cls, title, cells: [[signature, build], ...] } and handed to a keyed table
   // (plKeyedTable): a refresh with nothing new changes nothing in the page, and a changed player only replaces the cells that changed.
   const remoteTable = plKeyedTable($("#remote")), hereTable = plKeyedTable($("#here"));
+  // [2026-12-13 players fit] the stacked narrow layout shows each cell's data-label; copy it from the header cell, which the
+  // language support has already translated, so the labels follow the chosen language.
+  const plFitLabels = tbody => {
+    const table = tbody?.closest("table"), heads = table?.tHead?.rows[0]?.cells;
+    if (!heads) return;
+    for (const tr of tbody.rows) {
+      if (tr.cells.length !== heads.length) continue;
+      [...tr.cells].forEach((td, i) => { const t = heads[i].textContent.trim(); if (t && td.getAttribute("data-label") !== t) td.setAttribute("data-label", t); });
+    }
+  };
   const sigOf = (...a) => JSON.stringify(a);
   const playerItem = (p, labels, serverLabel, serverId, showSrv = serverLabel != null) => {
     const seat = seatOf(p);
@@ -537,12 +556,13 @@ pages.players = async () => {
       [sigOf(p.name, p.profileKey, seat ? (seat.dropped ? 1 : 2) : 0), () => nameCell(p, seat)],
       [sigOf(p.state, p.activity, p.waiting, p.room, p.privateRoom, !!(p.relayed || seat?.relayed), serverId, notLinked, notLinked ? (listed.find(x => x.id === serverId)?.label || serverLabel) : null),
         () => { const td = statusCell(p, serverId, serverLabel); const rpill = relayPill(p, seat); if (rpill) td.append(" ", rpill); return td; }],
-      [plModeText(p), () => el("td", { text: plModeText(p) })],
+      [plModeText(p), () => el("td", { "data-label": "Mode", text: plModeText(p) })],
       [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured, p2p(seat)), () => connCell(p, seat)],
       ...flairParts(p, labels),
-      [p.clientVersion || "", () => ver(p.clientVersion)], [p.gameVersion || "", () => ver(p.gameVersion)],
+      [p.clientVersion || "", () => ver(p.clientVersion, " plcli")], [p.gameVersion || "", () => ver(p.gameVersion, " plgame")],
+      [sigOf(p.clientVersion, p.gameVersion), () => versCell(p)],
     ];
-    if (showSrv && serverLabel != null) cells.push([serverLabel, () => el("td", { text: serverLabel })]);
+    if (showSrv && serverLabel != null) cells.push([serverLabel, () => el("td", { "data-label": "Server", text: serverLabel })]);
     return { key: (serverId || "") + "|" + (p.profileKey || "n:" + (p.name || "")), cls: rowHighlight(seat), title: rowTitle(seat), cells };
   };
   let legendDone = false;
@@ -565,6 +585,7 @@ pages.players = async () => {
     const shown = plRoomFirst(on.size ? rows.filter(x => [...on].some(f => f === "myroom" ? plInMyRoom(x.p, myRoom) : plMatches(x.p, f))) : rows, x => !!seatOf(x.p));
     remoteTable.update(shown.length ? shown.map(x => playerItem(x.p, x.labels, x.serverLabel, x.serverId, showSrv))
       : [emptyItem(cols, rows.length ? "Nobody matches this filter right now." : emptyText)]);
+    plFitLabels($("#remote"));
     // [2026-12-08] no exvs2DecorateNames here: it appends a second set of bars and the wired/Wi-Fi icon under each name,
     // and this table already has a Connection column (which stays visible, scrolling sideways, on narrow screens)
   };
@@ -604,10 +625,11 @@ pages.players = async () => {
     return {
       key: "here|" + (p.profileKey || "n:" + (p.name || "")), cls: rowHighlight(seat), title: rowTitle(seat),
       cells: [
-        [sigOf(p.name, p.profileKey), () => el("td", { text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null })],
-        [sigOf(p.state, p.activity, relayed), () => el("td", {}, p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state), relayPill(p, seat) ? " " : null, relayPill(p, seat))],
-        [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured), () => el("td", {}, badges(p))],
-        ...flairParts(p, labels), [p.clientVersion || "", () => ver(p.clientVersion)], [p.gameVersion || "", () => ver(p.gameVersion)],
+        [sigOf(p.name, p.profileKey), () => el("td", { "data-label": "Player", text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null })],
+        [sigOf(p.state, p.activity, relayed), () => el("td", { "data-label": "Status" }, p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state), relayPill(p, seat) ? " " : null, relayPill(p, seat))],
+        [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured), () => el("td", { "data-label": "Connection" }, badges(p))],
+        ...flairParts(p, labels), [p.clientVersion || "", () => ver(p.clientVersion, " plcli")], [p.gameVersion || "", () => ver(p.gameVersion, " plgame")],
+        [sigOf(p.clientVersion, p.gameVersion), () => versCell(p)],
       ],
     };
   };
@@ -624,6 +646,7 @@ pages.players = async () => {
     const rows = (r.here || []).map(p => withBarsFlag(p, r.server));   // [2026-12-10 bars] dash when the server in use doesn't measure bars
     hereTable.update(rows.length ? plRoomFirst(rows, p => !!seatOf(p)).map(p => hereItem(p, r.labels))
       : [emptyItem(8, r.enabled ? "No cards in right now." : "Off.")]);
+    plFitLabels($("#here"));
   };
   // [2026-12-13 custom room players] your rooms (signed-in card), kept 15 s; not signed in = no chip
   const loadMyRooms = async force => {
