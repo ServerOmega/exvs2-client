@@ -440,7 +440,7 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
             var dropped = s.Dropped || was.Dropped;
             var first = s.FirstDrop || was.FirstDrop;
             // [2026-12-11 room issues] words already known about the seat stay
-            if (s.Issues is not { Count: > 0 } && was.Issues is { Count: > 0 }) s = s with { Issues = was.Issues, DeadKind = was.DeadKind };
+            if (s.Issues is not { Count: > 0 } && was.Issues is { Count: > 0 }) s = s with { Issues = was.Issues, DeadKind = was.DeadKind, PairWith = was.PairWith };
             return dropped || first ? s with { Dropped = dropped, FirstDrop = first } : s;
         }).ToList();
         var known = old.Seats.FirstOrDefault(s => s.FirstDrop)?.Pk ?? room.Seats.FirstOrDefault(s => s.FirstDrop)?.Pk;
@@ -1022,11 +1022,14 @@ public static class ClientCurrentRoom
             var v6 = ClientRoomIssues.V6State(memos);
             var (localIssues, unmatchedLocal) = ClientRoomIssues.LocalIssues(snap, memos);
             var serverIssues = g.SelectMany(x => x.Room.Room!.Seats).Where(x => x.Pk is not null && x.Issues is { Count: > 0 }).GroupBy(x => x.Pk!)
-                .ToDictionary(x => x.Key, x => (Codes: x.SelectMany(y => y.Issues!).Distinct().ToList(), Kind: x.Select(y => y.DeadKind).FirstOrDefault(k => k is not null)));
+                .ToDictionary(x => x.Key, x => (Codes: x.SelectMany(y => y.Issues!).Distinct().ToList(), Kind: x.Select(y => y.DeadKind).FirstOrDefault(k => k is not null),
+                    PairWith: x.Select(y => y.PairWith).FirstOrDefault(k => k is not null)));
             // a room that was played has nothing to explain (a dropped player is already shown)
             var issuesOn = !(endReason == "played" && ended != "drop");
             var lastRelayMarks = !live && memos.Count > 0 ? RelaySeatMarks.Marked(snap.Seats, memos.Select(m => (m.OwnSk, m.State)).ToList()) : new HashSet<string>(StringComparer.Ordinal);
-            var issueLines = new List<string>();
+            // [2026-12-13 room disconnect v2] one primary sentence per affected seat (or pair); router advice never goes in the banner
+            var issueLines = new List<ClientRoomIssues.SeatIssue>();
+            var pairSeen = new List<(string Pk, string? With, string Name, bool You)>();
             var ownPortIssue = false; var ownRelayed = false;
             var seats = snap.Seats.Select(s =>
             {
@@ -1057,18 +1060,24 @@ public static class ClientCurrentRoom
                 }
                 var relayedNow = live && !s.Cpu && (s.Relayed || (s.Sk is not null && relayMarks.Contains(s.Sk)));
                 var shownName = s.Hidden && name is null ? "Hidden player" : name ?? "A player";
-                var codes = new List<string>(); string? deadKind = null;
-                if (issuesOn && !s.Cpu && s.Pk is not null)
+                var codes = new List<string>(); string? deadKind = null; string? pairWith = null;
+                // your own seat (or a cab at this PC in the operator view); never a remote player's
+                var own = you || here && onlyCard is null;
+                if (issuesOn && !s.Cpu && s.Pk is not null && serverIssues.TryGetValue(s.Pk, out var si))
                 {
-                    if (serverIssues.TryGetValue(s.Pk, out var si)) { codes.AddRange(si.Codes); deadKind = si.Kind; }
-                    if (localIssues.TryGetValue(s.Pk, out var li)) { codes.AddRange(li.Codes.Where(c => !codes.Contains(c))); deadKind ??= li.DeadKind; }
+                    codes.AddRange(si.Codes); deadKind = si.Kind; pairWith = si.PairWith;
+                    if (!own) codes.RemoveAll(RoomIssueWire.IsPort);   // an older matchmaker sends router words on every seat: not for others to see
                 }
                 var issue = codes.Count > 0 ? ClientRoomIssues.Describe(shownName, you, codes, deadKind) : null;
-                // a router word is shown on the affected seat to everyone in the room; only the seat's own player gets the fix advice
-                var portIssue = codes.Count > 0 ? ClientRoomIssues.DescribePort(shownName, you, codes, issue?.Code) : null;
-                if (issue is not null) issueLines.Add(issue.Line);
-                if (portIssue is not null) issueLines.Add(portIssue.Line);
-                if ((you || here && onlyCard is null) && codes.Any(RoomIssueWire.IsPort)) ownPortIssue = true;   // your own seat (or a cab at this PC in the operator view); never a remote player's
+                // router advice: only the player's own seat, only when others couldn't reach it, this PC has no working IPv6 and no cab here reached anyone directly
+                var portIssue = own && ClientRoomIssues.PortEvidence(codes, deadKind, ClientRoomIssues.ReachedDirectly(memos, s.Sk), v6)
+                    ? ClientRoomIssues.DescribePort(you, codes) : null;
+                if (issue is not null) issueLines.Add(issue);
+                // one cab here couldn't hear this player: said as this PC's view, never as a word on the player for the whole room
+                else if (issuesOn && !s.Cpu && s.Pk is not null && !codes.Contains(RoomIssueWire.Pair) && localIssues.ContainsKey(s.Pk))
+                    issueLines.Add(ClientRoomIssues.LocalLine(shownName));
+                if (issuesOn && codes.Contains(RoomIssueWire.Pair) && s.Pk is not null) pairSeen.Add((s.Pk, pairWith, shownName, you));
+                if (portIssue is not null) ownPortIssue = true;
                 if (you && relayedNow) ownRelayed = true;
                 return new
                 {
@@ -1100,13 +1109,23 @@ public static class ClientCurrentRoom
                     firstDrop = !s.Cpu && (s.Pk is not null && s.Pk == firstPk) && (s.Dropped || droppedPks.Contains(s.Pk) || s.FirstDrop),
                 };
             }).ToList();
-            if (issuesOn && unmatchedLocal && issueLines.Count == 0) issueLines.Add(ClientRoomIssues.UnnamedLine);
+            // [2026-12-13] two players who couldn't connect to each other: one neutral line, nobody blamed
+            foreach (var p in pairSeen)
+            {
+                var other = pairSeen.FirstOrDefault(q => q.Pk == p.With);
+                if (other.Pk is null || pairSeen.IndexOf(other) < pairSeen.IndexOf(p)) continue;   // once, in seat order
+                issueLines.Add(ClientRoomIssues.PairLine(p.Name, p.You, other.Name, other.You));
+            }
+            // a failed room nobody can be named for (or a cab here heard a seat drop that can't be matched)
+            if (issuesOn && issueLines.Count == 0 && (unmatchedLocal || !live && endReason == "failed")) issueLines.Add(ClientRoomIssues.Unnamed());
             // one line about the player's own connection: a port problem recommends IPv6 / UPnP / a forwarded port; relayed with no IPv6 gets a tip
             var selfHint = ownPortIssue ? ClientRoomIssues.SelfPortHint(v6) : live && ownRelayed && v6 == "none" ? ClientRoomIssues.SelfRelayHint() : null;
             output.Add((live, first, new
             {
                 key = g.Key.Key,
-                issueLines = issueLines.Distinct().Take(4).ToList(),
+                issueLines = issueLines.Select(l => l.Line).Distinct().ToList(),
+                // [2026-12-13] the banner body ("Match didn't start: " + this): every affected seat once, no router lines
+                issueText = ClientRoomIssues.Banner(issueLines),
                 selfHint,
                 state = live ? "live" : "finished",
                 mode = snap.Mode, crossServer = snap.CrossServer, hostServer = snap.HostServer,

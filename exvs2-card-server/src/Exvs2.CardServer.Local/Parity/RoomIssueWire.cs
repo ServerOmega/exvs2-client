@@ -7,14 +7,15 @@ namespace Exvs2.CardServer.Local.Parity;
 /// older Clients ignore them.
 /// <code>
 /// GET /tag/room/{pilotId}, inside "room", on each seat:
-///   "issues":   [ "noshow_fetch" | "noshow_relay" | "no_relay_support" | "dead" | "port_closed" | "port_remapped" ]
-///   "deadKind": "silent" | "unreachable"          (only with "dead")
+///   "issues":   [ "noshow_fetch" | "noshow_relay" | "no_relay_support" | "dead" | "pair" | "port_closed" | "port_remapped" ]
+///   "deadKind": "silent" | "unreachable" | "left" (only with "dead")
+///   "pairWith": "16 hex"                          (only with "pair": the other seat; neither is blamed)
 /// GET /tag/room/{pilotId} when the card is not in a room any more but the matchmaker still remembers why its last room failed:
 ///   "lastRoom": { "roomId": 123, "seats": [ { "pk": "16 hex", "you": true, "issues": [ ... ], "deadKind": "..." } ] }
 /// </code>
-/// "dead" is only sent for a seat that two or more other cabs could not hear. The two port words say that a seat's own router did not
-/// open or kept its game port; the matchmaker sends them on that seat to every player of the room, so nobody has to guess who has
-/// the bad network setup. The fix advice is not part of the wire: only the player on that seat is told how to fix their router.
+/// "dead" is only sent for a seat that two or more other cabs could not hear. [2026-12-13] The two port words say that the Client could
+/// not open (or keep) a seat's game port automatically; that alone proves nothing (a manual forward or IPv6 works without it), so a newer
+/// matchmaker only sends them on the asking player's own seat, and this Client ignores them on anyone else's seat (older matchmakers).
 /// Words only: no ids, no addresses, no port numbers.
 /// </summary>
 public static class RoomIssueWire
@@ -24,13 +25,15 @@ public static class RoomIssueWire
     public const string NoShowRelay = "noshow_relay";
     public const string NoRelaySupport = "no_relay_support";
     public const string Dead = "dead";
+    public const string Pair = "pair";
     public const string PortClosed = "port_closed";
     public const string PortRemapped = "port_remapped";
     public const string DeadSilent = "silent";
     public const string DeadUnreachable = "unreachable";
+    public const string DeadLeft = "left";
     public const int MaxCodes = 4;
 
-    public static readonly IReadOnlyList<string> Codes = new[] { NoShowFetch, NoShowRelay, NoRelaySupport, Dead, PortClosed, PortRemapped };
+    public static readonly IReadOnlyList<string> Codes = new[] { NoShowFetch, NoShowRelay, NoRelaySupport, Dead, Pair, PortClosed, PortRemapped };
 
     /// <summary>The words about a seat's router (shown on that seat for everyone; the fix advice is for the seat's own player only).</summary>
     public static bool IsPort(string code) => code is PortClosed or PortRemapped;
@@ -53,8 +56,12 @@ public static class RoomIssueWire
     public static string? ParseDeadKind(JsonNode? n)
     {
         var s = n is JsonValue v && v.TryGetValue<string>(out var x) ? x.Trim().ToLowerInvariant() : null;
-        return s is DeadSilent or DeadUnreachable ? s : null;
+        return s is DeadSilent or DeadUnreachable or DeadLeft ? s : null;
     }
+
+    /// <summary>[2026-12-13] "pairWith": the other seat's per-room key (16 hex), else null.</summary>
+    public static string? ParsePairWith(JsonNode? n) =>
+        CurrentRoomClient.Key(n is JsonValue v && v.TryGetValue<string>(out var x) ? x : null);
 
     /// <summary>
     /// "lastRoom" of a "not in a room" answer as a stub room: the room id and, per seat, its per-room key and words. Null when absent
@@ -76,6 +83,7 @@ public static class RoomIssueWire
             {
                 Issues = codes,
                 DeadKind = codes.Contains(Dead) ? ParseDeadKind(s["deadKind"]) : null,
+                PairWith = codes.Contains(Pair) ? ParsePairWith(s["pairWith"]) : null,
             });
         }
         return seats.Count == 0 ? null : new RoomSnap(id, "", false, null, 0, seats);
@@ -95,7 +103,7 @@ public static class RoomIssueWire
             var all = have.Concat(add.Where(c => !have.Contains(c))).Take(MaxCodes).ToList();
             if (all.Count == have.Count) return s;
             changed = true;
-            return s with { Issues = all, DeadKind = s.DeadKind ?? from.DeadKind };
+            return s with { Issues = all, DeadKind = s.DeadKind ?? from.DeadKind, PairWith = s.PairWith ?? from.PairWith };
         }).ToList();
         return changed ? room with { Seats = seats } : room;
     }
