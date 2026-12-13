@@ -516,7 +516,7 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
             var cabs = RelaySeatMarks.LocalCabFolders(room.RoomId, _rt.Games.List(), room.Seats.Select(x => x.Sk), now);
             foreach (var (sk, folder, state) in cabs)
             {
-                var facts = HookRoomLog.Read(folder);
+                var facts = HookRoomLog.Read(folder, since.LocalDateTime.AddSeconds(-30));
                 var fails = facts.Fails.Where(f => f.At >= since.LocalDateTime.AddSeconds(-30)).ToList();
                 _hookMemo.AddOrUpdate((room.RoomId, sk),
                     _ => new HookRoomMemo(now, sk, folder, state, fails, facts.HasIpv6),
@@ -543,7 +543,7 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
             if (refresh)
                 try
                 {
-                    var facts = HookRoomLog.Read(m.Folder);
+                    var facts = HookRoomLog.Read(m.Folder, since.LocalDateTime.AddSeconds(-30));
                     var fails = facts.Fails.Where(f => f.At >= since.LocalDateTime.AddSeconds(-30)).ToList();
                     m = m with { Fails = fails.Count > 0 ? fails : m.Fails, HasIpv6 = facts.HasIpv6 ?? m.HasIpv6 };
                     _hookMemo[kv.Key] = m;
@@ -709,6 +709,53 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
                 catch (Exception) { }
             });
         }
+    }
+
+    // [2026-12-13 ping limit] the newest pre-battle report already sent per (room, local pilot)
+    private readonly ConcurrentDictionary<(uint Room, uint Pilot), DateTimeOffset> _preSaid = new();
+    /// <summary>[2026-12-13 ping limit] Tests: called instead of posting a cab's pre-battle pings (server url, room id, reporter key, seat key and ms).</summary>
+    public Action<string, uint, string, IReadOnlyList<(string Sk, int RttMs)>>? PreBattleReportOverride { get; set; }
+    /// <summary>Tests: the pre-battle store to read instead of the running card server's.</summary>
+    public PreBattleStore? PreBattleOverride { get; set; }
+
+    /// <summary>
+    /// [2026-12-13 ping limit] Tells every matchmaker of a live room the game's own pre-battle ping (CheckCommunication) from each local
+    /// pilot's cab to the other seats, once per new check, so the matchmaker can keep players whose ping can never pass the game's limit
+    /// out of the same room. Per-room keys and milliseconds only. Older matchmakers take it as an ordinary ping sample. Never throws.
+    /// </summary>
+    internal void MaybeReportPreBattle(uint roomId, IReadOnlyList<uint> pilots, DateTimeOffset since)
+    {
+        try
+        {
+            var store = PreBattleOverride ?? _rt?.Server?.Context?.Game.PreBattle;
+            if (store is null || roomId == 0) return;
+            var targets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in _cards)
+            {
+                if (kv.Value.Room?.RoomId is uint rid && rid != roomId) continue;
+                if (_p?.PresenceTarget(kv.Key) is { } t) targets.TryAdd(t.Url, t.Secret);
+            }
+            if (targets.Count == 0 && PreBattleReportOverride is null) return;
+            foreach (var pid in pilots.Distinct())
+            {
+                if (store.Of(pid, since) is not { } rep) continue;
+                if (_preSaid.TryGetValue((roomId, pid), out var at) && at >= rep.At) continue;
+                var rtts = store.PeerRtts(roomId, pid, since);
+                if (rtts is null || rtts.Count == 0) continue;
+                _preSaid[(roomId, pid)] = rep.At;
+                var pk = SeatKeys.Pilot(roomId, pid);
+                if (PreBattleReportOverride is { } o) { o("", roomId, pk, rtts); continue; }
+                foreach (var (url, secret) in targets)
+                    _ = Task.Run(async () =>
+                    {
+                        try { await Client.ReportPingsAsync(url, secret, roomId, Array.Empty<(string, int, int?)>(), CancellationToken.None, pk: pk, preBattle: rtts); }
+                        catch (Exception) { }
+                    });
+            }
+            var now = Now();
+            foreach (var old in _preSaid.Where(x => now - x.Value > KeepFinished).Select(x => x.Key).ToList()) _preSaid.TryRemove(old, out _);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { }
     }
 
     /// <summary>[2026-12-06 room data] This Client's own cabs' live numbers (serial key → delay, start delay, stalls).</summary>
@@ -1059,8 +1106,13 @@ public static class ClientCurrentRoom
             var ownSks = hookNet.Where(kv => kv.Value.Local).Select(kv => kv.Key).ToHashSet(StringComparer.Ordinal);
             var worstPeer = hook.Where(kv => !ownSks.Contains(kv.Key) && kv.Value.Ms is int).Select(kv => kv.Value).ToList();
             // [2026-11-22] before the result: picked suits and the game's own pre-battle RTT from the cabs here (CheckCommunication)
-            var pre = live ? ctx.Game.PreBattle.ForRoom(snap.RoomId, cards.Where(x => x.Card!.PilotId != 0).Select(x => x.Card!.PilotId), first - TimeSpan.FromMinutes(3))
-                : (Suits: new Dictionary<string, uint>(), Rtt: new Dictionary<string, uint>());
+            // [2026-12-13 ping limit] also on a finished room: the Game ping column and "Ping too high" need it after the room is gone
+            var localPilots = cards.Where(x => x.Card!.PilotId != 0).Select(x => x.Card!.PilotId).ToList();
+            var preSince = first - TimeSpan.FromMinutes(3);
+            var preAll = ctx.Game.PreBattle.ForRoom(snap.RoomId, localPilots, preSince);
+            var pre = (Suits: live ? preAll.Suits : new Dictionary<string, uint>(), preAll.Rtt);
+            var overLimit = ctx.Game.PreBattle.OverLimit(snap.RoomId, localPilots, preSince, ctx.Game.PingLimitMs);
+            if (live) watch.MaybeReportPreBattle(snap.RoomId, localPilots, preSince);
             uint PreOf(Dictionary<string, uint> d, RoomSeat s) => (s.Pk is not null && d.TryGetValue(s.Pk, out var a) ? a : 0) is var v && v != 0 ? v : (s.Sk is not null && d.TryGetValue(s.Sk, out var b) ? b : 0);
             // [2026-12-09 relay indicator] seats on the relay: what the matchmaker says, plus what the hooks of the cabs here say
             var relayMarks = live && relayCabs.Count > 0 ? RelaySeatMarks.Marked(snap.Seats, relayCabs) : new HashSet<string>(StringComparer.Ordinal);
@@ -1119,6 +1171,10 @@ public static class ClientCurrentRoom
                     if (!own) codes.RemoveAll(RoomIssueWire.IsPort);   // an older matchmaker sends router words on every seat: not for others to see
                 }
                 var issue = codes.Count > 0 ? ClientRoomIssues.Describe(shownName, you, codes, deadKind) : null;
+                // [2026-12-13 ping limit] the game's own pre-battle ping check to this player was over its limit: that is why the match didn't start
+                if (issuesOn && !s.Cpu && !here && PreOf(overLimit, s) is var overMs && overMs != 0
+                    && (issue is null || issue.Code == RoomIssueWire.Dead && deadKind != RoomIssueWire.DeadLeft))
+                    issue = ClientRoomIssues.PingTooHigh(shownName, overMs);
                 // router advice: only the player's own seat, only when others couldn't reach it, this PC has no working IPv6 and no cab here reached anyone directly
                 var portIssue = own && ClientRoomIssues.PortEvidence(codes, deadKind, ClientRoomIssues.ReachedDirectly(memos, s.Sk), v6)
                     ? ClientRoomIssues.DescribePort(you, codes) : null;

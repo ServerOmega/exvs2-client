@@ -170,13 +170,17 @@ public sealed class CurrentRoomClient
     /// <param name="self">[2026-12-06 room data] this Client's own cabs' live delay / stalls (sk + numbers), or null.</param>
     public async Task<bool> ReportPingsAsync(string? matchUrl, string? secret, uint roomId,
         IReadOnlyList<(string Sk, int RttMs, int? MaxMs)> seats, CancellationToken ct, IReadOnlyList<(string Sk, SeatLiveShared Live)>? self = null,
-        IReadOnlyList<(string Sk, IReadOnlyList<int> Slots)>? relay = null, IReadOnlyList<(string Sk, bool Has)>? ipv6 = null)
+        IReadOnlyList<(string Sk, IReadOnlyList<int> Slots)>? relay = null, IReadOnlyList<(string Sk, bool Has)>? ipv6 = null,
+        string? pk = null, IReadOnlyList<(string Sk, int RttMs)>? preBattle = null)
     {
+        // [2026-12-13 ping limit] the game's own pre-battle ping from the reporter's cab (pk) to each seat: rttMs carries the same number for
+        // older matchmakers (an ordinary measured sample), preRttMs tells a newer one it came from the game's pre-battle check
+        preBattle ??= Array.Empty<(string, int)>();
         var b = PlayerListClient.BaseUrl(matchUrl);
         self ??= Array.Empty<(string, SeatLiveShared)>();
         relay ??= Array.Empty<(string, IReadOnlyList<int>)>();
         ipv6 ??= Array.Empty<(string, bool)>();
-        if (b is null || string.IsNullOrWhiteSpace(secret) || roomId == 0 || (seats.Count == 0 && self.Count == 0 && relay.Count == 0 && ipv6.Count == 0)) return false;
+        if (b is null || string.IsNullOrWhiteSpace(secret) || roomId == 0 || (seats.Count == 0 && self.Count == 0 && relay.Count == 0 && ipv6.Count == 0 && preBattle.Count == 0)) return false;
         // [2026-12-09 relay indicator] "self" also carries, per cab with a relay grant, the relay slots of the peers it reaches through the
         // relay (kind "relay"); nothing is added when no cab has a grant, so older matchmakers see the same body as before
         var selfRows = self.Take(MaxSeats).Select(x => (object)new { sk = x.Sk, delay = x.Live.Delay, startDelay = x.Live.StartDelay, stallEvents = x.Live.StallEvents, stallFrames = x.Live.StallFrames, lossPercent = x.Live.LossPercent })
@@ -187,7 +191,10 @@ public sealed class CurrentRoomClient
         var body = JsonSerializer.Serialize(new
         {
             roomId,
-            seats = seats.Select(s => new { sk = s.Sk, rttMs = s.RttMs, maxRttMs = s.MaxMs }).ToList(),
+            pk = Key(pk),
+            seats = seats.Select(s => (object)new { sk = s.Sk, rttMs = s.RttMs, maxRttMs = s.MaxMs })
+                .Concat(preBattle.Where(x => x.RttMs is > 0 and < 5000 && Key(x.Sk) is not null).Take(MaxSeats)
+                    .Select(x => (object)new { sk = x.Sk, rttMs = x.RttMs, preRttMs = x.RttMs })).ToList(),
             self = selfRows.Count == 0 ? null : selfRows,
         }, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
         using var req = new HttpRequestMessage(HttpMethod.Post, b + "/tag/room/ping") { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };

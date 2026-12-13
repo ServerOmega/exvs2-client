@@ -119,6 +119,8 @@
     if (s.worstRtt != null) return el("td", { ...col, text: `${s.worstRtt} ms (max ${s.worstMaxRtt} ms)`, title: "Worst game ping in the battle, from the game's end report." });
     if (live && s.liveNet?.rttMs != null) return el("td", { ...col, text: `${s.liveNet.rttMs} ms (live)`, title: "Measured by the hook on the game's packets." });
     if (live && s.preRttMs != null) return el("td", { ...col, text: `${s.preRttMs} ms (pre-battle)`, title: "The game's own probe right after matching, as reported by a cab here. The in-battle worst follows after the match." });
+    // [2026-12-13 ping limit] a finished room keeps the game's pre-battle ping (a match that never started has no end report)
+    if (!live && s.preRttMs != null) return el("td", { ...col, class: s.issue && s.issue.code === "ping" ? "ping-bad" : "", text: `${s.preRttMs} ms (pre-battle)`, title: "The game's own ping check right before the match, as measured by a cab here." });
     return el("td", { ...col, class: "muted", text: live ? "After the match" : "Not reported" });
   }
   function pingCell(s, live) {
