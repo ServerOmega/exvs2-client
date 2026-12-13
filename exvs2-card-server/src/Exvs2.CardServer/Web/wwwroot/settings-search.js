@@ -1,6 +1,6 @@
 "use strict";
 // [2026-12-08] Settings search. A search box at the top of Settings filters as you type, across every Settings tab,
-// including the tabs that open another page in a frame (Game folders, Controls, Updates, Log).
+// including the tabs that open another page in a frame (Controls, Updates, Log).
 // - Matches setting labels, their help text, section and tab names, and a few synonyms ("resolution" finds display
 //   settings, "controller" finds pad and input settings). Case-insensitive; every word of the query must match.
 // - While searching, the matching settings from all tabs are listed together in tab order. Non-matching settings and
@@ -131,14 +131,15 @@
     }
   };
 
-  // Settings inside a cab's Settings window on Game folders (built by script only when a cab is opened).
+  // [2026-12-13] Game folders left Settings (it opens Cabs now), so per-cab settings are listed in their own card that
+  // links to Cabs, under the Cab Settings tab each one is on (Play, Card & Network, Advanced).
   const CAB_SETTINGS = [
-    ["Network", "Matchmaking server"], ["Network", "TERMINAL No. (seat)"], ["Network", "Card server address"], ["Network", "This cab's address"],
-    ["Network", "Real LM IP"], ["Network", "Randomize cab serial"],
-    ["Graphics", "Cab resolution"], ["Graphics", "Cab display mode"], ["Graphics", "Cab frame limit"], ["Graphics", "Cab opening screens"],
-    ["Graphics", "LM resolution"], ["Graphics", "LM display mode"], ["Graphics", "LM frame limit"], ["Graphics", "LM opening screens"],
-    ["Dev menu", "Full dev menu"], ["Dev menu", "Input latency (frames)"], ["Dev menu", "Gamepad play"],
-  ].map(([where, label]) => ({ label, where: "Cab settings › " + where }));
+    ["Play", "Cab display mode"], ["Play", "Cab resolution"], ["Play", "Cab frame limit"], ["Play", "Cab opening screens"],
+    ["Play", "VSync on"], ["Play", "Gamepad play"], ["Play", "Input delay"],
+    ["Card & Network", "TERMINAL No. (seat)"], ["Card & Network", "This cab's address"],
+    ["Advanced", "LM resolution"], ["Advanced", "LM display mode"], ["Advanced", "LM frame limit"], ["Advanced", "LM opening screens"],
+    ["Advanced", "Real LM IP"], ["Advanced", "Full dev menu"], ["Advanced", "Online matching ID"], ["Advanced", "Card server address"],
+  ].map(([where, label]) => ({ label, where: "Cab Settings › " + where }));
 
   // ---- state ----
   let active = false, before = null, query = "", frameView = null;   // frameView: page tab shown on its own after a jump
@@ -365,7 +366,6 @@
       const where = b.head && norm(b.head.textContent) !== norm(lab) ? b.head.textContent.trim() : "";
       add(lab, where);
     });
-    if (t.id === "games") for (const c of CAB_SETTINGS) if (matches(c.label + " " + c.where, q)) add(c.label, c.where);
     if (!out.length && tabHit) add(t.text, "");
     return out;
   }
@@ -388,6 +388,23 @@
       for (const li of card.querySelectorAll(".ss-snips > li")) highlightIn([li], hits(li.textContent, query));
     }
     for (const li of list.children) highlightIn([li], hits(li.textContent, query));
+    return card;
+  }
+
+  // Per-cab settings live on Cabs (pick a cab, then Cab Settings); these rows link there.
+  function cabCard(found) {
+    let card = pageCards.get("cabs");
+    if (!card) { card = make("section", { class: "card ss-page", "data-ss-tab": "cabs" }); pageCards.set("cabs", card); panel.append(card); }
+    const sig = JSON.stringify(found);
+    if (card.dataset.sig !== sig || card.dataset.q !== query) {
+      const list = make("ul", { class: "ss-snips" });
+      for (const f of found) list.append(make("li", {}, make("a", { class: "ss-jump", href: "/cabs" },
+        make("span", { class: "ss-jump-label", text: f.label }), make("span", { class: "ss-jump-where", text: f.where }))));
+      card.replaceChildren(make("p", { class: "ss-tabchip" }, make("a", { href: "/cabs", text: "Cabs" })), list,
+        make("p", { class: "hint ss-page-hint", text: "Opens Cabs. Pick a cab, then Cab Settings." }));
+      card.dataset.sig = sig; card.dataset.q = query;
+    }
+    for (const li of card.querySelectorAll(".ss-snips > li")) highlightIn([li], hits(li.textContent, query));
     return card;
   }
 
@@ -415,6 +432,9 @@
           counts.set(t.id, found.length); total += found.length;
         } else if (card) hide(card);
       }
+      const cabHits = CAB_SETTINGS.filter(c => matches(c.label + " " + c.where, q));
+      if (cabHits.length) { const c = cabCard(cabHits); show(c); listed.push(c); total += cabHits.length; }
+      else if (pageCards.get("cabs")) hide(pageCards.get("cabs"));
       listed.sort((a, b) => tabOrder(a.dataset.stab || a.dataset.ssTab) - tabOrder(b.dataset.stab || b.dataset.ssTab));
       // Move nodes only when the order differs, so the observer below doesn't see our own moves and re-run.
       const tail = [frameHost, saveRow, saveMsg].filter(Boolean);
