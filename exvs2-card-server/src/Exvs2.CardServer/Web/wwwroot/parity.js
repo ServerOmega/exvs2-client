@@ -298,6 +298,26 @@ if ((document.body?.dataset.page === "home" || document.body?.dataset.page === "
 const plNotLinked = (rel, serverId) => !!serverId && !!rel && rel[serverId] === "not-linked";
 // plNotLinked:end
 
+// [2026-12-13 server tags] The small tag in the Server column: which servers can match with yours. It uses only what the Client already
+// has: the saved server list (which one is in use) and the cross-match links from /api/op/crossmatch (the player's own master list).
+// "active" -> Your server, "linked" -> Cross-server, "not-linked" -> Not linked. "unknown" (no master list, an older master, a server
+// the master doesn't list, link info too old) gets no tag: nothing is guessed.
+// plServerTag:begin
+const PL_SERVER_TAGS = {
+  yours: { text: "Your server", title: "The matchmaking server this Client plays on." },
+  cross: { text: "Cross-server", title: "Linked to your server: its players can be matched with you." },
+  none: { text: "Not linked", title: "Not linked to your server: its players can't be matched with you." },
+};
+const plServerTag = (rel, serverId, activeId) => {
+  if (!serverId) return null;
+  const r = rel && rel[serverId];
+  if (r === "active" || (activeId && serverId === activeId)) return "yours";
+  if (r === "linked") return "cross";
+  if (r === "not-linked") return "none";
+  return null;
+};
+// plServerTag:end
+
 // [2026-12-08] Players page, one page with the old Server browser: tabs Players (default), Server, Match preferences, Master list.
 // Players has two sub-tabs: "On the matchmaking server" (default) and "At this Client" (#here). Filter chips and the counter
 // boxes pick which players show. A player in a public custom room gets a Join link; private rooms are never clickable.
@@ -547,6 +567,12 @@ pages.players = async () => {
     }
   };
   const sigOf = (...a) => JSON.stringify(a);
+  // [2026-12-13 server tags] the server's name, then its tag (if the Client knows how it relates to your server)
+  const plServerCell = (label, tag) => {
+    const td = el("td", { "data-label": "Server" }, el("span", { class: "plsrvname", text: label }));
+    if (tag) td.append(" ", el("span", { class: "pill pl-srvtag pl-srv-" + tag, text: PL_SERVER_TAGS[tag].text, title: PL_SERVER_TAGS[tag].title }));
+    return td;
+  };
   const playerItem = (p, labels, serverLabel, serverId, showSrv = serverLabel != null) => {
     const seat = seatOf(p);
     const notLinked = plNotLinked(plCrossRel, serverId);
@@ -562,7 +588,10 @@ pages.players = async () => {
       [p.clientVersion || "", () => ver(p.clientVersion, " plcli")], [p.gameVersion || "", () => ver(p.gameVersion, " plgame")],
       [sigOf(p.clientVersion, p.gameVersion), () => versCell(p)],
     ];
-    if (showSrv && serverLabel != null) cells.push([serverLabel, () => el("td", { "data-label": "Server", text: serverLabel })]);
+    if (showSrv && serverLabel != null) {
+      const tag = plServerTag(plCrossRel, serverId, listed.find(x => x.active)?.id);
+      cells.push([sigOf(serverLabel, tag), () => plServerCell(serverLabel, tag)]);
+    }
     return { key: (serverId || "") + "|" + (p.profileKey || "n:" + (p.name || "")), cls: rowHighlight(seat), title: rowTitle(seat), cells };
   };
   let legendDone = false;
@@ -578,6 +607,7 @@ pages.players = async () => {
   const paintRemote = (title, msg, rows, showSrv, emptyText) => {
     lastPaint = () => paintRemote(title, msg, rows, showSrv, emptyText);
     const th = $("#plsrvth"); if (th && th.hidden === showSrv) th.hidden = !showSrv;
+    const srvLegend = $("#plsrvlegend"); if (srvLegend && srvLegend.hidden === showSrv) srvLegend.hidden = !showSrv;
     setText($("#srvtitle"), title);
     setText($("#srvmsg"), msg);
     ensureLegend();
@@ -828,6 +858,16 @@ const lxRunners = async refresh => (lxScan = await api("/api/op/linux/runners" +
 const lxToolState = (pill, tool) => { pill.textContent = tool && tool.available ? "Installed" : "Not installed"; pill.className = "pill " + (tool && tool.available ? "ok" : "warn"); };
 const lxRunnerLabel = r => r.name + (r.version && !r.name.includes(r.version) ? " · " + r.version : "") + " — " + r.source;
 
+// [2026-12-13 cab folder] a long game folder path is shortened in the middle ("E:\Games\Mobile_Suit…\EXVS2IB_V29"); the full path is the tooltip
+// cabFolderShort:begin
+const cabFolderShort = (path, max = 40) => {
+  const p = String(path || "");
+  if (p.length <= max) return p;
+  const keep = max - 1, head = Math.ceil(keep * 0.4);
+  return p.slice(0, head) + "…" + p.slice(p.length - (keep - head));
+};
+// cabFolderShort:end
+
 pages.cabs = async () => {
   mountCabTabs();
   if (!status.operatorAccess) return banner("Operator only.", "warn");
@@ -948,9 +988,13 @@ pages.cabs = async () => {
     r.padLabel = el("span");
     r.cardChip = el("button", { type: "button", class: "chip", title: "Change card", onclick: () => window.exvs2ShowCabTab?.("cards") });
     r.server = el("span", { class: "chip cabsrv" });
+    // [2026-12-13] the cab's game folder: same pill look; the full path is the tooltip; clicking opens it in the file manager
+    r.folderChip = el("button", { type: "button", class: "chip cabfolder", translate: "no", onclick: ev => { ev.stopPropagation(); openCabFolder(r, ev.currentTarget); } });
     r.menuBtn = el("button", { type: "button", class: "ghost cab-more", "aria-haspopup": "true", "aria-expanded": "false", "aria-label": "More for " + c.name, text: "⋯" });
     const item = (text, fn) => el("button", { type: "button", class: "ghost", role: "menuitem", text, onclick: ev => { ev.stopPropagation(); closeMenu(); fn(); } });
+    r.openFolder = el("button", { type: "button", class: "ghost cab-openfolder", role: "menuitem", text: "Open folder", title: "Show this cab's game folder in your file manager.", onclick: ev => { ev.stopPropagation(); closeMenu(); openCabFolder(r, ev.currentTarget); } });
     r.menu = el("div", { class: "cab-menu", role: "menu", hidden: true },
+      r.openFolder,
       item("Change card…", () => window.exvs2ShowCabTab?.("cards")),
       el("div", { class: "cab-menu-seat" }, el("span", { class: "muted", text: "Change seat" }), r.seatBox),
       el("label", { class: "check" }, r.pad, el("span", { text: "Gamepad play" }), r.padLabel),
@@ -961,7 +1005,7 @@ pages.cabs = async () => {
     r.menuBtn.addEventListener("click", ev => { ev.stopPropagation(); const was = openMenu && openMenu.menu === r.menu; closeMenu(); if (!was) { r.menu.hidden = false; r.menuBtn.setAttribute("aria-expanded", "true"); openMenu = { menu: r.menu, btn: r.menuBtn, wrap: r.menuWrap }; } });
     r.tr = el("article", { class: "card cabcard", "data-cab": c.id || c.name },
       el("div", { class: "cabcard-head" }, el("div", { class: "cabcard-name" }, r.title, " ", r.tag), r.pill),
-      el("div", { class: "cabcard-chips" }, el("span", { class: "chip-l", text: "Card" }), r.cardChip, el("span", { class: "chip-l", text: "Matchmaking" }), r.server, r.runner),
+      el("div", { class: "cabcard-chips" }, el("span", { class: "chip-l", text: "Card" }), r.cardChip, el("span", { class: "chip-l", text: "Matchmaking" }), r.server, el("span", { class: "chip-l", text: "Folder" }), r.folderChip, r.runner),
       r.cardLine, r.hashBox, r.readerActs, r.portLine,
       el("div", { class: "cabcard-acts" }, r.toggle, r.settings, r.menuWrap));
     return r;
@@ -1007,6 +1051,9 @@ pages.cabs = async () => {
       const label = mv.liveLabel || mv.label || fallback;
       const srvText = label + (mv.pending ? " (next start: " + mv.label + ")" : "");
       if (setText(r.server, srvText)) r.server.title = mv.note ? srvText + "\n" + mv.note : srvText;
+      const folderPath = c.path || "";
+      if (setText(r.folderChip, cabFolderShort(folderPath))) { r.folderChip.title = folderPath; r.folderChip.setAttribute("aria-label", "Open folder: " + folderPath); }
+      r.folderChip.disabled = !folderPath;
       syncPad(r, c);
       const open = !!(ed && ed.openId === key(c));
       setText(r.settings, open ? "Close" : "Settings");
@@ -1024,6 +1071,9 @@ pages.cabs = async () => {
     if (incl && (incl.children.length !== want2.length || [...incl.children].some((n, i) => n !== want2[i]))) incl.replaceChildren(...want2);
     bindRemoveMissing($("#rmmissing"), data.cabs, draw);
   };
+  // [2026-12-13] Open this cab's registered game folder in the OS file manager (the Client opens it; only this PC). A missing folder
+  // or a remote browser gets one plain line from the Client.
+  const openCabFolder = (r, btn) => busy(btn, async () => { await api("/api/op/cabs/open-folder", { name: r.id }); });
   // [2026-11-20] Only this row's button is disabled while it stops; other cabs can be stopped at the same time.
   const toggleCab = r => busy(r.toggle, async () => {
     const stop = r.toggle.classList.contains("danger");   // [i18n] the label may be translated

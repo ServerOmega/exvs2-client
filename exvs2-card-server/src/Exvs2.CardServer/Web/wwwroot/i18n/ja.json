@@ -4994,5 +4994,15 @@
   "extra.crp_room_prefix": "ルーム:",
   "extra.crp_chip_title": "自分のカスタムルームのプレイヤーだけを表示",
   "extra.crp_n_player": "{0}人",
-  "extra.crp_n_players": "{0}人"
+  "extra.crp_n_players": "{0}人",
+  "extra.server_tag_yours": "あなたのサーバー",
+  "extra.server_tag_cross": "サーバー間",
+  "extra.server_tag_none": "未リンク",
+  "extra.server_tag_yours_tip": "このClientがプレイしているマッチングサーバーです。",
+  "extra.server_tag_cross_tip": "あなたのサーバーとリンク済み：そのプレイヤーとマッチングできます。",
+  "extra.server_tag_none_tip": "あなたのサーバーとリンクしていません：そのプレイヤーとはマッチングできません。",
+  "extra.server_tag_legend": "サーバータグ：あなたのサーバーはこのClientが使っているサーバー · サーバー間はリンク済みで、そのプレイヤーとマッチングできます · 未リンクはマッチングできません。",
+  "extra.open_cab_folder_tip": "この筐体のゲームフォルダーをファイルマネージャーで表示します。",
+  "extra.game_folder_missing": "このゲームフォルダーが見つかりません。ドライブが接続されているか確認してください。",
+  "extra.open_folder_local_only": "フォルダーを開けるのはこのPCだけです。"
 }

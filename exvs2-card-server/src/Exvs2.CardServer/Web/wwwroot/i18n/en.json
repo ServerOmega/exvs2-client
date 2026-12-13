@@ -4994,5 +4994,15 @@
   "extra.crp_room_prefix": "Room:",
   "extra.crp_chip_title": "Show only the players in your custom room",
   "extra.crp_n_player": "{0} player",
-  "extra.crp_n_players": "{0} players"
+  "extra.crp_n_players": "{0} players",
+  "extra.server_tag_yours": "Your server",
+  "extra.server_tag_cross": "Cross-server",
+  "extra.server_tag_none": "Not linked",
+  "extra.server_tag_yours_tip": "The matchmaking server this Client plays on.",
+  "extra.server_tag_cross_tip": "Linked to your server: its players can be matched with you.",
+  "extra.server_tag_none_tip": "Not linked to your server: its players can't be matched with you.",
+  "extra.server_tag_legend": "Server tags: Your server is the one this Client plays on · Cross-server is linked, so its players can match with you · Not linked can't match with you.",
+  "extra.open_cab_folder_tip": "Show this cab's game folder in your file manager.",
+  "extra.game_folder_missing": "This game folder is missing. Check that its drive is connected.",
+  "extra.open_folder_local_only": "Opening a folder only works on this PC."
 }

@@ -4994,5 +4994,15 @@
   "extra.crp_room_prefix": "房间：",
   "extra.crp_chip_title": "只显示你的自定义房间中的玩家",
   "extra.crp_n_player": "{0} 名玩家",
-  "extra.crp_n_players": "{0} 名玩家"
+  "extra.crp_n_players": "{0} 名玩家",
+  "extra.server_tag_yours": "你的服务器",
+  "extra.server_tag_cross": "跨服务器",
+  "extra.server_tag_none": "未连接",
+  "extra.server_tag_yours_tip": "此 Client 所用的匹配服务器。",
+  "extra.server_tag_cross_tip": "已与你的服务器连接：可以与其玩家匹配。",
+  "extra.server_tag_none_tip": "未与你的服务器连接：无法与其玩家匹配。",
+  "extra.server_tag_legend": "服务器标签：你的服务器是此 Client 所用的服务器 · 跨服务器表示已连接，可以与其玩家匹配 · 未连接则无法匹配。",
+  "extra.open_cab_folder_tip": "在文件管理器中显示此机台的游戏文件夹。",
+  "extra.game_folder_missing": "找不到此游戏文件夹。请检查它所在的驱动器是否已连接。",
+  "extra.open_folder_local_only": "只有在这台电脑上才能打开文件夹。"
 }

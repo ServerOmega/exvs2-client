@@ -1698,6 +1698,23 @@ public sealed partial class ClientParity : IAsyncDisposable
                 return Ok(new { ok = true, fixedPort = fixedIt, restartNeeded = rt.Settings.RestartNeeded, message = fixedIt ? "Fixed. This cab now uses the right port." : "This cab's port is already fine." });
             });
         });
+        // [2026-12-13] Open a registered cab's game folder in the OS file manager. Only a folder the Client already has, found by its id
+        // or name; a path in the request is never opened (an unknown value is just "no game folder with that name"). This PC only.
+        app.MapPost("/api/op/cabs/open-folder", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            if (!WebSecurity.Loopback(h)) throw new ApiException(403, "local_only", "Opening a folder only works on this PC.");
+            var b = await Body<Dictionary<string, string>>(h);
+            var name = (b.GetValueOrDefault("name") ?? b.GetValueOrDefault("id") ?? "").Trim();
+            if (name.Length == 0) throw new ApiException(400, "name", "Pick a game folder.");
+            return G(() =>
+            {
+                var e = rt.Games.Find(name);
+                var err = rt.Backups.OpenGameFolder(e.Path);
+                if (err is not null) throw new GameFolderException(err);
+                return Ok(new { ok = true });
+            });
+        });
         Dictionary<string, string> CardLines()
         {
             var d = new Dictionary<string, string>();

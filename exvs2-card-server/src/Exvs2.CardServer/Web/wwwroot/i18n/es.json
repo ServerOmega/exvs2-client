@@ -4994,5 +4994,15 @@
   "extra.crp_room_prefix": "Sala:",
   "extra.crp_chip_title": "Mostrar solo a los jugadores de tu sala personalizada",
   "extra.crp_n_player": "{0} jugador",
-  "extra.crp_n_players": "{0} jugadores"
+  "extra.crp_n_players": "{0} jugadores",
+  "extra.server_tag_yours": "Tu servidor",
+  "extra.server_tag_cross": "Entre servidores",
+  "extra.server_tag_none": "Sin vínculo",
+  "extra.server_tag_yours_tip": "El servidor de emparejamiento en el que juega este Client.",
+  "extra.server_tag_cross_tip": "Vinculado a tu servidor: sus jugadores pueden emparejarse contigo.",
+  "extra.server_tag_none_tip": "Sin vínculo con tu servidor: sus jugadores no pueden emparejarse contigo.",
+  "extra.server_tag_legend": "Etiquetas de servidor: Tu servidor es el que usa este Client · Entre servidores está vinculado, así que sus jugadores pueden emparejarse contigo · Sin vínculo no puede emparejarse contigo.",
+  "extra.open_cab_folder_tip": "Muestra la carpeta del juego de esta cabina en tu administrador de archivos.",
+  "extra.game_folder_missing": "Falta esta carpeta del juego. Comprueba que su unidad esté conectada.",
+  "extra.open_folder_local_only": "Abrir una carpeta solo funciona en este PC."
 }

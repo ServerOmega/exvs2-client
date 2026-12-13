@@ -4994,5 +4994,15 @@
   "extra.crp_room_prefix": "룸:",
   "extra.crp_chip_title": "내 커스텀 룸의 플레이어만 표시",
   "extra.crp_n_player": "{0}명",
-  "extra.crp_n_players": "{0}명"
+  "extra.crp_n_players": "{0}명",
+  "extra.server_tag_yours": "내 서버",
+  "extra.server_tag_cross": "서버 간",
+  "extra.server_tag_none": "연결 안 됨",
+  "extra.server_tag_yours_tip": "이 Client가 플레이하는 매칭 서버입니다.",
+  "extra.server_tag_cross_tip": "내 서버와 연결됨: 해당 플레이어와 매칭될 수 있습니다.",
+  "extra.server_tag_none_tip": "내 서버와 연결되지 않음: 해당 플레이어와 매칭될 수 없습니다.",
+  "extra.server_tag_legend": "서버 태그: 내 서버는 이 Client가 쓰는 서버 · 서버 간은 연결되어 있어 해당 플레이어와 매칭될 수 있음 · 연결 안 됨은 매칭될 수 없음.",
+  "extra.open_cab_folder_tip": "이 기기의 게임 폴더를 파일 관리자에서 보여 줍니다.",
+  "extra.game_folder_missing": "이 게임 폴더를 찾을 수 없습니다. 드라이브가 연결되어 있는지 확인하세요.",
+  "extra.open_folder_local_only": "폴더 열기는 이 PC에서만 동작합니다."
 }

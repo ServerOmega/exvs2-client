@@ -4994,5 +4994,15 @@
   "extra.crp_room_prefix": "Sala:",
   "extra.crp_chip_title": "Mostrar só os jogadores da sua sala personalizada",
   "extra.crp_n_player": "{0} jogador",
-  "extra.crp_n_players": "{0} jogadores"
+  "extra.crp_n_players": "{0} jogadores",
+  "extra.server_tag_yours": "Seu servidor",
+  "extra.server_tag_cross": "Entre servidores",
+  "extra.server_tag_none": "Sem vínculo",
+  "extra.server_tag_yours_tip": "O servidor de matchmaking em que este Client joga.",
+  "extra.server_tag_cross_tip": "Vinculado ao seu servidor: os jogadores dele podem ser pareados com você.",
+  "extra.server_tag_none_tip": "Sem vínculo com o seu servidor: os jogadores dele não podem ser pareados com você.",
+  "extra.server_tag_legend": "Etiquetas de servidor: Seu servidor é o que este Client usa · Entre servidores está vinculado, então os jogadores dele podem ser pareados com você · Sem vínculo não pode ser pareado com você.",
+  "extra.open_cab_folder_tip": "Mostra a pasta do jogo desta cabine no seu gerenciador de arquivos.",
+  "extra.game_folder_missing": "Esta pasta do jogo não foi encontrada. Verifique se a unidade dela está conectada.",
+  "extra.open_folder_local_only": "Abrir uma pasta só funciona neste PC."
 }
