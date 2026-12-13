@@ -35,6 +35,8 @@ public static class HookPlayerOptions
             "When a pair's search ends without a battle, the leader keeps searching instead of the PARTNER prompt.", "onoff", "1"),
         new("PairKeepContinuePair", "fixes", "Keep a continuing pair together",
             "When winners carry on as a pair, keep them together for the next search. Off by default.", "onoff", "0"),
+        new("FastRoomFail", "fixes", "Fast room fail",
+            "Request early pre-battle recovery. Off by default; existing choices stay. Hook 1.3.10 ignores off, so disabling recovery needs a hook build that honors this setting.", "onoff", "0"),
         new("TeamUpPracticeHold", "fixes", "Team Up: hold practice",
             "If Team Up practice gets stuck loading, hold the partner-lost countdown so the pair keeps searching (gives up after 120 s). Off by default; set it on every cab.", "onoff", "0"),
         new("TeamUpLanRedirect", "fixes", "Team Up: same-router fix",
@@ -168,7 +170,7 @@ public static class HookPlayerOptions
         "HolePunch",              // [2026-12-09] set by hand in the cab ini (not a player switch); [2026-12-10] on by default
         "Ipv6Direct",             // [2026-12-10] set by hand in the cab ini (no player switch); on by default
         "FramePacerAlways",       // [2026-12-09] from fix/fps-cap-hint: on by default on every cab, not a player switch
-        "FastRoomFail", "MapGuard", "RelayTestSilenceSeat", "SharedInputDelay",   // [2026-12-09] being tested; set by hand in the cab ini
+        "MapGuard", "RelayTestSilenceSeat", "SharedInputDelay",   // [2026-12-09] being tested; set by hand in the cab ini
         // [2026-12-08] hidden from Hook settings (user decision); the key, its default and how the ini is written are unchanged
         "SharedIpReuseAddr",
         "PingStartDelay", "StartDelayFromPing", "LivePingOrdinal",

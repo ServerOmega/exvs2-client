@@ -65,6 +65,12 @@ window, and the operator commands (`import-legacy`, `admin`, ...).
   The Client does **not** receive the game's MMS `IssueNodeId` / queue / cancel requests or a definitive Continue,
   disband or credit-button event. A handled charge is not a recorded button press; card preload is not proof of
   voluntary quitting. Hook options such as `PairKeepContinuePair` are not inferred from these request flags.
+- Fast room fail is a normal Hook option. New or missing `FastRoomFail` keys default to `0`; setup and unrelated
+  settings saves preserve existing values, including `1`. Old Client markers do not establish whether an existing
+  `1` was forced or deliberately chosen, so no automatic reset is performed. Explicitly choose Off to save `0`.
+  **Hook compatibility:** the reviewed hook 1.3.10 / `release/hook-139` parses this key as always on, ignoring `0`.
+  This Client change therefore persists the preference but needs a companion hook that honors it to disable
+  recovery at runtime. It does not disable RelayFallback, bypass integrity checks or change other network options.
   Room/time correlation can still be ambiguous between cabinets; never assign an actor from a loose identifier or name match.
 - `--headless`, or no `DISPLAY`/`WAYLAND_DISPLAY` on Linux: no window, log to the terminal.
 - Single instance per data folder (`data/client.lock`) plus a busy-port check (the old card server on 28080 is

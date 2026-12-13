@@ -22,6 +22,21 @@ public class HookOptionsWebTests
     }
 
     [Fact]
+    public async Task Fast_room_fail_is_a_normal_toggle_and_off_survives_setup()
+    {
+        await using var c = await Start();
+        var catalog = await c.Get("api/op/hook-options");
+        Assert.Contains(catalog["catalog"]!.AsArray(), x => x!["key"]!.GetValue<string>() == "FastRoomFail");
+        var folder = ParityFixtures.GameFolder(c.Dir, "CAB1");
+        await c.Post("api/op/games/add", new { path = folder, name = "CAB1" });
+        await c.Post("api/op/hook-options", new { key = "FastRoomFail", value = "1" });
+        await c.Post("api/op/hook-options", new { key = "FastRoomFail", value = "0" });
+        c.Rt.Hooks.EnsureIniKeys(folder);
+        Assert.Contains("\r\nFastRoomFail=0\r\n", File.ReadAllText(Path.Combine(folder, HookDllSettings.IniName)));
+        Assert.Contains("Hook 1.3.10 ignores", catalog.ToJsonString());
+    }
+
+    [Fact]
     public async Task Get_lists_the_catalog_and_defaults_before_any_folder_exists()
     {
         await using var c = await Start();

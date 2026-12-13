@@ -4,9 +4,9 @@ using Xunit;
 
 namespace Exvs2.CardServer.Tests;
 
-/// <summary>[2026-12-10] HolePunch, Ipv6Direct and FastRoomFail are always on: the Client writes 1 into each cab's xinput-hook.ini
+/// <summary>HolePunch and Ipv6Direct remain always on; FastRoomFail preserves user choices.
 /// every time it starts or sets up a cab (a player's 0 never sticks), a running cab is left alone until it is closed, the keys stay in
-/// every ini for reference, and RelayTestBlockDirect, RelayFallback and FramePacerAlways are never touched. All three stay hidden
+/// every ini for reference, and RelayTestBlockDirect, RelayFallback and FramePacerAlways are never touched. Forced keys stay hidden
 /// from Hook settings.</summary>
 public class HookAlwaysOnKeysTests
 {
@@ -29,10 +29,10 @@ public class HookAlwaysOnKeysTests
     {
         Assert.Contains("\r\nHolePunch=1\r\n", text);
         Assert.Contains("\r\nIpv6Direct=1\r\n", text);
-        Assert.Contains("\r\nFastRoomFail=1\r\n", text);
+        Assert.Contains("\r\nFastRoomFail=0\r\n", text);
         Assert.DoesNotContain("\r\nHolePunch=0", text);
         Assert.DoesNotContain("\r\nIpv6Direct=0", text);
-        Assert.DoesNotContain("\r\nFastRoomFail=0", text);
+        Assert.DoesNotContain("\r\nFastRoomFail=1", text);
     }
 
     private static void AssertOthersUntouched(string text)
@@ -57,16 +57,16 @@ public class HookAlwaysOnKeysTests
         var doc = IniText.Parse(Encoding.ASCII.GetBytes("[hook]\r\nEnabled=1\r\nHolePunch=off\r\nIpv6Direct=0\r\nFastRoomFail=0\r\nRelayTestBlockDirect=2,4\r\nClientFastRoomFailDefaultOn=1\r\nClientHolePunchIpv6DefaultOn=1\r\n"));
         Assert.True(HookDllSettings.ApplyHolePunchIpv6DefaultOn(doc, out var changes));
         Assert.Equal(new[] { "HolePunch off -> 1", "Ipv6Direct 0 -> 1" }, changes);
-        Assert.True(HookDllSettings.ApplyFastRoomFailDefaultOn(doc, out var frf));
-        Assert.Equal("FastRoomFail 0 -> 1", frf);
+        Assert.False(HookDllSettings.ApplyFastRoomFailDefaultOn(doc, out var frf));
+        Assert.Null(frf);
         Assert.Equal("2,4", doc.Get("hook", "RelayTestBlockDirect"));   // never touched
         doc.Set("hook", "HolePunch", "0");
         doc.Set("hook", "FastRoomFail", "0");
         Assert.True(HookDllSettings.ApplyHolePunchIpv6DefaultOn(doc, out changes));   // again: a later 0 never sticks
         Assert.Equal(new[] { "HolePunch 0 -> 1" }, changes);
-        Assert.True(HookDllSettings.ApplyFastRoomFailDefaultOn(doc, out _));
+        Assert.False(HookDllSettings.ApplyFastRoomFailDefaultOn(doc, out _));
         Assert.Equal("1", doc.Get("hook", "HolePunch"));
-        Assert.Equal("1", doc.Get("hook", "FastRoomFail"));
+        Assert.Equal("0", doc.Get("hook", "FastRoomFail"));
         Assert.False(HookDllSettings.ApplyHolePunchIpv6DefaultOn(doc, out changes));   // already on: nothing to do
         Assert.False(HookDllSettings.ApplyFastRoomFailDefaultOn(doc, out _));
     }
@@ -162,5 +162,26 @@ public class HookAlwaysOnKeysTests
         Assert.False(HookDllSettings.IsAlwaysOn("RelayTestBlockDirect"));
         Assert.False(HookDllSettings.IsAlwaysOn("RelayFallback"));
         Assert.False(HookDllSettings.IsAlwaysOn("FramePacerAlways"));
+        Assert.False(HookDllSettings.IsAlwaysOn("FastRoomFail"));
+        Assert.True(HookPlayerOptions.IsPlayerFacing("FastRoomFail"));
+        Assert.False(HookPlayerOptions.IsExcluded("FastRoomFail"));
+    }
+
+    [Fact]
+    public void Existing_on_is_preserved_and_saved_off_survives_every_setup_path()
+    {
+        var cab = Tmp();
+        File.WriteAllText(Ini(cab), OldIni.Replace("FastRoomFail=0", "FastRoomFail=1"), Encoding.ASCII);
+        var settings = new HookDllSettings(new Run(), Tmp());
+        settings.AutoInstallAll(new[] { cab });
+        Assert.Contains("\r\nFastRoomFail=1\r\n", File.ReadAllText(Ini(cab)));
+        settings.SetValue(cab, "FastRoomFail", "0");
+        settings.SetValue(cab, "Log", "1");
+        settings.EnsureIniKeys(cab);
+        settings.AutoInstallAll(new[] { cab });
+        Assert.Contains("\r\nFastRoomFail=0\r\n", File.ReadAllText(Ini(cab)));
+        settings.SetValue(cab, "FastRoomFail", "1");
+        settings.EnsureIniKeys(cab);
+        Assert.Contains("\r\nFastRoomFail=1\r\n", File.ReadAllText(Ini(cab)));
     }
 }

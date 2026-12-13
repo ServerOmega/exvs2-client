@@ -34,7 +34,7 @@ public class HookDefaults20261212Tests
         Assert.Contains($"\r\n; {Marker}: ", ini);
         Assert.Contains("\r\nHolePunch=1\r\n", ini);
         Assert.Contains("\r\nIpv6Direct=1\r\n", ini);
-        Assert.Contains("\r\nFastRoomFail=1\r\n", ini);
+        Assert.Contains("\r\nFastRoomFail=0\r\n", ini);
     }
 
     [Fact]

@@ -130,8 +130,7 @@ public sealed class HookDllSettings
         ("HolePunch", "Coordinated hole punch", "always on (setting kept for reference); the hook ignores 0 and the Client writes 1 each time it starts a cab. Before using the relay, both cabs send small punch packets to each other at the same moment (with port guessing for routers that change ports), so more players connect directly (needs RelayFallback=1). On by default.", "1", "onoff"),
         // [2026-12-10] Hook v6d1 (older hooks ignore this key).
         ("Ipv6Direct", "IPv6 direct", "always on (setting kept for reference); the hook ignores 0 and the Client writes 1 each time it starts a cab. When this PC and another player both have IPv6, the game's data to that player goes straight over IPv6 (no port forwarding, no relay; the game itself stays on IPv4); anything else stays as before (needs RelayFallback=1). On by default.", "1", "onoff"),
-        // [2026-12-09] Hook frf (older hooks ignore these keys). [2026-12-10] FastRoomFail on by default (template and hook).
-        ("FastRoomFail", "Fast room fail", "always on (setting kept for reference); the hook ignores 0 and the Client writes 1 each time it starts a cab. Before a battle starts, a player this cab cannot hear (on the relay 4 s with nothing back once the connection is 8 s old, or silent 3 s after being heard) ends the connection early through the game's own connection-failed path (back to matching in seconds instead of 15-30 s) and tells the matchmaker, which never hands out that room again; needs RelayFallback=1. Never acts after a battle starts. On by default.", "1", "onoff"),
+        ("FastRoomFail", "Fast room fail", "Request early recovery when a peer cannot be heard before a battle. Off by default in the Client; existing choices are preserved. Hook 1.3.10 ignores 0: disabling recovery requires a hook build that honors this setting. Needs RelayFallback=1.", "0", "onoff"),
         ("RelayTestSilenceSeat", "Test: silence seats", "Test only. Seat numbers (for example 3) this cab stops talking to 3 s into the connection, on every path, to act out a crashed cab; this cab's own seat = it acts as the crashed cab. 0 = none. Keep 0 for normal play.", "0", "text"),
         // SharedIpReuseAddr (older hooks ignore this key). A one-cab setup no longer needs it; the Client leaves it as it is.
         ("SharedIpReuseAddr", "Share this PC's LAN address with the stand-in LM", "Sets SO_REUSEADDR on this cab's discovery (UDP 49000-49015) and session (UDP 48001-48016) binds so a stand-in LM can use the same ordinary LAN address as this cab. Off by default; a one-cab setup no longer needs it (the stand-in shares the address by itself). Two or more cabs on this PC still need separate addresses.", "0", "onoff"),
@@ -433,14 +432,13 @@ public sealed class HookDllSettings
         var doc = IniText.Parse(File.ReadAllBytes(path));
         var movedEarlier = ApplyDefaults20261208(doc, out var changes);
         var movedDelay = ApplyInputDelayDefaults(doc, out var delayChanges);   // [2026-12-08] input delay defaults, its own marker
-        var movedFrf = ApplyFastRoomFailDefaultOn(doc, out var frfChange);   // [2026-12-10] FastRoomFail on once, its own marker
         var movedHpV6 = ApplyHolePunchIpv6DefaultOn(doc, out var hpV6Changes);   // [2026-12-10] HolePunch and Ipv6Direct on once, its own marker
         var movedLow = ApplyLowLatencyDefaults(doc, out var lowChanges);   // [2026-12-12] low latency defaults, its own marker
         var movedUl26 = ApplyUltraLow26(doc, out var ul26Changes);   // [2026-12-12] UltraLowDelayRttMs 20 -> 26 once, its own marker
         var moved1212 = ApplyDefaults20261212(doc, out var d1212Changes);   // [2026-12-12] shipped netcode/latency/recovery/display defaults once, its own marker
-        if (!movedEarlier && !movedDelay && !movedFrf && !movedHpV6 && !movedLow && !movedUl26 && !moved1212) return null;
+        if (!movedEarlier && !movedDelay && !movedHpV6 && !movedLow && !movedUl26 && !moved1212) return null;
         if (Busy(folder) is not null) return null;   // started while we read: leave it for the next chance
-        Catalog?.Snapshot(folder, path, force: false, move: false, note: movedEarlier || movedDelay ? "Before the 2026-12-08 hook defaults" : movedFrf ? "Before the 2026-12-10 FastRoomFail default" : movedHpV6 ? "Before the 2026-12-10 hole punch and IPv6 defaults" : movedLow ? "Before the 2026-12-12 low latency defaults" : movedUl26 ? "Before the 2026-12-12 ultra low delay 26 ms default" : "Before the 2026-12-12 hook defaults");
+        Catalog?.Snapshot(folder, path, force: false, move: false, note: movedEarlier || movedDelay ? "Before the 2026-12-08 hook defaults" : movedHpV6 ? "Before the 2026-12-10 hole punch and IPv6 defaults" : movedLow ? "Before the 2026-12-12 low latency defaults" : movedUl26 ? "Before the 2026-12-12 ultra low delay 26 ms default" : "Before the 2026-12-12 hook defaults");
         File.Copy(path, BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
         var tmp = path + ".tmp-defaults";
         File.WriteAllBytes(tmp, CrlfNoBom(doc.ToBytes()));   // [2026-12-08] a saved hook ini is always CRLF without BOM
@@ -455,10 +453,6 @@ public sealed class HookDllSettings
             notes.Add(delayChanges.Count == 0
                 ? $"{name}: input delay settings were already at the new defaults (MinInputDelay=2, EarlyInputSend=1, EarlySendDelayCredit=1); marked as done so they are not changed again."
                 : $"{name}: switched input delay settings to the new defaults once ({string.Join(", ", delayChanges)}).");
-        if (movedFrf)
-            notes.Add(frfChange is null
-                ? $"{name}: FastRoomFail is always on."
-                : $"{name}: turned FastRoomFail back on; it is always on ({frfChange}).");
         if (movedHpV6)
             notes.Add(hpV6Changes.Count == 0
                 ? $"{name}: HolePunch and Ipv6Direct are always on."
@@ -517,26 +511,16 @@ public sealed class HookDllSettings
         return true;
     }
 
-    /// <summary>[2026-12-10] Marker the Client writes into a cab's xinput-hook.ini once it has turned FastRoomFail on once (its new
-    /// default, in the template and in the hook). The hook ignores it. With the marker present, a player who sets FastRoomFail=0
-    /// afterwards is left alone.</summary>
+    /// <summary>Legacy marker retained for callers. It cannot distinguish a forced value from a later user choice.</summary>
     public const string FastRoomFailDefaultMarker = "ClientFastRoomFailDefaultOn";
-    const string FastRoomFailDefaultMarkerNote = "Set by the EXVS2 Client after it turned FastRoomFail on once (its new default). Turning FastRoomFail off again stays off.";
 
     /// <summary>
-    /// [2026-12-10] FastRoomFail is always on: FastRoomFail is set to 1 wherever it is anything else, every time (the old marker
-    /// <see cref="FastRoomFailDefaultMarker"/> is no longer read or written). A missing key is left to the key backfill, which adds it at 1. <paramref name="change"/> is "FastRoomFail 0 -> 1" when the value was raised, else null.
-    /// True when the document changed.
+    /// Compatibility entry point: no longer changes FastRoomFail. Missing keys use the off default;
+    /// existing values cannot reliably be distinguished as Client-forced versus user-chosen.
     /// </summary>
     public static bool ApplyFastRoomFailDefaultOn(IniText doc, out string? change)
     {
-        // [2026-12-10] FastRoomFail is always on: a 0 (or any value other than 1) is set back to 1 every time, marker or not.
         change = null;
-        if (doc.Get(Section, "FastRoomFail") is { } have && have.Trim() != "1")
-        {
-            var cur = have.Trim();
-            if (doc.Set(Section, "FastRoomFail", "1")) { change = $"FastRoomFail {(cur.Length == 0 ? "(blank)" : cur)} -> 1"; return true; }
-        }
         return false;
     }
 
@@ -576,7 +560,7 @@ public sealed class HookDllSettings
     /// <summary>[2026-12-10] Hook ini keys that are always on. The hook ignores a 0 for them, and the Client writes 1 into each
     /// cab's xinput-hook.ini every time it starts or sets up a cab (the keys stay in every ini for reference). RelayTestBlockDirect,
     /// RelayFallback and FramePacerAlways are not in this list.</summary>
-    public static readonly string[] AlwaysOnKeys = { "HolePunch", "Ipv6Direct", "FastRoomFail" };
+    public static readonly string[] AlwaysOnKeys = { "HolePunch", "Ipv6Direct" };
 
     /// <summary>True for a key in <see cref="AlwaysOnKeys"/>.</summary>
     public static bool IsAlwaysOn(string key) => AlwaysOnKeys.Contains(key, StringComparer.OrdinalIgnoreCase);
@@ -650,7 +634,7 @@ public sealed class HookDllSettings
     /// [2026-12-12] One-time move of an existing xinput-hook.ini to the 2026-12-12 shipped defaults, so every player is on the same
     /// settings: an ini whose <see cref="Defaults20261212Marker"/> is missing or 0 gets every key in <see cref="Defaults20261212"/>
     /// set to its new value, whatever it was before (a missing key is added with its comment), then the marker is set to 1, so this
-    /// never runs again for that ini. HolePunch, Ipv6Direct and FastRoomFail stay forced on by their own rule; VsyncOff and every
+    /// never runs again for that ini. HolePunch and Ipv6Direct stay forced on by their own rule; VsyncOff and every
     /// other line stay as they are. <paramref name="changes"/> lists what changed ("Key old -> new", or "Key added=new").
     /// True when the document changed.
     /// </summary>
@@ -1039,7 +1023,7 @@ public sealed class HookDllSettings
     public string SetValue(string folder, string key, string value)
     {
         value = Normalize(key, value);
-        if (IsAlwaysOn(key)) value = "1";   // [2026-12-10] HolePunch, Ipv6Direct and FastRoomFail are always on
+        if (IsAlwaysOn(key)) value = "1";   // HolePunch and Ipv6Direct remain always on.
         if (LockNetcode && NetcodeProfile.TryGetValue(key, out var locked) && !string.Equals(locked, value, StringComparison.Ordinal))
             throw new GameFolderException(NetcodeLockedMessage);
         var ini = Path.Combine(folder, IniName);
@@ -1048,7 +1032,6 @@ public sealed class HookDllSettings
         ApplyPingOverlayDefaultOn(doc);   // before the player's own value, so turning the overlay off here stays off
         ApplyDefaults20261208(doc, out _);   // [2026-12-08] same rule: the one-time move first, then the player's own value below wins
         ApplyInputDelayDefaults(doc, out _);   // [2026-12-08] input delay defaults: same rule
-        ApplyFastRoomFailDefaultOn(doc, out _);   // [2026-12-10] FastRoomFail: same rule
         ApplyHolePunchIpv6DefaultOn(doc, out _);   // [2026-12-10] HolePunch and Ipv6Direct: same rule
         ApplyLowLatencyDefaults(doc, out _);   // [2026-12-12] low latency defaults: same rule
         ApplyUltraLow26(doc, out _);   // [2026-12-12] UltraLowDelayRttMs 26: same rule
@@ -1233,7 +1216,6 @@ public sealed class HookDllSettings
         updated |= ApplyPingOverlayDefaultOn(doc);
         updated |= ApplyDefaults20261208(doc, out _);   // [2026-12-08] one-time move; callers reach here only for a closed cab
         updated |= ApplyInputDelayDefaults(doc, out _);   // [2026-12-08] input delay defaults, one-time move
-        updated |= ApplyFastRoomFailDefaultOn(doc, out _);   // [2026-12-10] FastRoomFail on once, one-time move
         updated |= ApplyHolePunchIpv6DefaultOn(doc, out _);   // [2026-12-10] HolePunch and Ipv6Direct on once, one-time move
         updated |= ApplyLowLatencyDefaults(doc, out _);   // [2026-12-12] low latency defaults, one-time move
         updated |= ApplyUltraLow26(doc, out _);   // [2026-12-12] UltraLowDelayRttMs 20 -> 26, one-time move
