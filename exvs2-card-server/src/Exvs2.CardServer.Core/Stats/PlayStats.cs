@@ -100,43 +100,75 @@ public sealed class PlayStats(Database db, Func<IReadOnlyList<Response.Types.Loa
         return d;
     }
 
+    private sealed class UsageAcc
+    {
+        public readonly Dictionary<uint, (long B, long W)> Suits = new(), Bursts = new();
+        public long Battles;
+        public bool Real;   // a card that exists (a result of a removed card still counts in the total, as before)
+        public void Add(Dictionary<uint, (long B, long W)> d, uint k, long b, long w) { var x = d.GetValueOrDefault(k); d[k] = (x.B + b, x.W + w); }
+        public void Merge(UsageAcc o)
+        {
+            foreach (var (k, v) in o.Suits) Add(Suits, k, v.B, v.W);
+            foreach (var (k, v) in o.Bursts) Add(Bursts, k, v.B, v.W);
+            Battles += o.Battles;
+        }
+        public UsageReport Report(int cards)
+        {
+            static List<UsageRow> Sorted(Dictionary<uint, (long B, long W)> d) =>
+                d.Where(x => x.Value.B > 0).Select(x => new UsageRow(x.Key, x.Value.B, x.Value.W)).OrderByDescending(x => x.Battles).ThenBy(x => x.Id).ToList();
+            return new UsageReport(Sorted(Suits), Sorted(Bursts), Battles, cards);
+        }
+    }
+
+    /// <summary>One pass over the cards (imported totals) and the saved online results, kept per card.</summary>
+    private Dictionary<long, UsageAcc> CollectUsage(SqliteConnection c, long? cardId)
+    {
+        var per = new Dictionary<long, UsageAcc>();
+        UsageAcc Of(long id) { if (!per.TryGetValue(id, out var a)) per[id] = a = new UsageAcc(); return a; }
+        foreach (var card in Cards(c, cardId))
+        {
+            var a = Of(card.Id); a.Real = true;
+            foreach (var row in Rows(card.Tables, "exvs2ob_ms_pvp_stat"))
+                if (L(row["MstMobileSuitId"]) is > 0 and <= uint.MaxValue and var id) a.Add(a.Suits, (uint)id, L(row["TotalBattleCount"]), L(row["TotalWinCount"]));
+            foreach (var row in Rows(card.Tables, "exvs2ob_player_burst_statistic"))
+                a.Add(a.Bursts, (uint)Math.Clamp(L(row["BurstType"]), 0, uint.MaxValue), L(row["TotalBattle"]), L(row["TotalWin"]));
+        }
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = """
+            SELECT r.card_id, r.payload FROM results r WHERE r.kind = 'vsm-on'
+            """ + (cardId is null ? "" : " AND r.card_id = $c");
+        if (cardId is { } cid) cmd.Parameters.AddWithValue("$c", cid);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            Request.Types.SaveVsmOnResult m;
+            try { m = Request.Types.SaveVsmOnResult.Parser.ParseFrom((byte[])r[1]); } catch (InvalidProtocolBufferException) { continue; }
+            if (m.Result is not { } res) continue;
+            var a = Of(r.GetInt64(0));
+            a.Battles++;
+            long w = res.WinFlag ? 1 : 0;
+            if (res.MstMobileSuitId != 0) a.Add(a.Suits, res.MstMobileSuitId, 1, w);
+            a.Add(a.Bursts, res.BurstType, 1, w);
+        }
+        return per;
+    }
+
     /// <summary>Per-suit and per-burst usage, server-wide (<paramref name="cardId"/> null) or for one card.</summary>
     public UsageReport Usage(long? cardId = null)
     {
         using var c = db.Open();
-        var suits = new Dictionary<uint, (long B, long W)>();
-        var bursts = new Dictionary<uint, (long B, long W)>();
-        void Add(Dictionary<uint, (long B, long W)> d, uint k, long b, long w) { var x = d.GetValueOrDefault(k); d[k] = (x.B + b, x.W + w); }
-        var cards = Cards(c, cardId).ToList();
-        foreach (var card in cards)
-        {
-            foreach (var row in Rows(card.Tables, "exvs2ob_ms_pvp_stat"))
-                if (L(row["MstMobileSuitId"]) is > 0 and <= uint.MaxValue and var id) Add(suits, (uint)id, L(row["TotalBattleCount"]), L(row["TotalWinCount"]));
-            foreach (var row in Rows(card.Tables, "exvs2ob_player_burst_statistic"))
-                Add(bursts, (uint)Math.Clamp(L(row["BurstType"]), 0, uint.MaxValue), L(row["TotalBattle"]), L(row["TotalWin"]));
-        }
-        long battles = 0;
-        using (var cmd = c.CreateCommand())
-        {
-            cmd.CommandText = """
-                SELECT r.payload FROM results r WHERE r.kind = 'vsm-on'
-                """ + (cardId is null ? "" : " AND r.card_id = $c");
-            if (cardId is { } id) cmd.Parameters.AddWithValue("$c", id);
-            using var r = cmd.ExecuteReader();
-            while (r.Read())
-            {
-                Request.Types.SaveVsmOnResult m;
-                try { m = Request.Types.SaveVsmOnResult.Parser.ParseFrom((byte[])r[0]); } catch (InvalidProtocolBufferException) { continue; }
-                if (m.Result is not { } res) continue;
-                battles++;
-                long w = res.WinFlag ? 1 : 0;
-                if (res.MstMobileSuitId != 0) Add(suits, res.MstMobileSuitId, 1, w);
-                Add(bursts, res.BurstType, 1, w);
-            }
-        }
-        static List<UsageRow> Sorted(Dictionary<uint, (long B, long W)> d) =>
-            d.Where(x => x.Value.B > 0).Select(x => new UsageRow(x.Key, x.Value.B, x.Value.W)).OrderByDescending(x => x.Battles).ThenBy(x => x.Id).ToList();
-        return new UsageReport(Sorted(suits), Sorted(bursts), battles, cards.Count);
+        var per = CollectUsage(c, cardId);
+        var total = new UsageAcc();
+        foreach (var a in per.Values) total.Merge(a);
+        return total.Report(per.Values.Count(a => a.Real));
+    }
+
+    /// <summary>[2026-12-13 suit usage] Every card's own usage in one pass (the card's imported totals plus its saved online results),
+    /// for the leaderboard snapshot that lets a matchmaker add up suit usage. Cards with no battles are left out.</summary>
+    public Dictionary<long, UsageReport> UsageByCard()
+    {
+        using var c = db.Open();
+        return CollectUsage(c, null).Where(kv => kv.Value.Real).Select(kv => (kv.Key, R: kv.Value.Report(1))).Where(x => x.R.Suits.Count > 0 || x.R.Bursts.Count > 0).ToDictionary(x => x.Key, x => x.R);
     }
 
     /// <summary>[2026-11-28] Every card's favorite suit, the one the Leaderboards page shows for local cards: the suit with the

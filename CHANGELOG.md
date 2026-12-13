@@ -10,6 +10,7 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 - **"No IPv6" tag in Current room:** when a player had trouble connecting and their PC has no IPv6, a small "No IPv6" tag appears next to their name, for everyone in the room. Your Client tells your matchmaking server a yes or no (never an address). Players on an older Client or server simply show no tag.
 - **"Ping too high" in Current room:** when the game itself refused to start a match because the ping to a player was over its limit, that player gets a "Ping too high" tag and the card says so in one line, with the rough ping. Finished rooms keep the game's pre-battle ping in the Game ping column. Your Client also tells your matchmaking server those pings, so a newer server stops putting the same far-apart players in rooms that can never start.
+- **Suit usage for any server:** Stats > Suit usage now has the same Server menu as Leaderboards: All servers (every server on your server list added together), each server on your list by the name you see there, This Client (the cards on this PC) and My card. Servers that are too old, down or short of data say so in one line. Suit usage on a server counts the online battles of the cards players shared with it, so a server needs the matching matchmaker update before it shows numbers.
 
 ## [0.1.0-pre.12] - 2026-12-12
 
