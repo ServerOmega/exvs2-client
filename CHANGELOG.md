@@ -6,6 +6,11 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+### Added
+
+- **"No IPv6" tag in Current room:** when a player had trouble connecting and their PC has no IPv6, a small "No IPv6" tag appears next to their name, for everyone in the room. Your Client tells your matchmaking server a yes or no (never an address). Players on an older Client or server simply show no tag.
+- **"Ping too high" in Current room:** when the game itself refused to start a match because the ping to a player was over its limit, that player gets a "Ping too high" tag and the card says so in one line, with the rough ping. Finished rooms keep the game's pre-battle ping in the Game ping column. Your Client also tells your matchmaking server those pings, so a newer server stops putting the same far-apart players in rooms that can never start.
+
 ## [0.1.0-pre.12] - 2026-12-12
 
 ### Added

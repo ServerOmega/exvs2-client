@@ -189,6 +189,7 @@ public static class ClientRoomIssues
             foreach (var f in m.Fails)
             {
                 if (f.Kind == "peer") continue;
+                if (f.Unmapped) { unmatched = true; continue; }   // [2026-12-13] direct path, no relay grant: no seat number to match
                 foreach (var n in f.Seats)
                 {
                     var seat = room.Seats.FirstOrDefault(s => !s.Cpu && !s.You && s.RelaySlot == n - 1 && s.Pk is not null && s.Sk != m.OwnSk);
@@ -198,6 +199,15 @@ public static class ClientRoomIssues
             }
         return (map, unmatched);
     }
+
+    /// <summary>[2026-12-13 ping limit] The game's own pre-battle ping check to this player was over its limit (the game redoes the
+    /// entry). Pill on that seat and one plain line with the rounded ping. Never an address.</summary>
+    public static SeatIssue PingTooHigh(string name, uint ms) =>
+        new("ping", "Ping too high", "The game checks the ping to every player before the match. This player's ping was over the game's limit, so the match couldn't start.",
+            $"Ping to {name} was too high to start (about {RoundMs(ms)} ms).");
+
+    /// <summary>A ping rounded to 10 ms for "about … ms".</summary>
+    public static uint RoundMs(uint ms) => ms < 10 ? ms : (uint)(Math.Round(ms / 10.0) * 10);
 
     /// <summary>The line for a room that failed when nobody can be named.</summary>
     public const string UnnamedLine = "A player's game couldn't connect.";

@@ -53,6 +53,8 @@
       if (s.issue && s.issue.pill) nameCell.append(" ", el("span", { class: "pill bad", "data-room-issue": s.issue.code || "", title: s.issue.tip || "", text: s.issue.pill }));
       // [2026-12-13 room disconnect v2] router advice: only ever on your own seat, and only when other players couldn't reach you
       if (s.portIssue && s.portIssue.pill) nameCell.append(" ", el("span", { class: "pill bad", "data-room-issue": s.portIssue.code || "", title: s.portIssue.tip || "", text: s.portIssue.pill }));
+      // [2026-12-13 room ipv6 tag] this player had trouble and their PC has no IPv6 (what their own Client said; never an address)
+      if (s.noIpv6) nameCell.append(" ", el("span", { class: "pill warn", "data-room-ipv6": "none", title: "This player's PC has no IPv6", text: "No IPv6" }));
       // [2026-11-22 drops] this player disconnected (or failed to load) and the match ended early
       if (s.dropped) nameCell.append(" ", el("span", { class: "pill bad", title: "Disconnected or failed to load, so the match ended early.", text: "Disconnected" }));
     }
@@ -117,6 +119,8 @@
     if (s.worstRtt != null) return el("td", { ...col, text: `${s.worstRtt} ms (max ${s.worstMaxRtt} ms)`, title: "Worst game ping in the battle, from the game's end report." });
     if (live && s.liveNet?.rttMs != null) return el("td", { ...col, text: `${s.liveNet.rttMs} ms (live)`, title: "Measured by the hook on the game's packets." });
     if (live && s.preRttMs != null) return el("td", { ...col, text: `${s.preRttMs} ms (pre-battle)`, title: "The game's own probe right after matching, as reported by a cab here. The in-battle worst follows after the match." });
+    // [2026-12-13 ping limit] a finished room keeps the game's pre-battle ping (a match that never started has no end report)
+    if (!live && s.preRttMs != null) return el("td", { ...col, class: s.issue && s.issue.code === "ping" ? "ping-bad" : "", text: `${s.preRttMs} ms (pre-battle)`, title: "The game's own ping check right before the match, as measured by a cab here." });
     return el("td", { ...col, class: "muted", text: live ? "After the match" : "Not reported" });
   }
   function pingCell(s, live) {

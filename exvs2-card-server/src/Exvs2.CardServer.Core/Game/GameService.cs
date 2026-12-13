@@ -495,10 +495,23 @@ public sealed class GameService
         try
         {
             PreBattle.Note(new PreBattleStore.Report(Now, c.PilotId, c.SkillPointMobileSuitId, c.ClassId, c.LevelId,
-                c.Players.Select(p => new PreBattleStore.Peer(p.PilotId, p.PcbSerial ?? "", p.SkillPointMobileSuitId, p.Rtt, p.ClassId, p.LevelId)).ToList()));
+                c.Players.Select(p => new PreBattleStore.Peer(p.PilotId, p.PcbSerial ?? "", p.SkillPointMobileSuitId, p.Rtt, p.ClassId, p.LevelId)).ToList(),
+                c.HasUdpHpResult ? (int)c.UdpHpResult : -1,
+                c.StunResult is { HasNatMappingType: true } sm ? (int)sm.NatMappingType : -1,
+                c.StunResult is { HasNatFilteringType: true } sf ? (int)sf.NatFilteringType : -1));
+            // [2026-12-13 ping limit] the game's own pre-battle verdict as a word (no addresses, no ids)
+            var worst = c.Players.Where(p => p.Rtt is > 0 and < 5000).Select(p => p.Rtt).DefaultIfEmpty(0u).Max();
+            _log.LogInformation("pre-battle check: {Result} (nat {Mapping}/{Filtering}, {Peers} peers, worst ping {Worst} ms, limit {Limit} ms)",
+                PreBattleStore.HpWord(c.HasUdpHpResult ? (int)c.UdpHpResult : -1),
+                PreBattleStore.NatWord(c.StunResult is { HasNatMappingType: true } m2 ? (int)m2.NatMappingType : -1),
+                PreBattleStore.NatWord(c.StunResult is { HasNatFilteringType: true } f2 ? (int)f2.NatFilteringType : -1),
+                c.Players.Count, worst, PingLimitMs);
         }
         catch (Exception) { }
     }
+
+    /// <summary>[2026-12-13 ping limit] The game's pre-battle ping limit in effect (gameData.blacklistThresholdRtt, else 300 ms).</summary>
+    public uint PingLimitMs => PreBattleStore.PingLimit(Cfg.GameData.BlacklistThresholdRtt);
 
     private Rsp.LoadGameData LoadGameData() => GameTables.GameData(Cfg, Now, Zone, _log);
 
