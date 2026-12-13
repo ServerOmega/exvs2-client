@@ -6,17 +6,29 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+## [0.1.0-pre.12] - 2026-12-12
+
 ### Added
 
+- **Hook 1.3.11:** bundled in place of 1.3.10. It starts each frame later so your pad is read closer to when the frame is shown, lets a very fast connection use 1 frame of input delay, rescues short input waits so fewer frames stall, and queues fewer frames before they reach your display. It also fixes loading stalls when a player connects over a mix of local and internet addresses. Play replaces 1.3.10 with 1.3.11 when the cab is closed.
 - **Pick one server on the Leaderboards tab:** the Server menu lists "All servers" first (still the default), then every server on your server list by the name you see there. Pick a server and its own board loads right then, so the page opens as fast as before. If that server can't be reached or doesn't share its board, you get one plain line saying so.
 - **"Use this server" on the Master list tab:** a listed server that is already on your server list now has a Use this server button, or says Active when it is the one in use, so you can switch without going to the Server tab. A server that needs an invite code says so.
 - **Who had trouble, and why:** when a room fails to start or a player drops out, Current room now names the player and says why in plain words, on the banner and on that player's row: "never joined", "never connected to the relay", "couldn't be reached", "stopped responding" or "is on an older hook". A player is only named when the matchmaker or your own cab is sure, so one bad moment never blames the wrong person. The words stay on the finished room after you search again. This needs a matchmaking server with the matching update; without it, your own cab's view still names players it couldn't hear.
 - **Help for your own connection:** if the matchmaker could not reach your game port, the room card says so in one line and recommends enabling IPv6 (when your PC has none), turning on UPnP, or forwarding your UDP port. While you are on the relay and your PC has no IPv6, a short tip says that IPv6 or UPnP lets other players reach you directly. If a player's router isn't letting connections through, everyone in the room sees "Port closed" or "Port changed" next to that player's name, so nobody has to guess who has the bad network setup. Only that player is told how to fix it; no addresses or port numbers are ever shown.
+- **Show access code:** in Cabs > Cards in cabs, each cab card and each saved card has a Show access code button. It asks first, then shows the full code with Copy and Hide. It works only on the PC running the Client, and the code is never kept in the page.
 
 ### Changed
 
 - **VSync on box:** each cab's Graphics tab now has a "VSync on" box instead of "Vsync off". Checked means VSync is on. VSync is still off by default, and each cab keeps the VSync setting it already had.
 - **Lower-latency hook defaults:** new xinput-hook.ini files turn on late frame start (LateFrameStart=1, which starts each frame later so the pad is read closer to when the frame is shown) and let online battles on a very fast connection (ping up to 26 ms) use 1 frame of input delay (UltraLowDelayRttMs=26; it goes back to 2 frames or more above 30 ms). ShortWaitRescueMs stays at auto. An existing cab's xinput-hook.ini is switched to these once (a cab that was already switched to 20 ms by an earlier test build is raised to 26 once; a value you chose yourself after the switch, such as 0 or 30, stays), the next time the Client checks it while the cab is closed (the ini is backed up first); changing any of them by hand afterwards stays as you set it. LateFrameStart=2 is kept. None of these is a switch in Hook settings.
+- **Everyone on the same settings:** the first time the Client checks a closed cab, it moves that cab's xinput-hook.ini once to the shared netcode, latency, recovery and display defaults (the ini is backed up first). The shared netcode profile now also includes sub-frame time sync. After the one-time move, any setting you change by hand stays as you set it.
+- **Native resolution on by default:** the game starts at your screen's native resolution. Existing cabs get it with the one-time move above.
+- **Play repairs a cab's LM address:** if a cab has no usable LM address, the Client writes the stand-in LM's address into the cab's lmnfig.ini (with a backup) instead of refusing Play with "no LM address yet". Fix does the same for the cab Play just refused, and only says "Fixed" when Play would now pass.
+
+### Compatibility
+
+- Once your matchmaking server has the matching update, everyone needs 0.1.0-pre.12 to be matched together. The server only puts players in a room when their cabs run the same hook build, and this release ships hook 1.3.11. Players on earlier pre-releases can still play, but they are not matched with players on 0.1.0-pre.12 until they update, and their in-app updater offers this release.
+- Who had trouble, Port closed / Port changed and the Leaderboards server picker need a matchmaking server with the matching update. Without it, those parts look as before.
 
 ## [0.1.0-pre.11] - 2026-12-10
 
