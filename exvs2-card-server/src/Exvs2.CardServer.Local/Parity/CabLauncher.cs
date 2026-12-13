@@ -63,6 +63,10 @@ public sealed class CabLauncher
     /// <summary>When this returns true for a folder name, an official hook is required to start (online / matchmaking). Offline starts with a warning.</summary>
     public Func<string, bool>? OfficialHookRequiredFor { get; set; }
 
+    /// <summary>[2026-12-13] An out-of-date Client gives cabs no online matchmaker (see <see cref="Update.OutdatedClient"/>). When this returns a line, Play
+    /// still starts the cab and says it is for offline play only. Null or null result = nothing to say.</summary>
+    public Func<string?>? OutdatedNote { get; set; }
+
     public CabLauncher(string dataDir, GameFolderService games, IExeRunningCheck? running = null, Func<ProcessStartInfo, int?>? start = null,
         Func<TimeSpan, CancellationToken, Task>? delay = null, Func<DateTime>? now = null, HookTrust? hooks = null,
         Func<ProcessStartInfo, TimeSpan, CabStartResult>? startWatch = null, Func<string?>? reuseShim = null, Func<string, string?>? which = null)
@@ -423,6 +427,7 @@ public sealed class CabLauncher
                 if (gameExe.Kind == GameExeTrust.Kind.Warn && hookWarn is null) hookWarn = gameExe.Message;
                 var verdict = new CabIntegrity(GameExes, Hooks, CardReaders).Evaluate(g.Path);
                 if (!verdict.Ok && (hookWarn is null || hookWarn == CardReaderTrust.WarnTestOverride || hookWarn == GameExeTrust.WarnTestOverride)) hookWarn = LocalPlayOnly + verdict.RowLine;   // the three warnings above name the file and its hash; this covers a missing or unreadable one
+                if (requireOfficial && OutdatedNote?.Invoke() is { Length: > 0 } outdatedNote && (hookWarn is null || hookWarn == CardReaderTrust.WarnTestOverride || hookWarn == GameExeTrust.WarnTestOverride)) hookWarn = LocalPlayOnly + outdatedNote;
                 if (requireOfficial && OfficialLmExePath?.Invoke() is { Length: > 0 } lmExe && File.Exists(lmExe)
                     && GameExes.EvaluateLm(lmExe, requireOfficial: true, forLaunch: true) is { Kind: GameExeTrust.Kind.Block } lmEv)
                 { receipts.Add(new(g.Name, false, lmEv.Message ?? GameExeTrust.LaunchLmModified)); continue; }

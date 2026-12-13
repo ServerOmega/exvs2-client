@@ -6,6 +6,10 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+### Changed
+
+- **An out-of-date Client plays offline:** when a newer Client release is out (for example 0.1.0-pre.14 while you are on 0.1.0-pre.13), or your matchmaking server says your Client is too old, online play turns off until you update. The banner across the top says so and has the Update button right there. Cabs you start while it is off get no online matchmaking, and the Cabs page and Play say "Online play is off because this Client is out of date." Offline play, including Local Match through the stand-in LM, keeps working. A cab that is already running keeps its connection until you close it. Updating clears it. Developer and test builds are not held back by the release check.
+
 ## [0.1.0-pre.12] - 2026-12-12
 
 ### Added
