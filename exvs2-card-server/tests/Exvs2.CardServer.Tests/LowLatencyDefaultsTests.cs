@@ -24,7 +24,7 @@ public class LowLatencyDefaultsTests
     // an existing cab ini written by an earlier Client: LateFrameStart held at 0, all earlier markers present
     private const string OldIni =
         "; old Client ini\r\n[hook]\r\nEnabled=1\r\nLog=1\r\nMinInputDelay=2\r\n; LateFrameStart: old note\r\nLateFrameStart=0\r\n" +
-        "LateFrameStartMarginMs=2\r\nCleanQuit=2\r\nClientHookDefaults20261208=1\r\nClientInputDelayDefaultsOn=1\r\n";
+        "LateFrameStartMarginMs=2\r\nCleanQuit=2\r\nClientHookDefaults20261208=1\r\nClientInputDelayDefaultsOn=1\r\nClientHookDefaults20261212=1\r\n";
 
     [Fact]
     public void New_ini_has_the_low_latency_defaults_and_the_marker()
@@ -109,7 +109,7 @@ public class LowLatencyDefaultsTests
     public void LateFrameStart_2_and_other_values_are_kept()
     {
         var cab = Tmp();
-        File.WriteAllText(Ini(cab), "[hook]\r\nEnabled=1\r\nLateFrameStart=2\r\nUltraLowDelayRttMs=30\r\nShortWaitRescueMs=3\r\n", Encoding.ASCII);
+        File.WriteAllText(Ini(cab), "[hook]\r\nEnabled=1\r\nLateFrameStart=2\r\nUltraLowDelayRttMs=30\r\nShortWaitRescueMs=3\r\nClientHookDefaults20261212=1\r\n", Encoding.ASCII);
         var s = new HookDllSettings(new Run(), Tmp());
         s.AutoInstallAll(new[] { cab });
         var text = File.ReadAllText(Ini(cab));
@@ -175,7 +175,7 @@ public class LowLatencyDefaultsTests
     private static string Marker26 => HookDllSettings.UltraLow26Marker;
     // a cab that already ran the first low latency move (value 20, marker present) and has not seen the 26 move yet
     private const string At20Ini =
-        "[hook]\r\nEnabled=1\r\nLateFrameStart=1\r\nUltraLowDelayRttMs=20\r\nShortWaitRescueMs=auto\r\nClientHookDefaults20261208=1\r\nClientInputDelayDefaultsOn=1\r\nClientLowLatencyDefaultsOn=1\r\n";
+        "[hook]\r\nEnabled=1\r\nLateFrameStart=1\r\nUltraLowDelayRttMs=20\r\nShortWaitRescueMs=auto\r\nClientHookDefaults20261208=1\r\nClientInputDelayDefaultsOn=1\r\nClientLowLatencyDefaultsOn=1\r\nClientHookDefaults20261212=1\r\n";
 
     [Fact]
     public void Cab_already_moved_at_20_is_raised_to_26_once_and_marked()
