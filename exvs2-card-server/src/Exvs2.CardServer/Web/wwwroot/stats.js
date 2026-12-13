@@ -5,22 +5,72 @@
   const BURST = { 0: "Extend", 1: "Fighting", 2: "Shooting" };
   const empty = (n, t) => el("tr", {}, el("td", { colspan: n, class: "muted", text: t }));
   const who = r => el("td", { class: r.mine ? "on" : (r.hidden ? "muted" : ""), "data-profile": r.hidden ? null : r.name, text: r.name + (r.mine ? " (you)" : "") });
-  let scope = "server";
+  // [2026-12-13 suit usage] Same sources as the Leaderboards Server menu: All servers (the master list), each saved server by
+  // its saved name, this Client's own cards, and the signed-in card. Community sources are asked when picked; the page keeps
+  // the last pick. A server that is too old, down or short of data answers with one plain line (never an address).
+  const KEEP = "exvs2.stats.usage";
+  let scope = "", seq = 0, srcInfo = null;
+  const umsg = t => { const m = $("#usagemsg"); m.hidden = !t; m.textContent = t || ""; };
+  const loadingRows = () => { $("#suitrows").replaceChildren(empty(5, "Loading…")); $("#burstrows").replaceChildren(empty(4, "Loading…")); };
+  const fail = t => { umsg(t); $("#usagesum").textContent = ""; $("#usagenote").hidden = true; $("#suitrows").replaceChildren(empty(5, "—")); $("#burstrows").replaceChildren(empty(4, "—")); };
+  const hintFor = (s, d) => {
+    if (s === "all") return "Every server on your server list added together, from the cards players shared with each server. A player who used more than one server can be counted on each.";
+    if (s === "client") return "Cards on this Client: online battles played here plus the totals cards brought from the old server.";
+    if (s === "mine") return "";
+    return d && d.label ? "From " + d.label + ". " + "Counts come from the cards players shared with that server." : "";
+  };
   const usage = async () => {
+    const my = ++seq, want = scope;
+    umsg(""); $("#usagenote").hidden = true; $("#usagehint").textContent = hintFor(want, null);
+    $("#usagesum").textContent = "Loading…";
+    loadingRows();
     let d;
-    try { d = await api("/api/stats/usage?scope=" + scope); }
-    catch (e) { const m = $("#statsmsg"); m.hidden = false; m.textContent = e.message || "Sign in with your card on My card to see stats."; return; }
+    try { d = await api("/api/stats/usage?scope=" + encodeURIComponent(want)); }
+    catch (e) { if (my !== seq) return; fail(e && e.status === 401 ? "Sign in with your card on My card to see stats." : ((e && e.message) || "Suit usage could not be loaded.")); return; }
+    if (my !== seq) return;   // another source was picked meanwhile
     await window.exvs2LoadSuitNames?.();
+    if (my !== seq) return;
+    $("#usagehint").textContent = hintFor(want, d);
+    if (d.available === false) { fail(d.reason || "Suit usage isn't available from this source."); return; }
     const name = s => (window.exvs2SuitDisplay ? window.exvs2SuitDisplay(s.id ?? s.suitId, s.name) : s.name);
-    $("#scopemine").hidden = !d.signedIn;
-    $("#scopeserver").className = scope === "server" ? "" : "ghost"; $("#scopemine").className = scope === "mine" ? "" : "ghost";
+    const suitCell = s => el("td", {}, window.exvs2SuitPics ? window.exvs2SuitPics(s.id, name(s), { compact: true }) : name(s));
+    const local = d.source === "local";
     // [2026-11-22] two text nodes: each matches its own translated pattern (one joined string matched neither)
-    $("#usagesum").replaceChildren(" ", el("span", { "data-mo-count": "usage-battles-" + scope, text: `${d.battles} online battle(s) played here` }), scope === "server" ? el("span", { "data-mo-count": "usage-cards", text: ` · ${d.cards} card(s)` }) : "");
-    $("#suitrows").replaceChildren(...(d.suits.length ? d.suits.map((s, i) => el("tr", {}, el("td", { text: i + 1 }), el("td", { text: name(s) }), el("td", { text: s.battles }), el("td", { text: s.wins }), el("td", { text: s.winRate + "%" })))
+    $("#usagesum").replaceChildren(" ",
+      el("span", { "data-mo-count": "usage-battles-" + want, text: (local ? `${d.battles} online battle(s) played here` : `${d.battles} battle(s) counted`) }),
+      want === "mine" ? "" : el("span", { "data-mo-count": "usage-cards", text: ` · ${d.cards} card(s)` }));
+    const note = $("#usagenote"); note.textContent = d.note || ""; note.hidden = !d.note;
+    $("#suitrows").replaceChildren(...(d.suits.length ? d.suits.map((s, i) => el("tr", {}, el("td", { text: i + 1 }), suitCell(s), el("td", { text: s.battles }), el("td", { text: s.wins }), el("td", { text: s.winRate + "%" })))
       : [empty(5, "No online battles yet.")]));
     $("#burstrows").replaceChildren(...(d.bursts.length ? d.bursts.map(b => el("tr", {}, el("td", { text: BURST[b.id] || ("Burst #" + b.id) }), el("td", { text: b.battles }), el("td", { text: b.wins }), el("td", { text: b.winRate + "%" })))
       : [empty(4, "No online battles yet.")]));
   };
+  // the choices, in the Leaderboards order: All servers, saved servers, This Client, My card
+  const sources = async () => {
+    const sel = $("#usagesrc");
+    let s;
+    try { s = await api("/api/stats/usage/sources"); }
+    catch (e) { sel.hidden = true; $("#usagesrclabel").hidden = true; fail(e && e.status === 401 ? "Sign in with your card on My card to see stats." : ((e && e.message) || "Suit usage could not be loaded.")); return; }
+    srcInfo = s;
+    const opts = [];
+    if (s.hasMasterList) opts.push(["all", "All servers"]);
+    for (const v of s.servers || []) opts.push(["s:" + v.id, v.name]);
+    if (s.activeUnsaved) opts.push(["active", s.activeUnsaved]);
+    opts.push(["client", "This Client"]);
+    if (s.signedIn) opts.push(["mine", "My card"]);
+    sel.replaceChildren(...opts.map(([v, t]) => el("option", { value: v, text: t })));
+    let kept = ""; try { kept = localStorage.getItem(KEEP) || ""; } catch { }
+    const first = s.hasMasterList ? "all" : s.activeServerId ? "s:" + s.activeServerId : s.activeUnsaved ? "active" : "client";
+    scope = opts.some(o => o[0] === kept) ? kept : first;
+    sel.value = scope;
+    sel.hidden = false; $("#usagesrclabel").hidden = false;
+    usage();
+  };
+  $("#usagesrc").addEventListener("change", () => {
+    scope = $("#usagesrc").value;
+    try { localStorage.setItem(KEEP, scope); } catch { }
+    usage();
+  });
   const boards = async () => {
     let d; try { d = await api("/api/stats/leaderboards"); } catch { return; }
     $("#levelrows").replaceChildren(...(d.level.length ? d.level.map(r => el("tr", {}, el("td", { text: r.rank }), who(r), el("td", { text: r.prestige }), el("td", { text: r.level }), el("td", { text: r.exp }), el("td", { text: r.wins }), el("td", { text: r.losses })))
@@ -28,12 +78,10 @@
     const cls = (rows, id) => $(id).replaceChildren(...(rows.length ? rows.map(r => el("tr", {}, el("td", { text: r.rank }), who(r), el("td", { text: r.rate }))) : [empty(3, "Nobody in the top class yet.")]));
     cls(d.solo, "#solorows"); cls(d.team, "#teamrows");
   };
-  $("#scopeserver").addEventListener("click", () => { scope = "server"; usage(); });
-  $("#scopemine").addEventListener("click", () => { scope = "mine"; usage(); });
-  usage(); boards();
+  sources(); boards();
 })();
 
-// [2026-11-22] Stats tabs: Combat (first and default; moved here from Match history), Suit usage (Whole server / My card
+// [2026-11-22] Stats tabs: Combat (first and default; moved here from Match history), Suit usage (server menu: All servers / saved servers / This Client / My card
 // and Burst types inside), Player level, Class rate. The choice is kept in the URL hash (#combat, #suits, #level, #class).
 (() => {
   const bar = document.getElementById("stattabs"); if (!bar) return;

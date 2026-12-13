@@ -6,6 +6,10 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+### Added
+
+- **Suit usage for any server:** Stats > Suit usage now has the same Server menu as Leaderboards: All servers (every server on your server list added together), each server on your list by the name you see there, This Client (the cards on this PC) and My card. Servers that are too old, down or short of data say so in one line. Suit usage on a server counts the online battles of the cards players shared with it, so a server needs the matching matchmaker update before it shows numbers.
+
 ## [0.1.0-pre.12] - 2026-12-12
 
 ### Added

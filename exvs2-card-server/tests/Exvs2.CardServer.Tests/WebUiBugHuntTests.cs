@@ -118,7 +118,7 @@ public class WebUiBugHuntTests
         Assert.Contains("{0} bound", en);
         Assert.Contains("Default: off", en);
         // the stats line is two nodes, so each part matches its own pattern
-        Assert.Contains("el(\"span\", { \"data-mo-count\": \"usage-battles-\" + scope, text: `${d.battles} online battle(s) played here` })", Asset("stats.js"));   // [2026-11-23] counts up (motion.js)
+        Assert.Contains("el(\"span\", { \"data-mo-count\": \"usage-battles-\" + want, text: (local ? `${d.battles} online battle(s) played here` : `${d.battles} battle(s) counted`) })", Asset("stats.js"));   // [2026-11-23] counts up (motion.js)
     }
 
     [Fact]
@@ -474,7 +474,7 @@ public class WebUiBugHuntTests
         Assert.Contains("data-stattab=\"suits\" hidden><h2>Suit usage</h2>", html);   // [2026-11-22] Combat is first now
         Assert.Contains("data-stattab=\"level\" hidden><h2>Player level</h2>", html);
         Assert.Contains("data-stattab=\"class\" hidden><h2>Class rate</h2>", html);
-        Assert.Contains("id=\"scopemine\"", html);   // Whole server / My card stay inside Suit usage
+        Assert.Contains("id=\"usagesrc\"", html);   // [2026-12-13] the Server menu stays inside Suit usage
         Assert.Contains("id=\"burstrows\"", html[html.IndexOf("data-stattab=\"suits\"")..html.IndexOf("data-stattab=\"level\"")]);
         var js = Asset("stats.js");
         Assert.Contains("|| \"combat\"", js);

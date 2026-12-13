@@ -256,6 +256,7 @@ public sealed partial class ClientParity : IAsyncDisposable
             Log = m => rt.Log.Info("leaderboard", m),
             Grades = () => Exvs2.CardServer.Core.Game.GameTables.GradeThresholds(_rt.Config.Config.GameData.TablesPath),
             FavoriteSuits = () => new Exvs2.CardServer.Core.Stats.PlayStats(_ctx!.Db).FavoriteSuits(),
+            Usage = () => new Exvs2.CardServer.Core.Stats.PlayStats(_ctx!.Db).UsageByCard(),
             KeptKeys = () => _ctx?.Cards.BoardKeys(),
             KeptHidden = () => _ctx?.Cards.BoardHidden(),
         };
