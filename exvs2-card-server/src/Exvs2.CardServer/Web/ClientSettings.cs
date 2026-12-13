@@ -61,7 +61,7 @@ public sealed class ClientSettings
     /// <summary>How many catalogued hook or config copies of each kind to keep in a folder. 0 (default) keeps every copy; a positive number is an explicit cap and is the only time old backups are removed.</summary>
     public int BackupKeep { get; set; }
     /// <summary>[2026-11-22] Web UI language for this Client: "" follows each browser's language, else en, ja, zh-Hant,
-    /// zh-Hans or ko (<see cref="ClientI18n.Locales"/>). A browser's own pick (language menu in the top bar) wins.</summary>
+    /// zh-Hans, ko, es or pt (<see cref="ClientI18n.Locales"/>). A browser's own pick (language menu in the top bar) wins.</summary>
     public string Language { get; set; } = "";
     /// <summary>[2026-11-23] Web UI look for this Client: "" (VS Mobile, the default) or one of <see cref="ClientSkins.Skins"/>.
     /// A browser's own pick (the theme menu in the top bar) wins. Colors only: no setting changes what a page does.</summary>

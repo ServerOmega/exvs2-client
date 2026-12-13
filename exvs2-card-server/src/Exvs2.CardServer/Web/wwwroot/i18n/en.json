@@ -2508,7 +2508,7 @@
   "i18n.language": "Language",
   "i18n.language_this_browser": "Language for this browser",
   "i18n.mt.about": "About translations",
-  "i18n.mt.about_body": "Japanese, Chinese (Traditional and Simplified) and Korean are machine translated from English and haven't been checked by native speakers yet. Suit and pilot names come from your game data and are not translated. If something reads wrong, report it with the page and the correct wording. Stage names in Japanese are the game's own; the other languages' stage names are translations.",
+  "i18n.mt.about_body": "Japanese, Chinese (Traditional and Simplified), Korean, Spanish and Portuguese are machine translated from English and haven't been checked by native speakers yet. Suit and pilot names come from your game data and are not translated. If something reads wrong, report it with the page and the correct wording. Stage names in Japanese are the game's own; the other languages' stage names are translations.",
   "i18n.mt.banner": "This page was machine translated from English and may contain errors.",
   "i18n.mt.dismiss": "Dismiss",
   "i18n.mt.report": "Report a correction",
