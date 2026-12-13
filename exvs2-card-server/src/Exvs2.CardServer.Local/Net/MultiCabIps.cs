@@ -20,6 +20,9 @@ public sealed record PsResult(int ExitCode, string Output, bool Cancelled = fals
 
 public sealed class WindowsPowerShell : IPowerShell
 {
+    /// <summary>Tests only: the admin step is declined without ever showing a UAC prompt (the test assembly sets this for every test).</summary>
+    internal static bool NeverElevate { get; set; }
+
     public PsResult Run(string script, TimeSpan timeout)
     {
         if (!OperatingSystem.IsWindows()) return new(1, "Multi-cab IPs work on Windows only.");
@@ -34,6 +37,7 @@ public sealed class WindowsPowerShell : IPowerShell
     public PsResult RunElevated(string scriptFile, string resultFile, TimeSpan timeout)
     {
         if (!OperatingSystem.IsWindows()) return new(1, "Multi-cab IPs work on Windows only.");
+        if (NeverElevate) return new(1, "", Cancelled: true);
         try { File.Delete(resultFile); } catch { }
         var psi = new ProcessStartInfo("powershell.exe", $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptFile}\"")
         { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
