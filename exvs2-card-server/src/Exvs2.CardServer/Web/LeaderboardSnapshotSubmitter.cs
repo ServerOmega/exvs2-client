@@ -263,7 +263,10 @@ public sealed class LeaderboardSnapshotSubmitter : IAsyncDisposable
             if (keptKeys is not null && keptKeys.TryGetValue(c.CardId, out var kept)) key = kept;
             else if (c.Key is { Length: 32 }) key = CardKeys.FromKey(c.Key).LeaderboardKey;
             else continue;
-            var hidden = keptHidden is not null && keptHidden.TryGetValue(c.CardId, out var kh) ? kh : !c.User.OpenPlayerLevel;
+            // [2026-12-13 show names] The community boards show every pilot's real name: neither the card's "Show player level"
+            // setting nor a board name choice kept from another card server hides it any more. hidden is only true (with no
+            // name) for a card that has no name at all.
+            var hidden = string.IsNullOrWhiteSpace(c.Name);
             var fav = !hidden && favoriteSuits is not null && favoriteSuits.TryGetValue(c.CardId, out var fs) ? fs : 0u;
             (uint ClassSolo, uint ClassTeam, uint Mix) top = (fav, fav, fav);
             if (topSuits is not null) try { top = topSuits(c.CardId); } catch (Exception) { top = (fav, fav, fav); }

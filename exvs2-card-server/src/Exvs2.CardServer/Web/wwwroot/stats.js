@@ -4,7 +4,7 @@
   if (document.body?.dataset.page !== "stats") return;
   const BURST = { 0: "Extend", 1: "Fighting", 2: "Shooting" };
   const empty = (n, t) => el("tr", {}, el("td", { colspan: n, class: "muted", text: t }));
-  const who = r => el("td", { class: r.mine ? "on" : (r.hidden ? "muted" : ""), "data-profile": r.hidden ? null : r.name, text: r.name + (r.mine ? " (you)" : "") });
+  const who = r => el("td", { class: r.mine ? "on" : (r.hidden ? "muted" : ""), "data-profile": r.hidden ? null : r.name, text: (r.name && String(r.name).trim() ? r.name : "Hidden pilot") + (r.mine ? " (you)" : "") });
   // [2026-12-13 suit usage] Same sources as the Leaderboards Server menu: All servers (the master list), each saved server by
   // its saved name, this Client's own cards, and the signed-in card. Community sources are asked when picked; the page keeps
   // the last pick. A server that is too old, down or short of data answers with one plain line (never an address).

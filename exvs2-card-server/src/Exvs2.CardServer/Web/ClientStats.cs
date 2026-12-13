@@ -10,7 +10,7 @@ namespace Exvs2.CardServer.Web;
 /// <summary>
 /// [2026-11-19] Stats page: suit and burst usage (server-wide, and the signed-in card's own) and the leaderboards
 /// (player level, solo and team class rate). Readable by the operator or a signed-in card owner; aggregate numbers,
-/// names (or "Hidden pilot") and the operator's own suit labels only. See <see cref="PlayStats"/>.
+/// names ("Hidden pilot" only for a card with no name) and the operator's own suit labels only. See <see cref="PlayStats"/>.
 /// </summary>
 public static class ClientStats
 {
