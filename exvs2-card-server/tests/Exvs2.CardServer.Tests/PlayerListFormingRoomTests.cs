@@ -62,10 +62,12 @@ public sealed class PlayerListFormingRoomTests : IDisposable
         Assert.DoesNotContain("formingSeats", js);
         Assert.DoesNotContain("x.forming === true", js);
         // server view (one server or All servers) and "At this Client" both highlight from those seats
-        Assert.Contains("return el(\"tr\", { class: rowHighlight(seat), title: rowTitle(seat) },", js);
-        Assert.Contains("seat = seatOf(p)) => el(\"tr\", { class: rowHighlight(seat), title: rowTitle(seat) },", js);
+        // [2026-12-13] rows are keyed items ({ key, cls, title, cells }) handed to the keyed table: one per row builder
+        Assert.Equal(2, js.Split("cls: rowHighlight(seat), title: rowTitle(seat)").Length - 1);
+        Assert.Contains("const playerItem = (p, labels, serverLabel, serverId, showSrv = serverLabel != null) => {", js);
+        Assert.Contains("const hereItem = (p, labels, seat = seatOf(p)) => {", js);
         // ping and "your room first" use the same live seats
         Assert.Contains("const ms = p2p(seat);", js);
-        Assert.Contains("plRoomFirst(r.here, p => !!seatOf(p))", js);
+        Assert.Contains("plRoomFirst(rows, p => !!seatOf(p))", js);
     }
 }

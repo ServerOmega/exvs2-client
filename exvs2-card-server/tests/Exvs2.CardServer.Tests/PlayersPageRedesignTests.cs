@@ -180,7 +180,7 @@ public sealed class PlayersPageRedesignTests
         // matchmaking-server view: filter first, then room players on top
         Assert.Contains("const shown = plRoomFirst(on.size ? rows.filter(x => [...on].some(f => plMatches(x.p, f))) : rows, x => !!seatOf(x.p));", js);
         // At this Client view
-        Assert.Contains("plRoomFirst(r.here, p => !!seatOf(p)).map(p => hereRow(p, r.labels))", js);
+        Assert.Contains("plRoomFirst(rows, p => !!seatOf(p)).map(p => hereItem(p, r.labels))", js);
     }
 
     [Fact]
@@ -247,7 +247,7 @@ public sealed class PlayersPageRedesignTests
         Assert.DoesNotContain("exvs2DecorateNames?.($(\"#here\"))", js);
         Assert.Contains("const connCell = (p, seat) => {", js);
         Assert.Contains("const td = el(\"td\", {}, badges(p));", js);
-        Assert.Contains("connCell(p, seat), ...flair(p, labels),", js);
+        Assert.Contains("() => connCell(p, seat)],\n      ...flairParts(p, labels),", js);
         int a = js.IndexOf("const nameCell = (p, seat) => {", StringComparison.Ordinal), b = js.IndexOf("const connCell", StringComparison.Ordinal);
         Assert.True(a > 0 && b > a);
         Assert.DoesNotContain("cab to cab", js[a..b]);     // the ping moved out of the name cell

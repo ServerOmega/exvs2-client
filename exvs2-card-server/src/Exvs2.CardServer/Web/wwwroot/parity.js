@@ -19,10 +19,10 @@ const CLASS = { 1: "Pilot", 2: "Valiant", 3: "Ace", 4: "Extreme" };
 // [2026-12-08] No Badge column. Favorite suit: the suit's picture from the player's own image folder (/api/img, never
 // shipped), the name beside it; a missing picture leaves just the name. Class/Grade: a small tier chip drawn by this page
 // (the game's class art isn't in any image folder) and the name, e.g. "Extreme 2".
+const suitNameOf = (p, labels) => (labels?.suits || {})[String(p.favMsId)] || (window.exvs2SuitDisplay ? window.exvs2SuitDisplay(p.favMsId) : `MS #${p.favMsId}`);
 const suitCell = (p, labels) => {
-  const suits = labels?.suits || {};
   if (!p.favMsId) return el("td", { text: "—" });
-  const name = suits[String(p.favMsId)] || (window.exvs2SuitDisplay ? window.exvs2SuitDisplay(p.favMsId) : `MS #${p.favMsId}`);
+  const name = suitNameOf(p, labels);
   const td = el("td", { class: "plsuit" });
   const path = window.exvs2GamePicPath ? window.exvs2GamePicPath("suit", p.favMsId) : "";
   if (path) {
@@ -35,9 +35,10 @@ const suitCell = (p, labels) => {
 };
 // [2026-12-08] the game's own class plate when this PC's game files gave us one (/api/classplates, made locally from the
 // player's files, never bundled); the grade number goes on top like in the game. Otherwise the drawn chip.
-let PL_PLATES = false;
+let PL_PLATES = false, plPlatesAt = 0;
 const plLoadPlates = async () => {
-  if (PL_PLATES) return;
+  if (PL_PLATES || Date.now() - plPlatesAt < 30000) return;   // [2026-12-13 perf] not asked again on every refresh while the game files aren't read
+  plPlatesAt = Date.now();
   try { PL_PLATES = !!(await api("/api/classplates")).ready; } catch { PL_PLATES = false; }
 };
 const classChip = (cls, g) => el("span", { class: "clschip t" + cls, "aria-hidden": "true" }, el("b", { text: CLASS[cls][0] }), g ? el("i", { text: String(g) }) : null);
@@ -52,8 +53,80 @@ const classCell = p => {
   }
   return el("td", { class: "plclass", translate: "no" }, art, el("span", { text: CLASS[p.classId] + (g ? " " + g : "") }));
 };
-const flair = (p, labels) => [suitCell(p, labels), classCell(p)];
+// [2026-12-13] Player level: the player-level picture from the Client's image source (the same /api/img folder Leaderboards and My card
+// use; nothing is bundled) and "Lv. N" beside it. Without the picture just the text shows. 0 / not sent (an older matchmaker, or a
+// player who hides it in the game's own card settings) shows a dash.
+const levelCell = p => {
+  const n = Math.floor(Number(p.level));
+  if (!(n >= 1)) return el("td", { class: "pllevel muted", text: "—" });
+  const td = el("td", { class: "pllevel", translate: "no" });
+  if (n <= 1000) {
+    const img = el("img", { class: "pllevel-pic", src: `/api/img/player_level/0/${n}.webp`, alt: "", loading: "lazy", decoding: "async" });
+    img.addEventListener("error", () => img.remove(), { once: true });
+    td.append(img);
+  }
+  td.append(el("span", { text: "Lv. " + n }));
+  return td;
+};
+// [2026-12-13 perf] The three flair cells of a row, each with a signature: the table only rebuilds a cell whose signature changed,
+// so the suit and class pictures are not created (and asked for) again on every refresh.
+const flairParts = (p, labels) => [
+  [p.favMsId ? p.favMsId + "|" + suitNameOf(p, labels) : "-", () => suitCell(p, labels)],
+  [CLASS[p.classId] ? [p.classId, p.grade >= 1 && p.grade <= 10 ? p.grade : 0, PL_PLATES ? 1 : 0].join("/") : "-", () => classCell(p)],
+  [p.level >= 1 ? String(p.level) : "-", () => levelCell(p)],
+];
+// [2026-12-13 perf] A table body that keeps one <tr> per player and one <td> per column. update(items) takes [{ key, cls, title,
+// cells: [[signature, build], ...] }]: a row that is still there keeps its node, a cell whose signature is unchanged is left alone,
+// a changed cell is replaced, new rows are added, rows that left are removed and the order is fixed with the fewest moves.
+// Nothing is rebuilt when nothing changed (the usual refresh). A key that appears twice gets a ~2, ~3 suffix. Returns the counts.
+// plKeyedTable:begin
+const plKeyedTable = tbody => {
+  const rows = new Map();
+  return {
+    size: () => rows.size,
+    update(items) {
+      const seen = new Set(), order = [];
+      let built = 0, kept = 0;
+      for (const it of items) {
+        let key = it.key, n = 1;
+        while (seen.has(key)) key = it.key + "~" + (++n);
+        seen.add(key);
+        let r = rows.get(key);
+        if (!r) { r = { tr: document.createElement("tr"), cells: [], cls: "", title: null }; rows.set(key, r); }
+        const cls = it.cls || "", title = it.title == null ? null : it.title;
+        if (r.cls !== cls) { r.tr.className = cls; r.cls = cls; }
+        if (r.title !== title) { if (title == null) r.tr.removeAttribute("title"); else r.tr.setAttribute("title", title); r.title = title; }
+        it.cells.forEach((cell, i) => {
+          const c = r.cells[i];
+          if (c && c.sig === cell[0]) { kept++; return; }
+          const td = cell[1]();
+          built++;
+          if (c) c.td.replaceWith(td); else r.tr.append(td);
+          r.cells[i] = { sig: cell[0], td };
+        });
+        while (r.cells.length > it.cells.length) r.cells.pop().td.remove();
+        order.push(r.tr);
+      }
+      for (const k of [...rows.keys()]) if (!seen.has(k)) rows.delete(k);
+      let cur = tbody.firstChild;
+      for (const tr of order) { if (cur === tr) cur = cur.nextSibling; else tbody.insertBefore(tr, cur); }
+      while (cur) { const next = cur.nextSibling; cur.remove(); cur = next; }
+      return { built, kept, rows: order.length };
+    },
+  };
+};
+// plKeyedTable:end
+// [2026-12-13 perf] fn runs once, ms after the last call (a burst of filter clicks repaints once). .now() runs it at once.
+// plDebounce:begin
+const plDebounce = (fn, ms) => {
+  let t = 0;
+  const f = () => { clearTimeout(t); t = setTimeout(() => { t = 0; fn(); }, ms); };
+  f.now = () => { clearTimeout(t); t = 0; fn(); };
+  return f;
+};
+// plDebounce:end
 const emptyRow = (n, t) => el("tr", {}, el("td", { colspan: n, class: "muted", text: t }));
+const emptyItem = (n, t) => ({ key: "~empty", cells: [[n + "|" + t, () => el("td", { colspan: n, class: "muted", text: t })]] });
 
 // [2026-11-19] LM seat map (/api/lm/seats). Shared by Status (read-only) and Cabs (click a cab, then a free seat).
 // Same look as the old web UI / launcher "LM Seats" map: 4 x 4 tiles, each with the seat name, a coloured state word
@@ -264,13 +337,16 @@ pages.players = async () => {
   if (new URLSearchParams(location.search).get("from") === "servers") {
     history.replaceState(null, "", "/players" + (location.hash && location.hash !== "#" ? location.hash : (status.operatorAccess ? "#servers" : "")));
   }
-  window.exvs2PlayersTabs?.();
+  // [2026-12-13 perf] tabOn: the Players page tab is the one showing (the other page tabs ask for nothing); kick() refreshes now.
+  let tabOn = true, kick = null;
+  window.exvs2PlayersTabs?.(id => { tabOn = id === "players"; if (tabOn) kick?.(); });
   // sub-tabs: #here opens At this Client
   const subApply = (id, write) => {
     if (id !== "here") id = "server";
     $$("#plsubtabs .tab").forEach(b => { const on = b.dataset.plsub === id; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
     $$("[data-plpanel]").forEach(n => { n.hidden = n.dataset.plpanel !== id; });
     if (write) history.replaceState(null, "", location.pathname + location.search + (id === "here" ? "#here" : "#players"));
+    if (id === "here") kick?.();   // the Client's own cards are only read while this tab shows
   };
   const hashSub = () => ((location.hash || "").replace(/^#/, "").toLowerCase() === "here" ? "here" : "server");
   $$("#plsubtabs .tab").forEach(b => b.addEventListener("click", () => subApply(b.dataset.plsub, true)));
@@ -295,20 +371,22 @@ pages.players = async () => {
       t.classList.toggle("on", sel); t.setAttribute("aria-pressed", String(sel));
     });
   };
+  // [2026-12-13 perf] the chips light up at once; the list repaints once after a burst of clicks
+  const repaintSoon = plDebounce(() => lastPaint?.(), 60);
   const toggle = id => {
     if (id === "all") on.clear(); else if (on.has(id)) on.delete(id); else on.add(id);
-    paintChips(); lastPaint?.();
+    paintChips(); repaintSoon();
   };
   const pick = key => {
     on.clear(); for (const f of PL_PICK[key] || []) on.add(f);
-    subApply("server", true); paintChips(); lastPaint?.();
+    subApply("server", true); paintChips(); repaintSoon.now();
     $("#pltbl")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
   if (status.operatorAccess) window.exvs2MountPlayerCounts($("#srvsum"), { onPick: pick });
   paintChips();
 
   // your current room: who you're matched with (blue), who disconnected (red), and the hook's cab-to-cab ping
-  let roomSeats = [];
+  let roomSeats = [], seatByKey = new Map(), seatByName = new Map();
   const loadRoom = async () => {
     try {
       const r = await api("/api/room/current");
@@ -318,9 +396,14 @@ pages.players = async () => {
       // highlights the rows of your room's players for as long as the room is live.
       roomSeats = live.flatMap(others);
     } catch { roomSeats = []; }
+    // [2026-12-13 perf] looked up by key or name instead of a scan of the seats for every row (the first seat wins, as before)
+    seatByKey = new Map(); seatByName = new Map();
+    for (const s of roomSeats) {
+      if (s.profileKey) { if (!seatByKey.has(s.profileKey)) seatByKey.set(s.profileKey, s); }
+      else if (!seatByName.has(s.name)) seatByName.set(s.name, s);
+    }
   };
-  const seatOf = p => roomSeats.find(s => (s.profileKey && p.profileKey && s.profileKey === p.profileKey))
-    || roomSeats.find(s => !s.profileKey && s.name === p.name);
+  const seatOf = p => (p.profileKey && seatByKey.get(p.profileKey)) || seatByName.get(p.name);
     const p2p = s => s && s.pingMs > 0 && s.pingSource !== "server" ? s.pingMs : null;
 
   const joinRoom = (room, serverId) => async e => {
@@ -404,46 +487,58 @@ pages.players = async () => {
   };
   const rowHighlight = seat => seat ? (seat.dropped ? "pl-dropped-row" : "pl-matched-row") : "";
   const rowTitle = seat => seat ? (seat.dropped ? "Disconnected from your room" : "In your room") : null;
-  const playerRow = (p, labels, serverLabel, serverId, showSrv = serverLabel != null) => {
+  // [2026-12-13 perf] Every row is described as { key, cls, title, cells: [[signature, build], ...] } and handed to a keyed table
+  // (plKeyedTable): a refresh with nothing new changes nothing in the page, and a changed player only replaces the cells that changed.
+  const remoteTable = plKeyedTable($("#remote")), hereTable = plKeyedTable($("#here"));
+  const sigOf = (...a) => JSON.stringify(a);
+  const playerItem = (p, labels, serverLabel, serverId, showSrv = serverLabel != null) => {
     const seat = seatOf(p);
+    const notLinked = plNotLinked(plCrossRel, serverId);
     // [2026-12-08 highlight] the whole row is outlined and tinted while the room is live, in the battle too
     // (blue = in your room, red = disconnected)
-    const state = statusCell(p, serverId, serverLabel);
-    const rpill = relayPill(p, seat);
-    if (rpill) state.append(" ", rpill);
-    return el("tr", { class: rowHighlight(seat), title: rowTitle(seat) },
-      nameCell(p, seat), state,
-      el("td", { text: plModeText(p) }),
-      connCell(p, seat), ...flair(p, labels), ver(p.clientVersion), ver(p.gameVersion),
-      showSrv && serverLabel != null ? el("td", { text: serverLabel }) : null);
+    const cells = [
+      [sigOf(p.name, p.profileKey, seat ? (seat.dropped ? 1 : 2) : 0), () => nameCell(p, seat)],
+      [sigOf(p.state, p.activity, p.waiting, p.room, p.privateRoom, !!(p.relayed || seat?.relayed), serverId, notLinked, notLinked ? (listed.find(x => x.id === serverId)?.label || serverLabel) : null),
+        () => { const td = statusCell(p, serverId, serverLabel); const rpill = relayPill(p, seat); if (rpill) td.append(" ", rpill); return td; }],
+      [plModeText(p), () => el("td", { text: plModeText(p) })],
+      [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured, p2p(seat)), () => connCell(p, seat)],
+      ...flairParts(p, labels),
+      [p.clientVersion || "", () => ver(p.clientVersion)], [p.gameVersion || "", () => ver(p.gameVersion)],
+    ];
+    if (showSrv && serverLabel != null) cells.push([serverLabel, () => el("td", { text: serverLabel })]);
+    return { key: (serverId || "") + "|" + (p.profileKey || "n:" + (p.name || "")), cls: rowHighlight(seat), title: rowTitle(seat), cells };
   };
+  let legendDone = false;
   const ensureLegend = () => {
-    if ($("#qlegend-players") || !window.exvs2BarsLegend) return;
+    if (legendDone || !window.exvs2BarsLegend) return;
+    legendDone = true;
+    if ($("#qlegend-players")) return;
     const lg = window.exvs2BarsLegend(); lg.id = "qlegend-players";
     $("#srvmsg")?.before(lg);
   };
+  const setText = (n, t) => { if (n && n.textContent !== t) n.textContent = t; };
   // rows: [{ p, labels, serverLabel, serverId }]; filtered here so a chip click repaints without asking the servers again
   const paintRemote = (title, msg, rows, showSrv, emptyText) => {
     lastPaint = () => paintRemote(title, msg, rows, showSrv, emptyText);
-    if ($("#plsrvth")) $("#plsrvth").hidden = !showSrv;
-    $("#srvtitle").textContent = title;
-    $("#srvmsg").textContent = msg;
+    const th = $("#plsrvth"); if (th && th.hidden === showSrv) th.hidden = !showSrv;
+    setText($("#srvtitle"), title);
+    setText($("#srvmsg"), msg);
     ensureLegend();
-    const cols = showSrv ? 9 : 8;
+    const cols = showSrv ? 10 : 9;
     const shown = plRoomFirst(on.size ? rows.filter(x => [...on].some(f => plMatches(x.p, f))) : rows, x => !!seatOf(x.p));
-    $("#remote").replaceChildren(...(shown.length ? shown.map(x => playerRow(x.p, x.labels, x.serverLabel, x.serverId, showSrv))
-      : [emptyRow(cols, rows.length ? "Nobody matches this filter right now." : emptyText)]));
+    remoteTable.update(shown.length ? shown.map(x => playerItem(x.p, x.labels, x.serverLabel, x.serverId, showSrv))
+      : [emptyItem(cols, rows.length ? "Nobody matches this filter right now." : emptyText)]);
     // [2026-12-08] no exvs2DecorateNames here: it appends a second set of bars and the wired/Wi-Fi icon under each name,
     // and this table already has a Connection column (which stays visible, scrolling sideways, on narrow screens)
   };
-  const drawListed = async (id) => {
+  const drawListed = async (id, seq) => {
     const showSrv = !id;
     if (!listed.length) { paintRemote("On the matchmaking server", "Add a server to see its players.", [], false, "—"); return; }
     if (!showSrv) {
       const s = listed.find(x => x.id === id);
       if (!s) { paintRemote("On the matchmaking server", "Pick a server to see its players.", [], false, "—"); return; }
       const r = await api(`/api/op/servers/${s.id}/players`);
-      if ($("#plserver") && $("#plserver").value !== s.id) return;
+      if (seq !== drawSeq || ($("#plserver") && $("#plserver").value !== s.id)) return;
       const title = "On the matchmaking server" + (s.label ? " · " + s.label : "") + (s.version ? " · v" + s.version : "");
       paintRemote(title, r.message || (r.truncated ? "Showing the first players only." : ""),
         (r.players || []).map(p => ({ p: withBarsFlag(p, r), labels: r.labels, serverLabel: s.label, serverId: s.id })), false,
@@ -451,7 +546,7 @@ pages.players = async () => {
       return;
     }
     const lists = await Promise.all(listed.map(s => api(`/api/op/servers/${s.id}/players`).then(r => ({ s, r })).catch(() => ({ s, r: null }))));
-    if ($("#plserver") && $("#plserver").value) return;
+    if (seq !== drawSeq || ($("#plserver") && $("#plserver").value)) return;
     const out = [];
     let labels = {}, msg = "", truncated = false, anyOnline = false;
     for (const { s, r } of lists) {
@@ -465,35 +560,67 @@ pages.players = async () => {
     paintRemote("On the matchmaking server · all servers", msg || (truncated ? "Showing the first players only." : ""), out, true,
       anyOnline ? "Nobody on these servers right now." : "—");
   };
-  const hereRow = (p, labels, seat = seatOf(p)) => el("tr", { class: rowHighlight(seat), title: rowTitle(seat) },
-    el("td", { text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null }),
-    el("td", {}, p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state), relayPill(p, seat) ? " " : null, relayPill(p, seat)),
-    el("td", {}, badges(p)), ...flair(p, labels), ver(p.clientVersion), ver(p.gameVersion));
+  const hereItem = (p, labels, seat = seatOf(p)) => {
+    const relayed = !!(p.relayed || seat?.relayed);
+    return {
+      key: "here|" + (p.profileKey || "n:" + (p.name || "")), cls: rowHighlight(seat), title: rowTitle(seat),
+      cells: [
+        [sigOf(p.name, p.profileKey), () => el("td", { text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null })],
+        [sigOf(p.state, p.activity, relayed), () => el("td", {}, p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state), relayPill(p, seat) ? " " : null, relayPill(p, seat))],
+        [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured), () => el("td", {}, badges(p))],
+        ...flairParts(p, labels), [p.clientVersion || "", () => ver(p.clientVersion)], [p.gameVersion || "", () => ver(p.gameVersion)],
+      ],
+    };
+  };
   // [2026-12-08 cross-match] which saved servers aren't linked to the one in use (light read, no probes)
   const loadCrossRel = async () => { try { plCrossRel = (await api("/api/op/crossmatch")).servers || {}; } catch { plCrossRel = {}; } };
-  const draw = async () => {
+  // [2026-12-13 perf] what a refresh asks for. The Client's own cards ("At this Client") and the on/off switch come from /api/players,
+  // which also reads the active matchmaker once more: asked only while that tab shows (and about once a minute for the switch), since
+  // the server list below it already has the same rows. The saved servers and the cross-match links barely change: kept 30 and 60 s.
+  // The class plates are looked up once (again after 30 s while the game files aren't read yet). A page that isn't an operator's skips
+  // the operator-only reads. A newer refresh (a filter, the server picker) makes an older one drop its answer instead of painting it.
+  let drawSeq = 0, lastDraw = 0, lastHere = 0, lastServers = 0, lastCross = 0, firstDraw = true, listSig = "";
+  const hereOpen = () => !$('[data-plpanel="here"]')?.hidden;
+  const paintHere = r => {
+    const rows = (r.here || []).map(p => withBarsFlag(p, r.server));   // [2026-12-10 bars] dash when the server in use doesn't measure bars
+    hereTable.update(rows.length ? plRoomFirst(rows, p => !!seatOf(p)).map(p => hereItem(p, r.labels))
+      : [emptyItem(8, r.enabled ? "No cards in right now." : "Off.")]);
+  };
+  const draw = async (force = false) => {
+    const seq = ++drawSeq;
+    lastDraw = Date.now();
     await window.exvs2LoadSuitNames?.();
-    const [r] = await Promise.all([api("/api/players"), loadRoom(), plLoadPlates(), loadCrossRel()]);
-    $("#listoff").hidden = r.enabled;
-    r.here = (r.here || []).map(p => withBarsFlag(p, r.server));   // [2026-12-10 bars] dash when the server in use doesn't measure bars
-    $("#here").replaceChildren(...(r.here.length ? plRoomFirst(r.here, p => !!seatOf(p)).map(p => hereRow(p, r.labels))
-      : [emptyRow(7, r.enabled ? "No cards in right now." : "Off.")]));
-    if (status.operatorAccess) {
-      try { listed = (await api("/api/op/servers")).servers || []; fillPlayerPicker(); } catch { listed = []; }
-      if (listed.length) { await drawListed($("#plserver") ? $("#plserver").value : ""); return; }
+    if (status.operatorAccess && (force || firstDraw || Date.now() - lastServers > 30000)) {
+      try { listed = (await api("/api/op/servers")).servers || []; } catch { listed = []; }
+      lastServers = Date.now();
+      const ls = sigOf(listed.map(s => [s.id, s.label, s.active]));
+      if (ls !== listSig) { listSig = ls; fillPlayerPicker(); }
     }
+    const viaList = status.operatorAccess && listed.length > 0;
+    const wantHere = !viaList || hereOpen() || firstDraw || Date.now() - lastHere > 60000;
+    const wantCross = status.operatorAccess && (force || firstDraw || Date.now() - lastCross > 60000);
+    const [r] = await Promise.all([wantHere ? api("/api/players") : null, loadRoom(), plLoadPlates(), wantCross ? loadCrossRel().then(() => { lastCross = Date.now(); }) : null]);
+    if (seq !== drawSeq) return;
+    firstDraw = false;
+    if (r) { lastHere = Date.now(); $("#listoff").hidden = r.enabled; paintHere(r); }
+    if (viaList) { await drawListed($("#plserver") ? $("#plserver").value : "", seq); return; }
     const s = r.server;
     paintRemote("On the matchmaking server" + (s?.label ? " · " + s.label : "") + (s?.version ? " · v" + s.version : ""),
       s ? (s.message || (s.truncated ? "Showing the first players only." : "")) : "",
       (s?.players || []).map(p => ({ p: withBarsFlag(p, s), labels: r.labels, serverLabel: s.label, serverId: s.id })), false,
       s?.state === "online" ? "Nobody on the list right now." : "—");
   };
+  kick = () => draw(true).catch(err => banner(err.message, "bad"));
+  const serverPicked = plDebounce(kick, 150);
   if (status.operatorAccess) {
     const st = await api("/api/op/parity"); $("#plon").checked = st.playerList;
-    $("#plsave").addEventListener("click", e => busy(e.target, async () => { await api("/api/op/parity", { playerList: $("#plon").checked }); banner("Saved."); await draw(); }));
-    $("#plserver")?.addEventListener("change", () => draw().catch(err => banner(err.message, "bad")));
+    $("#plsave").addEventListener("click", e => busy(e.target, async () => { await api("/api/op/parity", { playerList: $("#plon").checked }); banner("Saved."); await draw(true); }));
+    $("#plserver")?.addEventListener("change", serverPicked);
   }
-  await draw(); pollVisible(() => draw(), 10000);
+  await draw(true);
+  // [2026-12-13 perf] refreshed every 10 s while this tab shows and the Players tab is the one open; a tab in the background or another
+  // page tab (Server, Match preferences, Master list) asks for nothing, and coming back refreshes at once.
+  pollVisible(() => { if (tabOn && Date.now() - lastDraw > 2500) return draw(); }, 10000, 1e12);
 };
 
 // [2026-12-13] Cabs tabs across the top: Cabs (default), Cards, Seat map, Arrange windows, Advanced.

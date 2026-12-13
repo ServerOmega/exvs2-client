@@ -29,6 +29,7 @@ public static class ClientProfiles
     {
         var sec = rt.Security;
         var profiles = PlayerProfiles.For(ctx.Db);   // [2026-11-23] shared, cached card index
+        profiles.Grades ??= rt.Parity.GradeTable;   // [2026-12-13] grades from the rate, like the leaderboards (the cabs store none)
         long? Viewer(HttpContext h)
         {
             var own = sec.OwnerSession(h);

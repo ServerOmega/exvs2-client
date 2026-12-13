@@ -14,7 +14,7 @@ public sealed class PlayersPrivateRoomCrossMatchTests
     public void Players_page_marks_an_unlinked_private_room_and_keeps_linked_and_unknown_clickable()
     {
         var js = Asset("parity.js");
-        Assert.Contains("loadCrossRel()]);", js);                                   // the same cross-match data as Open rooms
+        Assert.Contains("wantCross ? loadCrossRel()", js);                                   // the same cross-match data as Open rooms
         Assert.Contains("api(\"/api/op/crossmatch\")", js);
         var node = FindNode();
         if (node is null) return;
