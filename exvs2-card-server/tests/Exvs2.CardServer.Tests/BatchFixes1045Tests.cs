@@ -29,8 +29,10 @@ public class BatchFixes1045Tests
         // [2026-12-02 item 18] the actions share one wrapping cell so every button stays visible
         // [2026-12-05] the name cell also holds the plain card line under the name
         // [2026-12-07] and the SHA-256 list for a file that failed the check
-        Assert.Contains("const tr = el(\"tr\", {}, el(\"td\", {}, launch), nameCell, state, el(\"td\", { class: \"acts\" }, toggle, pick, change, undo, settings));", js);
-        Assert.Contains("const nameCell = el(\"td\", { class: \"nm\" }, name, cardLine, hashBox, readerActs, portLine, autoLab);", js);
+        // [2026-12-13 Home facelift] one compact row: Play/Stop, Settings and a ··· menu (seat, Undo, auto-tap) in the actions cell
+        Assert.Contains("const tr = el(\"tr\", {}, el(\"td\", { class: \"wp\" }, launch), nameCell, el(\"td\", { class: \"acts\" }, toggle, settings, more));", js);
+        Assert.Contains("const menu = el(\"div\", { class: \"h-menu\" }, seatLab, change, undo, autoLab);", js);
+        Assert.Contains("el(\"div\", { class: \"h-meta\" }, state, seatTxt), cardLine, hashBox, readerActs, portLine);", js);
         Assert.Contains(".home .h-cabs-wrap{overflow-x:visible}", css);
         Assert.Contains("setText(r.name, c.title); r.name.title = c.title;", js);
         Assert.Contains(".home .h-cabs td.nm{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap", css);

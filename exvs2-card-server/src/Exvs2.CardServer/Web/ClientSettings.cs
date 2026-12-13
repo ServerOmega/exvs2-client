@@ -28,6 +28,9 @@ public sealed class ClientSettings
     public bool CloseToTray { get; set; } = true;
     /// <summary>[2026-11-24] Start the LM (built-in stand-in, Official, Lite, or Custom) when the desktop Client starts. Off: leave it stopped until Start LM is used. Default on, so current behavior is unchanged.</summary>
     public bool StartLmOnStart { get; set; } = true;
+    /// <summary>[2026-12-13 Home facelift] Home page cards, order and columns (Customize on Home). Normalized on read.</summary>
+    public HomeLayout HomeLayout { get => _homeLayout; set => _homeLayout = HomeLayout.Normalize(value); }
+    private HomeLayout _homeLayout = HomeLayout.Default();
     /// <summary>[2026-11-19] Old desktop Client window: Log section shown or folded. [2026-12-01] Retired with that window (the Home page's log has its own Hide); kept so client.json still reads.</summary>
     public bool ShowLog { get; set; } = true;
     /// <summary>[2026-11-19] Feature flag: Custom rooms on My card (needs a matchmaker with the /tag/rooms registry).</summary>
