@@ -3667,6 +3667,14 @@ pages.settings = async () => {
   }
   const s = await api("/api/op/settings");
   let pendingLmSave = false, lmSetPending = null, lmSetState = status?.lm?.state;
+  const continueDiag = $("#continuehookdiag");
+  if (continueDiag) {
+    continueDiag.checked = !!s.continueHookDiagnostics;
+    continueDiag.addEventListener("change", e => busy(e.target, async () => {
+      try { await api("/api/op/settings", { continueHookDiagnostics: e.target.checked }); }
+      catch (err) { e.target.checked = !e.target.checked; throw err; }
+    }));
+  }
   const paintLmLive = st => {
     const lm = (st || status || {}).lm;
     if ($("#lmstatus")) $("#lmstatus").textContent = lmLiveStatusText(lm);

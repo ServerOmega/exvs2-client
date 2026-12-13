@@ -243,6 +243,8 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
     /// <summary>One round over the cards in here.</summary>
     public async Task PollOnceAsync(CancellationToken ct)
     {
+        try { _p.ContinueDiagnostics.Poll(); }
+        catch (Exception ex) { NoteWatchFailure("hook continuation observations", ex); }
         var ctx = _rt.Server?.Context;
         var now = Now();
         var active = _p.Here.Active().Take(MaxCards).ToList();
