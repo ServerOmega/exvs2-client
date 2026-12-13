@@ -2,10 +2,11 @@
 # Build a self-contained linux-x64 EXVS2 Client AppImage.
 # No sudo required. Run from anywhere:
 #   packaging/appimage/build-appimage.sh
-# Optional: VERSION=1.2.3  OUT=/path/to/dir  (defaults: Directory.Build.props + artifacts/appimage)  BUNDLE_WEBKIT=0
+# Optional: VERSION=1.2.3  OUT=/path/to/dir  (defaults: Directory.Build.props + artifacts/appimage)  BUNDLE_ELECTRON=0  BUNDLE_WEBKIT=1
 #
 # Bundles the official compiled hook DLL via packaging/bundle-hook.sh (HOOK_DLL or packaging/hook-input/,
-# SHA-256 checked) and WebKitGTK (see webkit/, BUNDLE_WEBKIT=0 skips it).
+# SHA-256 checked) and the Client window (Electron, see packaging/linux/electron; BUNDLE_ELECTRON=0 skips it).
+# [2026-12-12] WebKitGTK is no longer bundled by default (BUNDLE_WEBKIT=1 still adds it, see webkit/).
 # Never bundles hook source, the game exe, AMD fix DLLs, arcade key files, secrets, or server addresses.
 set -euo pipefail
 
@@ -108,6 +109,15 @@ for f in "$ROOT/src/Exvs2.CardServer/Web/wwwroot/fonts"/MPLUS1p-*.woff2 "$ROOT/s
 done
 [ -f "$ROOT/config/cardserver.example.json" ] && install -m 0644 "$ROOT/config/cardserver.example.json" "$APPDIR/usr/share/exvs2-client/cardserver.example.json"
 
+# [2026-12-12] The Client window: a pinned Electron (SHA-256 checked) + packaging/linux/electron, in usr/lib/exvs2-electron.
+# The Client finds it through $APPDIR; nothing is put on PATH or LD_LIBRARY_PATH. BUNDLE_ELECTRON=0 builds without it
+# (the Client then uses the PC's WebKitGTK, a browser window or a tab, as before).
+if [ "${BUNDLE_ELECTRON:-1}" = 0 ]; then
+  echo "BUNDLE_ELECTRON=0: building without the Client window (Electron)." >&2
+else
+  CACHE="$CACHE" "$ROOT/packaging/linux/electron/bundle-electron.sh" "$APPDIR/usr/lib/exvs2-electron" --rid "$RID"
+fi
+
 # Final sweep: refuse if a forbidden file slipped in (before the official hook is copied in).
 while IFS= read -r -d '' f; do
   rel="${f#"$APPDIR"/}"
@@ -125,8 +135,9 @@ done < <(find "$APPDIR" -type f -print0)
 # Needs python3 and network access to snapshot.debian.org on the first build (cached in $CACHE/webkit-debs afterwards);
 # patchelf is used from PATH, or installed with pip into $CACHE. Never bundles glibc, libstdc++, GPU drivers or Mesa.
 # BUNDLE_WEBKIT=0 builds the small AppImage without it (the Client then falls back to a browser window as before).
-if [ "${BUNDLE_WEBKIT:-1}" = 0 ]; then
-  echo "BUNDLE_WEBKIT=0: building without WebKitGTK (the Client will open a browser window on a PC that has none)." >&2
+# [2026-12-12] Off by default now that the Client window is Electron (about 50 MB saved); BUNDLE_WEBKIT=1 adds it back.
+if [ "${BUNDLE_WEBKIT:-0}" = 0 ]; then
+  echo "WebKitGTK is not bundled (the Client window is Electron; BUNDLE_WEBKIT=1 adds it)." >&2
 else
   command -v python3 >/dev/null || { echo "python3 is needed to bundle WebKitGTK (or set BUNDLE_WEBKIT=0)." >&2; exit 66; }
   python3 "$PACK/webkit/bundle-webkit.py" "$APPDIR" --cache "$CACHE"

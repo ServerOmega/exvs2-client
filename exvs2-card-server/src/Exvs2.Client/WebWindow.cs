@@ -27,12 +27,17 @@ public sealed class WebUiHost
     private readonly LinuxAppWindow.Browser? _appBrowser;
     private WebWindow? _win;
     private LinuxAppHost? _app;
+    // [2026-12-12] Linux: the Client's own Electron shell (AppImage), used before the system web view and browsers.
+    private readonly LinuxAppWindow.Browser? _electron;
+    private LinuxAppHost? _shell;
+    private volatile bool _electronFailed;
     private volatile bool _failed;
     private bool _toldTray;
 
     public WebUiHost(ClientRuntime rt, Action quit, LinuxAppWindow.Browser? appBrowser = null)
     {
         _rt = rt; _quit = quit; _appBrowser = appBrowser ?? (OperatingSystem.IsLinux() ? LinuxAppWindow.Find() : null);
+        _electron = OperatingSystem.IsLinux() ? LinuxElectronShell.FindBrowser() : null;
         // A web view that fails inside Avalonia's native control host (child window refused, adapter crash) must not end
         // the Client: treat it as "web view unavailable" and fall back to the browser.
         Dispatcher.UIThread.UnhandledException += (_, e) =>
@@ -46,7 +51,7 @@ public sealed class WebUiHost
     /// <summary>The window while it is open (pickers use it as their owner), else null.</summary>
     internal Window? Window => _win;
     /// <summary>The page the window shows (or showed last), for the tray's Open and Open in browser.</summary>
-    public string? CurrentPath { get => _app?.CurrentPath ?? _current; private set => _current = value; }
+    public string? CurrentPath { get => _shell?.CurrentPath ?? _app?.CurrentPath ?? _current; private set => _current = value; }
     private string? _current;
 
     internal static bool IsWebViewFault(Exception ex)
@@ -91,6 +96,8 @@ public sealed class WebUiHost
     /// <summary>[2026-12-02] A Client window is available: the system web view, or on Linux an already-installed browser in app mode.</summary>
     public static (bool Ok, string What) ProbeWindow()
     {
+        // [2026-12-12] the Client's own Electron shell (AppImage) needs nothing from the PC
+        if (OperatingSystem.IsLinux() && LinuxElectronShell.FindBrowser() is { } shell) return (true, shell.WindowWhat);
         var p = Probe();
         return OperatingSystem.IsLinux() ? LinuxAppWindow.WindowAvailable(p) : p;
     }
@@ -98,12 +105,42 @@ public sealed class WebUiHost
     /// <summary>Show or raise the window at <paramref name="path"/>. False once the web view has failed this session.</summary>
     public bool Show(string path)
     {
+        if (ShowElectron(path)) return true;
         if (_failed || !HasSystemWebView) return ShowApp(path);
         Dispatcher.UIThread.Post(() => ShowOnUi(path));
         return true;
     }
 
     bool HasSystemWebView => Probe().Ok && _app is null;
+
+    /// <summary>[2026-12-12] The Electron shell, while it hasn't failed this session. False: use the next window kind.</summary>
+    bool ShowElectron(string path)
+    {
+        if (_electron is null || _electronFailed) return false;
+        try
+        {
+            _shell ??= new LinuxAppHost(_rt, _electron, _quit, ElectronStartFailed);
+            if (_shell.Show(path)) return true;
+        }
+        catch (Exception ex) { _rt.Log.Warn("client", "Couldn't open the Client window (" + ex.GetType().Name + ")."); }
+        ElectronFailedOnce();
+        return false;
+    }
+
+    void ElectronFailedOnce()
+    {
+        if (_electronFailed) return;
+        _electronFailed = true;
+        _shell = null;
+        _rt.Log.Warn("client", "The Client window (Electron) didn't start; using " + (Probe().Ok ? "the system web view" : _appBrowser?.WindowWhat ?? "your browser") + " instead.");
+    }
+
+    /// <summary>The shell died right after starting: use the next window kind for this page and the rest of the session.</summary>
+    void ElectronStartFailed(string path)
+    {
+        ElectronFailedOnce();
+        Dispatcher.UIThread.Post(() => { if (!Show(path)) _rt.OpenWebInBrowser(path); });
+    }
 
     bool ShowApp(string path)
     {
@@ -168,7 +205,7 @@ public sealed class WebUiHost
         _rt.OpenWebInBrowser(dest);
     }
 
-    public void Close() { try { _win?.CloseByApp(); } catch (Exception) { } _win = null; try { _app?.Close(); } catch (Exception) { } _app = null; }
+    public void Close() { try { _shell?.Close(); } catch (Exception) { } try { _win?.CloseByApp(); } catch (Exception) { } _win = null; try { _app?.Close(); } catch (Exception) { } _app = null; }
 }
 
 internal sealed class WebWindow : Window
