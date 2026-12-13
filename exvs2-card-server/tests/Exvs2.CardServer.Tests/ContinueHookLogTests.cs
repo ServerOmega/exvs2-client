@@ -75,15 +75,16 @@ public sealed class ContinueHookLogTests
         => Assert.Null(ContinueHookLog.Transition(line));
 
     [Fact]
-    public async Task Setting_defaults_off_and_changes_only_client_observation_preference()
+    public async Task Setting_defaults_on_and_preserves_explicit_opt_out()
     {
         await using var client = await TestClient.Start();
         var before = await client.Get("api/op/settings");
-        Assert.False(before["continueHookDiagnostics"]!.GetValue<bool>());
+        Assert.True(before["continueHookDiagnostics"]!.GetValue<bool>());
         await client.Post("api/op/settings", new { continueHookDiagnostics = true });
         Assert.True((await client.Get("api/op/settings"))["continueHookDiagnostics"]!.GetValue<bool>());
         await client.Post("api/op/settings", new { continueHookDiagnostics = false });
         Assert.False((await client.Get("api/op/settings"))["continueHookDiagnostics"]!.GetValue<bool>());
+        Assert.False(ClientSettings.Load(client.Data).ContinueHookDiagnostics);
     }
 
     [Fact]
@@ -94,6 +95,7 @@ public sealed class ContinueHookLogTests
         var folder = ParityFixtures.GameFolderOnline(client.Dir, "cab");
         File.AppendAllText(Path.Combine(folder, "config.ini"), "IpAddress=127.0.0.1\r\nserial=" + FakeCab.DefaultSerial);
         client.Rt.Games.Add(folder, "cab");
+        client.Rt.Settings.ContinueHookDiagnostics = false;
         var ini = Path.Combine(folder, "xinput-hook.ini");
         const string original = "[hook]\r\nLog=1\r\nRelayFallback=0\r\nTrace=0\r\n";
         File.WriteAllText(ini, original);
