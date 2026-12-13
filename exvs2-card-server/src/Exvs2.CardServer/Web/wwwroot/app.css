@@ -967,3 +967,12 @@ dialog.pf.pfx .pf-notes{padding:0 22px}
 /* [2026-12-10] "Show access code" dialog on Cards in cabs */
 .cardreveal-code{font-family:ui-monospace,Consolas,monospace;font-size:1.25em;letter-spacing:.08em;user-select:all;margin-right:.6em}
 .cardreveal-row{display:flex;align-items:center;flex-wrap:wrap;gap:.4em}
+
+/* [2026-12-13 inline profile] A profile drawn straight into a page (My card > Profile, Stats > Combat) instead of the popup. */
+.pf.pfx.pf-inline{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--panel);margin-top:8px}
+.pf.pf-inline .pf-body{padding:0 0 4px}
+.pf.pf-inline .pf-notes{padding:0 22px 8px}
+#statsprofile .pf.pf-inline{margin-top:10px}
+/* The inline profile sits in a narrower column than the popup, so stack its two columns when the panel itself is narrow. */
+.pf.pfx.pf-inline{container-type:inline-size}
+@container (max-width:760px){.pf.pf-inline .pfx-cols{grid-template-columns:1fr;padding:6px 14px 0}.pf.pf-inline .pfx-banner{padding:16px 14px 12px}.pf.pf-inline .pfx-banner .pf-name{font-size:24px}}

@@ -252,6 +252,8 @@ public sealed class ProfileTests
         Assert.Contains("\"Region\", \"Profile\", \"Connection\"", ed);
         Assert.DoesNotContain("Share my profile with other players", ed);
         Assert.DoesNotContain("pfshare", ed);
-        Assert.Contains("View my profile", ed);
+        // [2026-12-13 inline profile] the Profile page shows the profile inline instead of the old button
+        Assert.DoesNotContain("View my profile", ed);
+        Assert.Contains("window.exvs2RenderProfile?.(box, { mine: true", ed);
     }
 }

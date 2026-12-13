@@ -91,3 +91,17 @@
   const go = () => start().catch(e => msg(e.message || String(e)));
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go); else go();
 })();
+
+// [2026-12-13 inline profile] Profile on the Stats page: the signed-in card's own profile, drawn inline with the shared
+// renderer (window.exvs2RenderProfile in app.js), the same view other players see. Shown on the Combat tab, which is
+// about one card. Without a card sign-in (for example the operator on the Client PC) the section stays hidden.
+(() => {
+  if (document.body?.dataset.page !== "stats") return;
+  const sec = document.getElementById("statsprofile"), body = document.getElementById("statsprofilebody");
+  if (!sec || !body) return;
+  (async () => {
+    try { await api("/api/card/profile-share"); } catch { sec.hidden = true; return; }
+    sec.hidden = false;
+    await window.exvs2RenderProfile?.(body, { mine: true });
+  })();
+})();
