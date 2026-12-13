@@ -134,7 +134,7 @@ public class UpdateBannerPageTests
         // Update only for the operator; a non-operator's Dismiss is local to the tab and never calls the Client
         Assert.Contains("if (b.action === \"update\" && op) {", block);
         Assert.Contains("sessionStorage.setItem(TOP_UPDATE_LOCAL, version)", block);
-        Assert.Contains("(!op && topUpdateLocalDismissed(b.version))", block);
+        Assert.Contains("(!op && !b.offline && topUpdateLocalDismissed(b.version))", block);   // [2026-12-13] the offline banner can't be hidden
         Assert.DoesNotContain("innerHTML", block);
         foreach (var bad in new[] { "roll" + "back", "fixes" })
             Assert.DoesNotContain(bad, block, StringComparison.OrdinalIgnoreCase);

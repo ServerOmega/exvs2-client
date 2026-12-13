@@ -34,6 +34,8 @@ public static class TeamUpWire
     public const string UpdateField = "updateNeeded";
     /// <summary>ASSUMED name (the matchmaker side isn't final): this cab's hook has no relay support, so it can't be put in a room that needs the relay.</summary>
     public const string ReasonRelayUnsupported = "relay_unsupported";
+    /// <summary>[2026-12-13] This Client is below the matchmaker's minimum Client version (<see cref="Exvs2.CardServer.Local.Update.OutdatedClient.ServerReason"/>).</summary>
+    public const string ReasonClientOutdated = Exvs2.CardServer.Local.Update.OutdatedClient.ServerReason;
 
     /// <summary>Reads the team-up state of a presence reply; null when absent or not a known word.</summary>
     public static string? ParseTeamUp(JsonNode? n)
@@ -56,7 +58,7 @@ public static class TeamUpWire
         {
             case JsonObject o:
                 var r = o["reason"] is JsonValue v && v.TryGetValue<string>(out var x) ? x?.Trim().ToLowerInvariant() : null;
-                return r == ReasonRelayUnsupported ? ReasonRelayUnsupported : "update";
+                return r == ReasonRelayUnsupported ? ReasonRelayUnsupported : r == ReasonClientOutdated ? ReasonClientOutdated : "update";
             case JsonValue b when b.TryGetValue<bool>(out var on):
                 return on ? "update" : null;
             default:
