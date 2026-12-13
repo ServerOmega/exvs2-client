@@ -178,7 +178,7 @@ public sealed class PlayersPageRedesignTests
     {
         var js = Encoding.UTF8.GetString(ClientWeb.Asset("parity.js")!);
         // matchmaking-server view: filter first, then room players on top
-        Assert.Contains("const shown = plRoomFirst(on.size ? rows.filter(x => [...on].some(f => plMatches(x.p, f))) : rows, x => !!seatOf(x.p));", js);
+        Assert.Contains("const shown = plRoomFirst(on.size ? rows.filter(x => [...on].some(f => f === \"myroom\" ? plInMyRoom(x.p, myRoom) : plMatches(x.p, f))) : rows, x => !!seatOf(x.p));", js);
         // At this Client view
         Assert.Contains("plRoomFirst(rows, p => !!seatOf(p)).map(p => hereItem(p, r.labels))", js);
     }

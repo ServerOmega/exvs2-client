@@ -4982,5 +4982,17 @@
   "binds.device_number_is_x_and_there_s": "Device number is {0} and there's no device name: this section gets no pad. Use \"Use this pad\" to pick one.",
   "binds.no_pad_picked_device_blank_16": "No pad picked (device blank / 16) — pick one",
   "binds.no_pad_by_number": "no pad by number",
-  "binds.device_number_0_15_16_no_pad": "Device number (0-15, 16 = no pad by number)"
+  "binds.device_number_0_15_16_no_pad": "Device number (0-15, 16 = no pad by number)",
+  "extra.crp_players_in_custom_rooms": "Players in custom rooms",
+  "extra.crp_intro": "Who is searching or playing in a custom room right now, grouped by room. Your room is listed first. Click a name to see that player's profile.",
+  "extra.crp_nobody": "Nobody is in a custom room right now.",
+  "extra.crp_room_quiet": "Nobody from this room is searching or playing right now.",
+  "extra.crp_private_unknown": "This server doesn't say which private room each player is in.",
+  "extra.crp_private_rooms": "Private rooms",
+  "extra.crp_your_room": "Your room",
+  "extra.crp_joined": "Joined",
+  "extra.crp_room_prefix": "Room:",
+  "extra.crp_chip_title": "Show only the players in your custom room",
+  "extra.crp_n_player": "{0} player",
+  "extra.crp_n_players": "{0} players"
 }

@@ -101,6 +101,15 @@ public static class ClientRooms
             if (sec.OwnerSession(h) is null && !sec.Operator(h)) throw new ApiException(401, "signed_out", "Sign in with your card first.");
             return Results.Json(new { enabled = true, rooms = (await PublicRooms(rt, h.RequestAborted)).Select(x => x.View()) }, Json);
         });
+        // [2026-12-13 custom room players] The Players tab on the Custom rooms page: each saved server's player list (the same public
+        // presence rows the Players page shows, with each player's custom room) plus that server's public and redacted private rooms.
+        // Signed-in card only, like the rest of this page. No codes, ids of cards or addresses travel.
+        app.MapGet("/api/rooms/players", async Task<IResult> (HttpContext h) =>
+        {
+            if (!rt.Settings.CustomRooms) return Results.Json(new { enabled = false, servers = Array.Empty<object>() }, Json);
+            if (sec.OwnerSession(h) is null) throw new ApiException(401, "signed_out", "Sign in with your card first.");
+            return Results.Json(new { enabled = true, servers = await RoomPlayerLists(rt, h.RequestAborted) }, Json);
+        });
         app.MapPost("/api/card/rooms/join-public", async Task<IResult> (HttpContext h) =>
         {
             Write(h); On(); var who = Owner(h);
@@ -130,6 +139,36 @@ public static class ClientRooms
             name = Room.Name, mode = Room.Mode, members = Room.Members, limit = Room.Limit, home = Room.Home,
             classMin = Room.ClassMin, classMax = Room.ClassMax, open = Room.Open, server = ServerId, serverLabel = ServerLabel, active = Active,
         };
+    }
+
+    /// <summary>[2026-12-13 custom room players] Every saved server's player list, in parallel (3 s each), with the saved server's
+    /// own name. A server that doesn't answer is listed with its state and no players.</summary>
+    public static async Task<List<object>> RoomPlayerLists(ClientRuntime rt, CancellationToken ct)
+    {
+        var activeId = rt.Servers.FindByUrl(rt.Config.Config.Matchmaking.MatchUrl)?.Id;
+        var servers = rt.Servers.List().Take(20).ToList();
+        // no saved servers: the matchmaking server in use, if one is set
+        var solo = servers.Count == 0 && !string.IsNullOrWhiteSpace(rt.Config.Config.Matchmaking.MatchUrl)
+            ? new ServerBook.Entry { Id = "", Label = rt.Config.Config.Matchmaking.Label ?? "", MatchUrl = rt.Config.Config.Matchmaking.MatchUrl! } : null;
+        if (solo is not null) { servers.Add(solo); activeId = ""; }
+        var lists = await Task.WhenAll(servers.Select(async e =>
+        {
+            try { return await rt.Parity.Remote.FetchAsync(e.MatchUrl, privateRooms: true, publicRead: e.AutoListed && e.Id != activeId, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { return null; }
+        }));
+        var outp = new List<object>();
+        for (var i = 0; i < servers.Count; i++)
+        {
+            var e = servers[i]; var r = lists[i];
+            outp.Add(new
+            {
+                id = e.Id, label = e.Label, active = e.Id == activeId, state = r?.State ?? "unreachable",
+                players = r?.Players ?? Array.Empty<Exvs2.CardServer.Local.Parity.PlayerRow>(),
+                publicRooms = r?.PublicRooms ?? Array.Empty<Exvs2.CardServer.Local.Parity.PlayerRoom>(),
+                privateRooms = r?.PrivateRooms ?? Array.Empty<Exvs2.CardServer.Local.Parity.PlayerRoom>(),
+            });
+        }
+        return outp;
     }
 
     /// <summary>[2026-12-08 presence] Public rooms from every saved server's player list, in parallel (3 s each). A room shows once,

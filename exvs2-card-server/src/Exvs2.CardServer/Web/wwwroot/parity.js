@@ -315,6 +315,33 @@ const plMatches = (p, f) => {
     default: return true;
   }
 };
+// [2026-12-13 custom room players] When your card is in a custom room, a chip with that room's name ("Room: <name>") filters the
+// list to that room's players. Your rooms come from /api/card/rooms (signed-in card only; room ids, never codes). Which one:
+// the room your own presence row shows you searching or playing in, else the room picked for your cab, else your only room.
+// plMyRoom:begin
+const plRoomRef = p => {
+  if (!p || !p.room) return null;
+  if (p.room.kind === "public" && p.room.id) return { kind: "public", id: String(p.room.id) };
+  if (p.privateRoom && p.privateRoom.id) return { kind: "private", id: String(p.privateRoom.id) };
+  return { kind: "private", id: null };
+};
+// rows: [{ p, serverId }]; me: { name, profileKey } or null; mine: /api/card/rooms reply or null
+const plMyRoom = (rows, me, mine) => {
+  const rooms = (mine && mine.enabled !== false && Array.isArray(mine.rooms)) ? mine.rooms.filter(r => r && r.roomId != null) : [];
+  if (!rooms.length) return null;
+  const isMe = p => !!me && ((me.profileKey && p.profileKey) ? p.profileKey === me.profileKey : !!me.name && p.name === me.name);
+  for (const x of rows || []) {
+    if (!isMe(x.p)) continue;
+    const ref = plRoomRef(x.p);
+    const hit = ref && ref.id != null ? rooms.find(r => String(r.roomId) === ref.id) : null;
+    if (hit) return { id: String(hit.roomId), kind: hit.kind === "public" ? "public" : "private", name: hit.name || "" };
+  }
+  const pick = rooms.find(r => r.selected) || (rooms.length === 1 ? rooms[0] : null);
+  return pick ? { id: String(pick.roomId), kind: pick.kind === "public" ? "public" : "private", name: pick.name || "" } : null;
+};
+const plInMyRoom = (p, room) => { if (!room) return false; const ref = plRoomRef(p); return !!ref && ref.id != null && ref.id === room.id; };
+// plMyRoom:end
+
 const plModeText = p => PL_MODE[String(p.mode || "").toLowerCase()] || p.mode || "";
 // [2026-12-08] players in (or connecting to) your current room go to the top of both player lists. Stable: each group keeps
 // the order the server sent, so rows don't jump on refresh. inRoom(x) says whether a row is one of your room's seats.
@@ -357,10 +384,20 @@ pages.players = async () => {
   // filters (chips) and the counter boxes that turn them on
   const on = new Set();
   let lastPaint = null;
+  // [2026-12-13 custom room players] your custom room, or null (chip hidden)
+  let myRoom = null, myRoomSig = null, myRooms = null, myRoomsAt = 0, meCard = null;
   const paintChips = () => {
     const host = $("#plfilters"); if (!host) return;
-    if (!host.children.length) host.replaceChildren(...PL_FILTERS.map(([id, text]) =>
-      el("button", { type: "button", class: "chip plchip", "data-f": id, "aria-pressed": "false", text, onclick: () => toggle(id) })));
+    const sig = myRoom ? myRoom.id + "|" + myRoom.name : "";
+    if (!host.children.length || sig !== myRoomSig) {
+      myRoomSig = sig;
+      const chips = PL_FILTERS.map(([id, text]) =>
+        el("button", { type: "button", class: "chip plchip", "data-f": id, "aria-pressed": "false", text, onclick: () => toggle(id) }));
+      if (myRoom) chips.push(el("button", { type: "button", class: "chip plchip plroomchip", "data-f": "myroom", "aria-pressed": "false",
+        title: "Show only the players in your custom room", onclick: () => toggle("myroom") },
+        el("span", { text: "Room:" }), " ", el("span", { class: "plroomname", translate: "no", text: myRoom.name || "Your room" })));
+      host.replaceChildren(...chips);
+    }
     for (const b of host.children) {
       const sel = b.dataset.f === "all" ? on.size === 0 : on.has(b.dataset.f);
       b.classList.toggle("on", sel); b.setAttribute("aria-pressed", String(sel));
@@ -525,7 +562,7 @@ pages.players = async () => {
     setText($("#srvmsg"), msg);
     ensureLegend();
     const cols = showSrv ? 10 : 9;
-    const shown = plRoomFirst(on.size ? rows.filter(x => [...on].some(f => plMatches(x.p, f))) : rows, x => !!seatOf(x.p));
+    const shown = plRoomFirst(on.size ? rows.filter(x => [...on].some(f => f === "myroom" ? plInMyRoom(x.p, myRoom) : plMatches(x.p, f))) : rows, x => !!seatOf(x.p));
     remoteTable.update(shown.length ? shown.map(x => playerItem(x.p, x.labels, x.serverLabel, x.serverId, showSrv))
       : [emptyItem(cols, rows.length ? "Nobody matches this filter right now." : emptyText)]);
     // [2026-12-08] no exvs2DecorateNames here: it appends a second set of bars and the wired/Wi-Fi icon under each name,
@@ -540,6 +577,7 @@ pages.players = async () => {
       const r = await api(`/api/op/servers/${s.id}/players`);
       if (seq !== drawSeq || ($("#plserver") && $("#plserver").value !== s.id)) return;
       const title = "On the matchmaking server" + (s.label ? " · " + s.label : "") + (s.version ? " · v" + s.version : "");
+      updateMyRoom((r.players || []).map(p => ({ p, serverId: s.id })));
       paintRemote(title, r.message || (r.truncated ? "Showing the first players only." : ""),
         (r.players || []).map(p => ({ p: withBarsFlag(p, r), labels: r.labels, serverLabel: s.label, serverId: s.id })), false,
         r.state === "online" ? "Nobody on this server right now." : "—");
@@ -557,6 +595,7 @@ pages.players = async () => {
       if (r.state === "online") anyOnline = true;
       for (const p of r.players || []) out.push({ p: withBarsFlag(p, r), labels: r.labels || labels, serverLabel: s.label, serverId: s.id });
     }
+    updateMyRoom(out);
     paintRemote("On the matchmaking server · all servers", msg || (truncated ? "Showing the first players only." : ""), out, true,
       anyOnline ? "Nobody on these servers right now." : "—");
   };
@@ -586,8 +625,26 @@ pages.players = async () => {
     hereTable.update(rows.length ? plRoomFirst(rows, p => !!seatOf(p)).map(p => hereItem(p, r.labels))
       : [emptyItem(8, r.enabled ? "No cards in right now." : "Off.")]);
   };
+  // [2026-12-13 custom room players] your rooms (signed-in card), kept 15 s; not signed in = no chip
+  const loadMyRooms = async force => {
+    if (!status.signedInCard) { myRooms = null; meCard = null; return; }
+    if (!force && myRoomsAt && Date.now() - myRoomsAt < 15000) return;
+    myRoomsAt = Date.now();
+    try { myRooms = await api("/api/card/rooms"); } catch { myRooms = null; }
+    if (!meCard) { try { const me = await api("/api/card/me"); meCard = { name: me.name || status.cardName || "", profileKey: null }; } catch { meCard = status.cardName ? { name: status.cardName, profileKey: null } : null; } }
+  };
+  let lastRows = [];
+  const updateMyRoom = rows => {
+    if (rows) lastRows = rows;
+    const next = plMyRoom(lastRows, meCard, myRooms);
+    const changed = JSON.stringify(next) !== JSON.stringify(myRoom);
+    myRoom = next;
+    if (!myRoom && on.has("myroom")) on.delete("myroom");
+    if (changed) paintChips();
+  };
   const draw = async (force = false) => {
     const seq = ++drawSeq;
+    await loadMyRooms(force);
     lastDraw = Date.now();
     await window.exvs2LoadSuitNames?.();
     if (status.operatorAccess && (force || firstDraw || Date.now() - lastServers > 30000)) {
@@ -605,6 +662,7 @@ pages.players = async () => {
     if (r) { lastHere = Date.now(); $("#listoff").hidden = r.enabled; paintHere(r); }
     if (viaList) { await drawListed($("#plserver") ? $("#plserver").value : "", seq); return; }
     const s = r.server;
+    updateMyRoom((s?.players || []).map(p => ({ p, serverId: s.id })));
     paintRemote("On the matchmaking server" + (s?.label ? " · " + s.label : "") + (s?.version ? " · v" + s.version : ""),
       s ? (s.message || (s.truncated ? "Showing the first players only." : "")) : "",
       (s?.players || []).map(p => ({ p: withBarsFlag(p, s), labels: r.labels, serverLabel: s.label, serverId: s.id })), false,

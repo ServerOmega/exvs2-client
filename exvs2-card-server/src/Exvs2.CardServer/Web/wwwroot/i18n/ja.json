@@ -4982,5 +4982,17 @@
   "binds.device_number_is_x_and_there_s": "デバイス番号が{0}で、デバイス名もありません。この項目にはパッドが割り当てられません。「このパッドを使う」で選んでください。",
   "binds.no_pad_picked_device_blank_16": "パッド未選択（デバイス空欄／16）— 選んでください",
   "binds.no_pad_by_number": "番号ではパッドなし",
-  "binds.device_number_0_15_16_no_pad": "デバイス番号（0–15、16＝番号ではパッドなし）"
+  "binds.device_number_0_15_16_no_pad": "デバイス番号（0–15、16＝番号ではパッドなし）",
+  "extra.crp_players_in_custom_rooms": "カスタムルームにいるプレイヤー",
+  "extra.crp_intro": "今カスタムルームでサーチ中または対戦中のプレイヤーを、ルームごとに表示します。自分のルームが最初に表示されます。名前をクリックするとそのプレイヤーのプロフィールが見られます。",
+  "extra.crp_nobody": "今カスタムルームにいるプレイヤーはいません。",
+  "extra.crp_room_quiet": "このルームのプレイヤーは今サーチも対戦もしていません。",
+  "extra.crp_private_unknown": "このサーバーは各プレイヤーがどのプライベートルームにいるかを知らせません。",
+  "extra.crp_private_rooms": "プライベートルーム",
+  "extra.crp_your_room": "自分のルーム",
+  "extra.crp_joined": "参加中",
+  "extra.crp_room_prefix": "ルーム:",
+  "extra.crp_chip_title": "自分のカスタムルームのプレイヤーだけを表示",
+  "extra.crp_n_player": "{0}人",
+  "extra.crp_n_players": "{0}人"
 }
