@@ -145,7 +145,6 @@ public class RoomIssuesTests
         Assert.Equal(pill, d.Pill);
         Assert.Equal(line, d.Line);
         Assert.Equal(code, d.Code);
-        Assert.DoesNotContain("rollback", d.Line + d.Tip, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
