@@ -64,6 +64,7 @@ public static class ClientShell
         void Write(HttpContext h) { if (!WebSecurity.SameOrigin(h)) throw new ApiException(403, "cross_site", "Blocked: the request didn't come from this web UI."); }
 
         app.MapGet("/home.js", () => ClientWeb.Static(ClientWeb.Asset("home.js"), "text/javascript; charset=utf-8"));
+        app.MapGet("/home-layout.js", () => ClientWeb.Static(ClientWeb.Asset("home-layout.js"), "text/javascript; charset=utf-8"));   // [2026-12-13 Home facelift]
         app.MapGet("/home.css", () => ClientWeb.Static(ClientWeb.Asset("home.css"), "text/css; charset=utf-8"));
 
         // The built-in window opens its first page through here: a session cookie in its own web view profile tells the
@@ -235,6 +236,8 @@ public static class ClientShell
                 webUiMode = rt.Settings.WebUiMode, webWindow = rt.WebWindowAvailable, closeToTray = rt.Settings.CloseToTray,
             },
             cabs,
+            // [2026-12-13 Home facelift] the Customize layout (cards, order, columns)
+            layout = rt.Settings.HomeLayout,
         };
     }
 }

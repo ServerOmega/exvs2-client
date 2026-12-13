@@ -1637,6 +1637,14 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
 
     public async Task ApplySettingsAsync(SettingsEdit edit, HttpContext? h = null)
     {
+        // [2026-12-13 Home facelift] Customize on Home saves on every change: just the layout, no log line.
+        if (edit.OnlyHomeLayout())
+        {
+            Settings.HomeLayout = HomeLayout.FromEdit(edit.HomeLayout!);
+            Settings.Save(Config.DataDir);
+            return;
+        }
+        if (edit.HomeLayout is { } hl) Settings.HomeLayout = HomeLayout.FromEdit(hl);
         // Validate the whole request before writing any setting.
         var name = edit.Name?.Trim();
         if (name is not null && (name.Length is < 1 or > 40 || name.Any(char.IsControl))) throw new ApiException(400, "name", "Server name must be 1-40 printable characters.");
@@ -2496,6 +2504,10 @@ public sealed class SettingsEdit
     /// <summary>[2026-12-01 EXV-114] "window" or "browser".</summary>
     public string? WebUiMode { get; set; }
     public bool? StartLmOnStart { get; set; }
+    /// <summary>[2026-12-13 Home facelift] The Home page layout from Customize. Null: leave as is.</summary>
+    public HomeLayout? HomeLayout { get; set; }
+    /// <summary>True when the edit carries only <see cref="HomeLayout"/> (saved quietly: no log line).</summary>
+    public bool OnlyHomeLayout() => HomeLayout is not null && typeof(SettingsEdit).GetProperties().All(p => p.Name == nameof(HomeLayout) || p.GetIndexParameters().Length > 0 || p.GetValue(this) is null);
     /// <summary>[2026-12-01] Closing the Client's window keeps it in the tray (true) or quits (false).</summary>
     public bool? CloseToTray { get; set; }
     public HookPatchChoice? HookPatches { get; set; }

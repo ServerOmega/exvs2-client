@@ -268,7 +268,7 @@ label.inline.grow{flex:1 1 260px}label.inline.grow input,.row label.inline.grow 
 #s-folders .cabrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}#s-folders .cabrow .stepmsg{margin:0}
 /* [2026-11-19] Wide-table pages use the window's width; short cells and headers don't wrap; long addresses truncate (full text on hover). */
 body[data-page=servers] main{max-width:min(1800px,100%)}
-body[data-page=players] main,body[data-page=stats] main,body[data-page=cabs] main,body[data-page=replays] main,body[data-page=leaderboards] main,body[data-page=history] main{max-width:min(1600px,100%)}
+body[data-page=home] main,body[data-page=players] main,body[data-page=stats] main,body[data-page=cabs] main,body[data-page=replays] main,body[data-page=leaderboards] main,body[data-page=history] main{max-width:min(1600px,100%)}
 /* [2026-11-22] Current room post-match Battle table: 1680px uses the space beside the sidebar at 1920 (same cap as Cabs). */
 body[data-page=room] main{max-width:min(1680px,100%);width:100%}
 /* Controls and Setup > Controller: use the screen on wide and ultrawide displays, capped so the bind table stays readable. */

@@ -183,8 +183,10 @@ internal sealed class WebWindow : Window
     public WebWindow(ClientRuntime rt, WebUiHost host, string path)
     {
         _rt = rt; _host = host; _path = path;
-        Title = "EXVS2 Client"; Width = 1280; Height = 860; MinWidth = 640; MinHeight = 420; Icon = App.Icon();
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        // [2026-12-13 Home facelift] 1240 x 800 by default (fits a 1366 x 768 laptop), never bigger than the screen's usable
+        // area, and the size, position and maximized state are remembered in data/window.json for the next launch.
+        Title = "EXVS2 Client"; MinWidth = WindowPlacement.MinWidth; MinHeight = WindowPlacement.MinHeight; Icon = App.Icon();
+        PlaceFromSaved();
 
         _view = new GuardedWebView(rt);
         _view.EnvironmentRequested += OnEnvironment;
@@ -209,6 +211,46 @@ internal sealed class WebWindow : Window
         {
             if (!_ready && IsVisible) _host.Fail("The system web view didn't start within " + (int)StartLimit.TotalSeconds + " s.", _path);
         }, StartLimit);
+    }
+
+    private PixelPoint _normalPos;
+    private Size _normalSize;
+
+    private void PlaceFromSaved()
+    {
+        var saved = WindowPlacement.Load(_rt.Config.DataDir);
+        var areas = new List<WindowPlacement.Area>(); var primary = 0;
+        try
+        {
+            var all = Screens?.All ?? Array.Empty<Screen>();
+            for (var i = 0; i < all.Count; i++)
+            {
+                var w = all[i].WorkingArea;
+                areas.Add(new WindowPlacement.Area(w.X, w.Y, w.Width, w.Height, all[i].Scaling));
+                if (all[i].IsPrimary) primary = i;
+            }
+        }
+        catch (Exception ex) { _rt.Log.Warn("client", "Window placement: " + ex.Message); }
+        var fit = WindowPlacement.FitTo(saved, areas, primary);
+        Width = fit.Width; Height = fit.Height;
+        _normalSize = new Size(fit.Width, fit.Height);
+        if (fit.Center) WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        else { WindowStartupLocation = WindowStartupLocation.Manual; Position = _normalPos = new PixelPoint(fit.X, fit.Y); }
+        if (fit.Maximized) WindowState = WindowState.Maximized;
+        // the last normal (not maximized or minimized) bounds, so a maximized window comes back to its old size
+        PositionChanged += (_, e) => { if (WindowState == WindowState.Normal) _normalPos = e.Point; };
+        Resized += (_, e) => { if (WindowState == WindowState.Normal && e.ClientSize.Width > 0 && e.ClientSize.Height > 0) _normalSize = e.ClientSize; };
+        Opened += (_, _) => { if (WindowState == WindowState.Normal) _normalPos = Position; };
+    }
+
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        base.OnClosing(e);
+        if (e.Cancel) return;
+        if (WindowState == WindowState.Normal) { _normalPos = Position; if (ClientSize.Width > 0 && ClientSize.Height > 0) _normalSize = ClientSize; }
+        if (_normalSize.Width <= 0 || _normalSize.Height <= 0) return;
+        new WindowPlacement { X = _normalPos.X, Y = _normalPos.Y, Width = _normalSize.Width, Height = _normalSize.Height, Maximized = WindowState == WindowState.Maximized }
+            .Save(_rt.Config.DataDir);
     }
 
     /// <summary>Closed by the Client (quit, web view failure), not by the user: no tray notice, no quit.</summary>
