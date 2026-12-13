@@ -305,8 +305,8 @@ public sealed class PlayersGradeLevelTests
     public void Players_page_shows_the_level_picture_with_the_level_number_after_Class_and_Grade()
     {
         var html = Encoding.UTF8.GetString(ClientWeb.Asset("players.html")!);
-        Assert.Equal(2, html.Split("<th>Level</th>").Length - 1);              // server view and "At this Client"
-        Assert.True(html.IndexOf("<th>Level</th>", StringComparison.Ordinal) > html.IndexOf("Class/Grade", StringComparison.Ordinal));
+        Assert.Equal(2, html.Split(">Level</th>").Length - 1);              // server view and "At this Client"
+        Assert.True(html.IndexOf(">Level</th>", StringComparison.Ordinal) > html.IndexOf("Class/Grade", StringComparison.Ordinal));
         var js = Encoding.UTF8.GetString(ClientWeb.Asset("parity.js")!);
         Assert.Contains("const levelCell", js);
         Assert.Contains("/api/img/player_level/0/", js);
