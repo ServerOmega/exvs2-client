@@ -16,8 +16,6 @@ public class LinuxUiPolishTests
         var html = Asset("cabs.html");
         var css = Asset("app.css") + Asset("parity.css");
         var js = Asset("parity.js");
-        Assert.Contains("Start with Play all</th>", html);
-        Assert.Contains("This cab starts when you press the main Play button at the top. Ticked cabs launch together.", html);
         Assert.DoesNotContain(">With Play</th>", html);
         Assert.Contains("class=\"browse-row\"", html);
         Assert.Contains("id=\"ppath\"", html);
@@ -28,9 +26,7 @@ public class LinuxUiPolishTests
         Assert.Contains("class: \"ghost runpick\"", js);
         Assert.Contains("c.runnerLabel", js);
         Assert.Contains("title: tip", js);
-        Assert.Contains("title: \"Change seat…\"", js);
         Assert.Contains("class: \"v\"", js);
-        Assert.Contains("Start ${c.name} with Play all", js);
     }
 
     [Theory]

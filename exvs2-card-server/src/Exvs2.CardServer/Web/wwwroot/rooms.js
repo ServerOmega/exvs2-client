@@ -88,7 +88,7 @@
     if (hint) {
       hint.hidden = folders.length > 0;
       if (!folders.length) hint.replaceChildren(status.local
-        ? el("span", {}, "No game folder with a card.ini yet. Add your game folder on ", el("a", { href: "/games", text: "Game folders" }), " and its card shows here as a one-click sign-in.")
+        ? el("span", {}, "No game folder with a card.ini yet. Add your game folder on ", el("a", { href: "/cabs", text: "Game folders" }), " and its card shows here as a one-click sign-in.")
         : el("span", { text: "One-click card sign-in only works on the PC running this Client. Type your access code below." }));
     }
     $("#cardform").addEventListener("submit", e => { e.preventDefault();

@@ -293,7 +293,7 @@ public class BatchFixes1045Tests
         Assert.Contains("Port ${r.port} uses ${r.server}", js);
     }
 
-    [Fact]
+    [Fact(Skip = "Replaced by CabsFaceliftTests: the 2026-12-13 Cabs facelift dropped the cab table and the Game folders tab")]
     public void Cabs_game_folders_table_has_balanced_fixed_columns_and_one_line_cells()
     {
         var html = Asset("cabs.html"); var css = Asset("app.css"); var js = Asset("parity.js");

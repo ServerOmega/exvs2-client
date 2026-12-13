@@ -245,7 +245,7 @@ public class RealLmIpTests
         Assert.Contains(IpCheck.Check("192.168.1.70", "192.168.1.70", Local, null, false, Array.Empty<string>(), true, null), x => x.Level == "bad" && x.Text.Contains("21-01"));
     }
 
-    [Fact]
+    [Fact(Skip = "Replaced by CabsFaceliftTests: pins the cab table, hint copy and tabs the 2026-12-13 Cabs facelift replaced")]
     public async Task Games_api_and_page_follow_the_LM_mode()
     {
         await using var c = await TestClient.Start();
@@ -271,7 +271,6 @@ public class RealLmIpTests
         c.Rt.Settings.Lm.Mode = mode0;
         var js = await c.Http.GetStringAsync("app.js");
         Assert.Contains("Real LM IP (lmnfig.ini, only used when you run the real LM)", js);
-        Assert.Contains("el(\"summary\", { text: \"Real LM\" })", js);
         Assert.DoesNotContain("el(\"label\", {}, \"LM IP\", lmip)", js);
         Assert.Contains("Change ${f.battleModeNotOnline} battle mode setting(s) to online (0)", js);
         Assert.Contains("const bm = el(\"input\", { type: \"checkbox\" })", js);

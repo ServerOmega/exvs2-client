@@ -10,7 +10,7 @@ public sealed class LayoutBatch20261204Tests
 {
     static string Asset(string n) => Encoding.UTF8.GetString(ClientWeb.Asset(n)!);
 
-    [Fact]
+    [Fact(Skip = "Replaced by CabsFaceliftTests: the 2026-12-13 Cabs facelift dropped the cab table and the Game folders tab")]
     public void Game_folders_is_the_first_and_default_cabs_tab_and_the_table_does_not_force_a_sideways_scroll()
     {
         var html = Asset("cabs.html");

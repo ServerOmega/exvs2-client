@@ -499,39 +499,42 @@ pages.players = async () => {
 // [2026-12-04] Cabs sub-tabs: Game folders first (default), then Seat map, Cards in cabs, Multi-cab IPs, Arrange windows.
 // The 1-2-3 startup strip stays above the tabs. A URL hash (#seatmap, #folders, #cards, #ips) wins.
 function mountCabTabs() {
+  // [2026-12-13 facelift] Cabs › More: Cards, Seat map, Arrange windows and Advanced are closed rows under the cab cards.
+  // Clicking a row opens its panel (click again to close). Old #hash links (#ips, #linux, #folders…) still land somewhere sensible.
   const bar = document.getElementById("cabtabs");
   if (!bar || bar.dataset.ready) return;
   bar.dataset.ready = "1";
-  const ids = ["seatmap", "folders", "cards", "ips", "arrange", "linux"];
+  const ids = ["cards", "seatmap", "arrange", "advanced"];
   const alias = { seatmap: "seatmap", seat: "seatmap", seats: "seatmap",
-    folders: "folders", folder: "folders", gamefolders: "folders", games: "folders",
+    folders: "", folder: "", gamefolders: "", games: "",
     cards: "cards", card: "cards", cabcards: "cards",
-    ips: "ips", ip: "ips", multicab: "ips", "multi-cab": "ips", "mc-ips": "ips",
-    arrange: "arrange", tile: "arrange", tiles: "arrange", windows: "arrange",
-    linux: "linux", proton: "linux", runners: "linux", gamescope: "linux", gamemode: "linux" };
-  const KEY = "exvs2.cabs.tab";
+    ips: "advanced", ip: "advanced", multicab: "advanced", "multi-cab": "advanced", "mc-ips": "advanced", advanced: "advanced",
+    linked: "advanced", linux: "advanced", proton: "advanced", runners: "advanced", gamescope: "advanced", gamemode: "advanced",
+    arrange: "arrange", tile: "arrange", tiles: "arrange", windows: "arrange" };
+  let cur = "";
   const fromHash = () => alias[(location.hash || "").replace(/^#/, "").toLowerCase()] || "";
-  // [2026-12-04] Game folders is the default: a plain /cabs opens it; a #hash picks another tab.
-  // ?cab=<folder id> (the Client window's per-cab Settings button) also opens Game folders on that cab.
-  const fromStore = () => "folders";
   const apply = (id, writeHash) => {
-    if (!ids.includes(id)) id = "folders";
+    if (!ids.includes(id)) id = "";
+    cur = id;
     bar.querySelectorAll(".tab").forEach(b => {
       const on = b.dataset.tab === id;
       b.classList.toggle("on", on);
       b.setAttribute("aria-selected", String(on));
     });
     document.querySelectorAll("[data-cabtab]").forEach(p => { p.hidden = p.dataset.cabtab !== id; });
-    try { localStorage.setItem(KEY, id); } catch { }
     if (writeHash) {
-      const want = "#" + id;
+      const want = id ? "#" + id : "";
       if (location.hash !== want) history.replaceState(null, "", location.pathname + location.search + want);
     }
   };
-  bar.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => apply(b.dataset.tab, true)));
-  window.addEventListener("hashchange", () => apply(fromHash() || fromStore() || "folders", false));
-  apply(fromHash() || fromStore() || "folders", false);
-  window.exvs2ShowCabTab = id => apply(alias[id] || id, true);
+  bar.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => apply(cur === b.dataset.tab ? "" : b.dataset.tab, true)));
+  window.addEventListener("hashchange", () => apply(fromHash(), false));
+  apply(fromHash(), false);
+  window.exvs2ShowCabTab = id => {
+    apply(alias[id] ?? id, true);
+    const p = document.querySelector('[data-cabtab="' + cur + '"]:not([hidden])');
+    if (p) p.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 }
 
 // [2026-11-28] Linux launch (Cabs › Linux launch tab and each cab's Linux runner dialog): runners found on this PC,
@@ -594,10 +597,14 @@ pages.cabs = async () => {
   const draw = async () => {
     data = await api("/api/op/cabs");
     const lmOk = data.lm.ready, lmDot = lmOk ? "ok" : data.lm.mode === "off" ? "off" : "warn";
+    // [2026-12-13 facelift] one status line: Card server · LM · X of Y running
+    const nRun = data.cabs.filter(c => c.running).length;
+    const dot = cls => el("i", { class: "dot " + cls, "aria-hidden": "true" });
     $("#order")?.replaceChildren(
-      el("div", { class: "light" }, el("i", { class: "dot " + (data.cardServer ? "ok" : "bad"), "aria-hidden": "true" }), el("div", {}, el("b", { text: "1 · Card server" }), el("span", { text: data.cardServer ? "Running" : "Not running" }))),
-      el("div", { class: "light" }, el("i", { class: "dot " + lmDot, "aria-hidden": "true" }), el("div", {}, el("b", { text: "2 · LM / relay" }), el("span", { text: lmOk ? "Ready" : data.lm.mode === "off" ? "Built-in LM is Off: cabs will have no LM unless one is running elsewhere" : "Starts before the cabs" }))),
-      el("div", { class: "light" }, el("i", { class: "dot off", "aria-hidden": "true" }), el("div", {}, el("b", { text: "3 · Cabs" }), el("span", { text: `${data.cabs.filter(c => c.running).length} running` }))));
+      el("span", { class: "st" }, dot(data.cardServer ? "ok" : "bad"), data.cardServer ? "Card server" : "Card server is not running"),
+      el("span", { class: "st" }, dot(lmDot), lmOk ? "LM ready" : data.lm.mode === "off" ? "Built-in LM off" : "LM starts with the cabs"),
+      el("span", { class: "st" }, dot(nRun ? "ok" : "off"), data.cabs.length ? nRun + " of " + data.cabs.length + " running" : "No cabs yet"));
+    document.body.dataset.cabs = data.cabs.length > 1 ? "multi" : data.cabs.length === 1 ? "one" : "none";
     const split = $("#matchsplit");
     if (split) { split.hidden = !data.matchSplitWarning; split.textContent = data.matchSplitWarning || ""; }
     drawRows();
@@ -661,44 +668,71 @@ pages.cabs = async () => {
 
   // [2026-12-07] SHA-256 of a file that failed the check, next to every approved hash, under this cab's row (shared with Home).
   const fillIntegrityHashes = window.fillIntegrityHashes;
+  // [2026-12-13 facelift] each cab is a card: name, seat, state; Card and Matchmaking chips; Play, Settings and a ⋯ menu
+  // (Change card, Change seat, Gamepad play, Start without LM, Remove). "Include in Play all" ticks live in the bar above the cards.
+  let openMenu = null;
+  const closeMenu = () => { if (openMenu) { openMenu.menu.hidden = true; openMenu.btn.setAttribute("aria-expanded", "false"); openMenu = null; } };
+  document.addEventListener("click", e => { if (openMenu && !openMenu.wrap.contains(e.target)) closeMenu(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenu(); });
+  let vault = null;
+  const cardLabelOf = c => {
+    const k = vault?.cards?.find(x => x.inCab === c.name);
+    if (k) return k.label || k.masked || "Card";
+    const vc = vault?.cabs?.find(x => x.id === (c.id || c.name) || x.name === c.name);
+    return vc?.masked ? "Card " + vc.masked : "No card yet";
+  };
   const makeRow = c => {
     const r = { name: c.name };
-    // [2026-11-19] Item 28: the row's tick is the saved "start with Play" choice (per folder id, shared with the Client
-    // window). The top Play button and "Start ticked cabs" both use it; it saves at once.
-    r.pick = el("input", { type: "checkbox", value: c.id || c.name, "aria-label": `Start ${c.name} with Play all`, title: "This cab starts when you press the main Play button at the top. Ticked cabs launch together.", onchange: () => {
+    r.pick = el("input", { type: "checkbox", value: c.id || c.name, "aria-label": "Start " + c.name + " with Play all", onchange: () => {
       r.pick.dataset.saving = "1";
       busy(null, async () => { try { await api("/api/op/cabs/launch-with-play", { name: r.id, on: r.pick.checked });
-        banner(r.pick.checked ? `${r.name} starts with Play all.` : `${r.name} no longer starts with Play all (its own Play still works).`); } finally { delete r.pick.dataset.saving; } }); } });
-    r.nolm = el("input", { type: "checkbox", "aria-label": `Start ${c.name} without an LM`, title: "Start this cab without the Client starting or waiting for any LM. The game looks for an LM at boot and typically shows an LM error; online matchmaking and LM features will not be available.", onchange: () => {
+        banner(r.pick.checked ? r.name + " starts with Play all." : r.name + " no longer starts with Play all (its own Play still works)."); } finally { delete r.pick.dataset.saving; } }); } });
+    r.inclName = el("span");
+    r.incl = el("label", { class: "check cabincl-item" }, r.pick, r.inclName);
+    r.nolm = el("input", { type: "checkbox", "aria-label": "Start " + c.name + " without an LM", onchange: () => {
       r.nolm.dataset.saving = "1";
       busy(null, async () => { try { await api("/api/op/cabs/start-without-lm", { name: r.id, on: r.nolm.checked });
-        banner(r.nolm.checked ? `${r.name} starts without an LM.` : `${r.name} no longer starts without an LM.`); } finally { delete r.nolm.dataset.saving; } }); } });
+        banner(r.nolm.checked ? r.name + " starts without an LM." : r.name + " no longer starts without an LM."); } finally { delete r.nolm.dataset.saving; } }); } });
     r.pill = el("span", { class: "pill" });
     r.toggle = el("button", { type: "button", class: "cabtoggle", "aria-label": "Play or stop " + c.name, onclick: () => toggleCab(r) });
     r.settings = el("button", { type: "button", class: "ghost", "aria-expanded": "false", text: "Settings", onclick: ev => { ev.stopPropagation(); openSettings(r.id); } });
-    r.remove = el("button", { type: "button", class: "ghost", text: "Remove", title: "Remove this folder from the Client. Game files are not touched.", onclick: ev => { ev.stopPropagation(); if (r.c && r.c.running) { banner("Stop " + r.name + " first, then remove it.", "warn"); return; } busy(ev.target, async () => { if (await removeGameFolder(r.id, r.name)) await draw(); }); } });
+    r.remove = el("button", { type: "button", class: "ghost danger-text", role: "menuitem", text: "Remove folder", title: "Remove this folder from the Client. Game files are not touched.", onclick: ev => { ev.stopPropagation(); closeMenu(); if (r.c && r.c.running) { banner("Stop " + r.name + " first, then remove it.", "warn"); return; } busy(ev.target, async () => { if (await removeGameFolder(r.id, r.name)) await draw(); }); } });
     r.seatBox = el("div", { class: "seatbox" });
-    r.title = el("b", { class: "cabname" }); r.tag = el("span", { class: "pill cabtag", hidden: true }); r.path = el("div", { class: "muted cabpath" });
-    r.cardLine = el("div", { class: "cabcard", role: "status", hidden: true });
+    r.title = el("b", { class: "cabname" }); r.tag = el("span", { class: "pill cab-seat", hidden: true }); r.path = el("div", { class: "muted cabpath" });
+    r.cardLine = el("div", { class: "cabline", role: "status", hidden: true });
     r.readerActs = el("div", { class: "row cab-reader-acts", hidden: true });
-    // [2026-12-05] a closed cab whose Server= is on this PC but on a port the Client doesn't open: one line and a Fix button
     r.portText = el("span", {});
     r.portFix = el("button", { type: "button", class: "ghost", text: "Fix", title: "Point this cab at the port the Client listens on", onclick: ev => { ev.stopPropagation(); busy(ev.target, async () => { const x = await api("/api/op/cabs/fix-port", { name: r.id }); banner(x.message || "Fixed."); await draw(); }); } });
-    r.portLine = el("div", { class: "cabcard", role: "status", hidden: true }, r.portText, " ", r.portFix);
+    r.portLine = el("div", { class: "cabline", role: "status", hidden: true }, r.portText, " ", r.portFix);
     r.hashBox = el("div", { class: "cab-hashes", hidden: true });
-    r.runner = el("td", { class: "c-run" });
+    r.runner = el("span", { class: "c-run" });
     r.pad = el("input", { type: "checkbox", "aria-label": "Gamepad play for " + c.name, onchange: () => previewPad(r) });
     r.padLabel = el("span");
-    r.padBox = el("td", {}, el("label", { class: "check", title: "Test menu Gamepad (useGamePad). When off, pads do nothing in game." }, r.pad, r.padLabel));
-    r.server = el("td", { class: "cabsrv" });
-    r.tr = el("tr", { "data-cab": c.id || c.name }, el("td", {}, r.pick), el("td", {}, r.nolm), el("td", {}, r.title, " ", r.tag, r.path, r.cardLine, r.hashBox, r.readerActs, r.portLine), el("td", {}, el("div", { class: "cabstate" }, r.pill, r.toggle)), r.server, r.padBox, el("td", { class: "acts" }, el("span", { class: "actrow" }, r.settings, r.remove)), el("td", { class: "c-seat" }, r.seatBox), r.runner);
+    r.cardChip = el("button", { type: "button", class: "chip", title: "Change card", onclick: () => window.exvs2ShowCabTab?.("cards") });
+    r.server = el("span", { class: "chip cabsrv" });
+    r.menuBtn = el("button", { type: "button", class: "ghost cab-more", "aria-haspopup": "true", "aria-expanded": "false", "aria-label": "More for " + c.name, text: "⋯" });
+    const item = (text, fn) => el("button", { type: "button", class: "ghost", role: "menuitem", text, onclick: ev => { ev.stopPropagation(); closeMenu(); fn(); } });
+    r.menu = el("div", { class: "cab-menu", role: "menu", hidden: true },
+      item("Change card…", () => window.exvs2ShowCabTab?.("cards")),
+      el("div", { class: "cab-menu-seat" }, el("span", { class: "muted", text: "Change seat" }), r.seatBox),
+      el("label", { class: "check" }, r.pad, el("span", { text: "Gamepad play" }), r.padLabel),
+      el("label", { class: "check" }, r.nolm, el("span", { text: "Start without LM" })),
+      r.remove);
+    r.menu.addEventListener("click", ev => ev.stopPropagation());
+    r.menuWrap = el("div", { class: "cab-menuwrap" }, r.menuBtn, r.menu);
+    r.menuBtn.addEventListener("click", ev => { ev.stopPropagation(); const was = openMenu && openMenu.menu === r.menu; closeMenu(); if (!was) { r.menu.hidden = false; r.menuBtn.setAttribute("aria-expanded", "true"); openMenu = { menu: r.menu, btn: r.menuBtn, wrap: r.menuWrap }; } });
+    r.tr = el("article", { class: "card cabcard", "data-cab": c.id || c.name },
+      el("div", { class: "cabcard-head" }, el("div", { class: "cabcard-name" }, r.title, " ", r.tag), r.pill),
+      el("div", { class: "cabcard-chips" }, el("span", { class: "chip-l", text: "Card" }), r.cardChip, el("span", { class: "chip-l", text: "Matchmaking" }), r.server, r.runner),
+      r.cardLine, r.hashBox, r.readerActs, r.portLine,
+      el("div", { class: "cabcard-acts" }, r.toggle, r.settings, r.menuWrap));
     return r;
   };
   // [2026-12-09] "Seat N · folder" next to the cab's name. The seat is the cab's own number; until it is known only the folder shows.
   const setCabTag = (r, c) => { const t = cabTag({ ...c, seat: c.seat ?? seats[c.name]?.currentSeat }); setText(r.tag, t); r.tag.hidden = !t; };
   const drawRows = () => {
     const tbody = $("#cabrows");
-    if (!(data?.cabs || []).length) { rows.clear(); tbody.replaceChildren(emptyRow(9, "No game folders yet. Press Add folder.")); return; }
+    if (!(data?.cabs || []).length) { rows.clear(); tbody.replaceChildren(el("div", { class: "card cab-empty" }, el("b", { text: "No cabs yet" }), el("p", { class: "muted", text: "Press + Add cab below and pick your game folder." }))); $("#cabincl-list")?.replaceChildren(); return; }
     const key = c => c.id || c.name;
     const want = data.cabs.map(key);
     for (const k of [...rows.keys()]) if (!want.includes(k)) rows.delete(k);
@@ -708,7 +742,8 @@ pages.cabs = async () => {
       r.id = key(c); r.name = c.name; r.c = c;
       if (r.title.textContent !== c.name) { r.title.textContent = c.name; r.title.title = c.name; }
       setCabTag(r, c);
-      if (r.path.textContent !== c.path) { r.path.textContent = c.path; r.path.title = c.path; }   // [2026-11-22] one line, full path on hover
+      if (r.title.title !== c.path) r.title.title = c.path || c.name;   // [2026-12-13] full path on hover
+      setText(r.inclName, c.name); setText(r.cardChip, cardLabelOf(c));
       const cardLine = (data.cardLines && data.cardLines[key(c)]) || "";   // [2026-12-05] plain card line from the Client
       setText(r.cardLine, cardLine); r.cardLine.hidden = !cardLine;
       r.cardLine.classList.toggle("integrity-bad", !!(cardLine && (data.cardLinesBad || []).includes(key(c))));   // [2026-12-06] red: online play is off for this cab
@@ -719,7 +754,7 @@ pages.cabs = async () => {
       const runnerSig = data.windows ? "windows" : [c.runner, c.runnerLabel, c.runnerPath].join("\0");
       if (r.runnerSig !== runnerSig) {
         r.runnerSig = runnerSig;
-        if (data.windows) r.runner.replaceChildren(el("span", { class: "muted", text: "Windows" }));
+        if (data.windows) r.runner.replaceChildren();
         else {
           const kind = c.runner === "proton" ? "Proton" : c.runner === "umu" ? "umu-run" : "Wine";
           const label = c.runnerLabel || kind;
@@ -747,6 +782,8 @@ pages.cabs = async () => {
     // Re-attach only if the order or membership changed, so focused controls aren't detached.
     const now = [...tbody.children];
     if (now.length !== order.length || now.some((n, i) => n !== order[i])) tbody.replaceChildren(...order);
+    const incl = $("#cabincl-list"), want2 = [...rows.values()].map(r => r.incl);
+    if (incl && (incl.children.length !== want2.length || [...incl.children].some((n, i) => n !== want2[i]))) incl.replaceChildren(...want2);
     bindRemoveMissing($("#rmmissing"), data.cabs, draw);
   };
   // [2026-11-20] Only this row's button is disabled while it stops; other cabs can be stopped at the same time.
@@ -1054,16 +1091,28 @@ pages.cabs = async () => {
   ed = bindFolderSettings({ modal: true, onClose: () => drawRows(), afterChange: async () => { await draw(); if (window.exvs2RefreshLinked) await window.exvs2RefreshLinked(); } });
   ed.wirePreview();
   bindAddFolder({ afterAdd: async () => { await draw(); if (window.exvs2RefreshLinked) await window.exvs2RefreshLinked(); } });
+  // [2026-12-13 facelift] one "+ Add cab" menu: Add existing folder, Find game folders (added by the finder), Create extra cabs
+  { const ab = $("#addcabbtn"), am = $("#addmenu");
+    if (ab && am) {
+      ab.addEventListener("click", ev => { ev.stopPropagation(); am.hidden = !am.hidden; ab.setAttribute("aria-expanded", String(!am.hidden)); });
+      am.addEventListener("click", () => { am.hidden = true; ab.setAttribute("aria-expanded", "false"); });
+      document.addEventListener("click", ev => { if (!am.hidden && !am.contains(ev.target) && ev.target !== ab) { am.hidden = true; ab.setAttribute("aria-expanded", "false"); } });
+    }
+    $("#addlinked")?.addEventListener("click", () => { window.exvs2ShowCabTab?.("advanced"); $("#mc-linked")?.scrollIntoView({ behavior: "smooth", block: "start" }); });
+  }
+  window.exvs2OnVault = v => { vault = v; if (data) drawRows(); };
+  const loadVault = async () => { try { vault = await api("/api/op/vault"); if (data) drawRows(); } catch { } };
+  loadVault(); setInterval(() => { if (!document.hidden) loadVault(); }, 20000);
   $("#pvok")?.addEventListener("click", () => { padCancel = null; for (const r of rows.values()) if (r.pad) delete r.pad.dataset.saving; }, true);
   $("#preview")?.addEventListener("close", () => { if (padCancel) { const fn = padCancel; padCancel = null; fn(); } });
   await draw();
   if ($("#seatmap")) await drawMap();
   // [2026-11-28] Linux launch tab: Linux only (Windows starts the exe itself).
-  if (!data.windows && $("#cabtab-btn-linux")) { $("#cabtab-btn-linux").hidden = false; initLinuxTab(); }
+  if (!data.windows && $("#lxcard")) { $("#lxcard").hidden = false; initLinuxTab(); }
   else if ((location.hash || "").replace(/^#/, "") in { linux: 1, proton: 1, runners: 1, gamescope: 1, gamemode: 1 } && window.exvs2ShowCabTab) window.exvs2ShowCabTab("seatmap");
   if ($("#extlm")) $("#extlm").checked = data.externalLm;
   if ($("#delay")) { $("#delay").value = data.delaySeconds; $("#delay").addEventListener("change", () => busy(null, () => api("/api/op/parity", { cabDelaySeconds: +$("#delay").value || 0 }))); }
-  $("#selall").addEventListener("click", () => busy(null, async () => { for (const r of rows.values()) if (!r.pick.disabled && !r.pick.checked) {
+  $("#selall")?.addEventListener("click", () => busy(null, async () => { for (const r of rows.values()) if (!r.pick.disabled && !r.pick.checked) {
     r.pick.checked = true; await api("/api/op/cabs/launch-with-play", { name: r.id, on: true }); } banner("All cabs start with Play."); }));
   // [2026-12-04] Stop all cabs: every running cab at the same time (force-quit of each cab's process tree);
   // the rows show each cab's own progress while it runs.

@@ -835,7 +835,7 @@
     sel.replaceChildren(...data.folders.map(f => el("option", { value: f.id || f.name, text: f.name + (f.running ? " (running)" : ""), selected: (f.id || f.name) === want || f.name === want })));
     drawCabList();
     if (!$("#keynames")) document.body.append(el("datalist", { id: "keynames" }, ...data.keyNames.map(k => el("option", { value: k }))));
-    if (!data.folders.length) $("#sections").replaceChildren(el("p", { class: "muted" }, "No game folders yet. Add them on ", el("a", { href: "/games", text: "Game folders" }), "."));
+    if (!data.folders.length) $("#sections").replaceChildren(el("p", { class: "muted" }, "No game folders yet. Add them on ", el("a", { href: "/cabs", text: "Game folders" }), "."));
     else drawFolder();
   }
 

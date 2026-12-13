@@ -391,7 +391,7 @@ public class WebUiBugHuntTests
 
     [Theory]
     [InlineData("/cabs", null)]
-    [InlineData("/games", "games")]
+    [InlineData("/games", null)]   // [2026-12-13] /games redirects to /cabs
     [InlineData("/binds", "controls")]
     [InlineData("/controls", "controls")]
     [InlineData("/patches", "hook")]
@@ -451,15 +451,15 @@ public class WebUiBugHuntTests
     public void Cab_settings_are_split_into_sub_tabs_with_one_preview_and_dirty_dots()
     {
         var js = Asset("app.js");
-        foreach (var t in new[] { "[\"network\", \"Network\", [", "[\"graphics\", \"Graphics\", [", "[\"test\", \"Test menu\", [", "[\"dev\", \"Dev menu\", [", "[\"controls\", \"Controls\", [" })
+        foreach (var t in new[] { "[[\"play\", \"Play\", playKids]", "[\"controls\", \"Controls\", [", "[\"net\", \"Card & Network\", netKids]", "[\"advanced\", \"Advanced\", advKids]" })
             Assert.Contains(t, js);
         Assert.Contains("panes.forEach(p => p.hidden = p.dataset.ftab !== id)", js);   // hidden, not removed: edits survive
         Assert.Contains("btns[i].classList.toggle(\"dirty\"", js);
-        Assert.Contains("get(\"tab\") || \"network\"", js);
+        Assert.Contains("get(\"tab\") || \"\") || \"play\"", js);
         Assert.Contains("folder-foot", js);
         Assert.Contains(".folder-tabs .tab.dirty::after", Asset("app.css"));
         var parity = Asset("parity.js");
-        Assert.Contains("fromHash() || fromStore() || \"folders\"", parity);   // Game folders is the default; a #hash picks another tab
+        Assert.Contains("apply(fromHash(), false)", parity);   // [2026-12-13] nothing open by default; a #hash opens a More panel
         Assert.Contains("await openSettings(wantCab)", parity);
         foreach (var f in new[] { "app.js", "parity.js", "cabs.html", "games.html" })
             Assert.DoesNotContain("can't match each other", Asset(f));

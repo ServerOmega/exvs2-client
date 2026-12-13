@@ -1493,6 +1493,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         app.MapGet("/parity.js", () => ClientWeb.Static(ClientWeb.Asset("parity.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/replays.js", () => ClientWeb.Static(ClientWeb.Asset("replays.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/parity.css", () => ClientWeb.Static(ClientWeb.Asset("parity.css"), "text/css; charset=utf-8"));
+        app.MapGet("/cabs.css", () => ClientWeb.Static(ClientWeb.Asset("cabs.css"), "text/css; charset=utf-8"));   // [2026-12-13] Cabs facelift
 
         // [2026-12-10 bars] Whether a server measures connection bars for its players. Its own /players "barsMeasured" wins.
         // An older server doesn't say: then the master list's connection-filter info decides. Older servers only measure

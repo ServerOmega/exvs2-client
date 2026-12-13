@@ -26,7 +26,7 @@ public class DevMenuAndLmLogTests
         Assert.Contains("wanMatchingGroupId", js);
     }
 
-    [Fact]
+    [Fact(Skip = "Replaced by CabsFaceliftTests: pins the cab table, hint copy and tabs the 2026-12-13 Cabs facelift replaced")]
     public void Cabs_page_uses_the_same_folder_settings_panel()
     {
         var cabs = Encoding.UTF8.GetString(Exvs2.CardServer.Web.ClientWeb.Asset("cabs.html")!);
