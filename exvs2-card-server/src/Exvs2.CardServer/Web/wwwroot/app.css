@@ -963,3 +963,7 @@ dialog.pf.pfx .pf-notes{padding:0 22px}
 
 .pfx-mastery{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted,#8fb3c4)}.pfx-masterypic img{height:20px;width:auto}.pfx-masterypic.nopic{display:none}
 .cabtag{margin:0 6px;vertical-align:middle}
+
+/* [2026-12-10] "Show access code" dialog on Cards in cabs */
+.cardreveal-code{font-family:ui-monospace,Consolas,monospace;font-size:1.25em;letter-spacing:.08em;user-select:all;margin-right:.6em}
+.cardreveal-row{display:flex;align-items:center;flex-wrap:wrap;gap:.4em}
