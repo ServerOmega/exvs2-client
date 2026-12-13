@@ -181,32 +181,95 @@ test("shared renderer: inline falls back to the card name, and shows a plain mes
 // ---------------------------------------------------------------- Stats page
 function statsHarness({ signedIn = true } = {}) {
   const doc = makeDocument("stats");
-  doc.add("section", "statsprofile").hidden = true;
+  doc.add("section", "statsprofile");
   doc.add("div", "statsprofilebody");
   const renders = [], calls = [];
   const win = { exvs2RenderProfile: async (host, opts) => { renders.push({ host, opts }); } };
   const api = async url => { calls.push(url); if (url === "/api/card/profile-share") { if (!signedIn) throw Object.assign(new Error("401"), { status: 401 }); return { share: true, key: "k" }; } return {}; };
-  const ctx = { window: win, document: doc, api, console };
+  const ctx = { window: win, document: doc, api, el: elFactory(doc), console };
   vm.createContext(ctx);
   const s = src("stats.js");
-  vm.runInContext(s.slice(s.indexOf("// [2026-12-13 inline profile] Profile on the Stats page")), ctx);
+  vm.runInContext(s.slice(s.indexOf("// [2026-12-13 profile tab] Stats > Profile tab")), ctx);
   return { doc, renders, calls };
 }
 
-test("Stats page has a Profile section inside the Combat tab and draws the signed-in card's profile there", async () => {
+// Stats tab bar: built from stats.html, driven by the tab script in stats.js.
+function tabsHarness(hash = "") {
   const html = src("stats.html");
-  const combat = html.slice(html.indexOf('<section data-stattab="combat">'), html.indexOf('<section class="card" data-stattab="suits"'));
-  assert.match(combat, /id="statsprofile"/);
-  assert.match(combat, /id="statsprofilebody"/);
+  const doc = makeDocument("stats");
+  const bar = doc.add("div", "stattabs");
+  const tabs = [...html.matchAll(/<button type="button" class="tab([^"]*)" role="tab" data-tab="([^"]+)">([^<]+)<\/button>/g)].map(m => {
+    const b = doc.createElement("button"); b.className = "tab" + m[1]; b.setAttribute("data-tab", m[2]); b.textContent = m[3]; bar.append(b); return b;
+  });
+  bar.querySelectorAll = sel => sel === ".tab" ? tabs : [];
+  const panels = [...html.matchAll(/<(?:section|div)[^>]*data-stattab="([^"]+)"([^>]*)>/g)].map(m => {
+    const p = doc.createElement("section"); p.setAttribute("data-stattab", m[1]); p.hidden = /\bhidden\b/.test(m[2]); doc.body.append(p); return p;
+  });
+  const winL = {}, location = { hash, pathname: "/stats", search: "" };
+  const win = { addEventListener: (t, f) => { (winL[t] ||= []).push(f); } };
+  const history = { replaceState: (a, b, url) => { const i = String(url).indexOf("#"); location.hash = i < 0 ? "" : String(url).slice(i); } };
+  const ctx = { window: win, document: doc, location, history };
+  vm.createContext(ctx);
+  const js = src("stats.js");
+  const a = js.indexOf('const bar = document.getElementById("stattabs");');
+  vm.runInContext(js.slice(js.lastIndexOf("(() => {", a), js.indexOf("})();", a) + 5), ctx);
+  const state = () => ({
+    selected: tabs.filter(t => t.dataset.tab && t.classList.contains("on")).map(t => t.dataset.tab).join(","),
+    visible: [...new Set(panels.filter(p => !p.hidden).map(p => p.dataset.stattab))].join(","),
+    hash: location.hash,
+  });
+  const click = t => tabs.find(b => b.dataset.tab === t).click();
+  const hashTo = h => { location.hash = h; for (const f of winL.hashchange || []) f({}); };
+  return { tabs: tabs.map(t => t.dataset.tab), panels: panels.map(p => p.dataset.stattab), state, click, hashTo };
+}
+
+test("Stats tab row starts with Profile, and Profile is the default with no hash", () => {
+  const h = tabsHarness("");
+  assert.deepEqual(h.tabs, ["profile", "combat", "suits", "level", "class"]);
+  assert.ok(h.panels.includes("profile"));
+  assert.deepEqual(h.state(), { selected: "profile", visible: "profile", hash: "" });
+});
+
+test("Stats deep links #combat, #suits, #level, #class and their aliases still open their tabs; #profile opens Profile", () => {
+  for (const [hash, want] of [["#combat", "combat"], ["#suits", "suits"], ["#suit", "suits"], ["#usage", "suits"], ["#bursts", "suits"],
+    ["#level", "level"], ["#player-level", "level"], ["#class", "class"], ["#class-rate", "class"], ["#profile", "profile"], ["#nonsense", "profile"]]) {
+    const h = tabsHarness(hash);
+    assert.equal(h.state().selected, want, hash);
+    assert.equal(h.state().visible, want, hash);
+  }
+  const h = tabsHarness("");
+  h.click("suits"); assert.deepEqual(h.state(), { selected: "suits", visible: "suits", hash: "#suits" });
+  h.click("profile"); assert.deepEqual(h.state(), { selected: "profile", visible: "profile", hash: "#profile" });
+  h.hashTo("#combat"); assert.equal(h.state().visible, "combat");
+  h.hashTo(""); assert.equal(h.state().visible, "profile");
+});
+
+test("Stats Profile tab is its own panel, not inside Combat, and draws the signed-in card's profile", async () => {
+  const html = src("stats.html");
+  const combat = html.slice(html.indexOf('<section data-stattab="combat"'), html.indexOf('<section class="card" data-stattab="suits"'));
+  assert.doesNotMatch(combat, /id="statsprofile/);
+  assert.ok(html.indexOf('data-stattab="profile"') < html.indexOf('<section data-stattab="combat"'));
   const h = statsHarness(); await settle();
-  assert.equal(h.doc.getElementById("statsprofile").hidden, false);
   assert.equal(h.renders.length, 1);
   assert.equal(h.renders[0].opts.mine, true);
   assert.equal(h.renders[0].host, h.doc.getElementById("statsprofilebody"));
 });
 
-test("Stats page hides the Profile section when no card is signed in", async () => {
+test("Stats Profile tab shows one plain line when no card is signed in", async () => {
   const h = statsHarness({ signedIn: false }); await settle();
-  assert.equal(h.doc.getElementById("statsprofile").hidden, true);
+  const body = h.doc.getElementById("statsprofilebody");
   assert.equal(h.renders.length, 0);
+  assert.equal(h.doc.getElementById("statsprofile").hidden, false);
+  assert.equal(body.children.length, 1);
+  assert.equal(body.textContent, "Sign in with your card on My card to see your profile here.");
+  assert.equal(body.classList.contains("pf-inline"), false);
+});
+
+test("The Profile tab label is in every locale file", () => {
+  for (const loc of ["en", "ja", "ko", "zh-Hans", "zh-Hant"]) {
+    const t = JSON.parse(src("i18n/" + loc + ".json"));
+    assert.ok(t["stats.profile"], loc);
+    assert.ok(t["card.profile"], loc);
+  }
+  assert.equal(JSON.parse(src("i18n/en.json"))["stats.profile"], "Profile");
 });

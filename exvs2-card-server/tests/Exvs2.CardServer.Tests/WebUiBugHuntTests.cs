@@ -477,7 +477,7 @@ public class WebUiBugHuntTests
         Assert.Contains("id=\"scopemine\"", html);   // Whole server / My card stay inside Suit usage
         Assert.Contains("id=\"burstrows\"", html[html.IndexOf("data-stattab=\"suits\"")..html.IndexOf("data-stattab=\"level\"")]);
         var js = Asset("stats.js");
-        Assert.Contains("|| \"combat\"", js);
+        Assert.Contains("|| \"profile\"", js);   // [2026-12-13 profile tab] Profile is the default tab
         Assert.Contains("history.replaceState(null, \"\", location.pathname + location.search + \"#\" + id)", js);
     }
 

@@ -10,12 +10,12 @@
 <main>
 <h1>Stats</h1><p class="muted">Combat stats for one card, plus suit usage and leaderboards from this Client's cards: online battles played here plus the totals cards brought from the old server. Pilots who turned off "Show player level" on My card show as Hidden pilot.</p>
 <p id="statsmsg" class="banner warn" hidden></p>
-<div class="tabs" id="stattabs" role="tablist" aria-label="Stats sections"><button type="button" class="tab on" role="tab" data-tab="combat">Combat</button><button type="button" class="tab" role="tab" data-tab="suits">Suit usage</button><button type="button" class="tab" role="tab" data-tab="level">Player level</button><button type="button" class="tab" role="tab" data-tab="class">Class rate</button></div>
-<section data-stattab="combat"><p id="combatmsg" class="banner warn" hidden></p>
+<div class="tabs" id="stattabs" role="tablist" aria-label="Stats sections"><button type="button" class="tab on" role="tab" data-tab="profile">Profile</button><button type="button" class="tab" role="tab" data-tab="combat">Combat</button><button type="button" class="tab" role="tab" data-tab="suits">Suit usage</button><button type="button" class="tab" role="tab" data-tab="level">Player level</button><button type="button" class="tab" role="tab" data-tab="class">Class rate</button></div>
+<!-- [2026-12-13 profile tab] Profile: first tab and default; the signed-in card's profile, as other players see it (same inline renderer as My card > Profile). -->
+<section class="card" data-stattab="profile" id="statsprofile" aria-labelledby="statsprofiletitle"><h2 id="statsprofiletitle">Profile</h2><p class="muted">Your profile as other players see it.</p><div id="statsprofilebody" class="pf pfx pf-inline" data-nodirty=""></div></section>
+<section data-stattab="combat" hidden><p id="combatmsg" class="banner warn" hidden></p>
 <section class="card" id="combatpick" hidden><label class="inline">Card <select id="combatcard" aria-label="Card whose combat stats to show"></select></label></section>
-<div id="combatbody"></div>
-<!-- [2026-12-13 inline profile] The signed-in card's profile, as other players see it (same view as the profile popup and My card > Profile). -->
-<section class="card" id="statsprofile" aria-labelledby="statsprofiletitle" hidden><h2 id="statsprofiletitle">Profile</h2><p class="muted">Your profile as other players see it.</p><div id="statsprofilebody" class="pf pfx pf-inline" data-nodirty=""></div></section></section>
+<div id="combatbody"></div></section>
 <section class="card" data-stattab="suits" hidden><h2>Suit usage</h2>
 <div class="row"><button type="button" id="scopeserver">Whole server</button><button type="button" id="scopemine" class="ghost" hidden>My card</button><span id="usagesum" class="muted"></span></div>
 <table class="tbl"><thead><tr><th>#</th><th>Suit</th><th>Battles</th><th>Wins</th><th>Win rate</th></tr></thead><tbody id="suitrows"></tbody></table>
