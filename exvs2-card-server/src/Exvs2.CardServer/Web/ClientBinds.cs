@@ -94,6 +94,7 @@ public static class ClientBinds
             {
                 listRev = rt.PadWatch.Check(),
                 available = rt.Pads.Available,
+                note = rt.Pads.Available ? rt.Pads.Note : null,
                 why = rt.Pads.Available ? null : "This program can only list pads on Windows. On this PC use the browser's controller test (open the page on this PC) or type the numbers.",
                 pads = pads.Select(p =>
                 {

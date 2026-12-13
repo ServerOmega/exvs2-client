@@ -647,8 +647,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public ClientParity Parity { get; }
     /// <summary>"Change seat and restart cab" (Cabs page and the Client window).</summary>
     public SeatRestart SeatChange { get; }
-    /// <summary>Pads plugged into this PC, for the Controls page (Windows: XInput + WinMM; elsewhere none). Tests swap it.</summary>
-    public Exvs2.CardServer.Local.Input.IPadSource Pads { get; set; } = OperatingSystem.IsWindows() ? new Exvs2.CardServer.Local.Input.WindowsPadSource() : new Exvs2.CardServer.Local.Input.NullPadSource();
+    /// <summary>Pads plugged into this PC, for the Controls page (Windows: XInput + WinMM; Linux: evdev; elsewhere none). Tests swap it.</summary>
+    public Exvs2.CardServer.Local.Input.IPadSource Pads { get; set; } = OperatingSystem.IsWindows() ? new Exvs2.CardServer.Local.Input.WindowsPadSource() : OperatingSystem.IsLinux() ? new Exvs2.CardServer.Local.Input.LinuxPadSource() : new Exvs2.CardServer.Local.Input.NullPadSource();
     private Exvs2.CardServer.Local.Input.PadWatch? _padWatch;
     /// <summary>[2026-12-03 hotplug] Plug / unplug watch for <see cref="Pads"/> (follows a replaced source in tests).</summary>
     public Exvs2.CardServer.Local.Input.PadWatch PadWatch

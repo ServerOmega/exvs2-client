@@ -65,6 +65,8 @@ public interface IPadSource
     /// <summary>[2026-12-03 hotplug] A short text that changes when a pad is plugged in or unplugged. Cheaper than
     /// <see cref="List"/> where the source can do better; never a secret.</summary>
     string Probe() => string.Join(",", List().Select(p => p.Key + "=" + p.Name));
+    /// <summary>A short plain line for the Controls page when pads exist that this source can't read (Linux permission), or null.</summary>
+    string? Note => null;
 }
 
 public sealed class NullPadSource : IPadSource
@@ -343,7 +345,7 @@ public static class PadLogic
         return new[] { "Up", "Up-Right", "Right", "Down-Right", "Down", "Down-Left", "Left", "Up-Left" }[o];
     }
 
-    private static string Dir(bool up, bool down, bool left, bool right)
+    internal static string Dir(bool up, bool down, bool left, bool right)
     {
         var v = up && !down ? "Up" : down && !up ? "Down" : "";
         var h = left && !right ? "Left" : right && !left ? "Right" : "";

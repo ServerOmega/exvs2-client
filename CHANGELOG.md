@@ -6,6 +6,10 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+### Fixed
+
+- **Linux: controls bind with your own stick:** on Linux the Client now reads controllers itself, so Controls shows your stick (a Razer Panthera, an Xbox pad, a PlayStation pad) and Bind captures the same button numbers the game uses, in any browser. Before, Linux only had the browser's pad test, and a Razer Panthera showed "not bindable" on some buttons (and Circle bound as the wrong button). If Linux won't let the Client read a controller, Controls says so and the browser test still works. Firefox's own 19-button layout for such a stick is also numbered correctly now.
+
 ## [0.1.0-pre.12] - 2026-12-12
 
 ### Added
