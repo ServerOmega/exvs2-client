@@ -22,6 +22,9 @@ public enum TagKeyStatus
     /// <summary>Server id already registered there (not used by this Client, which sends 0).</summary>
     Taken,
     RateLimited,
+    /// <summary>[2026-12-13] The server already holds its limit of keys from this address (429 source-full): old keys of
+    /// this Client can be removed with <see cref="TagKeyClient.ListOwnAsync"/> / <see cref="TagKeyClient.RevokeOwnAsync"/>.</summary>
+    SourceFull,
     Full,
     Unreachable,
     Error,
@@ -56,10 +59,14 @@ public static class TagKeyClient
         TagKeyStatus.Revoked => "blocked",
         TagKeyStatus.Taken => "taken",
         TagKeyStatus.RateLimited => "rate-limited",
+        TagKeyStatus.SourceFull => "source-full",
         TagKeyStatus.Full => "full",
         TagKeyStatus.Unreachable => "unreachable",
         _ => "error",
     };
+
+    /// <summary>The one plain line shown when a server has its limit of keys from this address.</summary>
+    public const string SourceFullMessage = "This server has too many keys from your address. Open Manage my keys to remove old ones.";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -76,7 +83,6 @@ public static class TagKeyClient
         {
             using var r = await http.SendAsync(req, ct);
             if (r.StatusCode == HttpStatusCode.NotFound || r.StatusCode == HttpStatusCode.MethodNotAllowed) return new(TagKeyStatus.Unsupported);
-            if (r.StatusCode == HttpStatusCode.TooManyRequests) return new(TagKeyStatus.RateLimited, Message: "Too many tries from this address. Try again later.");
             JsonElement body = default;
             try
             {
@@ -85,6 +91,11 @@ public static class TagKeyClient
             }
             catch (JsonException) { }
             string? Str(string n) => body.ValueKind == JsonValueKind.Object && body.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            // 429 is two different things: the server's per-address key limit (JSON error "source-full", fixable by the
+            // player) or the hourly registration rate limit (no such body; just wait)
+            if (r.StatusCode == HttpStatusCode.TooManyRequests)
+                return Str("error") == "source-full" ? new(TagKeyStatus.SourceFull, Message: SourceFullMessage)
+                    : new(TagKeyStatus.RateLimited, Message: "Too many tries from this address. Try again later.");
             if (r.IsSuccessStatusCode)
             {
                 var key = Str("key");
@@ -142,6 +153,91 @@ public static class TagKeyClient
         catch (Exception ex) when ((ex is HttpRequestException or TaskCanceledException or IOException or JsonException or NotSupportedException) && !ct.IsCancellationRequested)
         {
             return null;
+        }
+    }
+
+    // ------------------------------------------------------------------ [2026-12-13] manage this Client's own keys
+
+    /// <summary>One of the keys the matchmaker holds from this address. Never the key itself.</summary>
+    public sealed record OwnKey(string Id, string Name, DateTimeOffset? CreatedUtc, DateTimeOffset? LastSeenUtc, bool Current, bool InUse);
+
+    public enum OwnKeysStatus { Ok, Unsupported, Closed, RateLimited, Unreachable, Error }
+
+    public sealed record OwnKeysResult(OwnKeysStatus Status, IReadOnlyList<OwnKey> Keys, int Max = 0, int Revoked = 0, int SkippedInUse = 0, int SkippedCurrent = 0, string? Message = null);
+
+    private static readonly OwnKey[] NoKeys = Array.Empty<OwnKey>();
+
+    private static OwnKeysResult Failed(HttpStatusCode code, string? error) => code switch
+    {
+        HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed => new(OwnKeysStatus.Unsupported, NoKeys),
+        HttpStatusCode.TooManyRequests => new(OwnKeysStatus.RateLimited, NoKeys),
+        HttpStatusCode.Forbidden when error == "registration-closed" => new(OwnKeysStatus.Closed, NoKeys),
+        _ => new(OwnKeysStatus.Error, NoKeys, Message: $"The matchmaker answered {(int)code}."),
+    };
+
+    private static string? Str(JsonElement e, string n) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+    private static int Int(JsonElement e, string n) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : 0;
+    private static bool Bool(JsonElement e, string n) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.True;
+    private static DateTimeOffset? Date(JsonElement e, string n) => Str(e, n) is { } s && DateTimeOffset.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var d) ? d : null;
+
+    private static async Task<JsonElement> ReadBody(HttpResponseMessage r, CancellationToken ct)
+    {
+        try
+        {
+            var text = await r.Content.ReadAsStringAsync(ct);
+            if (text.Length is > 0 and < 65_536) return JsonSerializer.Deserialize<JsonElement>(text, Json);
+        }
+        catch (JsonException) { }
+        return default;
+    }
+
+    /// <summary>GET {tag}/keys/mine: the keys this matchmaker holds from this address. <paramref name="current"/>: this
+    /// Client's own saved key, so the matchmaker can mark it (and find the right address after a change).</summary>
+    public static async Task<OwnKeysResult> ListOwnAsync(HttpClient http, string tagBaseUrl, string? current, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, tagBaseUrl.TrimEnd('/') + "/keys/mine");
+        if (IsOwnKey(current)) req.Headers.TryAddWithoutValidation(Header, current!.Trim());
+        try
+        {
+            using var r = await http.SendAsync(req, ct);
+            var body = await ReadBody(r, ct);
+            if (!r.IsSuccessStatusCode) return Failed(r.StatusCode, Str(body, "error"));
+            var rows = new List<OwnKey>();
+            if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("keys", out var arr) && arr.ValueKind == JsonValueKind.Array)
+                foreach (var k in arr.EnumerateArray().Take(500))
+                {
+                    var id = Str(k, "id");
+                    if (string.IsNullOrWhiteSpace(id) || id.Length > 64 || id.Any(char.IsControl)) continue;
+                    var name = (Str(k, "name") ?? "").Where(c => !char.IsControl(c)).ToArray();
+                    rows.Add(new OwnKey(id, new string(name, 0, Math.Min(name.Length, 60)), Date(k, "createdUtc"), Date(k, "lastSeenUtc"), Bool(k, "current"), Bool(k, "inUse")));
+                }
+            return new(OwnKeysStatus.Ok, rows, Int(body, "max"));
+        }
+        catch (Exception ex) when ((ex is HttpRequestException or TaskCanceledException or IOException) && !ct.IsCancellationRequested)
+        {
+            return new(OwnKeysStatus.Unreachable, NoKeys, Message: "Couldn't reach the matchmaker.");
+        }
+    }
+
+    /// <summary>POST {tag}/keys/revoke: remove some of this address's keys. The matchmaker never removes the one in
+    /// <paramref name="current"/>, and skips keys seen in the last few minutes unless <paramref name="includeInUse"/>.</summary>
+    public static async Task<OwnKeysResult> RevokeOwnAsync(HttpClient http, string tagBaseUrl, string? current, IReadOnlyCollection<string> ids, bool includeInUse, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, tagBaseUrl.TrimEnd('/') + "/keys/revoke")
+        {
+            Content = JsonContent.Create(new { ids, includeInUse }),
+        };
+        if (IsOwnKey(current)) req.Headers.TryAddWithoutValidation(Header, current!.Trim());
+        try
+        {
+            using var r = await http.SendAsync(req, ct);
+            var body = await ReadBody(r, ct);
+            if (!r.IsSuccessStatusCode) return Failed(r.StatusCode, Str(body, "error"));
+            return new(OwnKeysStatus.Ok, NoKeys, Revoked: Int(body, "revoked"), SkippedInUse: Int(body, "skippedInUse"), SkippedCurrent: Int(body, "skippedCurrent"));
+        }
+        catch (Exception ex) when ((ex is HttpRequestException or TaskCanceledException or IOException) && !ct.IsCancellationRequested)
+        {
+            return new(OwnKeysStatus.Unreachable, NoKeys, Message: "Couldn't reach the matchmaker.");
         }
     }
 }
