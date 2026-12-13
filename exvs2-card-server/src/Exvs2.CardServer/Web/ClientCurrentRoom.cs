@@ -1113,7 +1113,7 @@ public static class ClientCurrentRoom
             foreach (var p in pairSeen)
             {
                 var other = pairSeen.FirstOrDefault(q => q.Pk == p.With);
-                if (other.Pk is null || string.CompareOrdinal(p.Pk, other.Pk) > 0) continue;
+                if (other.Pk is null || pairSeen.IndexOf(other) < pairSeen.IndexOf(p)) continue;   // once, in seat order
                 issueLines.Add(ClientRoomIssues.PairLine(p.Name, p.You, other.Name, other.You));
             }
             // a failed room nobody can be named for (or a cab here heard a seat drop that can't be matched)
