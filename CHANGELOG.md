@@ -6,6 +6,10 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+### Changed
+
+- **Linux AppImage window:** the Client's own window now runs on a small built-in Chromium window (Electron) instead of WebKitGTK, so it no longer opens black or feels slow on NVIDIA + Wayland. Closing it, the tray icon and a second launch work as before, and Settings › This PC can still open the web UI in your browser instead. Windows is unchanged.
+
 ## [0.1.0-pre.12] - 2026-12-12
 
 ### Added
