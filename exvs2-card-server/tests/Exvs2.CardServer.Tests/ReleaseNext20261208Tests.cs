@@ -104,7 +104,7 @@ public class ReleaseNext20261208Tests : IDisposable
         var ini = HookDllSettings.DefaultIni();
         Assert.Contains("\r\nLatencyProbe=0\r\n", ini);
         Assert.Contains("\r\nLatencyProbeSummarySec=10\r\n", ini);
-        Assert.Contains("\r\nLateFrameStart=0\r\n", ini);
+        Assert.Contains("\r\nLateFrameStart=1\r\n", ini);   // [2026-12-12] on by default
         Assert.Contains("\r\nLateFrameStartMarginMs=2\r\n", ini);
         Assert.Contains("\r\nEarlySendDelayCredit=1\r\n", ini);   // [2026-12-08] input delay defaults: on by default
         foreach (var k in TimingKeys) Assert.Contains($"\r\n; {k}: ", ini);
@@ -127,7 +127,7 @@ public class ReleaseNext20261208Tests : IDisposable
         installer.EnsureIniKeys(cab);
         var text = File.ReadAllText(Path.Combine(cab, HookDllSettings.IniName));
         Assert.Contains("\r\nLatencyProbe=1\r\n", text);
-        Assert.Contains("\r\nLateFrameStart=0\r\n", text);
+        Assert.Contains("\r\nLateFrameStart=1\r\n", text);   // [2026-12-12] added at its new default (on)
         Assert.Contains("\r\nEarlySendDelayCredit=1\r\n", text);   // [2026-12-08] added at its new default (on)
     }
 
@@ -145,7 +145,8 @@ public class ReleaseNext20261208Tests : IDisposable
         Assert.Equal("0", HookDllSettings.Normalize("LateFrameStart", "0"));
         Assert.Equal("0", HookDllSettings.Normalize("EarlySendDelayCredit", "0"));
         Assert.Equal("2", HookDllSettings.Normalize("LateFrameStartMarginMs", "2"));
-        Assert.Throws<GameFolderException>(() => HookDllSettings.Normalize("LateFrameStart", "1"));
+        Assert.Equal("1", HookDllSettings.Normalize("LateFrameStart", "1"));   // [2026-12-12] no longer held: on by default
+        Assert.False(HookDllSettings.IsHeldKey("LateFrameStart"));
         Assert.Equal("1", HookDllSettings.Normalize("EarlySendDelayCredit", "1"));   // [2026-12-08] no longer held: on by default
         Assert.False(HookDllSettings.IsHeldKey("EarlySendDelayCredit"));
         Assert.Throws<GameFolderException>(() => HookDllSettings.Normalize("LateFrameStartMarginMs", "4"));

@@ -23,7 +23,7 @@ public class HookAlwaysOnKeysTests
     private const string OldIni =
         "; old Client ini\r\n[hook]\r\nEnabled=1\r\nLog=1\r\nRelayFallback=0\r\nRelayTestBlockDirect=2\r\n; HolePunch: old note\r\nHolePunch=0\r\n" +
         "Ipv6Direct=0\r\nFastRoomFail=0\r\nFramePacerAlways=0\r\nMapGuard=0\r\nClientHookDefaults20261208=1\r\nClientInputDelayDefaultsOn=1\r\n" +
-        "ClientFastRoomFailDefaultOn=1\r\nClientHolePunchIpv6DefaultOn=1\r\n";
+        "ClientFastRoomFailDefaultOn=1\r\nClientHolePunchIpv6DefaultOn=1\r\nClientHookDefaults20261212=1\r\n";
 
     private static void AssertAllOn(string text)
     {
