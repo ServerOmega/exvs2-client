@@ -16,9 +16,10 @@ public sealed record HookRoomMemo(DateTimeOffset At, string OwnSk, string Folder
 
 /// <summary>
 /// [2026-12-11 room issues] The plain-English side of Current room's "who had trouble and why": per-seat pills and lines, the
-/// banner pieces, and the one-line hint for the player's own connection (which recommends IPv6, UPnP or a forwarded UDP port).
-/// One place for every sentence so the page only shows what it is given. A router word (port closed / port changed) is shown on the
-/// affected seat to everyone in the room; the advice on how to fix it is only ever for the player's own seat. Never an address, port number or id.
+/// banner, and the one-line hint for the player's own connection. One place for every sentence so the page only shows what it is given.
+/// [2026-12-13 room disconnect v2] Accurate words: "Lost connection" (heard, then lost), "Couldn't connect" (never heard), "Left the room",
+/// a neutral line for two players who couldn't connect to each other, "Your game couldn't connect to X" for what only a cab here saw, and
+/// router advice only on the player's own seat when other players really couldn't reach it. Never an address, port number or id.
 /// </summary>
 public static class ClientRoomIssues
 {
@@ -26,64 +27,107 @@ public static class ClientRoomIssues
     public static Func<bool?>? Ipv6Override { get; set; }
     private static (DateTimeOffset At, bool? Has) _hostV6;
 
-    public sealed record SeatIssue(string Code, string Pill, string Tip, string Line);
+    /// <summary>A seat's word as pill (null = no pill), tooltip and one full sentence. <paramref name="Generic"/>: the sentence does not
+    /// start with a player's name, so the banner may lower-case its first letter after "Match didn't start:".</summary>
+    public sealed record SeatIssue(string Code, string? Pill, string Tip, string Line, bool Generic = false);
 
     private static readonly string[] Order =
     {
         RoomIssueWire.NoRelaySupport, RoomIssueWire.NoShowFetch, RoomIssueWire.NoShowRelay, RoomIssueWire.Dead,
-        RoomIssueWire.PortClosed, RoomIssueWire.PortRemapped,
+        RoomIssueWire.Pair, RoomIssueWire.PortClosed, RoomIssueWire.PortRemapped,
     };
 
-    /// <summary>The words about a seat in the order the page cares about, one primary first (router words last, on any seat).</summary>
+    /// <summary>The words about a seat in the order the page cares about, one primary first (router words last).</summary>
     public static List<string> Sorted(IEnumerable<string> codes) => Order.Where(codes.Contains).ToList();
 
-    /// <summary>The primary issue of a seat as pill + tooltip + one line, or null when it has none. <paramref name="name"/> is the
-    /// shown name ("Hidden player" for a hidden one).</summary>
+    /// <summary>The primary issue of a seat as pill + tooltip + one line, or null when it has none. Pair and router words are never the
+    /// primary issue (a pair is one line for both seats, router words are only advice for the player's own seat).
+    /// <paramref name="name"/> is the shown name ("Hidden player" for a hidden one).</summary>
     public static SeatIssue? Describe(string name, bool you, IEnumerable<string> codes, string? deadKind)
     {
-        var sorted = Sorted(codes);
-        if (sorted.Count == 0) return null;
-        var code = sorted[0];
-        var unreachable = deadKind == RoomIssueWire.DeadUnreachable;
+        var code = Sorted(codes).FirstOrDefault(c => !RoomIssueWire.IsPort(c) && c != RoomIssueWire.Pair);
         switch (code)
         {
+            case null:
+                return null;
             case RoomIssueWire.NoShowFetch:
-                return new(code, "Never joined", "This player never joined the room.", you ? "Your game never joined the room" : $"{name} never joined");
+                return new(code, "Never joined", "This player never joined the room.",
+                    you ? "Your game never joined the room." : $"{name} never joined the room.", you);
             case RoomIssueWire.NoShowRelay:
-                return new(code, "Never reached relay", "This player never connected to the relay, so nobody could reach them.",
-                    you ? "Your game never connected to the relay" : $"{name} never connected to the relay");
+                return new(code, "Never connected", "This player's game never connected to the room.",
+                    you ? "Your game never connected to the room." : $"{name}'s game never connected to the room.", you);
             case RoomIssueWire.NoRelaySupport:
-                return new(code, "Older hook", "This player's hook is older than the room needs.", you ? "Your hook is out of date" : $"{name} is on an older hook");
-            case RoomIssueWire.Dead when unreachable:
-                return new(code, "Couldn't be reached", "Other players could not get any data from this player.",
-                    you ? "Your connection couldn't be reached" : $"{name} couldn't be reached");
-            case RoomIssueWire.Dead:
-                return new(code, "Stopped responding", "This player stopped sending data to the other players.",
-                    you ? "Your game stopped responding" : $"{name} stopped responding");
-            case RoomIssueWire.PortClosed:
-                return new(code, "Port closed", you ? "Your router isn't letting other players connect to your game port." : "This player's router isn't letting other players connect to their game port, so a direct connection may fail.",
-                    you ? "Your router isn't opening your game port" : $"{name}'s router isn't opening their game port");
-            default:   // port_remapped
-                return new(code, "Port changed", you ? "Your router changed your game port, so other players may not reach you directly." : "This player's router changed their game port, so a direct connection may fail.",
-                    you ? "Your router changed your game port" : $"{name}'s router changed their game port");
+                return new(code, "Older hook", "This player's hook is older than the room needs.",
+                    you ? "Your hook is out of date." : $"{name} is on an older hook.", you);
+            case RoomIssueWire.Dead when deadKind == RoomIssueWire.DeadUnreachable:
+                return new(code, "Couldn't connect", "Other players never got any data from this player.",
+                    you ? "Other players couldn't connect to you." : $"Other players couldn't connect to {name}.", true);
+            case RoomIssueWire.Dead when deadKind == RoomIssueWire.DeadLeft:
+                return new(code, "Left the room", "This player's game left the room before the match started.",
+                    you ? "You left before the match started." : $"{name} left before the match started.", you);
+            default:   // dead, heard then lost
+                return new(code, "Lost connection", "Other players heard this player, then lost the connection before the match started.",
+                    you ? "Your game lost connection during setup." : $"{name} lost connection during setup.", you);
         }
     }
 
-    /// <summary>The router word of a seat as its own pill and line when the seat's primary word is another one (so a player who also
-    /// stopped responding still shows the router problem), else null.</summary>
-    public static SeatIssue? DescribePort(string name, bool you, IEnumerable<string> codes, string? primary)
+    /// <summary>[2026-12-13] Two players who couldn't connect to each other (neither is blamed). One line for both seats.</summary>
+    public static SeatIssue PairLine(string nameA, bool youA, string nameB, bool youB)
     {
-        var port = Sorted(codes).FirstOrDefault(RoomIssueWire.IsPort);
-        return port is null || primary == port ? null : Describe(name, you, new[] { port }, null);
+        if (youB) (nameA, youA, nameB, youB) = (nameB, youB, nameA, youA);
+        return new(RoomIssueWire.Pair, null, "These two players couldn't connect to each other.",
+            youA ? $"You and {nameB} couldn't connect to each other." : $"{nameA} and {nameB} couldn't connect to each other.", youA);
     }
 
-    /// <summary>One line of advice for the player's own connection after a port word on their seat. Recommends IPv6 first when this PC
-    /// has none, and always names UPnP and a forwarded UDP port. <paramref name="v6"/>: "none" | "active" | "unknown".</summary>
+    /// <summary>[2026-12-13] What only a cab here saw (one cab's report names nobody for the room): no pill on that player.</summary>
+    public static SeatIssue LocalLine(string name) =>
+        new("local", null, "Only your game reported this.", $"Your game couldn't connect to {name}.", true);
+
+    /// <summary>The router word of the player's own seat as a pill and line, else null.</summary>
+    public static SeatIssue? DescribePort(bool you, IEnumerable<string> codes)
+    {
+        var port = Sorted(codes).FirstOrDefault(RoomIssueWire.IsPort);
+        return port switch
+        {
+            RoomIssueWire.PortClosed => new(port, "Port not opened",
+                "The Client couldn't open your game port automatically, and other players couldn't connect to you.",
+                you ? "Your router didn't open your game port automatically." : "This PC's router didn't open the game port automatically.", true),
+            RoomIssueWire.PortRemapped => new(port, "Port changed",
+                "Your router changed your game port, and other players couldn't connect to you.",
+                you ? "Your router changed your game port." : "This PC's router changed the game port.", true),
+            _ => null,
+        };
+    }
+
+    /// <summary>[2026-12-13] Whether router advice is backed up: the seat has a router word AND other players couldn't reach it (never
+    /// heard, or a pair), AND the hook here didn't reach any player directly AND this PC has no working IPv6.</summary>
+    public static bool PortEvidence(IReadOnlyCollection<string> codes, string? deadKind, bool reachedDirectly, string v6) =>
+        codes.Any(RoomIssueWire.IsPort)
+        && (codes.Contains(RoomIssueWire.Dead) && deadKind == RoomIssueWire.DeadUnreachable || codes.Contains(RoomIssueWire.Pair))
+        && !reachedDirectly && v6 != "active";
+
+    /// <summary>[2026-12-13] Did a hook here reach any other player directly (its relay state says "direct" for a seat)?</summary>
+    public static bool ReachedDirectly(IEnumerable<HookRoomMemo> memos, string? ownSk) =>
+        ownSk is not null && memos.Any(m => m.OwnSk == ownSk && m.State?.Seats.Values.Any(v => v == "direct") == true);
+
+    /// <summary>The banner text after "Match didn't start: " (or "Trouble connecting: "): one sentence per affected seat or pair.
+    /// Null when there is nothing to say.</summary>
+    public static string? Banner(IReadOnlyList<SeatIssue> lines)
+    {
+        var distinct = lines.GroupBy(l => l.Line).Select(g => g.First()).ToList();
+        if (distinct.Count == 0) return null;
+        var first = distinct[0].Line;
+        if (distinct[0].Generic && first.Length > 1) first = char.ToLowerInvariant(first[0]) + first[1..];
+        return string.Join(" ", new[] { first }.Concat(distinct.Skip(1).Select(l => l.Line)));
+    }
+
+    /// <summary>One line of advice for the player's own connection after other players couldn't reach them. Recommends IPv6 first when
+    /// this PC has none, and always names UPnP and a forwarded UDP port. <paramref name="v6"/>: "none" | "active" | "unknown".</summary>
     public static string SelfPortHint(string v6) => v6 switch
     {
-        "none" => "Your connection couldn't be reached — enable IPv6 (the best fix), turn on UPnP, or forward your UDP port.",
-        "active" => "Your connection couldn't be reached — turn on UPnP or forward your UDP port (IPv6 is on, but both players need it).",
-        _ => "Your connection couldn't be reached — enable IPv6, turn on UPnP, or forward your UDP port.",
+        "none" => "Other players couldn't connect to you — enable IPv6 (the best fix), turn on UPnP, or forward your UDP game port.",
+        "active" => "Other players couldn't connect to you — turn on UPnP or forward your UDP game port (IPv6 is on, but both players need it).",
+        _ => "Other players couldn't connect to you — enable IPv6, turn on UPnP, or forward your UDP game port.",
     };
 
     /// <summary>A short tip while the player's own seat goes through the relay and this PC has no IPv6.</summary>
@@ -131,30 +175,31 @@ public static class ClientRoomIssues
     }
 
     /// <summary>
-    /// What the hooks here say about a room's seats, as words on the seats of the matchmaker's view. A FastRoomFail line names
-    /// seats by relay slot + 1; they are matched by the room view's <c>RelaySlot</c>. Returns the words by per-room pilot key and
-    /// whether some named seat could not be matched (an older matchmaker sends no slots).
+    /// What the hooks here say about a room's seats: the seats a cab here could not hear, by per-room pilot key, with the hook's kind
+    /// ("unreachable", "never", "silent", "left"). A FastRoomFail line names seats by relay slot + 1; they are matched by the room view's
+    /// <c>RelaySlot</c>. [2026-12-13] A seat a cab here only heard about from another cab ("peer") is left out, and these are never
+    /// shown as a word on that seat for the room (one cab's view): only as "Your game couldn't connect to X". Also returns whether some
+    /// named seat could not be matched (an older matchmaker sends no slots).
     /// </summary>
-    public static (Dictionary<string, (List<string> Codes, string? DeadKind)> BySeat, bool Unmatched) LocalIssues(
-        RoomSnap room, IEnumerable<HookRoomMemo> memos)
+    public static (Dictionary<string, string> BySeat, bool Unmatched) LocalIssues(RoomSnap room, IEnumerable<HookRoomMemo> memos)
     {
-        var map = new Dictionary<string, (List<string>, string?)>(StringComparer.Ordinal);
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
         var unmatched = false;
         foreach (var m in memos)
             foreach (var f in m.Fails)
+            {
+                if (f.Kind == "peer") continue;
                 foreach (var n in f.Seats)
                 {
                     var seat = room.Seats.FirstOrDefault(s => !s.Cpu && !s.You && s.RelaySlot == n - 1 && s.Pk is not null && s.Sk != m.OwnSk);
                     if (seat?.Pk is not { } pk) { unmatched = true; continue; }
-                    var code = f.Kind == "never" ? RoomIssueWire.NoShowRelay : RoomIssueWire.Dead;
-                    var kind = code == RoomIssueWire.Dead ? (f.Kind == "unreachable" ? RoomIssueWire.DeadUnreachable : RoomIssueWire.DeadSilent) : null;
-                    if (!map.TryGetValue(pk, out var have)) map[pk] = have = (new List<string>(), null);
-                    if (!have.Item1.Contains(code)) have.Item1.Add(code);
-                    if (kind is not null && have.Item2 is null) map[pk] = (have.Item1, kind);
+                    map.TryAdd(pk, f.Kind);
                 }
+            }
         return (map, unmatched);
     }
 
-    /// <summary>The line for a room where a cab here heard a seat drop out but the seat can't be named (no slot from the matchmaker).</summary>
-    public const string UnnamedLine = "A player stopped responding";
+    /// <summary>The line for a room that failed when nobody can be named.</summary>
+    public const string UnnamedLine = "A player's game couldn't connect.";
+    public static SeatIssue Unnamed() => new("unnamed", null, "", UnnamedLine, true);
 }

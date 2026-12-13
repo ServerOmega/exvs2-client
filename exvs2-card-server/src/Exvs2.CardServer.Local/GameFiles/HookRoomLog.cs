@@ -68,11 +68,13 @@ public static class HookRoomLog
     }
 
     /// <summary>The hook's reason text as a word: "unreachable" (nothing came through), "never" (never heard, never on the relay),
-    /// else "silent" (went silent, left the relay, another cab could not hear it either).</summary>
+    /// "left" (it left the relay), "peer" (another cab said so: second-hand), else "silent" (went silent).</summary>
     public static string KindOf(string reason)
     {
         if (reason.Contains("nothing came through", StringComparison.Ordinal)) return "unreachable";
         if (reason.Contains("never came", StringComparison.Ordinal)) return "never";
+        if (reason.Contains("left the relay", StringComparison.Ordinal)) return "left";                 // [2026-12-13]
+        if (reason.Contains("another cab can't hear it", StringComparison.Ordinal)) return "peer";      // [2026-12-13] second-hand
         return "silent";
     }
 }

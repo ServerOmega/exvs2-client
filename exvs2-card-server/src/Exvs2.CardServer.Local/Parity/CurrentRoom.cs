@@ -92,6 +92,10 @@ public sealed partial record RoomSeat
     /// <summary>[2026-12-11 room issues] With the "dead" word: "silent" (it stopped responding) or "unreachable" (nothing came through).</summary>
     [JsonPropertyName("deadKind"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DeadKind { get; init; }
+
+    /// <summary>[2026-12-13 room disconnect v2] With the "pair" word: the other seat's per-room key (the two couldn't connect to each other).</summary>
+    [JsonPropertyName("pairWith"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PairWith { get; init; }
 }
 
 /// <summary>[2026-11-22 drops] "drop" when the matchmaker ended this room because a player dropped out (null = still on,
@@ -232,7 +236,8 @@ public sealed class CurrentRoomClient
             if (shared is not null || live is not null) s = s with { Shared = shared, LiveShared = live };
             // [2026-12-11 room issues] the matchmaker's per-seat trouble words (router words are on every affected seat)
             if (RoomIssueWire.ParseCodes(raw[i]["issues"]) is { } codes)
-                s = s with { Issues = codes, DeadKind = codes.Contains(RoomIssueWire.Dead) ? RoomIssueWire.ParseDeadKind(raw[i]["deadKind"]) : null };
+                s = s with { Issues = codes, DeadKind = codes.Contains(RoomIssueWire.Dead) ? RoomIssueWire.ParseDeadKind(raw[i]["deadKind"]) : null,
+                    PairWith = codes.Contains(RoomIssueWire.Pair) ? RoomIssueWire.ParsePairWith(raw[i]["pairWith"]) : null };
             return dropped ? s with { Dropped = true, FirstDrop = first } : s;
         }).ToList();
         if (!seats.Any(s => s.FirstDrop) && seats.Count(s => s.Dropped) == 1)
@@ -428,7 +433,7 @@ public sealed class RoomSnapshotStore
             {
                 if (merged[i].Pk is not { } ik || merged[i].Issues is { Count: > 0 }) continue;
                 var oldIssue = e.Seats.FirstOrDefault(o => o.Pk == ik);
-                if (oldIssue?.Issues is { Count: > 0 }) merged[i] = merged[i] with { Issues = oldIssue.Issues, DeadKind = oldIssue.DeadKind };
+                if (oldIssue?.Issues is { Count: > 0 }) merged[i] = merged[i] with { Issues = oldIssue.Issues, DeadKind = oldIssue.DeadKind, PairWith = oldIssue.PairWith };
             }
             if (!merged.Any(s => s.FirstDrop) && merged.Count(s => s.Dropped && !s.Cpu) == 1)
                 merged = merged.Select(s => s.Dropped && !s.Cpu ? s with { FirstDrop = true } : s).ToList();
