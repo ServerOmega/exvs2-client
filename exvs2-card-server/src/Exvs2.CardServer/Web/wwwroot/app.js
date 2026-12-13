@@ -5745,19 +5745,21 @@ function netSummaryView(s) {
   const names = Object.fromEntries((s.players || []).map(p => [p.key, p.name]));
   const team = t => t === "yours" ? "Your team" : t === "theirs" ? "Opponents" : "Not placed";
   const head = el("tr", {}, ["Player", "Team", "Suit", "Input delay", "Start delay", "Stalls", "Worst ping", "Ping spike", "Loss"].map(h => el("th", { text: h, "data-i18n": h === "Loss" ? "extra.packet_loss" : null })));
-  const rows = (s.players || []).map(p => el("tr", { class: (p.you ? "me " : "") + ((p.worstMaxRtt ?? 0) >= 150 || (p.worstLossPercent ?? 0) > 0 || (p.net?.stallFrames ?? 0) >= 60 ? "laggy" : "") },
+  const rows = (s.players || []).map(p => el("tr", { class: (p.you ? "me " : "") + ((p.worstMaxRtt ?? 0) >= 150 || (p.worstLossPercent ?? 0) > 0 || (p.net && (p.net.waitsUnrescued != null ? p.net.waitsUnrescued >= 10 : (p.net.stallFrames ?? 0) >= 60)) ? "laggy" : "") },
     el("td", {}, el("span", { "data-name": p.hidden ? null : p.name, "data-profile": p.hidden || p.cpu ? null : p.name, text: p.name + (p.you ? " (you)" : "") }), p.here ? el("span", { class: "pill", title: "A cab at this Client", text: "here" }) : null),
     el("td", { text: p.cpu ? "CPU" : team(p.team) }),
     el("td", {}, suitPics(p.suitId, p.suitName, { compact: true })),
     el("td", { text: p.net ? netDelayLabel(p.net) : "—", title: p.net ? (p.net.delayLabel && p.net.inputDelay != null ? "Reported " + p.net.inputDelay + "f at save" : "") : (p.cpu ? "" : "Their Client didn't share their delay and stalls (older Clients don't).") }),
     el("td", { text: p.net ? p.net.startDelay + "f" : "—" }),
-    el("td", { text: p.net ? `${p.net.stalls}× · ${p.net.stallFrames}f` : "—" }),
+    el("td", { text: p.net ? `${p.net.stalls}× · ${p.net.stallFrames}f${p.net.waitsUnrescued != null ? ` · ${p.net.waitsUnrescued} not rescued` : ""}` : "—", title: p.net && p.net.waitsUnrescued != null ? `The game counts ${p.net.stalls}× · ${p.net.stallFrames}f, but the hook got ${p.net.waitsRescued ?? 0} of those waits in time (rescued). ${p.net.waitsUnrescued} real waits for another player's input.` : "" }),
     el("td", { text: p.worstRtt == null ? "—" : p.worstRtt + " ms" }),
     el("td", { text: p.worstMaxRtt == null ? "—" : p.worstMaxRtt + " ms" }),
     el("td", { text: pct(p.worstLossPercent) })));
   box.append(el("div", { class: "scrollx" }, el("table", { class: "tbl" }, el("thead", {}, head), el("tbody", {}, rows))));
   if ((s.flags || []).length) box.append(el("ul", { class: "netflags" }, s.flags.map(f => el("li", { text: f }))));
   else box.append(el("p", { class: "ok", text: "No ping spikes, packet loss or long stalls in this match." }));
+  // [2026-12-13 lag waits] information, not a warning (e.g. different input delays per cab are by design)
+  if ((s.info || []).length) box.append(el("ul", { class: "netinfo muted" }, s.info.map(f => el("li", { text: f }))));
   if ((s.links || []).length) {
     const d = el("details", {}, el("summary", { text: `Every link (${s.links.length}, as each cab measured it)` }),
       el("table", { class: "tbl" }, el("thead", {}, el("tr", {}, ["From", "To", "Ping", "Max ping", "Loss"].map(h => el("th", { text: h, "data-i18n": h === "Loss" ? "extra.packet_loss" : null })))),

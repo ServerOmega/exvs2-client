@@ -819,7 +819,8 @@ public static class ClientCurrentRoom
             if (mine?.Net is { } vn)
             { reported = (int)vn.InputDelay; stalls = (int)vn.Stalls; stallFrames = (int)vn.StallFrames; }
             var live = rt.Parity.Room.Delays.ForFolder(roomId, f.Path);
-            var d = HookDelayStats.ForMatch(f.Path, reported, stalls, stallFrames, live, keyDelay);
+            DateTimeOffset? playedAt = mine is { PlayedAt: > 0 } pm ? DateTimeOffset.FromUnixTimeSeconds((long)pm.PlayedAt) : null;
+            var d = HookDelayStats.ForMatch(f.Path, reported, stalls, stallFrames, live, keyDelay, playedAt);
             bool? netActive = null;
             try { netActive = rt.Parity.NetGate.Check(f).NetActive; } catch (Exception) { }
             byPk[pk] = HookDelayStats.Overlay(d, netActive);
@@ -844,6 +845,7 @@ public static class ClientCurrentRoom
         hasBattle = s.HasBattle,
         links = s.Links,
         flags = s.Flags,
+        info = s.Info ?? Array.Empty<string>(),
         sharedReports = s.SharedReports,
     };
 
