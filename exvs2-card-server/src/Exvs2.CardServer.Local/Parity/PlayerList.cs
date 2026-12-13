@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 
 using Exvs2.CardServer.Core.Config;
 using Exvs2.CardServer.Core.Matchmaking;
+using Threshold = Exvs2.CardServer.Protocol.Game.Response.Types.LoadClassMatch.Types.ClassGradeThreshold;
 
 namespace Exvs2.CardServer.Local.Parity;
 
@@ -134,23 +135,50 @@ public sealed record CardFlair(uint FavMsId, uint BadgeId, uint ClassId, uint Gr
         return new(Ms(FavMsId), Badge(BadgeId), c, c > 0 ? GradeOf(Grade) : 0);
     }
 
+    /// <summary>[2026-12-13] Highest player level a list row carries (the Client shows the level picture for 1 to 1000).</summary>
+    public const uint MaxLevel = 9999;
+    public static uint LevelOf(long v) => v is > 0 and <= MaxLevel ? (uint)v : 0;
+
+    /// <summary>[2026-12-13] What goes next to the flair on the player list: the card's player level (0 = not known; whether another
+    /// player may see it is the caller's call: the game's own "Show player level" card setting) and the card's other class board
+    /// (solo or team, whichever <see cref="ClassId"/> is not), so a matchmaker that shows the class of the mode being searched can pair
+    /// it with the right grade (0 = none).</summary>
+    public sealed record More(uint Level, uint AltClassId, uint AltGrade)
+    {
+        public static readonly More None = new(0, 0, 0);
+    }
+
+    private static bool Better((uint Cls, uint Grade) a, (uint Cls, uint Grade) b) =>
+        a.Cls != b.Cls ? a.Cls > b.Cls : a.Grade != 0 && (b.Grade == 0 || a.Grade < b.Grade);
+
     /// <summary>
     /// From the stored card: the first favorite slot (save order) with a non-zero suit, NOT LoadCard's
-    /// mst_mobile_suit_id (the Triad CPU partner); User.BadgeId; the solo class / grade (team only when solo is 0).
+    /// mst_mobile_suit_id (the Triad CPU partner); User.BadgeId; the player level; and the better of the solo and team class boards
+    /// (higher class, then better grade; solo on a tie).
+    /// [2026-12-13] The grade is the one the leaderboards show (<see cref="Core.Cards.ClassRank.Shown"/>): the cabs never store a grade
+    /// on the card (they report 0), so without <paramref name="grades"/> (the LoadClassMatch bands this Client sends the cabs) a
+    /// grade could only ever read 0.
     /// </summary>
-    public static CardFlair From(Core.Cards.CardRecord? c)
+    public static CardFlair From(Core.Cards.CardRecord? c, IEnumerable<Threshold>? grades = null) => FromWithMore(c, grades).Flair;
+
+    /// <summary><see cref="From"/> plus <see cref="More"/> from the same read of the card.</summary>
+    public static (CardFlair Flair, More More) FromWithMore(Core.Cards.CardRecord? c, IEnumerable<Threshold>? grades = null)
     {
-        if (c is null) return None;
+        if (c is null) return (None, More.None);
         try
         {
             uint fav = 0;
             foreach (var f in c.User.FavoriteMobileSuits) if (f.MstMobileSuitId != 0) { fav = f.MstMobileSuitId; break; }
             var p = c.Profile;
-            uint cls = p.ClassIdSolo, grade = p.GradeSolo;
-            if (cls == 0) { cls = p.ClassIdTeam; grade = p.GradeTeam; }
-            return new CardFlair(fav, c.User.BadgeId, cls, grade).Clean();
+            var table = grades as IReadOnlyList<Threshold> ?? grades?.ToList();
+            (uint Cls, uint Grade) Board(uint cls, uint stored, bool team, float rate) =>
+                Class(cls) is var k && k > 0 ? (k, GradeOf(Core.Cards.ClassRank.Shown(stored, table, team, k, rate))) : (0, 0);
+            var solo = Board(p.ClassIdSolo, p.GradeSolo, false, p.RateSolo);
+            var team = Board(p.ClassIdTeam, p.GradeTeam, true, p.RateTeam);
+            var (main, alt) = Better(team, solo) ? (team, solo) : (solo, team);
+            return (new CardFlair(fav, c.User.BadgeId, main.Cls, main.Grade).Clean(), new More(LevelOf(p.PlayerLevelId), alt.Cls, alt.Cls > 0 ? alt.Grade : 0));
         }
-        catch (Exception ex) when (ex is NullReferenceException or InvalidOperationException) { return None; }
+        catch (Exception ex) when (ex is NullReferenceException or InvalidOperationException) { return (None, More.None); }
     }
 }
 
@@ -272,6 +300,11 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
 {
     /// <summary>[2026-11-22 profiles] Always true from this build (every profile is shared since 2026-12-08); null = don't say: an older build.</summary>
     public bool? ShareProfile { get; init; }
+    /// <summary>[2026-12-13] The card's player level (0 = not known or hidden by the card's "Show player level" setting). Older matchmakers ignore it.</summary>
+    public uint Level { get; init; }
+    /// <summary>[2026-12-13] The card's other class board (see <see cref="CardFlair.AltClassId"/>), sent so a matchmaker can show the grade that goes with the mode being searched. Older matchmakers ignore it.</summary>
+    public uint AltClassId { get; init; }
+    public uint AltGrade { get; init; }
     /// <summary>[2026-11-22 profiles] <see cref="ProfileWire.Summary"/>; sent whenever this Client has a summary for the card.</summary>
     public object? Profile { get; init; }
     /// <summary>[2026-12-02 version compatibility] The hook build in this Client's game folders: version text, netcode protocol window
@@ -670,6 +703,10 @@ public sealed class PlayerListClient
                 grade = r.Hidden || CardFlair.Class(r.ClassId) == 0 ? 0 : CardFlair.GradeOf(r.Grade),
                 favMsId = r.Hidden ? 0 : CardFlair.Ms(r.FavMsId),
                 badgeId = r.Hidden ? 0 : CardFlair.Badge(r.BadgeId),
+                // [2026-12-13] player level, and the card's other class board with its grade; older matchmakers ignore all three
+                level = r.Hidden ? 0 : CardFlair.LevelOf(r.Level),
+                altClassId = r.Hidden ? 0 : CardFlair.Class(r.AltClassId),
+                altGrade = r.Hidden || CardFlair.Class(r.AltClassId) == 0 ? 0 : CardFlair.GradeOf(r.AltGrade),
                 // [2026-11-20] connection filter + the probe session the matchmaker gave us (older matchmakers ignore both)
                 connFilter = ConnFilters.Clean(r.ConnFilter),
                 probeSession = Net.LinkProbeClient.ValidSession(r.ProbeSession) ? r.ProbeSession : null,
@@ -903,6 +940,8 @@ public sealed class PlayerListClient
         var act = Str(o["activity"]) is { } a && a is CardActivityLog.Menu or CardActivityLog.Offline or CardActivityLog.Practice && row.State is not ("searching" or "in_match") ? a : null;
         return row with
         {
+            // [2026-12-13] player level (older matchmakers send none)
+            Level = CardFlair.LevelOf(Num(o["level"])),
             Activity = act,
             Room = PlayerRoom.Clean(o["room"]),
             PrivateRoom = PlayerRoom.CleanLocked(o["privateRoom"]),
@@ -967,6 +1006,9 @@ public sealed partial record PlayerRow
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? RttMs { get; init; }
+    /// <summary>[2026-12-13] The player's level (0 = not known: an older matchmaker, or the player hides it).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public uint Level { get; init; }
     /// <summary>[2026-12-08 presence] Idle rows: "menu", "offline" or "practice" (null = not known / older matchmaker).</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Activity { get; init; }
