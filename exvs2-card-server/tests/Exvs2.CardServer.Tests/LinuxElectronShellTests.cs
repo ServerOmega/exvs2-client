@@ -84,7 +84,7 @@ public class LinuxElectronShellTests : IDisposable
         Assert.False(psi.Environment.ContainsKey("ELECTRON_RUN_AS_NODE"));
         Assert.Contains("--no-sandbox", LinuxElectronShell.StartInfo("/x", "http://localhost:1/", profile, 1, noSandbox: true).ArgumentList);
         Assert.Throws<ArgumentException>(() => LinuxElectronShell.StartInfo("/x", "https://example.com/", profile, 1, false));
-        Assert.Throws<ArgumentException>(() => LinuxElectronShell.StartInfo("/x", "http://10.0.0.5:28080/", profile, 1, false));
+        Assert.Throws<ArgumentException>(() => LinuxElectronShell.StartInfo("/x", "http://192.0.2.5:28080/", profile, 1, false));
     }
 
     [Fact]
