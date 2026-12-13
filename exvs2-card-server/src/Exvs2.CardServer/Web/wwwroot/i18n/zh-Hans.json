@@ -4940,5 +4940,17 @@
   "binds.device_number_is_x_and_there_s": "设备编号为{0}，也没有设备名称：这一项没有对应的手柄。请用“使用此手柄”选择一个。",
   "binds.no_pad_picked_device_blank_16": "未选择手柄（设备空白／16）— 请选择",
   "binds.no_pad_by_number": "编号不对应手柄",
-  "binds.device_number_0_15_16_no_pad": "设备编号（0-15，16 = 编号不对应手柄）"
+  "binds.device_number_0_15_16_no_pad": "设备编号（0-15，16 = 编号不对应手柄）",
+  "extra.crp_players_in_custom_rooms": "在自定义房间中的玩家",
+  "extra.crp_intro": "按房间列出当前正在自定义房间中搜索或对战的玩家。你的房间排在最前面。点击名字可查看该玩家的资料。",
+  "extra.crp_nobody": "目前没有玩家在自定义房间中。",
+  "extra.crp_room_quiet": "这个房间目前没有玩家在搜索或对战。",
+  "extra.crp_private_unknown": "此服务器不会说明每位玩家在哪个私人房间。",
+  "extra.crp_private_rooms": "私人房间",
+  "extra.crp_your_room": "你的房间",
+  "extra.crp_joined": "已加入",
+  "extra.crp_room_prefix": "房间：",
+  "extra.crp_chip_title": "只显示你的自定义房间中的玩家",
+  "extra.crp_n_player": "{0} 名玩家",
+  "extra.crp_n_players": "{0} 名玩家"
 }

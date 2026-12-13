@@ -4940,5 +4940,17 @@
   "binds.device_number_is_x_and_there_s": "裝置編號為{0}，也沒有裝置名稱：這一項沒有對應的手把。請用「使用此手把」選擇一個。",
   "binds.no_pad_picked_device_blank_16": "未選擇手把（裝置空白／16）— 請選擇",
   "binds.no_pad_by_number": "編號不對應手把",
-  "binds.device_number_0_15_16_no_pad": "裝置編號（0-15，16 = 編號不對應手把）"
+  "binds.device_number_0_15_16_no_pad": "裝置編號（0-15，16 = 編號不對應手把）",
+  "extra.crp_players_in_custom_rooms": "在自訂房間中的玩家",
+  "extra.crp_intro": "依房間列出目前正在自訂房間中搜尋或對戰的玩家。你的房間排在最前面。點擊名字可查看該玩家的資料。",
+  "extra.crp_nobody": "目前沒有玩家在自訂房間中。",
+  "extra.crp_room_quiet": "這個房間目前沒有玩家在搜尋或對戰。",
+  "extra.crp_private_unknown": "此伺服器不會說明每位玩家在哪個私人房間。",
+  "extra.crp_private_rooms": "私人房間",
+  "extra.crp_your_room": "你的房間",
+  "extra.crp_joined": "已加入",
+  "extra.crp_room_prefix": "房間：",
+  "extra.crp_chip_title": "只顯示你的自訂房間中的玩家",
+  "extra.crp_n_player": "{0} 名玩家",
+  "extra.crp_n_players": "{0} 名玩家"
 }

@@ -4940,5 +4940,17 @@
   "binds.device_number_is_x_and_there_s": "장치 번호가 {0}이고 장치 이름도 없습니다. 이 항목에는 패드가 지정되지 않습니다. \"이 패드 사용\"으로 고르세요.",
   "binds.no_pad_picked_device_blank_16": "패드 선택 안 됨 (장치 비움 / 16) — 고르세요",
   "binds.no_pad_by_number": "번호로는 패드 없음",
-  "binds.device_number_0_15_16_no_pad": "장치 번호 (0-15, 16 = 번호로는 패드 없음)"
+  "binds.device_number_0_15_16_no_pad": "장치 번호 (0-15, 16 = 번호로는 패드 없음)",
+  "extra.crp_players_in_custom_rooms": "커스텀 룸에 있는 플레이어",
+  "extra.crp_intro": "지금 커스텀 룸에서 매칭 중이거나 대전 중인 플레이어를 룸별로 보여 줍니다. 내 룸이 먼저 표시됩니다. 이름을 클릭하면 그 플레이어의 프로필을 볼 수 있습니다.",
+  "extra.crp_nobody": "지금 커스텀 룸에 있는 플레이어가 없습니다.",
+  "extra.crp_room_quiet": "이 룸의 플레이어 중 지금 매칭 중이거나 대전 중인 플레이어가 없습니다.",
+  "extra.crp_private_unknown": "이 서버는 각 플레이어가 어느 비공개 룸에 있는지 알려 주지 않습니다.",
+  "extra.crp_private_rooms": "비공개 룸",
+  "extra.crp_your_room": "내 룸",
+  "extra.crp_joined": "참가 중",
+  "extra.crp_room_prefix": "룸:",
+  "extra.crp_chip_title": "내 커스텀 룸의 플레이어만 표시",
+  "extra.crp_n_player": "{0}명",
+  "extra.crp_n_players": "{0}명"
 }

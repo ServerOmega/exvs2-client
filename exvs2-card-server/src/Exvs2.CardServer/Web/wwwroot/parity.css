@@ -318,3 +318,9 @@ dialog.privroomdlg .roomcode-in { flex: 1 1 160px; min-width: 0; text-transform:
 .privroom-err { margin: 8px 0 0; color: var(--bad, #ff8a8a); }
 .privroom-foot { justify-content: flex-end; margin-top: 10px; }
 .pill.roompriv { display: inline-flex; align-items: center; gap: 4px; border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+/* [2026-12-13 custom room players] Custom rooms > Players tab: one card per room, its players as names that open profiles */
+.crgroup-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.crgroup-head b { font-size: 1.05rem; }
+.crplayers { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.crplayers li { padding: 2px 0; }
+.plroomchip .plroomname { font-weight: 600; }
