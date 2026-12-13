@@ -12,20 +12,20 @@ namespace Exvs2.CardServer.Web;
 /// <summary>Web UI routes on the game listener (docs/spec/WEBUI.md). Pages are embedded files; the API is JSON under /api.</summary>
 public static class ClientWeb
 {
-    private static readonly string[] Pages = { "index", "home", "setup", "settings", "games", "patches", "updates", "card", "logs", "anim-preview" };
+    private static readonly string[] Pages = { "index", "home", "setup", "settings", "patches", "updates", "card", "logs", "anim-preview" };
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
 
     /// <summary>[2026-11-22] Settings sub-tabs (deep links are /settings/&lt;tab&gt; or /settings#&lt;tab&gt;).</summary>
     public static readonly string[] SettingsTabs =
     {
         "server", "language", "port", "matchmaking", "room", "lm", "event", "pc", "backups", "export", "password", "security", "images", "import",
-        "games", "controls", "hook", "updates", "log",
+        "controls", "hook", "updates", "log",
     };
 
     /// <summary>Old page paths that are Settings sub-tabs now.</summary>
     public static readonly IReadOnlyDictionary<string, string> MovedPages = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
-        ["/games"] = "games", ["/binds"] = "controls", ["/controls"] = "controls",
+        ["/binds"] = "controls", ["/controls"] = "controls",
         ["/patches"] = "hook", ["/updates"] = "updates", ["/logs"] = "log", ["/log"] = "log",
     };
 
@@ -157,6 +157,13 @@ public static class ClientWeb
                 if (path.Equals("/servers", StringComparison.OrdinalIgnoreCase) || path.Equals("/servers/", StringComparison.OrdinalIgnoreCase))
                 {
                     h.Response.Redirect("/players?from=servers");
+                    return;
+                }
+                // [2026-12-13 facelift] Game folders was the same list as Cabs: /games and /settings/games open Cabs now
+                if (path.TrimEnd('/').Equals("/games", StringComparison.OrdinalIgnoreCase) || path.TrimEnd('/').Equals("/settings/games", StringComparison.OrdinalIgnoreCase)
+                    || path.Equals("/games.html", StringComparison.OrdinalIgnoreCase))
+                {
+                    h.Response.Redirect("/cabs" + q);
                     return;
                 }
                 if (path.Equals("/patches", StringComparison.OrdinalIgnoreCase)

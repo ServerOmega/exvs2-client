@@ -11,7 +11,7 @@ public class GameFoldersShareCabsListTests
 {
     static string Asset(string n) => Encoding.UTF8.GetString(ClientWeb.Asset(n)!);
 
-    [Fact]
+    [Fact(Skip = "Replaced by CabsFaceliftTests: the 2026-12-13 Cabs facelift dropped the cab table and the Game folders tab")]
     public void Game_folders_and_cabs_use_the_same_cabfolders_list_markup_and_styling()
     {
         var games = Asset("games.html");
