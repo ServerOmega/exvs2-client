@@ -96,6 +96,12 @@ public sealed partial record RoomSeat
     /// <summary>[2026-12-13 room disconnect v2] With the "pair" word: the other seat's per-room key (the two couldn't connect to each other).</summary>
     [JsonPropertyName("pairWith"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PairWith { get; init; }
+
+    /// <summary>[2026-12-13 room ipv6 tag] Whether this player's PC has usable IPv6, as its own Client said through the matchmaker (a yes / no
+    /// flag, never an address). Null = not reported (an older Client or matchmaker, or no answer): nothing is shown. Kept in snapshots
+    /// (a fact about the PC, not a live number).</summary>
+    [JsonPropertyName("ipv6"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Ipv6 { get; init; }
 }
 
 /// <summary>[2026-11-22 drops] "drop" when the matchmaker ended this room because a player dropped out (null = still on,
@@ -164,16 +170,19 @@ public sealed class CurrentRoomClient
     /// <param name="self">[2026-12-06 room data] this Client's own cabs' live delay / stalls (sk + numbers), or null.</param>
     public async Task<bool> ReportPingsAsync(string? matchUrl, string? secret, uint roomId,
         IReadOnlyList<(string Sk, int RttMs, int? MaxMs)> seats, CancellationToken ct, IReadOnlyList<(string Sk, SeatLiveShared Live)>? self = null,
-        IReadOnlyList<(string Sk, IReadOnlyList<int> Slots)>? relay = null)
+        IReadOnlyList<(string Sk, IReadOnlyList<int> Slots)>? relay = null, IReadOnlyList<(string Sk, bool Has)>? ipv6 = null)
     {
         var b = PlayerListClient.BaseUrl(matchUrl);
         self ??= Array.Empty<(string, SeatLiveShared)>();
         relay ??= Array.Empty<(string, IReadOnlyList<int>)>();
-        if (b is null || string.IsNullOrWhiteSpace(secret) || roomId == 0 || (seats.Count == 0 && self.Count == 0 && relay.Count == 0)) return false;
+        ipv6 ??= Array.Empty<(string, bool)>();
+        if (b is null || string.IsNullOrWhiteSpace(secret) || roomId == 0 || (seats.Count == 0 && self.Count == 0 && relay.Count == 0 && ipv6.Count == 0)) return false;
         // [2026-12-09 relay indicator] "self" also carries, per cab with a relay grant, the relay slots of the peers it reaches through the
         // relay (kind "relay"); nothing is added when no cab has a grant, so older matchmakers see the same body as before
         var selfRows = self.Take(MaxSeats).Select(x => (object)new { sk = x.Sk, delay = x.Live.Delay, startDelay = x.Live.StartDelay, stallEvents = x.Live.StallEvents, stallFrames = x.Live.StallFrames, lossPercent = x.Live.LossPercent })
             .Concat(relay.Take(MaxSeats).Select(x => (object)new { sk = x.Sk, kind = "relay", slots = x.Slots.Where(v => v is >= 0 and <= 7).Distinct().Take(8).ToList() }))
+            // [2026-12-13 room ipv6 tag] per own cab: does this PC have usable IPv6 (true / false only; unknown is never sent; no address). Older matchmakers ignore the row.
+            .Concat(ipv6.Take(MaxSeats).Select(x => (object)new { sk = x.Sk, kind = "v6", ipv6 = x.Has }))
             .ToList();
         var body = JsonSerializer.Serialize(new
         {
@@ -238,6 +247,8 @@ public sealed class CurrentRoomClient
             if (RoomIssueWire.ParseCodes(raw[i]["issues"]) is { } codes)
                 s = s with { Issues = codes, DeadKind = codes.Contains(RoomIssueWire.Dead) ? RoomIssueWire.ParseDeadKind(raw[i]["deadKind"]) : null,
                     PairWith = codes.Contains(RoomIssueWire.Pair) ? RoomIssueWire.ParsePairWith(raw[i]["pairWith"]) : null };
+            // [2026-12-13 room ipv6 tag] true / false only; anything else (text, numbers, missing) is "not reported"
+            if (raw[i]["ipv6"] is JsonValue iv && iv.TryGetValue<bool>(out var has)) s = s with { Ipv6 = has };
             return dropped ? s with { Dropped = true, FirstDrop = first } : s;
         }).ToList();
         if (!seats.Any(s => s.FirstDrop) && seats.Count(s => s.Dropped) == 1)

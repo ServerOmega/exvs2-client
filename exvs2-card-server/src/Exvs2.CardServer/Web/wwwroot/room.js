@@ -53,6 +53,8 @@
       if (s.issue && s.issue.pill) nameCell.append(" ", el("span", { class: "pill bad", "data-room-issue": s.issue.code || "", title: s.issue.tip || "", text: s.issue.pill }));
       // [2026-12-13 room disconnect v2] router advice: only ever on your own seat, and only when other players couldn't reach you
       if (s.portIssue && s.portIssue.pill) nameCell.append(" ", el("span", { class: "pill bad", "data-room-issue": s.portIssue.code || "", title: s.portIssue.tip || "", text: s.portIssue.pill }));
+      // [2026-12-13 room ipv6 tag] this player had trouble and their PC has no IPv6 (what their own Client said; never an address)
+      if (s.noIpv6) nameCell.append(" ", el("span", { class: "pill warn", "data-room-ipv6": "none", title: "This player's PC has no IPv6", text: "No IPv6" }));
       // [2026-11-22 drops] this player disconnected (or failed to load) and the match ended early
       if (s.dropped) nameCell.append(" ", el("span", { class: "pill bad", title: "Disconnected or failed to load, so the match ended early.", text: "Disconnected" }));
     }
