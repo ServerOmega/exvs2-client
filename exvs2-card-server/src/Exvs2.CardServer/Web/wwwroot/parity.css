@@ -110,6 +110,9 @@ tr.first-drop { outline: 2px solid var(--bad); outline-offset: -2px; }
 }
 .netsum .netflags { margin: .5em 0 .25em 1.2em; }
 .netsum .netflags li { margin: .15em 0; }
+.netsum .netinfo { margin: .25em 0 .25em 1.2em; font-size: .92em; }
+.netsum .netinfo li { margin: .15em 0; list-style: none; }
+.netsum .netinfo li::before { content: "ℹ "; opacity: .75; }
 .netdlg { max-width: min(1680px, 96vw); width: min(1680px, 96vw); box-sizing: border-box; }
 /* [2026-11-22] Post-match Battle table: fit at normal 1080p/1440p widths with no side scroll (Current room sits
    beside the 200px sidebar; the dialog and the inline Current room view share these rules). Tighter padding,

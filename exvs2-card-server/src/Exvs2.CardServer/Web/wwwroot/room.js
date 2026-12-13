@@ -72,7 +72,7 @@
     } else suit.append(el("span", { class: "muted", text: live ? "After the match" : "Not reported" }));
     const n = s.net;
     const livePingBad = live && s.pingMs != null && s.pingMs >= 150;
-    const bad = livePingBad || (s.worstMaxRtt ?? 0) >= 150 || (s.worstLossPercent ?? 0) > 0 || (n?.stallFrames ?? 0) >= 60;
+    const bad = livePingBad || (s.worstMaxRtt ?? 0) >= 150 || (s.worstLossPercent ?? 0) > 0 || stallBad(n);
     const tr = el("tr", { class: (s.you ? "me " : "") + (bad ? "laggy " : "") + (s.dropped ? "dropped room-sync-alert" : "") + (s.firstDrop ? " first-drop" : ""), title: s.firstDrop ? "Disconnected first" : null },
       nameCell,
       el("td", { text: s.cpu ? "—" : (s.server || (s.home === "self" ? "This server" : "—")) }),
@@ -85,6 +85,16 @@
       lossCell(s, live));
     tr.dataset.seat = String(s.team) + ":" + (s.name || "") + (s.you ? ":you" : s.here ? ":here" : "");
     return tr;
+  }
+  // [2026-12-13 lag waits] a row is "laggy" for stalls on the cab's real (unrescued) waits when its hook counted them (10 or more),
+  // else on the game's own stall frames (60 or more). Rescued waits never count. Same rule as the post-match flag (MatchNet.StallsBad).
+  const UNRESCUED_BAD = 10, STALL_FRAMES_BAD = 60;
+  function stallBad(n) { return !n ? false : n.waitsUnrescued != null ? n.waitsUnrescued >= UNRESCUED_BAD : (n.stallFrames ?? 0) >= STALL_FRAMES_BAD; }
+  function waitsNote(n) { return n && n.waitsUnrescued != null ? ` · ${n.waitsUnrescued} not rescued` : ""; }
+  function waitsTitle(n) {
+    return n && n.waitsUnrescued != null
+      ? `The game counts ${n.stalls}× · ${n.stallFrames}f, but its hook got ${n.waitsRescued ?? 0} of those waits in time (rescued). ${n.waitsUnrescued} real waits for another player's input.`
+      : "";
   }
   // [2026-12-06 room data] a player at another Client: their own Client shares these numbers (older Clients don't)
   const SHARED_TITLE = "Sent by this player's own Client.";
@@ -105,7 +115,7 @@
     const ln = s.liveNet;
     if (live && (ln?.stallFrames != null || ln?.stallEvents != null)) return el("td", { "data-col": "stalls", text: `${ln.stallEvents ?? 0}× · ${ln.stallFrames ?? 0}f (live)`, title: ln.shared ? SHARED_TITLE : "" });
     if (!n) return el("td", { "data-col": "stalls", class: "muted", text: missingText(s, live), title: missingTitle(s) });
-    return el("td", { "data-col": "stalls", text: `${n.stalls}× · ${n.stallFrames}f`, title: s.shared ? SHARED_TITLE : "" });
+    return el("td", { "data-col": "stalls", text: `${n.stalls}× · ${n.stallFrames}f${waitsNote(n)}`, title: [waitsTitle(n), s.shared ? SHARED_TITLE : ""].filter(Boolean).join(" ") });
   }
   function lossCell(s, live) {
     return el("td", { "data-col": "loss", text: live && s.liveNet?.lossPercent != null ? `${s.liveNet.lossPercent}% (live)` : s.worstLossPercent == null ? (live ? "After the match" : "Not reported") : `${Math.round(s.worstLossPercent * 100) / 100}%` });
@@ -143,7 +153,7 @@
   function patchSeatRow(tr, s, live) {
     const n = s.net;
     const livePingBad = live && s.pingMs != null && s.pingMs >= 150;
-    const bad = livePingBad || (s.worstMaxRtt ?? 0) >= 150 || (s.worstLossPercent ?? 0) > 0 || (n?.stallFrames ?? 0) >= 60;
+    const bad = livePingBad || (s.worstMaxRtt ?? 0) >= 150 || (s.worstLossPercent ?? 0) > 0 || stallBad(n);
     tr.classList.toggle("me", !!s.you);
     tr.classList.toggle("laggy", !!bad);
     tr.classList.toggle("dropped", !!s.dropped);
