@@ -35,7 +35,7 @@ const KEY_STATUS = {
   "own-key": ["Connected (own key)", "ok"], shared: ["Private key saved", "ok"], env: ["From EXVS2_TAG_SECRET", "ok"],
   "needs-invite": ["Needs invite code", "warn"], "invite-invalid": ["Invite code not accepted", "warn"],
   "needs-shared-secret": ["Needs a private key", "warn"], rejected: ["Rejected, re-register", "warn"], blocked: ["Blocked by the server", "bad"],
-  unreachable: ["Not reachable yet", ""], "rate-limited": ["Waiting to retry", ""], taken: ["Couldn't register", "warn"], full: ["Server is full", "warn"],
+  unreachable: ["Not reachable yet", ""], "rate-limited": ["Waiting to retry", ""], "source-full": ["Too many keys", "warn"], taken: ["Couldn't register", "warn"], full: ["Server is full", "warn"],
   error: ["Couldn't register", "warn"], none: ["Not registered yet", ""],
 };
 const keyStatusText = k => { const t = KEY_STATUS[k?.status]?.[0] || "Not registered yet"; return k?.message ? `${t}. ${k.message}` : t + "."; };
@@ -3993,6 +3993,7 @@ pages.servers = async () => {
     return el("span", { class: "pill " + cls, text, title: k.message || "" }); };
   const needsInvite = s => /^(needs-invite|invite-invalid)$/.test(s.tagKey?.status || "");
   const canRegister = s => !s.tagKey || !/^(shared|env|needs-invite|invite-invalid)$/.test(s.tagKey.status);
+  const KEYS_FULL_LINE = "This server has too many keys from your address. Open Manage my keys to remove old ones.";
   const lockLine = s => s.lockMessage || "This server needs an invite. Enter one to join.";
   // Locked only when this Client cannot use the server yet (invite required and no key). An invite-only
   // server this Client already registered with is not locked.
@@ -4088,6 +4089,7 @@ pages.servers = async () => {
       if (!confirm(`Trade the pasted private key for this Client's own key from ${s.label}? If the server hands out no keys, the private key stays.`)) return;
       await register(s, "", true); await draw();
     }));
+    if (!/^(shared|env|needs-shared-secret)$/.test(s.tagKey?.status || "")) add("Manage my keys", () => openKeys(s));
     if (showPrivateKeyButton(s)) add("Private key", () => openSecret(s));
     const remove = add("Remove", e => busy(e.target, async () => {
       if (s.active) return banner("Switch to another server before removing the active one.", "warn");
@@ -4157,7 +4159,8 @@ pages.servers = async () => {
           el("div", { class: "srvname-line" }, dot, el("b", { text: s.label }), s.active ? el("span", { class: "pill ok", text: " Active " }) : s.pending ? el("span", { class: "pill warn", text: "Switches after the match" }) : null, s.fromMaster ? el("span", { class: "pill", title: "Listed for you by your master list. Use it, favorite it or edit it to keep it.", text: "From master list" }) : null, xmChip(s), kebab),
           el("div", { class: "muted srvaddr", title: s.matchUrl, text: s.matchUrl + transportNote(s) }),
           xmLine(s),
-          isLocked(s) ? el("div", { class: "oneline", text: lockLine(s) }) : null),
+          isLocked(s) ? el("div", { class: "oneline", text: lockLine(s) }) : null,
+          s.tagKey?.status === "source-full" ? el("div", { class: "oneline keysfull" }, el("span", { text: KEYS_FULL_LINE }), act("Manage my keys", () => openKeys(s), "")) : null),
         el("td", {}, region),
         playersCell(s),
         el("td", { class: "srvping " + pingClass(s.pingMs), title: s.pingMs != null ? "Round trip from this Client to the server's status page" : "", text: s.pingMs != null ? `${s.pingMs} ms` : "—" }),
@@ -4236,6 +4239,47 @@ pages.servers = async () => {
     $("#editdlg").close();
     await draw();
   }));
+  // [2026-12-13] Manage my keys: the keys a server holds from this address (name, last used, never the secret). Tick some and
+  // Revoke selected, or Revoke all unused (everything except this Client's key and any key used in the last few minutes).
+  // After removing keys the Client asks for its own key again by itself.
+  const kdlg = $("#keysdlg");
+  let keyRows = [];
+  const keyAgo = k => k.inUse ? "In use just now" : k.lastSeenUtc ? "Last used " + pfRelTime(k.lastSeenUtc) : "Never used";
+  const ticked = () => $$("#keyslist input[type=checkbox]:checked").map(x => x.dataset.id);
+  const paintKeys = () => {
+    const list = $("#keyslist");
+    list.replaceChildren(...(keyRows.length ? keyRows.map(k => el("label", { class: "check keyrow" + (k.current ? " cur" : "") },
+      el("input", { type: "checkbox", "data-id": k.id, disabled: k.current, "aria-label": "Select " + (k.name || "key"), onchange: syncKeys }),
+      el("span", { class: "keyname", text: k.name || "Key" }),
+      el("span", { class: "muted", text: keyAgo(k) }),
+      k.current ? el("span", { class: "pill ok", text: "This Client" }) : k.inUse ? el("span", { class: "pill warn", text: "In use now" }) : null))
+      : [el("p", { class: "muted", text: "This server holds no keys from your address." })]));
+    syncKeys();
+  };
+  const unusedKeys = () => keyRows.filter(k => !k.current && !k.inUse);
+  function syncKeys() {
+    const n = ticked().length;
+    $("#keysgo").disabled = n === 0; $("#keysgo").textContent = n ? `Revoke selected (${n})` : "Revoke selected";
+    $("#keysunused").disabled = unusedKeys().length === 0;
+    $("#keyscount").textContent = keyRows.length ? `${keyRows.length} key${keyRows.length === 1 ? "" : "s"} from your address on this server.` : "";
+  }
+  const loadKeys = async () => {
+    $("#keysnote").textContent = "";
+    try { const r = await api(`/api/op/servers/${current.id}/keys`); keyRows = r.keys || []; paintKeys(); }
+    catch (err) { keyRows = []; paintKeys(); $("#keysnote").textContent = err.message; }
+  };
+  function openKeys(s) { current = s; $("#keysname").textContent = s.label; keyRows = []; paintKeys(); kdlg.showModal(); loadKeys(); }
+  const revokeKeys = (btn, ids, includeInUse, what) => busy(btn, async () => {
+    if (!ids.length) return;
+    if (!confirm(`Remove ${what} from ${current.label}? A Client still using a removed key gets a new one by itself.`)) return;
+    const r = await api(`/api/op/servers/${current.id}/keys/revoke`, { ids, includeInUse });
+    const k = r.tagKey || {};
+    banner(`Removed ${r.revoked} key${r.revoked === 1 ? "" : "s"}.` + (r.skippedInUse ? ` ${r.skippedInUse} in use now, so kept.` : "") + (k.status === "own-key" ? " This Client is registered." : k.status && k.status !== "shared" ? " " + keyStatusText(k) : ""), k.status === "own-key" || k.status === "shared" ? "" : "warn");
+    await loadKeys(); await draw();
+  });
+  $("#keysgo").addEventListener("click", e => revokeKeys(e.target, ticked(), true, `${ticked().length} selected key${ticked().length === 1 ? "" : "s"}`));
+  $("#keysunused").addEventListener("click", e => revokeKeys(e.target, unusedKeys().map(k => k.id), false, `all ${unusedKeys().length} unused key${unusedKeys().length === 1 ? "" : "s"}`));
+  $("#keysclose").addEventListener("click", () => kdlg.close());
   // Private key: write-only. The box never shows the saved value; only Saved / Not set.
   const dlg = $("#secdlg");
   const openSecret = s => { current = s; $("#secname").textContent = s.label; $("#secstate").textContent = s.secretSaved ? "Saved" : "Not set"; $("#secval").value = ""; $("#secclear").hidden = !s.secretSaved; dlg.showModal(); $("#secval").focus(); };

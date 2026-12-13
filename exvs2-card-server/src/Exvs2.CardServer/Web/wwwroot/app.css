@@ -538,6 +538,12 @@ tr.cab-focus>td{background:var(--nav-on)}
 .dangerzone h3{margin:0 0 8px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--bad)}
 .dangerzone .warn-copy,.dangerdlg .warn-copy{color:var(--bad-ink)}
 dialog.dangerdlg{border-color:var(--bad-line)}
+/* [2026-12-13] Manage my keys */
+.keyslist{display:flex;flex-direction:column;gap:6px;margin:10px 0;max-height:48vh;overflow:auto}
+.keyrow{display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.keyrow.cur{border-color:var(--accent)}.keyrow .keyname{font-weight:600;overflow-wrap:anywhere}.keyrow .muted{margin-left:auto}
+#keysnote:empty{display:none}#keysnote{color:var(--bad-ink)}
+.srvname .keysfull{color:var(--warn);margin-top:4px}
 /* [2026-12-04] Cabs > Game folders: fit every cab on screen like Home, with no sideways scroll from ~1024px up.
    Tight columns, a truncated folder path (full path on hover), smaller controls; rows stack when the pane is narrow. */
 body[data-page=cabs] main{max-width:min(1680px,100%);width:100%;min-width:0;box-sizing:border-box}
