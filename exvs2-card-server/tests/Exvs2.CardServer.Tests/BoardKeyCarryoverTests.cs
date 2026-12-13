@@ -115,7 +115,7 @@ public class LegacyImportBoardKeyTests
         var rb = s.Ctx.Cards.FindByUid(CardKeys.Derive(b.AccessCode, b.ChipId).Uid)!;
         Assert.Equal(Exvs2.CardServer.Core.Migration.LegacyImport.OldBoardKey(Salt, idA), s.Ctx.Cards.LeaderboardKeyOf(ra));
         Assert.Equal(Exvs2.CardServer.Core.Migration.LegacyImport.OldBoardKey(Salt, idB), s.Ctx.Cards.LeaderboardKeyOf(rb));
-        // the boards keep the old server's name choice; the card's in-game setting stays as it was
+        // the kept board name choice is still stored (the card's in-game setting stays as it was), but no longer hides the name
         Assert.Equal(new Dictionary<long, bool> { [ra.CardId] = false, [rb.CardId] = true }, s.Ctx.Cards.BoardHidden());
         var snap = JsonSerializer.Serialize(LeaderboardSnapshotSubmitter.Build(1, new[] { ra, rb }, null, keptKeys: s.Ctx.Cards.BoardKeys(), keptHidden: s.Ctx.Cards.BoardHidden()),
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
@@ -123,7 +123,7 @@ public class LegacyImportBoardKeyTests
         {
             var rows = doc.RootElement.EnumerateArray().ToDictionary(e => e.GetProperty("key").GetString()!, e => e.GetProperty("hidden").GetBoolean());
             Assert.False(rows[Exvs2.CardServer.Core.Migration.LegacyImport.OldBoardKey(Salt, idA)]);
-            Assert.True(rows[Exvs2.CardServer.Core.Migration.LegacyImport.OldBoardKey(Salt, idB)]);
+            Assert.False(rows[Exvs2.CardServer.Core.Migration.LegacyImport.OldBoardKey(Salt, idB)]);   // [2026-12-13 show names] a kept "hidden" choice no longer hides the name
         }
 
         var again = Exvs2.CardServer.Core.Migration.LegacyImport.Run(s.Ctx.Cards, o);

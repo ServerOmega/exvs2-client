@@ -46,7 +46,8 @@ public sealed record Leaderboards(IReadOnlyList<LeaderRow> Level, IReadOnlyList<
 ///
 /// Leaderboards (old "Player level ranks"): dense rank by player level, experience, then total wins / fewer losses, top 100, with
 /// total wins / losses; plus the solo and team class boards (every class, by class then rate; see Boards). A card whose owner turned off
-/// "Show player level" is still ranked (the order stays the old server's) but shows as "Hidden pilot". No card ids,
+/// "Show player level" is still ranked (the order stays the old server's) and, since [2026-12-13 show names], shows its
+/// real name like every other card ("Hidden pilot" only for a card with no name). No card ids,
 /// pilot ids or access data leave this class; <c>Mine</c> marks the signed-in card's own row.
 /// </summary>
 public sealed class PlayStats(Database db, Func<IReadOnlyList<Response.Types.LoadClassMatch.Types.ClassGradeThreshold>>? grades = null)
@@ -162,9 +163,12 @@ public sealed class PlayStats(Database db, Func<IReadOnlyList<Response.Types.Loa
         using var c = db.Open();
         var cards = Cards(c, null).ToList();
         uint Prestige(CardRow r) => (uint)Math.Clamp(Rows(r.Tables, "exvs2ob_battle_player_level").Select(x => L(x["PrestigeId"])).DefaultIfEmpty(0).Max(), 0, uint.MaxValue);
-        string Shown(CardRow r) => r.User.OpenPlayerLevel ? r.Name : "Hidden pilot";
+        // [2026-12-13 show names] Every card shows its real name, also one whose owner turned off "Show player level" (that
+        // in-game setting still works in the game). "Hidden pilot" is only the fallback for a card with no name at all.
+        string Shown(CardRow r) => string.IsNullOrWhiteSpace(r.Name) ? "Hidden pilot" : r.Name;
+        bool Unnamed(CardRow r) => string.IsNullOrWhiteSpace(r.Name);
 
-        // [2026-11-22] favorite suit, class and suit rank columns (nothing for a hidden pilot)
+        // [2026-11-22] favorite suit, class and suit rank columns (only missing for a card with no name)
         var bySuit = SuitBattles(c);
         uint Fav(CardRow r)
         {
@@ -206,7 +210,7 @@ public sealed class PlayStats(Database db, Func<IReadOnlyList<Response.Types.Loa
             var key = (r.Profile.PlayerLevelId, r.Profile.PlayerExp, r.Profile.TotalWin, r.Profile.TotalLose);
             if (prev != key) { rank++; prev = key; }   // DENSE_RANK
             if (rank > Top) break;
-            levelRows.Add(Flair(new LeaderRow(rank, Shown(r), !r.User.OpenPlayerLevel, r.Id == mine, p, r.Profile.PlayerLevelId, r.Profile.PlayerExp, r.Profile.TotalWin, r.Profile.TotalLose), r));
+            levelRows.Add(Flair(new LeaderRow(rank, Shown(r), Unnamed(r), r.Id == mine, p, r.Profile.PlayerLevelId, r.Profile.PlayerExp, r.Profile.TotalWin, r.Profile.TotalLose), r));
         }
         // [2026-11-25 class-rank] Every card with a class match on that board (it used to list only class 4, which no
         // card reaches: neither server promotes, so both boards stayed empty). Ordered like the matchmaker's community
@@ -226,7 +230,7 @@ public sealed class PlayStats(Database db, Func<IReadOnlyList<Response.Types.Loa
                 var key = (x.c, x.rate, x.wl.W, x.wl.L);
                 if (last != key) { k++; last = key; }
                 if (k > Top) break;
-                rows.Add(new ClassRow(k, Shown(x.r), !x.r.User.OpenPlayerLevel, x.r.Id == mine, x.c, x.rate)
+                rows.Add(new ClassRow(k, Shown(x.r), Unnamed(x.r), x.r.Id == mine, x.c, x.rate)
                     { Grade = grade(x.r), Wins = x.wl.W, Losses = x.wl.L });
             }
             return rows;

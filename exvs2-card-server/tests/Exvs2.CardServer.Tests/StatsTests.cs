@@ -62,7 +62,7 @@ public class StatsTests
     }
 
     [Fact]
-    public async Task Leaderboards_rank_like_the_old_server_and_hide_names_when_asked()
+    public async Task Leaderboards_rank_like_the_old_server_and_show_every_name()
     {
         var (c, f, a, b, cardA) = await Setup();
         await using var _c = c; using var _f = f;
@@ -71,15 +71,16 @@ public class StatsTests
         // [2026-11-24] level first like the 1.2.0 (Infinite Boost) rank view: ALPHA level 7 beats BRAVO level 2 / prestige 3
         Assert.Equal((1, "ALPHA", true), (boards.Level[0].Rank, boards.Level[0].Name, boards.Level[0].Mine));
         Assert.Equal((10u, 5u), (boards.Level[0].Wins, boards.Level[0].Losses));
-        Assert.Equal((2, "Hidden pilot", true, 3u), (boards.Level[1].Rank, boards.Level[1].Name, boards.Level[1].Hidden, boards.Level[1].Prestige));
+        // [2026-12-13 show names] BRAVO turned off "Show player level" but is listed by its real name now
+        Assert.Equal((2, "BRAVO", false, 3u), (boards.Level[1].Rank, boards.Level[1].Name, boards.Level[1].Hidden, boards.Level[1].Prestige));
         // [2026-11-25 class-rank] every class is listed (was the top class only): ALPHA (class 4) above BRAVO (class 3)
-        Assert.Equal(new[] { (1, "ALPHA", 4u), (2, "Hidden pilot", 3u) }, boards.Solo.Select(x => (x.Rank, x.Name, x.ClassId)).ToArray());
+        Assert.Equal(new[] { (1, "ALPHA", 4u), (2, "BRAVO", 3u) }, boards.Solo.Select(x => (x.Rank, x.Name, x.ClassId)).ToArray());
         // equal class, rate, wins and losses: they share the rank (dense, like the level board)
         Assert.Equal(new[] { 1, 1 }, boards.Team.Select(x => x.Rank).ToArray());
 
         // web: operator (this PC) and owner can read; JSON has no ids or access data
         var json = await (await c.Http.GetAsync("api/stats/leaderboards")).Content.ReadAsStringAsync();
-        Assert.Contains("Hidden pilot", json); Assert.DoesNotContain("BRAVO", json);
+        Assert.Contains("BRAVO", json); Assert.DoesNotContain("Hidden pilot", json);
         Assert.DoesNotContain(cardA.AccessCode, json); Assert.DoesNotContain("cardId", json); Assert.DoesNotContain("pilotId", json);
         var usage = await (await c.Http.GetAsync("api/stats/usage")).Content.ReadAsStringAsync();
         Assert.Contains("MS #1101", usage);

@@ -4,7 +4,7 @@
   if (document.body?.dataset.page !== "stats") return;
   const BURST = { 0: "Extend", 1: "Fighting", 2: "Shooting" };
   const empty = (n, t) => el("tr", {}, el("td", { colspan: n, class: "muted", text: t }));
-  const who = r => el("td", { class: r.mine ? "on" : (r.hidden ? "muted" : ""), "data-profile": r.hidden ? null : r.name, text: r.name + (r.mine ? " (you)" : "") });
+  const who = r => el("td", { class: r.mine ? "on" : (r.hidden ? "muted" : ""), "data-profile": r.hidden ? null : r.name, text: (r.name && String(r.name).trim() ? r.name : "Hidden pilot") + (r.mine ? " (you)" : "") });
   let scope = "server";
   const usage = async () => {
     let d;
