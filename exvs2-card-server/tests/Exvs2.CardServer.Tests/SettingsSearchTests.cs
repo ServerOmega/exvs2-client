@@ -66,7 +66,7 @@ public sealed class SettingsSearchTests
           ["Cab resolution", "resolution", true],
           ["Cab display mode", "RESOLUTION", true],
           ["Gamepad play", "controller", true],
-          ["Emulated XInput", "controller", false],
+          ["Emulated XInput", "controller", true],
           ["padding", "pad", false],
           ["Discovery port", "ports", true],
           ["Notifications (match found, someone searching)", "notification", true],

@@ -902,6 +902,15 @@ body.ss-on .relayonly.ss-reveal,body.ss-on .officialonly.ss-reveal,body.ss-on .l
 .ss-count{flex:none;min-width:20px;padding:0 6px;border-radius:10px;background:var(--accent);color:var(--bg);font-size:11px;font-weight:700;line-height:18px;text-align:center}
 ::highlight(ss-hit){background-color:#2db7e5;color:#01040b}
 .ss-mark{background:#2db7e5;color:#01040b;border-radius:2px}
+/* [2026-12-13] Settings search polish: the key hint, the highlighted result (Up / Down), the flash on arrival, the empty-results card.
+   Colors only; nothing moves, shines or tilts. */
+.ssearch-keys{margin:2px 0 0;color:var(--muted);font-size:12px}
+.ssearch:not(:focus-within) .ssearch-keys{display:none}
+.ss-cur{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+.ss-flash{animation:ss-flash 2.4s ease-out}
+@keyframes ss-flash{0%,55%{background:color-mix(in srgb,var(--accent) 26%,transparent)}100%{background:transparent}}
+@media (prefers-reduced-motion:reduce){.ss-flash{animation:none;background:color-mix(in srgb,var(--accent) 26%,transparent)}}
+.ss-none-msg p{margin:0}
 
 /* [2026-12-08 profile] Wide player profile: banner on top, who they are on the left, record / suits / matches on the right.
    Pictures are the player's own game files (never shipped); every one has a plain text fallback. One column on a narrow window. */

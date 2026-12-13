@@ -189,6 +189,7 @@ public static class ClientWeb
         });
         app.MapGet("/settings-tabs.js", () => ClientWeb.Static(Asset("settings-tabs.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/settings-search.js", () => ClientWeb.Static(Asset("settings-search.js"), "text/javascript; charset=utf-8"));
+        app.MapGet("/cabs-find.js", () => ClientWeb.Static(Asset("cabs-find.js"), "text/javascript; charset=utf-8"));   // [2026-12-13] lands a Settings search result on the Cabs page
 
         // ---- pages ----
         app.MapGet("/{page?}", (HttpContext h, string? page) =>
