@@ -836,6 +836,9 @@ public static class LegacyImport
         foreach (var f in d.T("exvs2ob_favourite_ms"))
         {
             var ms = U(f, "MstMobileSuitId");
+            // [2026-12-13] Newer card servers keep empty favorite slots as rows with suit 0, to keep 18 slots aligned.
+            // They are not suits: skip them so no empty slot reaches the game or the card editor.
+            if (ms == 0) continue;
             var fav = new PreUser.Types.FavoriteMSGroup
             {
                 MstMobileSuitId = ms, BgmPlayMethod = U(f, "BgmPlayMethod"), BurstType = U(f, "BurstType"),
@@ -887,8 +890,16 @@ public static class LegacyImport
             mu.MessagePosition = L(msg, "MessagePosition") == 1 ? CommandMessagePostion.CmpLeft : CommandMessagePostion.CmpCenter;
             mu.CommandMessageAutoFlag = B(msg, "CommandMessageAutoFlag");
         }
-        foreach (var cm in d.T("exvs2ob_command_message_data"))
+        // [2026-12-13] Newer card servers keep several command message sets per mode and record the active set of each mode
+        // (SoloActiveSet / TeamActiveSet / InstantTeamActiveSet, rows carry SetIndex). Import the active set of each mode.
+        // Older databases have one row per mode and no SetIndex, and keep the earlier behavior.
+        var msgSets = d.One("exvs2ob_message_setting");
+        long ActiveSet(long mode) => msgSets is null ? 0 : mode switch { 0 => L(msgSets, "SoloActiveSet"), 1 => L(msgSets, "TeamActiveSet"), 2 => L(msgSets, "InstantTeamActiveSet"), _ => 0 };
+        var cmRows = d.T("exvs2ob_command_message_data");
+        var cmHasSets = cmRows.Any(r => r.ContainsKey("SetIndex"));
+        foreach (var cm in cmRows)
         {
+            if (cmHasSets && L(cm, "SetIndex") != ActiveSet(L(cm, "Mode"))) continue;
             var data = new LcUser.Types.CommandMessageData
             {
                 StartMessageId = U(cm, "StartMessageId"), StartMessageText = S(cm, "StartMessageText"), UpMessageId = U(cm, "UpMessageId"), UpMessageText = S(cm, "UpMessageText"),
