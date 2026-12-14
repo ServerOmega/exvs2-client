@@ -5004,5 +5004,9 @@
   "extra.server_tag_legend": "Etiquetas de servidor: Tu servidor es el que usa este Client · Entre servidores está vinculado, así que sus jugadores pueden emparejarse contigo · Sin vínculo no puede emparejarse contigo.",
   "extra.open_cab_folder_tip": "Muestra la carpeta del juego de esta cabina en tu administrador de archivos.",
   "extra.game_folder_missing": "Falta esta carpeta del juego. Comprueba que su unidad esté conectada.",
-  "extra.open_folder_local_only": "Abrir una carpeta solo funciona en este PC."
+  "extra.open_folder_local_only": "Abrir una carpeta solo funciona en este PC.",
+  "extra.update_banner_offline": "Hay una nueva versión del Client (v{0}). El juego en línea está desactivado hasta que actualices. El juego sin conexión sigue funcionando.",
+  "extra.update_banner_offline_nover": "Este Client está desactualizado. El juego en línea está desactivado hasta que actualices. El juego sin conexión sigue funcionando.",
+  "extra.update_banner_open_updates": "Abrir Actualizaciones",
+  "server.linux_isn_t_letting_the": "Linux no deja que el Client lea un mando. Añade tu usuario al grupo \"input\" y luego cierra sesión y vuelve a entrar, o usa la prueba del navegador de abajo."
 }

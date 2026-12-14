@@ -5004,5 +5004,9 @@
   "extra.server_tag_legend": "Etiquetas de servidor: Seu servidor é o que este Client usa · Entre servidores está vinculado, então os jogadores dele podem ser pareados com você · Sem vínculo não pode ser pareado com você.",
   "extra.open_cab_folder_tip": "Mostra a pasta do jogo desta cabine no seu gerenciador de arquivos.",
   "extra.game_folder_missing": "Esta pasta do jogo não foi encontrada. Verifique se a unidade dela está conectada.",
-  "extra.open_folder_local_only": "Abrir uma pasta só funciona neste PC."
+  "extra.open_folder_local_only": "Abrir uma pasta só funciona neste PC.",
+  "extra.update_banner_offline": "Há uma nova versão do Client (v{0}). O jogo online fica desligado até você atualizar. O jogo offline continua funcionando.",
+  "extra.update_banner_offline_nover": "Este Client está desatualizado. O jogo online fica desligado até você atualizar. O jogo offline continua funcionando.",
+  "extra.update_banner_open_updates": "Abrir Atualizações",
+  "server.linux_isn_t_letting_the": "O Linux não está deixando o Client ler um controle. Adicione seu usuário ao grupo \"input\", depois saia da sessão e entre de novo, ou use o teste no navegador abaixo."
 }
