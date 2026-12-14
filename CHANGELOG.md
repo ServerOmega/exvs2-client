@@ -6,6 +6,10 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+### Added
+
+- **Continuation notes after paired matches:** after a match with a human partner, the Client reads only the new lines of that cab's own hook log for a few minutes and writes short notes to its log for five events: the practice mediator shutting down or closing, the game redoing or committing to the entry, and the practice error step. Each event is counted once. Nothing is sent anywhere and no raw log text is kept. It is on by default; turn it off under Settings with "Read existing hook continuation diagnostics after paired matches". Thanks to ahhlun for the original change.
+
 ## [0.1.0-pre.12] - 2026-12-12
 
 ### Added

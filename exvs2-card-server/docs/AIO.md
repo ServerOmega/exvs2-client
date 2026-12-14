@@ -66,6 +66,24 @@ window, and the operator commands (`import-legacy`, `admin`, ...).
   disband or credit-button event. A handled charge is not a recorded button press; card preload is not proof of
   voluntary quitting. Hook options such as `PairKeepContinuePair` are not inferred from these request flags.
   Room/time correlation can still be ambiguous between cabinets; never assign an actor from a loose identifier or name match.
+  The **Read existing hook continuation diagnostics after paired matches** setting is on by default, preserves
+  a saved explicit off choice, and can be turned off. It adds normalized
+  `continue-diagnostic` log/feed entries for mediator shutdown/close, entry redo/commit and practice-error callbacks.
+  It reads only new bytes after the paired result, at most 64 KiB per check, eight folders, 32 transitions per result
+  and three minutes of coverage. Reset/truncated/unreadable files are marked; ambiguous local DST timestamps are
+  omitted. These entries reach the normal Settings export. Raw hook lines, pointers, peer addresses and caller
+  stacks are never copied into the normalized entries. A result's human/CPU partner composition is recorded,
+  not guessed from an entry-redo line. Continue-button, credit-button and subsequent partner-loss actions still
+  require real game fields or separate hook instrumentation; no such events are invented.
+  Hook 1.3.10's existing detailed FastRoomFail diagnostics require `Log=1`, `RelayFallback=1`, attached LivePing
+  send/receive hooks and a passing diagnostic byte plan. `Trace=1` / `PracticeNetTrace=1` is not required.
+  There is no separate narrow diagnostic gate. The reader does not change any hook/network setting:
+  a cab with `RelayFallback=0` reports unavailable coverage rather than silently enabling networking.
+  For a separately approved `PairKeepContinuePair=1` test, close the game, back up the hook ini, use the supported
+  Hook setting with `PairKeepSearching=1`, then restart that game. The option affects the local leader's continuing
+  pair path, not all loss/credit screens. The Client's one-time defaults set it off only before their marker exists;
+  supported later choices are preserved. There is no cross-cab negotiation requiring both settings in the reviewed
+  hook source; test both cabs consistently if leadership is uncertain, without claiming a proven disband repair.
 - `--headless`, or no `DISPLAY`/`WAYLAND_DISPLAY` on Linux: no window, log to the terminal.
 - Single instance per data folder (`data/client.lock`) plus a busy-port check (the old card server on 28080 is
   reported clearly).

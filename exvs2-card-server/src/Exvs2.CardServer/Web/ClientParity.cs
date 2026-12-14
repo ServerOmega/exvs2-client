@@ -200,6 +200,7 @@ public sealed partial class ClientParity : IAsyncDisposable
     public int PresenceLeft { get; private set; }
     /// <summary>[2026-11-20 current room] Polls the matchmaker's room view for the cards in here (ClientCurrentRoom.cs).</summary>
     public CurrentRoomWatch Room { get; }
+    internal ClientContinueDiagnostics ContinueDiagnostics { get; }
     /// <summary>[2026-11-23 confirmed leaderboard] Result claims to the matchmakers (ResultClaimQueue.cs).</summary>
     public ResultClaimQueue Claims { get; }
     /// <summary>[2026-11-23 result-fixes] Leaderboard snapshots after a saved online result.</summary>
@@ -242,6 +243,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         Share = new ProfileShareStore(rt.Config.DataDir);
         Link = new Local.Net.GameLink();
         Room = new CurrentRoomWatch(rt, this, matchmaker);
+        ContinueDiagnostics = new ClientContinueDiagnostics(rt);
         Claims = new ResultClaimQueue(Path.Combine(rt.Config.DataDir, ResultClaimQueue.FileName), SecretForMatchUrl, matchmaker)
         {
             Log = m => rt.Log.Info("claims", m),
@@ -451,6 +453,8 @@ public sealed partial class ClientParity : IAsyncDisposable
         ctx.Game.ResultClaimed += c => Claims.Enqueue(c);
         ctx.Game.OnlineResultSaved += id =>
         {
+            try { ContinueDiagnostics.ResultSaved(id); }
+            catch (Exception ex) { _rt.Log.Warn("continue-diagnostic", "Hook continuation observation unavailable: " + ex.GetType().Name); }
             Here.MatchDone(id);
             Room.ResultSaved(id);
             Boards.KickAfterResult();
