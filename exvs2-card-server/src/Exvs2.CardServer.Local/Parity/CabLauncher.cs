@@ -38,6 +38,8 @@ public sealed class CabLauncher
     private readonly bool _checkRunner;
     private readonly string _globalFile;
     private readonly Func<string, string?> _which;
+    /// <summary>[2026-12-13 fight sticks] The pads that can be given to the game as raw HID (Linux, Proton / umu). Tests replace it.</summary>
+    public Func<Exvs2.CardServer.Local.Input.HidrawPlan>? HidrawPads { get; set; } = OperatingSystem.IsLinux() ? Exvs2.CardServer.Local.Input.LinuxHidraw.Detect : null;
     /// <summary>[2026-11-28 Linux tiler] (folder id, ids being started) → the Arrange tile size for gamescope, or null.</summary>
     public Func<string, IReadOnlyList<string>, (int W, int H)?>? GamescopeTile { get; set; }
     private (int W, int H)? TileFor(string id, IReadOnlyList<string> starting)
@@ -239,7 +241,7 @@ public sealed class CabLauncher
     {
         var g = _games.Find(name);
         var shim = linux?.ReuseShim == false ? null : _shim();
-        return CabLaunch.Compose(g.Path, ExactExeRunningCheck.CabExe, linux, global ?? Global(), windows: false, reuseShim: shim, which: _which, tile: TileFor(g.Id, Array.Empty<string>()));
+        return CabLaunch.Compose(g.Path, ExactExeRunningCheck.CabExe, linux, global ?? Global(), windows: false, reuseShim: shim, which: _which, tile: TileFor(g.Id, Array.Empty<string>()), hidraw: HidrawPads);
     }
 
     /// <summary>What the page shows per cab: running or not, startable or why not. Never serials or card values.</summary>
@@ -456,7 +458,7 @@ public sealed class CabLauncher
                 string? handoff = null;
                 try { handoff = CardHandoffFor?.Invoke(g); } catch (Exception) { handoff = null; }   // no handoff: the cab uses its card.ini
                 var extra = handoff is null ? null : new Dictionary<string, string> { [CardHandoff.EnvVar] = handoff };
-                var plan = CabLaunch.Compose(g.Path, ExactExeRunningCheck.CabExe, linux, global, reuseShim: shim, which: _which, tile: TileFor(g.Id, chosen.Select(c => c.Id).ToList()), extraEnv: extra);
+                var plan = CabLaunch.Compose(g.Path, ExactExeRunningCheck.CabExe, linux, global, reuseShim: shim, which: _which, tile: TileFor(g.Id, chosen.Select(c => c.Id).ToList()), extraEnv: extra, hidraw: HidrawPads);
                 var psi = plan.Psi;
                 var handoffUsed = false;
                 try

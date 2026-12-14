@@ -655,6 +655,22 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public SeatRestart SeatChange { get; }
     /// <summary>Pads plugged into this PC, for the Controls page (Windows: XInput + WinMM; Linux: evdev; elsewhere none). Tests swap it.</summary>
     public Exvs2.CardServer.Local.Input.IPadSource Pads { get; set; } = OperatingSystem.IsWindows() ? new Exvs2.CardServer.Local.Input.WindowsPadSource() : OperatingSystem.IsLinux() ? new Exvs2.CardServer.Local.Input.LinuxPadSource() : new Exvs2.CardServer.Local.Input.NullPadSource();
+    private Dictionary<string, string>? _globalEnv; private long _globalEnvAt;
+    /// <summary>[2026-12-13 fight sticks] A variable from Cabs › Linux launch (global settings), read at most every few seconds: Controls asks
+    /// for it on every live pad read. Only the Proton pad variables are looked up; null when not set there.</summary>
+    private string? GlobalLinuxVar(string name)
+    {
+        try
+        {
+            if (_globalEnv is null || System.Diagnostics.Stopwatch.GetElapsedTime(_globalEnvAt) > TimeSpan.FromSeconds(3))
+            {
+                _globalEnv = Parity.Cabs.Global().Env ?? new();
+                _globalEnvAt = System.Diagnostics.Stopwatch.GetTimestamp();
+            }
+            return _globalEnv.TryGetValue(name, out var v) ? v : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Exvs2.CardServer.Local.GameFiles.GameFolderException or NullReferenceException) { return null; }
+    }
     private Exvs2.CardServer.Local.Input.PadWatch? _padWatch;
     /// <summary>[2026-12-03 hotplug] Plug / unplug watch for <see cref="Pads"/> (follows a replaced source in tests).</summary>
     public Exvs2.CardServer.Local.Input.PadWatch PadWatch
@@ -769,6 +785,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         TagKeys = new ClientTagKeys(this);
         MasterCounts = new ServerCounts(new ClientMasterList(lc.DataDir), () => Config.Config.Matchmaking.MatchUrl);
         Parity = new ClientParity(this);
+        if (OperatingSystem.IsLinux()) Pads = new Exvs2.CardServer.Local.Input.LinuxPadSource(new Exvs2.CardServer.Local.Input.SysfsEvdevSystem(), GlobalLinuxVar);   // [2026-12-13] sees the Proton pad variables set in Cabs › Linux launch
         Backups.SupportedCardSha = sha => Parity.Cabs.CardReaders.Supported(sha);
         SeatChange = new SeatRestart(this);
         // The configured server is always in the browser's list (Ensure: never a second row, never overwrite a custom name).

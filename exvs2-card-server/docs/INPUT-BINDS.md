@@ -59,6 +59,29 @@ Nothing outside the sections above is read for this page; serials, tokens, card 
   renames their buttons: an Xbox-style pad is listed as XInput (1 A ... 10 RS, slot by order) and a PlayStation pad on the kernel's own
   driver (Sony vendor id, no BTN_C / BTN_Z) uses the PS4 order. Pads are `d0`, `d1` ... by event number, Xbox-style pads `x0` ...
   The numbers Wine / Proton gives the game can still differ for a pad this program has never seen; check them in the game's test menu.
+- **Linux fight sticks and the raw device (PROTON_ENABLE_HIDRAW):** Proton-GE only gives the game a pad's raw HID device (the
+  DirectInput numbers above) for DualShock 4, DualSense and Switch Pro pads. Every other pad, a Razer Panthera (1532:0401) and
+  most fight sticks included, goes through Wine's SDL layer (`bus_sdl`, `winexinput`), which renumbers the buttons in Xbox order:
+  Cross 1, Circle 2, Square 3, Triangle 4, L1 5, R1 6, Share 7, Options 8, L3 9, R3 10. L2 and R2 turn into one analog axis and PS and
+  Touchpad are dropped, so binds like Start 9, Coin / Card 10 and Test 13 land on the wrong buttons. Proton-GE's `winebus.sys` takes
+  `PROTON_ENABLE_HIDRAW=0xVVVV/0xPPPP[,0xVVVV/0xPPPP]` and gives those pads the raw device with every button. So when the Client
+  starts a Proton or umu cab (and in the Linux launch preview) it adds `PROTON_ENABLE_HIDRAW=0x1532/0x0401` (the plugged-in sticks'
+  ids, comma separated) for every connected pad that is a game pad or stick, is not Xbox-style, is not a PlayStation pad on the kernel's
+  driver, and whose `/dev/hidrawN` node this user can read **and** write (checked like `open()` would, ACLs included). It adds
+  nothing when you already set `PROTON_ENABLE_HIDRAW`, `PROTON_DISABLE_HIDRAW` or `PROTON_PREFER_SDL` (in the cab's or the global Linux
+  variables, or in the environment the Client was started from; even set to 0), when the cab runs plain Wine, or when no such pad is
+  plugged in. Several models are listed once each. A model with any node you can't open is left out.
+  **Without hidraw access** the game gets the Xbox numbers above, so Controls numbers a PS4-shaped stick (keys 0x130-0x13b all there:
+  a Panthera and PS4-mode sticks) the same way: Cross 1, Circle 2, Square 3, Triangle 4, L1 5, R1 6, Share 7, Options 8, L3 9, R3 10,
+  nothing for L2, R2, PS and Touchpad, and shows one line under the pad list ("Linux won't let the game open this controller directly …
+  Allow access to its /dev/hidraw device to get the normal numbers."). The same line, worded for your settings, shows when
+  `PROTON_PREFER_SDL` or `PROTON_DISABLE_HIDRAW` (value other than 0) is set in the global Linux variables or the environment. Other sticks
+  keep their raw numbers (nothing is known to renumber them). To get the normal numbers: give your user read and write access to the
+  stick's hidraw node, for example a udev rule `SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0401", TAG+="uaccess"`
+  in `/etc/udev/rules.d/70-fightstick.rules`, then `sudo udevadm control --reload && sudo udevadm trigger` and replug the stick. Controls
+  uses the global settings and the environment only; a variable set only in one cab's own Linux variables changes what the game gets
+  for that cab but not the numbers Controls shows. In a Flatpak the host's `/dev` permissions can't be seen, so every stick is treated
+  as openable.
 - **Use this pad (per cab, per player):** each `[controller]` / `[controller-1]` section has a picker that fills
   Name, DeviceId and Mode: XInput pads get `Mode=xinput-native`, `DeviceId` = slot (buttons 1 A, 2 B, 3 X, 4 Y,
   5 LB, 6 RB, 7 Back, 8 Start, 9 LS, 10 RS); DirectInput sticks get `Mode` blank and `DeviceId` = joystick number
@@ -107,5 +130,6 @@ Nothing outside the sections above is read for this page; serials, tokens, card 
 - Gamepad capture from another device, or from a page that isn't a secure context (use `http://127.0.0.1:…` on the
   server PC).
 - On Linux (Wine / Proton) the numbers the game gets can differ from what the browser sees; check them in the game's
-  test menu. (This program's own Linux reader numbers buttons the way Wine / Proton does for DirectInput pads.)
+  test menu. (This program's own Linux reader numbers buttons the way Wine / Proton does for DirectInput pads, including the
+  Xbox order a stick gets when the raw device isn't available; see "Linux fight sticks" above.)
 - `KillBool` / `TestBool` / `ServiceBool` in SnowLauncher.ini are left alone (their meaning isn't confirmed).

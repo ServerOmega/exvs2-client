@@ -3979,6 +3979,8 @@
   "server.this_pc_s_firewall_ufw": "This PC's firewall (ufw) looks set to block the LM's UDP ports from the cab's network. That can show as 21-31 after the cab starts. Run these commands, then press Start LM (the Client never runs them):",
   "server.this_program_can_only_list": "This program can only list pads on Windows. On this PC use the browser's controller test (open the page on this PC) or type the numbers.",
   "server.linux_isn_t_letting_the": "Linux isn't letting the Client read a controller. Add your user to the \"input\" group, then sign out and back in, or use the browser test below.",
+  "binds.pad_xbox_numbers_no_access": "Linux won't let the game open this controller directly, so its buttons use Xbox numbers here (Cross 1, Circle 2, Square 3). Allow access to its /dev/hidraw device to get the normal numbers.",
+  "binds.pad_xbox_numbers_sdl": "Your Proton settings send this controller through SDL, so its buttons use Xbox numbers here (Cross 1, Circle 2, Square 3).",
   "server.this_room_is_for_class": "This room is for class {0}-{1}; your card is class {2}.",
   "server.this_server_doesn_t_hand_out": "This server doesn't hand out keys. Paste the private key from its operator.",
   "server.this_server_is_invite_only_type": "This server is invite-only. Type the invite code its operator gave you.",
