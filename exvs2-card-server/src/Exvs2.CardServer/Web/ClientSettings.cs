@@ -28,6 +28,9 @@ public sealed class ClientSettings
     public bool CloseToTray { get; set; } = true;
     /// <summary>[2026-11-24] Start the LM (built-in stand-in, Official, Lite, or Custom) when the desktop Client starts. Off: leave it stopped until Start LM is used. Default on, so current behavior is unchanged.</summary>
     public bool StartLmOnStart { get; set; } = true;
+    /// <summary>[2026-12-13 Home facelift] Home page cards, order and columns (Customize on Home). Normalized on read.</summary>
+    public HomeLayout HomeLayout { get => _homeLayout; set => _homeLayout = HomeLayout.Normalize(value); }
+    private HomeLayout _homeLayout = HomeLayout.Default();
     /// <summary>[2026-11-19] Old desktop Client window: Log section shown or folded. [2026-12-01] Retired with that window (the Home page's log has its own Hide); kept so client.json still reads.</summary>
     public bool ShowLog { get; set; } = true;
     /// <summary>[2026-11-19] Feature flag: Custom rooms on My card (needs a matchmaker with the /tag/rooms registry).</summary>
@@ -63,7 +66,7 @@ public sealed class ClientSettings
     /// <summary>How many catalogued hook or config copies of each kind to keep in a folder. 0 (default) keeps every copy; a positive number is an explicit cap and is the only time old backups are removed.</summary>
     public int BackupKeep { get; set; }
     /// <summary>[2026-11-22] Web UI language for this Client: "" follows each browser's language, else en, ja, zh-Hant,
-    /// zh-Hans or ko (<see cref="ClientI18n.Locales"/>). A browser's own pick (language menu in the top bar) wins.</summary>
+    /// zh-Hans, ko, es or pt (<see cref="ClientI18n.Locales"/>). A browser's own pick (language menu in the top bar) wins.</summary>
     public string Language { get; set; } = "";
     /// <summary>[2026-11-23] Web UI look for this Client: "" (VS Mobile, the default) or one of <see cref="ClientSkins.Skins"/>.
     /// A browser's own pick (the theme menu in the top bar) wins. Colors only: no setting changes what a page does.</summary>

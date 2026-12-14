@@ -118,6 +118,9 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public Exvs2.CardServer.Local.Update.Updater? BannerSource => Updater ?? UpdateChecker;
     /// <summary>How this Client was installed (portable, AppImage, Flatpak, AUR / distro package).</summary>
     public AppInstall Install { get; set; } = AppInstall.FromEnvironment();
+
+    /// <summary>[2026-12-13] Online play is off while this Client is out of date (a newer release is out, or a matchmaker said so). See <see cref="Exvs2.CardServer.Local.Update.OutdatedClient"/>.</summary>
+    public ClientOutdatedGate Outdated { get; }
     /// <summary>[2026-12-02] Signed allowed-hooks list (update feed and matchmaker); consulted by <see cref="HookTrust.Official"/>.</summary>
     public Exvs2.CardServer.Local.Update.AllowedHooksStore AllowedHooks { get; private set; } = null!;
     /// <summary>[2026-12-02] Hook-only updates from the signed feed (null until the Client has a self-updating feed).</summary>
@@ -495,8 +498,11 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public Exvs2.CardServer.Local.Update.UpdateBannerState UpdateBanner(bool includeDismissed = false)
     {
         var src = BannerSource;
+        // [2026-12-13] an out-of-date Client (online play is off) always shows the banner: the "Show a banner" setting and Dismiss don't hide it
+        var outdated = Outdated.State();
         var b = Exvs2.CardServer.Local.Update.UpdateBanner.Compute(src?.Status, src?.Current ?? Exvs2.CardServer.Local.Update.AppVersion.Current(),
-            Settings.Update.Notify, Settings.Update.Mode == Exvs2.CardServer.Local.Update.UpdateMode.Off, Updater is not null, Install);
+            Settings.Update.Notify || outdated.Active, Settings.Update.Mode == Exvs2.CardServer.Local.Update.UpdateMode.Off, Updater is not null, Install);
+        if (outdated.Active) return Exvs2.CardServer.Local.Update.UpdateBanner.ForOutdated(b, outdated, Install.KindName);
         return !includeDismissed && b.Show && b.Version == _bannerDismissed ? b with { Show = false } : b;
     }
 
@@ -647,8 +653,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public ClientParity Parity { get; }
     /// <summary>"Change seat and restart cab" (Cabs page and the Client window).</summary>
     public SeatRestart SeatChange { get; }
-    /// <summary>Pads plugged into this PC, for the Controls page (Windows: XInput + WinMM; elsewhere none). Tests swap it.</summary>
-    public Exvs2.CardServer.Local.Input.IPadSource Pads { get; set; } = OperatingSystem.IsWindows() ? new Exvs2.CardServer.Local.Input.WindowsPadSource() : new Exvs2.CardServer.Local.Input.NullPadSource();
+    /// <summary>Pads plugged into this PC, for the Controls page (Windows: XInput + WinMM; Linux: evdev; elsewhere none). Tests swap it.</summary>
+    public Exvs2.CardServer.Local.Input.IPadSource Pads { get; set; } = OperatingSystem.IsWindows() ? new Exvs2.CardServer.Local.Input.WindowsPadSource() : OperatingSystem.IsLinux() ? new Exvs2.CardServer.Local.Input.LinuxPadSource() : new Exvs2.CardServer.Local.Input.NullPadSource();
     private Exvs2.CardServer.Local.Input.PadWatch? _padWatch;
     /// <summary>[2026-12-03 hotplug] Plug / unplug watch for <see cref="Pads"/> (follows a replaced source in tests).</summary>
     public Exvs2.CardServer.Local.Input.PadWatch PadWatch
@@ -675,6 +681,14 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public Func<PathPick, CancellationToken, Task<string?>>? PathPicker { get; set; }
 
     public ServerHandle? Server { get; private set; }
+
+    /// <summary>[2026-12-14] When a cab last registered with this Client's card server (UTC), and whether the card server can say at all
+    /// (it can't before it starts). Feeds the "game never reached the Client" and "LM never heard the cab" messages.</summary>
+    public (bool Known, DateTimeOffset? At) CabRegistration()
+    {
+        try { return Server is { } h ? (true, h.Context.Game.LastCabinetRegisteredAt) : (false, null); }
+        catch { return (false, null); }
+    }
     public bool Started { get; private set; }
     public bool Headless { get; }
     private readonly CancellationTokenSource _cts = new();
@@ -702,6 +716,9 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         Config = lc; Headless = headless || serverProfile; ServerProfile = serverProfile;
         Directory.CreateDirectory(lc.DataDir);
         Settings = ClientSettings.Load(lc.DataDir);
+        Outdated = new ClientOutdatedGate(() => BannerSource?.Status, () => BannerSource?.Current ?? Exvs2.CardServer.Local.Update.AppVersion.Current(),
+            () => Settings.Update.Mode == Exvs2.CardServer.Local.Update.UpdateMode.Off,
+            Exvs2.CardServer.Local.Update.OutdatedClient.IsDeveloperBuild(Exvs2.CardServer.Core.BuildInfo.Version), m => Log.Info("update", m));
         InstallId = ClientInstallId.LoadOrCreate(lc.DataDir);
         AllowedHooks = new Exvs2.CardServer.Local.Update.AllowedHooksStore(lc.DataDir);
         _nextUpdateCheck = Settings.Update.CheckOnStart ? DateTimeOffset.Now.AddSeconds(20) : DateTimeOffset.Now.AddHours(Math.Clamp(Settings.Update.CheckHours, 1, 48));
@@ -1637,6 +1654,14 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
 
     public async Task ApplySettingsAsync(SettingsEdit edit, HttpContext? h = null)
     {
+        // [2026-12-13 Home facelift] Customize on Home saves on every change: just the layout, no log line.
+        if (edit.OnlyHomeLayout())
+        {
+            Settings.HomeLayout = HomeLayout.FromEdit(edit.HomeLayout!);
+            Settings.Save(Config.DataDir);
+            return;
+        }
+        if (edit.HomeLayout is { } hl) Settings.HomeLayout = HomeLayout.FromEdit(hl);
         // Validate the whole request before writing any setting.
         var name = edit.Name?.Trim();
         if (name is not null && (name.Length is < 1 or > 40 || name.Any(char.IsControl))) throw new ApiException(400, "name", "Server name must be 1-40 printable characters.");
@@ -2497,6 +2522,10 @@ public sealed class SettingsEdit
     /// <summary>[2026-12-01 EXV-114] "window" or "browser".</summary>
     public string? WebUiMode { get; set; }
     public bool? StartLmOnStart { get; set; }
+    /// <summary>[2026-12-13 Home facelift] The Home page layout from Customize. Null: leave as is.</summary>
+    public HomeLayout? HomeLayout { get; set; }
+    /// <summary>True when the edit carries only <see cref="HomeLayout"/> (saved quietly: no log line).</summary>
+    public bool OnlyHomeLayout() => HomeLayout is not null && typeof(SettingsEdit).GetProperties().All(p => p.Name == nameof(HomeLayout) || p.GetIndexParameters().Length > 0 || p.GetValue(this) is null);
     /// <summary>[2026-12-01] Closing the Client's window keeps it in the tray (true) or quits (false).</summary>
     public bool? CloseToTray { get; set; }
     public HookPatchChoice? HookPatches { get; set; }

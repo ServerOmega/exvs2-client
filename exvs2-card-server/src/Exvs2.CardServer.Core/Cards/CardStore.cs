@@ -639,6 +639,56 @@ public sealed class CardStore
         return cmd.ExecuteNonQuery();
     }
 
+    // ---- [2026-12-13 badge after charge] sessions ended by the end-of-play charge, remembered for a short time ----
+    // The cab sends the end-of-play charge (SaveCharge, which ends this cab's card session) and right after it the play
+    // report (SaveUserPlayResearchData) with the badge the game decided on, for the session that just ended. Remembering
+    // which card an ended session belonged to lets that report still reach its card. Only the badge report reads this;
+    // card_sessions and every "in use" / active-session check are unchanged. In memory only: the report follows the
+    // charge within a second, so a restart in between loses nothing that matters.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long CardId, DateTimeOffset Until)> _endedSessions = new(StringComparer.Ordinal);
+
+    /// <summary>How long a session ended by the charge is remembered for the play report.</summary>
+    public static readonly TimeSpan EndedSessionGrace = TimeSpan.FromMinutes(2);
+
+    /// <summary>Ends every open session on this cabinet, as <see cref="EndSessionsByPcb"/>, and remembers for
+    /// <paramref name="grace"/> which card each ended session belonged to (<see cref="GetEndedSession"/>).</summary>
+    public int EndSessionsByPcbRemembering(string pcb, TimeSpan grace)
+    {
+        if (string.IsNullOrEmpty(pcb)) return 0;
+        using var c = _db.Open();
+        using var tx = c.BeginTransaction();
+        var now = Now;
+        using (var sel = c.CreateCommand())
+        {
+            sel.Transaction = tx;
+            sel.CommandText = "SELECT session_id, card_id FROM card_sessions WHERE pcb=$p AND card_id IS NOT NULL";
+            sel.Parameters.AddWithValue("$p", pcb);
+            using var r = sel.ExecuteReader();
+            while (r.Read()) _endedSessions[r.GetString(0)] = (r.GetInt64(1), now + grace);
+        }
+        int n;
+        using (var del = c.CreateCommand())
+        {
+            del.Transaction = tx;
+            del.CommandText = "DELETE FROM card_sessions WHERE pcb=$p";
+            del.Parameters.AddWithValue("$p", pcb);
+            n = del.ExecuteNonQuery();
+        }
+        tx.Commit();
+        foreach (var kv in _endedSessions)
+            if (kv.Value.Until <= now) _endedSessions.TryRemove(kv.Key, out _);
+        return n;
+    }
+
+    /// <summary>The card a session ended by the charge belonged to, while it is still remembered; otherwise null.</summary>
+    public long? GetEndedSession(string? sessionId)
+    {
+        var id = NormalizeSessionId(sessionId);
+        if (id is null || !_endedSessions.TryGetValue(id, out var e)) return null;
+        if (e.Until <= Now) { _endedSessions.TryRemove(id, out _); return null; }
+        return e.CardId;
+    }
+
     /// <summary>An open cab session (pcb is the redacted cabinet tag, never the raw serial).</summary>
     public sealed record OpenSessionRow(long? CardId, string Pcb);
 

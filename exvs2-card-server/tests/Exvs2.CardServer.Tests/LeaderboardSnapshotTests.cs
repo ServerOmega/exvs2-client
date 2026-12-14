@@ -43,7 +43,7 @@ public class LeaderboardSnapshotTests : IDisposable
     }
 
     [Fact]
-    public void Build_includes_cards_that_meet_min_matches_and_hides_names()
+    public void Build_includes_cards_that_meet_min_matches_and_sends_every_name()
     {
         var cards = new[] { Card(1, "ANN", 1, 0), Card(2, "BOB", 0, 0), Card(3, "HID", 2, 0, hidden: true) };
         var entries = LeaderboardSnapshotSubmitter.Build(1, cards);
@@ -54,8 +54,9 @@ public class LeaderboardSnapshotTests : IDisposable
         Assert.Equal("ANN", arr[0].GetProperty("name").GetString());
         Assert.False(arr[0].GetProperty("hidden").GetBoolean());
         Assert.Equal(1u, arr[0].GetProperty("classSolo").GetProperty("wins").GetUInt32());
-        Assert.Equal("", arr[1].GetProperty("name").GetString());
-        Assert.True(arr[1].GetProperty("hidden").GetBoolean());
+        // [2026-12-13 show names] HID turned off "Show player level": its name and favorite suit still go to the community board
+        Assert.Equal("HID", arr[1].GetProperty("name").GetString());
+        Assert.False(arr[1].GetProperty("hidden").GetBoolean());
         Assert.DoesNotContain("u1", json); // no uid
         Assert.DoesNotContain(Convert.ToHexString(cards[0].Key), json, StringComparison.OrdinalIgnoreCase);
     }

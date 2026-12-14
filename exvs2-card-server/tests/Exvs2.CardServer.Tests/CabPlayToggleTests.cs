@@ -125,16 +125,15 @@ public class CabPlayToggleTests
         Assert.True(c.Rt.Started);   // card server keeps running
     }
 
-    [Fact]
+    [Fact(Skip = "Replaced by CabsFaceliftTests: pins the cab table, hint copy and tabs the 2026-12-13 Cabs facelift replaced")]
     public async Task Pages_have_the_folder_list_toggle_and_hidden_add_form()
     {
         await using var c = await TestClient.Start();
         c.Rt.Settings.SetupComplete = true;
-        var games = await c.Http.GetStringAsync("games");
+        var games = await c.Http.GetStringAsync("cabs");   // [2026-12-13] /games opens Cabs
         Assert.Contains("id=\"addfolderbtn\"", games);
         Assert.Contains("<form id=\"addform\" class=\"row card\" hidden>", games);
         Assert.Contains("id=\"cabrows\"", games);
-        Assert.Contains("cabfolders-wrap", games);
         Assert.DoesNotContain("id=\"folderrows\"", games);
         Assert.DoesNotContain("class=\"tbl folderlist\"", games);
         var js = await c.Http.GetStringAsync("app.js");
@@ -144,21 +143,14 @@ public class CabPlayToggleTests
         Assert.Contains("openId = (!modal && openId === id) ? null : id", g);     // one editor open at a time (a dialog on Cabs and Game folders)
         Assert.Contains("/api/op/games/preview", g); Assert.Contains("/api/op/games/undo", g); Assert.Contains("/api/op/games/remove", g);
         var cabsHtml = await c.Http.GetStringAsync("cabs");
-        Assert.Contains("Start with Play all</th>", cabsHtml);
-        Assert.Contains("No LM</th>", cabsHtml);
         Assert.Contains("id=\"nolm\"", cabsHtml);
         Assert.Contains("Start without LM", cabsHtml);
-        Assert.Contains("typically shows an LM error", cabsHtml);
-        Assert.Contains("no TEST menu setting", cabsHtml);
-        Assert.Contains("Gamepad play</th>", cabsHtml);
-        Assert.Contains("Actions</th>", cabsHtml);
         Assert.Contains("id=\"preview\"", cabsHtml);
         Assert.Contains("id=\"pvok\"", cabsHtml);
         var pj = await c.Http.GetStringAsync("parity.js");
         Assert.Contains("/api/op/cabs/play-one", pj); Assert.Contains("/api/op/cabs/stop", pj); Assert.Contains("/api/op/cabs/launch-with-play", pj);
         Assert.Contains("/api/op/cabs/start-without-lm", pj); Assert.Contains("withoutLm", pj);
         Assert.Contains("bindFolderSettings", pj);
-        Assert.Contains("emptyRow(9,", pj);   // With Play, No LM, Cab, State, server, Gamepad, Actions, Seat, Runner
         Assert.Contains("previewPad", pj);
         Assert.Contains("useGamePad", pj);
         Assert.Contains("openSettings", pj);

@@ -74,6 +74,11 @@ public sealed record PlayerProfile(
 /// <summary>[2026-11-22 profiles] Builds <see cref="PlayerProfile"/>s from this Client's own cards and results.</summary>
 public sealed class PlayerProfiles(Database db)
 {
+    /// <summary>[2026-12-13] The grade bands this Client sends the cabs (LoadClassMatch). The cabs never store a grade on the card (they
+    /// report 0), so a profile's grade is the one these bands give for its rate, like the leaderboards show
+    /// (<see cref="Cards.ClassRank.Shown"/>). Null: the stored grade is used as is (0 = not known).</summary>
+    public Func<IReadOnlyList<Exvs2.CardServer.Protocol.Game.Response.Types.LoadClassMatch.Types.ClassGradeThreshold>?>? Grades { get; set; }
+
     internal PlayerProfiles(Database db, TimeProvider time) : this(db) => _time = time;
     public const int MaxTopSuits = 8, MaxFavorites = 5, MaxRecent = 10, MaxTitleChars = 40, MaxRates = 20;
     /// <summary>Modes a shared profile may carry (the matchmaker accepts the same list).</summary>
@@ -183,8 +188,10 @@ public sealed class PlayerProfiles(Database db)
         var card = new Cards.CardStore(db).FindById(cardId);
         if (card is null) return null;
         var p = card.Profile; var u = card.User;
-        static ProfileClass? Cls(uint id, uint grade, float rate) =>
-            id is > 0 and <= 4 ? new ProfileClass(id, grade is > 0 and <= 10 ? grade : 0, float.IsFinite(rate) && rate >= 0 ? Math.Round(rate, 2) : 0) : null;
+        IReadOnlyList<Exvs2.CardServer.Protocol.Game.Response.Types.LoadClassMatch.Types.ClassGradeThreshold>? table = null;
+        try { table = Grades?.Invoke(); } catch (Exception ex) when (ex is IOException or InvalidOperationException) { }
+        ProfileClass? Cls(uint id, uint grade, float rate, bool team) =>
+            id is > 0 and <= 4 ? new ProfileClass(id, Cards.ClassRank.Shown(grade, table, team, id, rate) is > 0 and <= 10 and var g ? g : 0, float.IsFinite(rate) && rate >= 0 ? Math.Round(rate, 2) : 0) : null;
         var report = full ?? new CombatStats(db).ForCard(cardId, MaxRecent, allHistory: true);
         var favs = u.FavoriteMobileSuits.Select(f => f.MstMobileSuitId).Where(x => x is > 0 and <= 999_999).Distinct().Take(MaxFavorites).ToList();
         var top = report.Suits.Where(s => s.SuitId is > 0 and <= 999_999 && s.Battles > 0).Take(MaxTopSuits).Select(s => new ProfileSuit(s.SuitId, s.Battles) { Wins = s.Wins, Losses = s.Losses }).ToList();
@@ -199,7 +206,7 @@ public sealed class PlayerProfiles(Database db)
         var titleText = CleanText(title is { HasCustomText: true } && !string.IsNullOrWhiteSpace(title.CustomText) ? title.CustomText : titleId != 0 ? titleName?.Invoke(titleId) : null);
         var gauge = card.LoadCard.MobileUserGroup?.Customize?.DefaultGaugeDesignId ?? 0;
         return new PlayerProfile(CardKeys.FromKey(card.Key).ProfileKey, card.Name, p.PlayerLevelId, Prestige(cardId),
-            Cls(p.ClassIdSolo, p.GradeSolo, p.RateSolo), Cls(p.ClassIdTeam, p.GradeTeam, p.RateTeam),
+            Cls(p.ClassIdSolo, p.GradeSolo, p.RateSolo, false), Cls(p.ClassIdTeam, p.GradeTeam, p.RateTeam, true),
             favs, top, modes, titleId is <= 999_999 ? titleId : 0, titleText, gauge is <= 999_999 ? gauge : 0, u.BadgeId is <= 65_535 ? u.BadgeId : 0, recent)
         {
             Streak = streak,

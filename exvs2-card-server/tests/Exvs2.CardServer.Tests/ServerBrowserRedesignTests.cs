@@ -166,7 +166,7 @@ public class ServerBrowserRedesignTests
         Assert.DoesNotContain("(listed.find(s => s.active) || listed[0]).id", parity);
         // A later pick, including All servers, is kept when the list is redrawn.
         Assert.Contains("const keep = sel.options.length > 1 && (cur === \"\" || listed.some(s => s.id === cur));", parity);
-        Assert.Contains("await drawListed($(\"#plserver\") ? $(\"#plserver\").value : \"\");", parity);
+        Assert.Contains("await drawListed($(\"#plserver\") ? $(\"#plserver\").value : \"\", seq);", parity);
         Assert.Contains("On the matchmaking server · all servers", parity);
     }
 

@@ -355,7 +355,9 @@ public class CurrentRoomTests
         Assert.Equal(600, players[2]!["worstMaxRtt"]!.GetValue<int>());
         Assert.Equal("MS #1001", players[0]!["suitName"]!.GetValue<string>());
         Assert.Contains(sum["flags"]!.AsArray(), f => f!.GetValue<string>().Contains("PIERRE") && f.GetValue<string>().Contains("600 ms"));
-        Assert.Contains(sum["flags"]!.AsArray(), f => f!.GetValue<string>().Contains("Input delay differed"));
+        // [2026-12-13 lag waits] a different input delay per cab is information (each cab picks its own), not a warning
+        Assert.DoesNotContain(sum["flags"]!.AsArray(), f => f!.GetValue<string>().Contains("delay", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(sum["info"]!.AsArray(), f => f!.GetValue<string>().Contains("Input delay by cab"));
         // [battle stats] A's own numbers; the remote foes are marked "seen" with only what the cabs here saw
         Assert.True(sum["hasBattle"]!.GetValue<bool>());
         Assert.Equal(196, sum["elapsedSeconds"]!.GetValue<int>());

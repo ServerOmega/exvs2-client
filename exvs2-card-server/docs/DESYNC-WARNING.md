@@ -1,6 +1,6 @@
 # Out-of-sync warning on the Current room page
 
-**Status: the Client side is done. It shows nothing until a hook writes the field below.**
+**Status: the Client side is done. Hook builds with DesyncGuard (dsg1, 2026-12-13) write the field below: 1 at the start of each online battle, 3 once two checks in a row disagreed with another cab.**
 
 ## What the player sees
 

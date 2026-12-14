@@ -41,7 +41,9 @@ public sealed record LmHealthSnapshot(
     bool SharedIpReuse = false,
     bool ShareHookMissing = false,
     IReadOnlyCollection<int>? GamePorts = null,
-    string? CabOnlineProblem = null);
+    string? CabOnlineProblem = null,
+    DateTimeOffset? CabRegisteredAt = null,
+    bool CabRegisteredKnown = false);
 
 public static class LmHealthCheck
 {
@@ -241,14 +243,20 @@ public static class LmHealthCheck
             items.Add(new("other_lm", LmHealthLevel.Ok, "No other LM is answering on this network."));
 
         // [2026-12-03] Single IP: green only once the cab has really found the LM (both share one address, so nothing else proves it).
+        // [2026-12-14] The card server is asked first: a cab it never saw register is a game that hasn't come up (stuck loading, or held by
+        // security software), which no firewall rule fixes. Only a cab it did see that the LM never heard gets the firewall / VPN advice.
+        var hello = LanSetupHint.Hello(snap.LmState == LmState.Running, snap.CabsHeard, snap.CabRunning, snap.CabSince, snap.Now, snap.CabRegisteredAt, snap.CabRegisteredKnown);
+        var sawCab = snap.CabRegisteredKnown && snap.CabSince is { } since0 && LanSetupHint.SawCab(snap.CabRegisteredAt, since0);
         if (allowShare && snap.LmState == LmState.Running && snap.CabsHeard > 0)
             items.Add(new("cab_hello", LmHealthLevel.Ok, SingleIpShare.CabFound));
-        else if (allowShare && LanSetupHint.HelloMissing(snap.LmState == LmState.Running, snap.CabsHeard, snap.CabRunning, snap.CabSince, snap.Now))
-            items.Add(new("cab_hello", LmHealthLevel.Bad, SingleIpShare.NoCabHello, FixUnifyLmIp));
+        else if (hello == LanSetupHint.HelloState.CabNotSeen)
+            items.Add(new("cab_hello", LmHealthLevel.Bad, LanSetupHint.NotSeen + " " + LanSetupHint.NotSeenStep, FixRecheck));
+        else if (allowShare && hello == LanSetupHint.HelloState.LmNotHeard)
+            items.Add(new("cab_hello", LmHealthLevel.Bad, sawCab ? SingleIpShare.NoLmHello(windows) : SingleIpShare.NoCabHello, FixUnifyLmIp));
         else if (allowShare && snap.LmState == LmState.Running)
             items.Add(new("cab_hello", LmHealthLevel.Warn, SingleIpShare.WaitingForCab));
-        else if (LanSetupHint.HelloMissing(snap.LmState == LmState.Running, snap.CabsHeard, snap.CabRunning, snap.CabSince, snap.Now))
-            items.Add(new("cab_hello", LmHealthLevel.Bad, LanSetupHint.NoHello, FixFirewall));
+        else if (hello == LanSetupHint.HelloState.LmNotHeard)
+            items.Add(new("cab_hello", LmHealthLevel.Bad, sawCab ? LanSetupHint.NoHello + " " + LanSetupHint.NoHelloStep(windows) : LanSetupHint.NoHelloUnchecked, FixFirewall));
         else if (snap.LmState == LmState.Running && snap.CabsHeard > 0)
             items.Add(new("cab_hello", LmHealthLevel.Ok, "The LM has heard from a cab."));
         else

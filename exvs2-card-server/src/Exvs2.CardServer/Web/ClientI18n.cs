@@ -10,22 +10,30 @@ namespace Exvs2.CardServer.Web;
 /// pages and scripts need no per-string edits. The language is picked per browser (localStorage), else the Client's
 /// default here (<see cref="ClientSettings.Language"/>, set in Settings and Setup step 1), else the browser's language.
 /// Non-English tables are machine translated; the page says so and links to where corrections go.
+/// [2026-12-13] Spanish (es) and Portuguese (pt) were added; both are Latin script, so they need no extra fonts.
 /// </summary>
 public static class ClientI18n
 {
     /// <summary>Locale codes the web UI ships, in picker order. "" (not listed) means "follow the browser".</summary>
-    public static readonly string[] Locales = { "en", "ja", "zh-Hant", "zh-Hans", "ko" };
+    public static readonly string[] Locales = { "en", "ja", "zh-Hant", "zh-Hans", "ko", "es", "pt" };
     /// <summary>Bundled CJK font subsets (wwwroot/fonts/cjk). M PLUS 1p (Japanese) is served by /fonts as before.</summary>
     private static readonly string[] CjkFonts = { "NotoSansTC-Sub-Regular.woff2", "NotoSansTC-Sub-Bold.woff2", "NotoSansSC-Sub-Regular.woff2", "NotoSansSC-Sub-Bold.woff2", "NotoSansKR-Sub-Regular.woff2", "NotoSansKR-Sub-Bold.woff2", "OFL-Noto.txt" };
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    /// <summary>Canonical locale code for a saved or requested value; null when it isn't one we ship. "" stays "" (auto).</summary>
+    /// <summary>Canonical locale code for a saved or requested value; null when it isn't one we ship. "" stays "" (auto).
+    /// A region variant of a shipped language folds into it (pt-BR and pt-PT give pt; es-419, es-ES and es-MX give es), so a
+    /// browser or saved value like "pt_BR" still works. Chinese is never folded: zh needs a script (zh-Hant / zh-Hans).</summary>
     public static string? Normalize(string? v)
     {
         if (v is null) return null;
         v = v.Trim();
         if (v.Length == 0 || v.Equals("auto", StringComparison.OrdinalIgnoreCase)) return "";
-        return Locales.FirstOrDefault(l => l.Equals(v, StringComparison.OrdinalIgnoreCase));
+        var exact = Locales.FirstOrDefault(l => l.Equals(v, StringComparison.OrdinalIgnoreCase));
+        if (exact is not null) return exact;
+        var m = System.Text.RegularExpressions.Regex.Match(v, "^([A-Za-z]{2,3})[-_][A-Za-z0-9]{2,8}([-_][A-Za-z0-9]{2,8})*$");
+        if (!m.Success) return null;
+        var lang = m.Groups[1].Value;
+        return Locales.FirstOrDefault(l => l.Length <= 3 && l.Equals(lang, StringComparison.OrdinalIgnoreCase));
     }
 
     public sealed class LanguageBody { public string? Language { get; set; } }

@@ -130,7 +130,7 @@ public sealed class FlairTests
     public void Players_page_has_the_flair_columns()
     {
         var html = Encoding.UTF8.GetString(ClientWeb.Asset("players.html")!);
-        foreach (var col in new[] { "Favorite suit", "Class/Grade" }) Assert.Equal(2, html.Split("<th>" + col + "</th>").Length - 1);
+        foreach (var col in new[] { "Favorite suit", "Class/Grade" }) Assert.Equal(2, html.Split(">" + col + "</th>").Length - 1);
         Assert.DoesNotContain("<th>Badge</th>", html);   // [2026-12-08] the Badge column is gone
         var js = Encoding.UTF8.GetString(ClientWeb.Asset("parity.js")!);
         Assert.Contains("MS #", js);

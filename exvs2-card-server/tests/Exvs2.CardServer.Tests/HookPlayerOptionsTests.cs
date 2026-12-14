@@ -33,8 +33,8 @@ public class HookPlayerOptionsTests
         Assert.Contains("ClientCard", keys);
         Assert.Contains("CleanQuit", keys);
         Assert.Contains("PingOverlay", keys);
-        Assert.Contains("DynamicInputDelay", keys);
-        Assert.True(HookPlayerOptions.All.Single(o => o.Key == "DynamicInputDelay").Locked);
+        Assert.DoesNotContain("DynamicInputDelay", keys);   // [2026-12-13] always on for every player (netcode lock), so not shown
+        Assert.Contains("FocusOnlyKeyboard", keys);
     }
 
     [Fact]

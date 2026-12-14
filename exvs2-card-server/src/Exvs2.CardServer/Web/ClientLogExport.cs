@@ -258,6 +258,12 @@ public static class ClientLogExport
             kind = "official";
             return;
         }
+        if (sha.Equals(ExeFingerprints.Hook1311Sha256, StringComparison.OrdinalIgnoreCase) && trust?.Official(sha) != false)
+        {
+            label = "1.3.11";   // [2026-12-13] the pre.12 hook keeps its own public version
+            kind = "official";
+            return;
+        }
         if (sha.Equals(ExeFingerprints.Hook1310Sha256, StringComparison.OrdinalIgnoreCase) && trust?.Official(sha) != false)
         {
             label = "1.3.10";   // [0.1.0-pre.12] the pre.11 hook keeps its own public version
@@ -437,6 +443,12 @@ public static class ClientLogExport
             catch { hw = LogExportHardware.Blank(); }
             LogExportHardware.Append(sb, hw);
             sb.AppendLine();
+            // [2026-12-14] Firewall profile state, Public / Private network, adapters (IPs masked) and any VPN adapter: what a "the cab can't reach the LM" report needs.
+            LogExportNetwork.NetworkSnapshot net;
+            try { net = LogExportNetwork.Collect(); }
+            catch { net = LogExportNetwork.Blank(); }
+            LogExportNetwork.Append(sb, net);
+            sb.AppendLine();
             sb.AppendLine("Game controllers (as Windows lists them now):");
             var pads = PadListLines();
             if (pads.Count == 0) sb.AppendLine("  (none)");
@@ -496,6 +508,17 @@ public static class ClientLogExport
             if (IsLogName(name)) return "logs";
             return null;
         });
+
+        // [2026-12-14] No lm-traffic log means the built-in LM never got a request from a cab. Say so in system-info.txt, so the file isn't just missing.
+        {
+            var lmNote = LmTrafficNote(items);
+            if (lmNote is not null)
+            {
+                systemInfo = systemInfo.TrimEnd() + "\n\n" + lmNote + "\n";
+                var at = items.FindIndex(f => f.ZipPath == "system-info.txt");
+                if (at >= 0) items[at] = new LogExportItem("system-info.txt", null, "system", Utf8.GetByteCount(systemInfo), true, null, true);
+            }
+        }
 
         if (configPath is { Length: > 0 } && File.Exists(configPath))
             MaybeAdd(items, configPath, "config/" + System.IO.Path.GetFileName(configPath), "config", since, force: true);
@@ -759,6 +782,20 @@ public static class ClientLogExport
             }
             MaybeAdd(items, path, (zipDir + "/" + name).Replace('\\', '/'), kind, since);
         }
+    }
+
+    public const string LmTrafficNoneNote =
+        "LM traffic log: none in this export. The built-in LM wrote no cab traffic, which usually means no cab ever reached it (or the LM traffic log is off, or another LM was in use).";
+    public const string LmTrafficOutsideNote =
+        "LM traffic log: files exist but none fall in the chosen time range.";
+
+    /// <summary>The note for system-info.txt when no lm-traffic log is part of the export, else null.</summary>
+    internal static string? LmTrafficNote(IReadOnlyList<LogExportItem> items)
+    {
+        static bool Traffic(LogExportItem f) => f.ZipPath.StartsWith("logs/lm-traffic-", StringComparison.OrdinalIgnoreCase);
+        if (items.Any(f => Traffic(f) && f.Included)) return null;
+        if (items.Any(Traffic)) return LmTrafficOutsideNote;
+        return LmTrafficNoneNote;
     }
 
     static void MaybeAdd(List<LogExportItem> items, string path, string zip, string kind, DateTimeOffset? since, bool force = false)

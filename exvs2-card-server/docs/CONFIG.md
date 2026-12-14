@@ -61,6 +61,17 @@ key**, which the Client now gets by itself:
 - Status words on the Servers / Settings / Setup pages: Connected (own key), Shared secret saved, Needs invite code,
   Invite code not accepted, Needs a shared secret, Rejected, re-register, Blocked by the server, Not reachable yet,
   Not registered yet. With no key, the Friends and Custom rooms pages say so instead of "didn't answer".
+- **Too many keys from your address (2026-12-13):** a matchmaker keeps at most a set number of keys per address, and a
+  Client started with an empty `data` folder (a test build, a reinstall) registers a new one each time. At the limit the
+  server answers `429 source-full`; the Servers page then says "This server has too many keys from your address. Open
+  Manage my keys to remove old ones." (not "Waiting to retry") and the Client waits 15 minutes before asking again.
+  **Manage my keys** (server row, ⋮ menu or the line under the name) lists the keys the server holds from your address
+  (`GET {tag}/keys/mine`: name, last used, never a secret; this Client's own is marked "This Client", keys used in the
+  last few minutes "In use now"). Tick some and **Revoke selected**, or use **Revoke all unused** (all except this
+  Client's own and any in use now); both ask first (`POST {tag}/keys/revoke`). Afterwards the Client registers again by
+  itself. It works without a key of its own, so a stuck player can clean up. Anyone sharing an address (a household,
+  CGNAT) sees the same list; in-use keys are skipped unless ticked by hand, and a Client whose key was removed gets a
+  new one by itself. An older server without this says "This server can't remove keys from here. Ask its operator."
 - `EXVS2_TAG_SECRET` still overrides everything (no keys are fetched while it is set).
 - Keys don't touch cards or stats: pilot ids and results are the same whichever server or key is used, and card edits
   stay with the card's owner on this Client.

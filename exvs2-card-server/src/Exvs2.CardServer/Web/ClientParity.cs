@@ -84,6 +84,9 @@ public sealed partial class ClientParity : IAsyncDisposable
         var line = CardReaderCheck.RowLine(refusal, CardReaderCheck.Inspect(g.Path), tags.Any(t => CardWatch.NoCardSeen(t, running)));
         // [2026-12-06 integrity gate] a game exe, hook DLL or bngrw.dll that fails the check: online play is off for this cab, whether or not a server is picked
         if (IntegrityLine(g) is { } off) return off;
+        // [2026-12-13] a Client that is out of date plays offline until it is updated
+        // (a cab still running from before keeps its online connection until it closes, so only closed or held cabs say it)
+        if ((!running || _rt.Outdated.Holds(g.Path)) && _rt.Outdated.RowLine() is { } outdated) return outdated;
         // [2026-12-06 netcode active] a running cab whose netcode didn't turn on (or is still being checked) can't queue online
         if (refusal is null && running && NetLine(g) is { } net) return net;
         return line;
@@ -258,6 +261,7 @@ public sealed partial class ClientParity : IAsyncDisposable
             Log = m => rt.Log.Info("leaderboard", m),
             Grades = () => Exvs2.CardServer.Core.Game.GameTables.GradeThresholds(_rt.Config.Config.GameData.TablesPath),
             FavoriteSuits = () => new Exvs2.CardServer.Core.Stats.PlayStats(_ctx!.Db).FavoriteSuits(),
+            Usage = () => new Exvs2.CardServer.Core.Stats.PlayStats(_ctx!.Db).UsageByCard(),
             KeptKeys = () => _ctx?.Cards.BoardKeys(),
             KeptHidden = () => _ctx?.Cards.BoardHidden(),
         };
@@ -266,6 +270,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         Match = new CabMatchBook(rt, this);
         Cabs.Installer ??= rt.Hooks;
         Cabs.OfficialHookRequiredFor ??= name => Match.FolderGoesOnline(name);
+        Cabs.OutdatedNote ??= () => _rt.Outdated.RowLine();   // [2026-12-13] an out-of-date Client starts cabs for offline play only
         Cabs.OfficialLmExePath ??= () => rt.OfficialLmExeToCheck();
         // [2026-12-06 netcode active] per cab: game exe + the hook's own netcode report decide whether it may queue online
         NetGate = new CabNetGate(() => rt.Games.List(), () => Cabs.GameExes,
@@ -417,8 +422,16 @@ public sealed partial class ClientParity : IAsyncDisposable
         // [2026-12-06 netcode active] a cab whose game exe isn't the original or whose netcode didn't turn on gets no matchmaker this boot
         ctx.Game.CabOnlineGate = (pcb, ip) => NetGate.AllowQueue(pcb, ip);
         // [2026-12-06 integrity gate] every cab boot, with or without a server picked: a cab whose game exe, hook DLL or bngrw.dll fails gets no matchmaker
-        ctx.Game.CabIntegrityBoot = (pcb, ip) => Integrity.AllowBoot(pcb, ip);
-        ctx.Game.CabIntegrityBlocked = pcb => Integrity.BlockedForPcb(pcb);
+        // [2026-12-13] an out-of-date Client plays offline: a cab that starts while a newer Client is out (or a matchmaker said this one is too old)
+        // gets no matchmaker, like a cab whose files failed. A cab already running keeps the connection it booted with.
+        ctx.Game.CabIntegrityBoot = (pcb, ip) =>
+        {
+            var passed = Integrity.AllowBoot(pcb, ip);
+            string? folder = null;
+            try { folder = Integrity.FolderFor(pcb, ip)?.Path; } catch (Exception) { }
+            return !_rt.Outdated.CutBoot(folder) && passed;
+        };
+        ctx.Game.CabIntegrityBlocked = pcb => Integrity.BlockedForPcb(pcb) || _rt.Outdated.Active;
         ctx.Game.CardEvent += (pcb, kind) => CardWatch.Note(pcb, kind);
         ctx.Game.CabinetRegistered += ip =>
         {
@@ -700,7 +713,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         try
         {
             foreach (var g in _rt.Games.List())
-                if (Integrity.Check(g).Blocks && CardsInFolder(g.Path).Contains(cardId)) return true;
+                if ((Integrity.Check(g).Blocks || (_rt.Outdated.Holds(g.Path) && CabRunning(g.Path))) && CardsInFolder(g.Path).Contains(cardId)) return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { }
         return false;
@@ -720,6 +733,9 @@ public sealed partial class ClientParity : IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { return null; }
     }
+
+    /// <summary>Tests: the grade bands to use instead of the loaded tables.</summary>
+    internal Func<IReadOnlyList<Exvs2.CardServer.Protocol.Game.Response.Types.LoadClassMatch.Types.ClassGradeThreshold>?>? GradeTableOverride { get; set; }
 
     /// <summary>Tests: say which cab folders count as running.</summary>
     internal Func<string, bool>? CabRunningOverride { get; set; }
@@ -755,6 +771,15 @@ public sealed partial class ClientParity : IAsyncDisposable
         return (url, secret);
     }
 
+    /// <summary>[2026-12-13] The grade bands this Client sends the cabs (LoadClassMatch), so a card's grade can be worked out from its rate
+    /// like on the leaderboards. Null when no tables are loaded.</summary>
+    internal IReadOnlyList<Exvs2.CardServer.Protocol.Game.Response.Types.LoadClassMatch.Types.ClassGradeThreshold>? GradeTable()
+    {
+        if (GradeTableOverride is { } o) return o();
+        try { return Exvs2.CardServer.Core.Game.GameTables.GradeThresholds(_rt.Config.Config.GameData.TablesPath); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return null; }
+    }
+
     private async Task SendCoreAsync(IEnumerable<long> ids, CancellationToken ct)
     {
         var ctx = _rt.Server?.Context;
@@ -786,7 +811,7 @@ public sealed partial class ClientParity : IAsyncDisposable
             q ??= Quality(); game ??= GameVersion();
             // Everyone shows on the player list. hidden stays in the body as false so older matchmakers still list this card.
             const bool hidden = false;
-            var fl = CardFlair.From(c);
+            var (fl, more) = CardFlair.FromWithMore(c, GradeTable());   // [2026-12-13] the grade the leaderboards show, not the 0 the cabs store
             var prefs = Filters.Prefs(id);
             var (ok, reply, tagRefused) = await Remote.SendWithReplyAsync(url, secret, new PresenceReport(c.PilotId, PlayerListClient.CleanName(c.Name) ?? "", hidden, conn, q, fl.ClassId,
                     ClientVersion: Core.BuildInfo.ClientVersion, GameVersion: game, Grade: fl.Grade, FavMsId: fl.FavMsId, BadgeId: fl.BadgeId,
@@ -796,6 +821,8 @@ public sealed partial class ClientParity : IAsyncDisposable
                     {
                         // [2026-12-08 profiles] every profile is shared: always say so and always send the summary
                         ShareProfile = true, Profile = ProfileSummary(ctx, id),
+                        // [2026-12-13] player level (not when the card's own "Show player level" setting hides it) and the other class board
+                        Level = c.User.OpenPlayerLevel == false ? 0 : more.Level, AltClassId = more.AltClassId, AltGrade = more.AltGrade,
                         // [2026-12-02 version compatibility] the hook build here, so a matchmaker can keep incompatible builds apart
                         PortMap = _rt.PortMap.Report(),
                         HookVersion = hookNet.Version, NetProto = hookNet.Net.Proto, NetProtoMin = hookNet.Net.Min, NetProtoMax = hookNet.Net.Max, HookSha256 = hookShas,
@@ -820,6 +847,7 @@ public sealed partial class ClientParity : IAsyncDisposable
             _sentTo[id] = (url, secret);
             if (reply is null) { ConnStatus.TryRemove(id, out _); _sessionByCard.TryRemove(id, out _); continue; }
             ConnStatus[id] = reply;
+            if (reply.UpdateNeeded == TeamUpWire.ReasonClientOutdated) _rt.Outdated.NoteServerSaid();   // [2026-12-13] below this server's minimum Client version: online play is off until updated
             if (reply.PlayerRegion.Length > 0) AutoRegion[id] = reply.PlayerRegion;
             else if (RegionCodes.IsAuto(Regions.Get(id))) AutoRegion.TryRemove(id, out _);
             // [2026-11-20 quality] bug 5: "server doesn't use filters" is kept as a status (Enabled = false), not dropped
@@ -845,7 +873,8 @@ public sealed partial class ClientParity : IAsyncDisposable
             foreach (var id in Here.Active())
             {
                 if (!ConnStatus.TryGetValue(id, out var r)) continue;
-                if (r.UpdateNeeded is { } u && (update is null || u == TeamUpWire.ReasonRelayUnsupported)) update = u;
+                // client_outdated has its own banner at the top of the page (online play is off); this one is for the relay word
+                if (r.UpdateNeeded is { } u && u != TeamUpWire.ReasonClientOutdated && (update is null || u == TeamUpWire.ReasonRelayUnsupported)) update = u;
                 if (r.TeamUp is { } st) lines.Add(new TeamUpLine(ctx?.Cards.FindById(id)?.Name ?? "", st));
             }
         }
@@ -956,7 +985,9 @@ public sealed partial class ClientParity : IAsyncDisposable
         try
         {
             var labels = FlairLabels.Load(_rt.Config.DataDir);
-            var p = new Core.Stats.PlayerProfiles(ctx.Db).Build(cardId, id => labels.Titles.GetValueOrDefault(id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            var profiles = Core.Stats.PlayerProfiles.For(ctx.Db);
+            profiles.Grades ??= GradeTable;   // [2026-12-13] profile grades come from the rate, like the leaderboards
+            var p = profiles.Build(cardId, id => labels.Titles.GetValueOrDefault(id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             if (p is null) return null;
             var s = ProfileWire.Summary(p);
             _profileCache[cardId] = (DateTimeOffset.UtcNow, done, c.Revision, s);
@@ -975,19 +1006,20 @@ public sealed partial class ClientParity : IAsyncDisposable
         var rows = new List<PlayerRow>();
         var rtts = new List<int?>();   // [2026-11-22 ping] the matchmaker's last probe round trip, next to measured bars
         string? conn = null, q = null, game = null;
+        IReadOnlyList<Exvs2.CardServer.Protocol.Game.Response.Types.LoadClassMatch.Types.ClassGradeThreshold>? grades = null;
         foreach (var id in Here.Active())
         {
             var c = ctx.Cards.FindById(id);
             if (c is null) continue;
             conn ??= Connection(); q ??= Quality(); game ??= GameVersion();
-            var fl = CardFlair.From(c);
+            var (fl, more) = CardFlair.FromWithMore(c, grades ??= GradeTable());
             // [2026-11-20 quality] with the matchmaker's probes: its word and bars, not this PC's own guess
             var srv = ConnStatus.TryGetValue(id, out var cs) && (cs.Enabled || cs.BarsMeasured) ? cs : null;
             rtts.Add(RttOf(srv));
             var region = ShownRegion(id);
             rows.Add(new PlayerRow(PlayerListClient.CleanName(c.Name), "card_in", null, Shown(srv, conn), q, fl.ClassId, Core.BuildInfo.ClientVersion, game,
                 fl.Grade, fl.FavMsId, fl.BadgeId, srv?.Bars ?? 0, region, PlayerListClient.ViaOf(region, serverRegion))
-                { ProfileKey = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null, Activity = Activity.Of(id).Word });
+                { ProfileKey = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null, Activity = Activity.Of(id).Word, Level = more.Level });
         }
         return rows.Select((r, i) => rtts[i] is int ms ? r with { RttMs = ms } : r).ToList();
     }
@@ -1497,6 +1529,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         app.MapGet("/parity.js", () => ClientWeb.Static(ClientWeb.Asset("parity.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/replays.js", () => ClientWeb.Static(ClientWeb.Asset("replays.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/parity.css", () => ClientWeb.Static(ClientWeb.Asset("parity.css"), "text/css; charset=utf-8"));
+        app.MapGet("/cabs.css", () => ClientWeb.Static(ClientWeb.Asset("cabs.css"), "text/css; charset=utf-8"));   // [2026-12-13] Cabs facelift
 
         // [2026-12-10 bars] Whether a server measures connection bars for its players. Its own /players "barsMeasured" wins.
         // An older server doesn't say: then the master list's connection-filter info decides. Older servers only measure
@@ -1681,6 +1714,23 @@ public sealed partial class ClientParity : IAsyncDisposable
                 var g = rt.Games.Find(name);
                 var fixedIt = p.Match.FixStalePort(g);
                 return Ok(new { ok = true, fixedPort = fixedIt, restartNeeded = rt.Settings.RestartNeeded, message = fixedIt ? "Fixed. This cab now uses the right port." : "This cab's port is already fine." });
+            });
+        });
+        // [2026-12-13] Open a registered cab's game folder in the OS file manager. Only a folder the Client already has, found by its id
+        // or name; a path in the request is never opened (an unknown value is just "no game folder with that name"). This PC only.
+        app.MapPost("/api/op/cabs/open-folder", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            if (!WebSecurity.Loopback(h)) throw new ApiException(403, "local_only", "Opening a folder only works on this PC.");
+            var b = await Body<Dictionary<string, string>>(h);
+            var name = (b.GetValueOrDefault("name") ?? b.GetValueOrDefault("id") ?? "").Trim();
+            if (name.Length == 0) throw new ApiException(400, "name", "Pick a game folder.");
+            return G(() =>
+            {
+                var e = rt.Games.Find(name);
+                var err = rt.Backups.OpenGameFolder(e.Path);
+                if (err is not null) throw new GameFolderException(err);
+                return Ok(new { ok = true });
             });
         });
         Dictionary<string, string> CardLines()

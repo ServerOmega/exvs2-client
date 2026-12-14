@@ -80,10 +80,8 @@ public class ControlsPageTests
         Assert.Contains("will be keyboard only", js);
         Assert.DoesNotContain("set(\"deviceName\", \"Keyboard only\"", js);
         Assert.Contains("folder.keyboardOnly", js);
-        Assert.Contains("Gamepad play", Text("cabs.html"));
-        Assert.Contains("Gamepad play</th>", Text("cabs.html"));
+        Assert.Contains("Gamepad play", Text("parity.js"));   // [2026-12-13] in each cab card's ⋯ menu
         var pj = Text("parity.js");
-        Assert.Contains("emptyRow(9,", pj);   // With Play, No LM, and the rest of the cab table
         Assert.Contains("previewPad", pj);
         Assert.Contains("useGamePad", pj);
         Assert.Contains("showPreview", Text("app.js"));

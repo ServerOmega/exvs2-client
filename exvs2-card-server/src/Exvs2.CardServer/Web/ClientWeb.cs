@@ -12,20 +12,20 @@ namespace Exvs2.CardServer.Web;
 /// <summary>Web UI routes on the game listener (docs/spec/WEBUI.md). Pages are embedded files; the API is JSON under /api.</summary>
 public static class ClientWeb
 {
-    private static readonly string[] Pages = { "index", "home", "setup", "settings", "games", "patches", "updates", "card", "logs", "anim-preview" };
+    private static readonly string[] Pages = { "index", "home", "setup", "settings", "patches", "updates", "card", "logs", "anim-preview" };
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
 
     /// <summary>[2026-11-22] Settings sub-tabs (deep links are /settings/&lt;tab&gt; or /settings#&lt;tab&gt;).</summary>
     public static readonly string[] SettingsTabs =
     {
         "server", "language", "port", "matchmaking", "room", "lm", "event", "pc", "backups", "export", "password", "security", "images", "import",
-        "games", "controls", "hook", "updates", "log",
+        "controls", "hook", "updates", "log",
     };
 
     /// <summary>Old page paths that are Settings sub-tabs now.</summary>
     public static readonly IReadOnlyDictionary<string, string> MovedPages = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
-        ["/games"] = "games", ["/binds"] = "controls", ["/controls"] = "controls",
+        ["/binds"] = "controls", ["/controls"] = "controls",
         ["/patches"] = "hook", ["/updates"] = "updates", ["/logs"] = "log", ["/log"] = "log",
     };
 
@@ -159,6 +159,13 @@ public static class ClientWeb
                     h.Response.Redirect("/players?from=servers");
                     return;
                 }
+                // [2026-12-13 facelift] Game folders was the same list as Cabs: /games and /settings/games open Cabs now
+                if (path.TrimEnd('/').Equals("/games", StringComparison.OrdinalIgnoreCase) || path.TrimEnd('/').Equals("/settings/games", StringComparison.OrdinalIgnoreCase)
+                    || path.Equals("/games.html", StringComparison.OrdinalIgnoreCase))
+                {
+                    h.Response.Redirect("/cabs" + q);
+                    return;
+                }
                 if (path.Equals("/patches", StringComparison.OrdinalIgnoreCase)
                     || path.Equals("/settings/patches", StringComparison.OrdinalIgnoreCase))
                 {
@@ -182,6 +189,7 @@ public static class ClientWeb
         });
         app.MapGet("/settings-tabs.js", () => ClientWeb.Static(Asset("settings-tabs.js"), "text/javascript; charset=utf-8"));
         app.MapGet("/settings-search.js", () => ClientWeb.Static(Asset("settings-search.js"), "text/javascript; charset=utf-8"));
+        app.MapGet("/cabs-find.js", () => ClientWeb.Static(Asset("cabs-find.js"), "text/javascript; charset=utf-8"));   // [2026-12-13] lands a Settings search result on the Cabs page
 
         // ---- pages ----
         app.MapGet("/{page?}", (HttpContext h, string? page) =>
@@ -769,6 +777,24 @@ public static class ClientWeb
             var b = await Body<Dictionary<string, string>>(h);
             await rt.TagKeys.EnsureAsync(id, b.GetValueOrDefault("invite"), force: b.GetValueOrDefault("force") == "true", ct: h.RequestAborted);
             return Ok(new { ok = true, tagKey = KeyView(rt, id) });
+        });
+        // [2026-12-13] Manage my keys: the keys the server holds from this address (never the secrets), and removing some
+        app.MapGet("/api/op/servers/{id}/keys", async (HttpContext h, string id) =>
+        {
+            Op(h);
+            var (keys, max) = await rt.TagKeys.ListKeysAsync(id, h.RequestAborted);
+            return Ok(new
+            {
+                ok = true, max,
+                keys = keys.Select(k => new { k.Id, k.Name, createdUtc = k.CreatedUtc, lastSeenUtc = k.LastSeenUtc, current = k.Current, inUse = k.InUse }),
+            });
+        });
+        app.MapPost("/api/op/servers/{id}/keys/revoke", async (HttpContext h, string id) =>
+        {
+            Op(h); Write(h);
+            var b = await Body<KeyRevokeBody>(h);
+            var (r, st) = await rt.TagKeys.RevokeKeysAsync(id, (b.Ids ?? new()).Take(101).ToList(), b.IncludeInUse, h.RequestAborted);
+            return Ok(new { ok = true, revoked = r.Revoked, skippedInUse = r.SkippedInUse, skippedCurrent = r.SkippedCurrent, tagKey = KeyView(rt, id) });
         });
         // [2026-12-08] a favorite star is the player's choice: keep that row even if its master stops listing it
         app.MapPost("/api/op/servers/{id}/keep", (HttpContext h, string id) => { Op(h); Write(h); rt.Servers.Get(id); rt.Servers.MarkKept(id); return Ok(new { ok = true }); });
@@ -1479,6 +1505,12 @@ public static class ClientWeb
 
     /// <summary>[2026-11-22 tag keys] A saved server's key status for the pages: a word, a sentence, and whether the
     /// saved secret is this Client's own key or a pasted shared one. Never the key or the secret.</summary>
+    public sealed class KeyRevokeBody
+    {
+        public List<string>? Ids { get; set; }
+        public bool IncludeInUse { get; set; }
+    }
+
     private static object KeyView(ClientRuntime rt, string id)
     {
         var st = rt.TagKeys.StatusFor(id);

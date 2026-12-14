@@ -12,7 +12,7 @@ namespace Exvs2.CardServer.Local.GameFiles;
 /// </summary>
 public sealed record HookDelay(
     int? Min, int? Max, double? Avg, int? Start, int? Last, int? Cap,
-    int? Reported, int? Stalls, int? StallFrames, int? KeyDelay, bool Adaptive)
+    int? Reported, int? Stalls, int? StallFrames, int? KeyDelay, bool Adaptive, int? WaitsRescued = null, int? WaitsUnrescued = null)
 {
     /// <summary>A compact label for the post-match Delay column. Never "fixed" when the hook is adaptive.</summary>
     public string Label => HookDelayStats.Label(this);
@@ -136,8 +136,46 @@ public static class HookDelayStats
             trace?.Reported ?? live?.Reported, trace?.Stalls ?? live?.Stalls, trace?.StallFrames ?? live?.StallFrames, k, a);
     }
 
+    // [2026-12-13 lag waits] xinput-hook.log (hook 1.3.11+): one REPORT-WAITS line per battle (frames that waited for another player's input,
+    // split into rescued in time / not rescued); older hooks with ShortWaitRescue write REPORT-SWR (attempts / rescued / timed out) instead.
+    private static readonly Regex WaitsLine = new(
+        @"^(?<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?:\.\d+)? REPORT-WAITS battle \d+ \([^)]*\) peers=\d+ stalled_frames=\d+ rescued=(?<r>\d+) unrescued=(?<u>\d+)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex SwrLine = new(
+        @"^(?<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?:\.\d+)? REPORT-SWR battle \d+ .*?swr_rescued=(?<r>\d+) swr_timed_out=(?<u>\d+)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    /// <summary>How far from the match's save time a report line may be and still count as that match's (it is written when the results appear).</summary>
+    public static readonly TimeSpan WaitsWindow = TimeSpan.FromMinutes(10);
+
+    /// <summary>The (rescued, unrescued) wait counts of the battle that ended nearest <paramref name="playedAt"/> (local time in the log);
+    /// the last battle in the log when <paramref name="playedAt"/> is null. Null when the log has none, or none within <see cref="WaitsWindow"/>.</summary>
+    public static (int Rescued, int Unrescued)? ParseWaits(string text, DateTimeOffset? playedAt)
+    {
+        if (string.IsNullOrEmpty(text)) return null;
+        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        foreach (var rx in new[] { WaitsLine, SwrLine })   // the newer line wins when both exist
+        {
+            (int R, int U)? best = null; var bestGap = TimeSpan.MaxValue; var any = false;
+            foreach (var line in lines)
+            {
+                var m = rx.Match(line);
+                if (!m.Success) continue;
+                if (!int.TryParse(m.Groups["r"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var r)
+                    || !int.TryParse(m.Groups["u"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var u)) continue;
+                any = true;
+                if (playedAt is null) { best = (r, u); continue; }   // last one wins
+                if (!DateTime.TryParseExact(m.Groups["ts"].Value, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var local)) continue;
+                var gap = (new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Local)) - playedAt.Value).Duration();
+                if (gap <= WaitsWindow && gap <= bestGap) { best = (r, u); bestGap = gap; }
+            }
+            if (best is { } b) return (b.R, b.U);
+            if (any && playedAt is not null) return null;   // this kind of line exists but none is near this match: do not fall back to an older kind
+        }
+        return null;
+    }
+
     /// <summary>Read this cab folder's hook ini, optional live samples, and the SaveResult line in its trace that matches the game's report.</summary>
-    public static HookDelay ForMatch(string folder, int? reportedDelay, int? stalls, int? stallFrames, HookDelay? live, int? keyDelay)
+    public static HookDelay ForMatch(string folder, int? reportedDelay, int? stalls, int? stallFrames, HookDelay? live, int? keyDelay, DateTimeOffset? playedAt = null)
     {
         var (adaptive, cap) = ReadHookIni(folder);
         HookDelay? trace = null;
@@ -147,7 +185,14 @@ public static class HookDelayStats
             if (File.Exists(path)) trace = ParseTrace(ReadTail(path), reportedDelay, stalls, stallFrames);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        return Merge(trace, live, keyDelay, adaptive, cap);
+        var merged = Merge(trace, live, keyDelay, adaptive, cap);
+        try
+        {
+            var log = Path.Combine(folder, "xinput-hook.log");
+            if (File.Exists(log) && ParseWaits(ReadTail(log), playedAt) is { } w) merged = merged with { WaitsRescued = w.Rescued, WaitsUnrescued = w.Unrescued };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return merged;
     }
 
     /// <summary>DynamicInputDelay is on unless the ini says 0; MaxInputDelay defaults to 12 (hook 1.2.2+).</summary>
@@ -252,7 +297,7 @@ public static class HookDelayStats
     {
         if (netActive == false || (d.Adaptive && d.Min is null && d.Max is null))
             return new(null, null, null, MatchNet.HookOffLabel, MatchNet.HookOffSource, d.Reported);
-        return new(d.Min, d.Max, d.Avg, d.Label, d.Adaptive ? "adaptive" : "fixed", d.Reported ?? d.Max ?? d.Last ?? d.Min);
+        return new(d.Min, d.Max, d.Avg, d.Label, d.Adaptive ? "adaptive" : "fixed", d.Reported ?? d.Max ?? d.Last ?? d.Min, d.WaitsRescued, d.WaitsUnrescued);
     }
 
     internal static string ReadTail(string path, int maxBytes = 3_000_000)

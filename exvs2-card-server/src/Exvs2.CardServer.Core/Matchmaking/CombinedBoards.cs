@@ -283,11 +283,14 @@ public sealed class CombinedBoards(HttpMessageHandler? handler = null) : IDispos
         return t.Length > max ? t[..max] : t;
     }
 
+    private static string? CleanName(string? s) => CleanText(s, MaxNameChars) is { Length: > 0 } n ? n : null;
+
     private static CommunityBoards.Row CleanRow(CommunityBoards.Row r, string server) => new()
     {
         Rank = 0,
-        Name = r.Hidden ? null : CleanText(r.Name, MaxNameChars) is { Length: > 0 } n ? n : null,
-        Hidden = r.Hidden || string.IsNullOrWhiteSpace(r.Name),
+        // [2026-12-13 show names] a name a server sent is kept even when that server (an older build) marked the row hidden
+        Name = CleanName(r.Name),
+        Hidden = CleanName(r.Name) is null,   // hidden only when there is no name
         ClassId = r.ClassId <= 4 ? r.ClassId : 0,
         Grade = r.Grade <= 10 ? r.Grade : 0,
         Rate = float.IsFinite(r.Rate) ? Math.Clamp(r.Rate, 0f, 100_000f) : 0f,

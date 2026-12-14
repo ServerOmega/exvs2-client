@@ -19,7 +19,7 @@ public class BoardsAndSuitFilterTests
     }
 
     [Fact]
-    public void The_snapshot_carries_each_cards_favorite_suit_as_topSuitId_on_every_board_and_a_hidden_pilot_sends_none()
+    public void The_snapshot_carries_each_cards_favorite_suit_as_topSuitId_on_every_board_even_when_player_level_is_off()
     {
         var ann = Card(1, "ANN"); var hid = Card(2, "HID"); hid.User.OpenPlayerLevel = false;
         var fav = new Dictionary<long, uint> { [1] = 1234, [2] = 99 };
@@ -28,7 +28,7 @@ public class BoardsAndSuitFilterTests
         var a = doc.RootElement[0];
         Assert.Equal(1234u, a.GetProperty("classSolo").GetProperty("topSuitId").GetUInt32());
         Assert.Equal(1234u, a.GetProperty("mix").GetProperty("topSuitId").GetUInt32());
-        Assert.Equal(0u, doc.RootElement[1].GetProperty("classSolo").GetProperty("topSuitId").GetUInt32());
+        Assert.Equal(99u, doc.RootElement[1].GetProperty("classSolo").GetProperty("topSuitId").GetUInt32());   // [2026-12-13 show names]
         // without a lookup it stays 0 (old behaviour), never throws
         var none = JsonSerializer.Serialize(LeaderboardSnapshotSubmitter.Build(1, new[] { ann }), new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
         Assert.Contains("\"topSuitId\":0", none);

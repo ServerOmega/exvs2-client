@@ -21,13 +21,14 @@ public class HookDllSettingsTests
         Assert.All(st.Patches, p => Assert.True(p.On));
 
         File.WriteAllText(Path.Combine(cab, HookDllSettings.IniName), "; mine\r\n[hook]\r\nEnabled=1\r\nLog=0\r\n");
-        s.Set(cab, "DynamicInputDelay", false);
+        s.Set(cab, "FreePlayNoEnd", false);   // [2026-12-13] DynamicInputDelay is always on (NetcodeLockTests)
         var text = File.ReadAllText(Path.Combine(cab, HookDllSettings.IniName));
-        Assert.Contains("; mine", text); Assert.Contains("Log=0", text); Assert.Contains("DynamicInputDelay=0", text);
+        Assert.Contains("; mine", text); Assert.Contains("Log=0", text); Assert.Contains("FreePlayNoEnd=0", text);
         Assert.Single(Directory.GetFiles(cab, HookDllSettings.IniName + HookDllSettings.BackupTag + "*"));
         st = s.Read(cab);
-        Assert.False(st.Patches.Single(p => p.Key == "DynamicInputDelay").On);
-        Assert.True(st.Patches.Single(p => p.Key == "FreePlayNoEnd").On);
+        Assert.False(st.Patches.Single(p => p.Key == "FreePlayNoEnd").On);
+        s.Set(cab, "FreePlayNoEnd", true);
+        Assert.True(s.Read(cab).Patches.Single(p => p.Key == "FreePlayNoEnd").On);
 
         run.Running = "vsac29_Release.exe is running";
         s.Set(cab, "FreePlayNoEnd", false);   // hook ini may be saved while the cab runs
@@ -95,8 +96,7 @@ public class HookDllSettingsTests
         Assert.Equal(new byte[] { 6, 6, 6 }, File.ReadAllBytes(bak));
         var ini = File.ReadAllText(Path.Combine(cab, HookDllSettings.IniName));
         Assert.Contains("; mine", ini);
-        Assert.Contains("DynamicInputDelay=1", ini);   // [2026-12-02] the shared netcode profile wins over a player's switch
-        Assert.DoesNotContain("DynamicInputDelay=0", ini);
+        Assert.DoesNotContain("DynamicInputDelay=", ini);   // [2026-12-13] netcode lock: the line is removed, the hook runs it on
         Assert.Contains("PairKeepSearching=1", ini);    // missing keys are added at built-in defaults
         Assert.True(s.Read(cab).Patches.Single(p => p.Key == "DynamicInputDelay").On);
         Assert.True(s.Read(cab).Patches.Single(p => p.Key == "PairKeepSearching").On);
@@ -241,7 +241,8 @@ public class HookDllSettingsTests
         var ini = HookDllSettings.DefaultIni();
         Assert.Contains("[hook]", ini);
         Assert.Contains("Enabled=1", ini);
-        foreach (var k in HookDllSettings.Known) Assert.Contains($"{k.Key}=1", ini);
+        foreach (var k in HookDllSettings.Known.Where(k => !HookDllSettings.IsHiddenAlwaysOn(k.Key))) Assert.Contains($"{k.Key}=1", ini);
+        Assert.DoesNotContain("DynamicInputDelay=", ini);   // [2026-12-13] netcode lock: always on, no setting
         foreach (var k in HookDllSettings.Extra) Assert.Contains($"{k.Key}={HookDllSettings.RecommendedDefault(k.Key, k.Default)}", ini);
         Assert.Contains("InputRedundancy=4", ini);
         Assert.Contains("\r\nAgreedStartDelay=1\r\n", ini);   // on in the locked profile (needs a hook that retries until GO)
@@ -256,8 +257,8 @@ public class HookDllSettingsTests
         var picked = HookDllSettings.DefaultIni(new Dictionary<string, bool> { ["PairKeepSearching"] = false, ["FreePlayNoEnd"] = true, ["DynamicInputDelay"] = false });
         Assert.Contains("PairKeepSearching=0", picked);
         Assert.Contains("FreePlayNoEnd=1", picked);
-        Assert.Contains("DynamicInputDelay=1", picked);   // [2026-12-02] locked: the shared profile, whatever was picked
-        Assert.Contains("DynamicInputDelay=0", HookDllSettings.DefaultIni(new Dictionary<string, bool> { ["DynamicInputDelay"] = false }, lockNetcode: false));
+        Assert.DoesNotContain("DynamicInputDelay=", picked);   // [2026-12-13] netcode lock: never written, always on
+        Assert.DoesNotContain("DynamicInputDelay=", HookDllSettings.DefaultIni(new Dictionary<string, bool> { ["DynamicInputDelay"] = false }, lockNetcode: false));
         Assert.Contains("InputRedundancy=4", picked); // locked profile, untouched by patch switches
     }
 
@@ -287,7 +288,7 @@ public class HookDllSettingsTests
         var s = new HookDllSettings(new Run(), Tmp());
         Assert.True(s.LockNetcode);
         var ini = HookDllSettings.DefaultIni();
-        foreach (var (k, v) in HookDllSettings.NetcodeProfile) Assert.Contains($"\r\n{k}={v}\r\n", ini);
+        foreach (var (k, v) in HookDllSettings.NetcodeProfile.Where(e => !HookDllSettings.IsHiddenAlwaysOn(e.Key))) Assert.Contains($"\r\n{k}={v}\r\n", ini);
         Assert.Contains("\r\nPingOverlay=1\r\n", ini);
         Assert.Contains("\r\nPingOverlayPos=tr\r\n", ini);
         Assert.Contains("\r\nPingOverlayWhen=battle\r\n", ini);
@@ -316,7 +317,7 @@ public class HookDllSettingsTests
         File.WriteAllText(Path.Combine(cab, HookDllSettings.IniName), "[hook]\r\nEnabled=1\r\nDynamicInputDelay=0\r\nStartDelayFromPing=1\r\nSmartDelay=0\r\n");
         s.EnsureIniKeys(cab);
         var text = File.ReadAllText(Path.Combine(cab, HookDllSettings.IniName));
-        Assert.Contains("DynamicInputDelay=1", text);
+        Assert.DoesNotContain("DynamicInputDelay=", text);   // [2026-12-13] netcode lock
         Assert.Contains("StartDelayFromPing=0", text);
         Assert.Contains("SmartDelay=1", text);
         Assert.Equal(HookDllSettings.ShippedHookLabel, HookDllSettings.ReadShippedVersion(HookDllSettings.ShippedHookLabel + "\n" + HookDllSettings.ShippedHookVersion));

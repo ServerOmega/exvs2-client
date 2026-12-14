@@ -23,6 +23,7 @@
     return CODE[c] || null;
   };
 
+  // BEGIN pad numbering (the block up to END pad numbering is run on its own by the tests)
   // Browser "standard" button index → the game's 1-based button number.
   // xbox: XInput order (1 A, 2 B, 3 X, 4 Y, 5 LB, 6 RB, 7 Back, 8 Start, 9 LS, 10 RS), also what "Controller (XBOX 360 For Windows)" shows in Windows.
   // ps: DirectInput order of a PS4 pad / PS4-mode stick (1 Square, 2 Cross, 3 Circle, 4 Triangle, 5 L1, 6 R1, 7 L2, 8 R2, 9 Share, 10 Options, 11 L3, 12 R3, 13 PS, 14 Touchpad).
@@ -30,6 +31,13 @@
     xbox: { 0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 8: 7, 9: 8, 10: 9, 11: 10 },
     ps: { 0: 2, 1: 3, 2: 1, 3: 4, 4: 5, 5: 6, 6: 7, 7: 8, 8: 9, 9: 10, 10: 11, 11: 12, 16: 13, 17: 14 },
   };
+  // Firefox on Linux (2026-12-13): it lays a pad out from the kernel's key codes, not from a PS4 table. A stick that fills the codes
+  // in order, like a Razer Panthera (HID buttons 1-14 = codes 0x130-0x13d), gets the 17 standard slots by code, then every other code
+  // appended: 19 buttons, with index 17 = code 0x132 (Circle) and 18 = 0x135 (R1). So index 0 is Square, not Cross, and the PS4 table
+  // above would number every button wrong. Value = the game's PS4-order number for that code. Indexes 12-15 (D-pad) never get here.
+  const PS_FIREFOX = { 0: 1, 1: 2, 2: 5, 3: 4, 4: 7, 5: 8, 6: 9, 7: 10, 8: 11, 9: 12, 10: 14, 16: 13, 17: 3, 18: 6 };
+  // Firefox ids start with the vendor and product ("1532-0401-Razer Razer Panthera PS4"); Chrome and WebKit never put 19+ buttons on a standard pad.
+  const firefoxPsLayout = pad => pad.mapping === "standard" && (pad.buttons?.length || 0) >= 19 && /^[0-9a-f]{4}-[0-9a-f]{4}-/i.test(pad.id || "");
   const SCHEME = { auto: "Automatic", raw: "As the pad reports it (DirectInput order)", xbox: "Xbox / XInput order", ps: "PlayStation 4 order" };
   const schemeFor = (pad, pick) => {
     if (pick && pick !== "auto") return pick;
@@ -44,12 +52,13 @@
     if (scheme === "raw") return { n: i + 1 };
     if (scheme === "unknown") return { why: "This page can't tell this pad's button numbers. Pick a numbering above, or type the number Windows shows in \"Set up USB game controllers\"." };
     if (pad.mapping === "standard" && i >= 12 && i <= 15) return { why: "D-pad: the game reads directions from the stick and D-pad itself; they aren't in the file, so they can't be rebound here." };
-    const n = MAPS[scheme][i];
+    const n = (scheme === "ps" && firefoxPsLayout(pad) ? PS_FIREFOX : MAPS[scheme])[i];
     if (n) return { n };
     if (scheme === "xbox" && (i === 6 || i === 7)) return { why: "Xbox-style triggers are analog in XInput; this page doesn't know a button number the game would take for them, so it won't guess." };
     if (scheme === "xbox" && i === 16) return { why: "The Xbox Guide button isn't given to games." };
     return { why: `Browser button ${i} has no known game number in this numbering.` };
   };
+  // END pad numbering
 
   let data = null, folder = null, edits = {}, editsByCab = {}, padMoves = [], capture = null, scheme = {}, preview = null, tab = "cab-controller", lastEdit = null;
   // Also true on Setup's Controller step while that step is on screen (same Controls UI, reused).
@@ -164,7 +173,7 @@
     if (!srv) { box.replaceChildren(el("p", { class: "muted", text: "Couldn't ask this program for pads." })); $("#srvsummary").textContent = "Pads on the server PC: couldn't ask"; return; }
     const rows = [];
     if (!srv.available) rows.push(el("p", { class: "muted", text: srv.why }));
-    else if (!srv.pads.length) rows.push(el("p", { class: "muted", text: "No pads found on the server PC. Plug one in, then Refresh." }));
+    else if (!srv.pads.length) rows.push(el("p", { class: "muted", text: "No pads found on the server PC. Plug one in, then Refresh." }), ...(srv.note ? [el("p", { class: "hint", text: srv.note })] : []));
     else rows.push(el("table", { class: "tbl" }, el("thead", {}, el("tr", {}, ...["Pad", "Type", "Used by", "Live"].map(t => el("th", { text: t })))),
       el("tbody", {}, ...srv.pads.map(p => el("tr", { "data-pad": p.key },
         el("td", { text: (p.label || p.name) }),
@@ -510,11 +519,15 @@
       if (capture && capture.s.kind === "controller") {
         for (const p of list) {
           const before = capture.base[p.index] || [];
-          const i = p.buttons.findIndex((b, k) => b.pressed && !before[k]);
-          if (i >= 0) {
-            const g = gameButton(p, i, schemeFor(p, scheme[capture.s.id]));
-            if (g.n) { finishCapture(String(g.n)); break; }
-            banner(g.why, "warn"); capture.base[p.index] = p.buttons.map(b => b.pressed); break;
+          // Buttons newly down since Bind started (or since the last refused press). One that has no game number never
+          // blocks another pressed with it, and one already held when Bind started is not new at all.
+          const fresh = p.buttons.map((b, k) => b.pressed && !before[k] ? k : -1).filter(k => k >= 0);
+          if (fresh.length) {
+            const sch = schemeFor(p, scheme[capture.s.id]);
+            const tries = fresh.map(i => gameButton(p, i, sch));
+            const ok = tries.find(g => g.n);
+            if (ok) { finishCapture(String(ok.n)); break; }
+            banner(tries[0].why, "warn"); capture.base[p.index] = p.buttons.map(b => b.pressed); break;
           }
           if (p.axes.some(x => Math.abs(x) > 0.7)) banner("Sticks can't be bound: the game reads directions itself and the file only takes button numbers. Press a button.", "warn");
         }
@@ -835,7 +848,7 @@
     sel.replaceChildren(...data.folders.map(f => el("option", { value: f.id || f.name, text: f.name + (f.running ? " (running)" : ""), selected: (f.id || f.name) === want || f.name === want })));
     drawCabList();
     if (!$("#keynames")) document.body.append(el("datalist", { id: "keynames" }, ...data.keyNames.map(k => el("option", { value: k }))));
-    if (!data.folders.length) $("#sections").replaceChildren(el("p", { class: "muted" }, "No game folders yet. Add them on ", el("a", { href: "/games", text: "Game folders" }), "."));
+    if (!data.folders.length) $("#sections").replaceChildren(el("p", { class: "muted" }, "No game folders yet. Add them on ", el("a", { href: "/cabs", text: "Game folders" }), "."));
     else drawFolder();
   }
 

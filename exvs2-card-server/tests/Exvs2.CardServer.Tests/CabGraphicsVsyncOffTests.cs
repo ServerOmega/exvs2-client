@@ -80,7 +80,7 @@ public class CabGraphicsVsyncOffTests : IDisposable
     {
         // [2026-12-12] The box is "VSync on" (checked = VSync on), but the default stays VSync off (VsyncOff=1 in new hook inis).
         var js = Encoding.UTF8.GetString(Exvs2.CardServer.Web.ClientWeb.Asset("app.js")!);
-        Assert.Contains("}, vsyncOn, \" VSync on\", el(\"span\", { class: \"pill\", text: \"Default: off\" }))", js);
+        Assert.Contains("sw(vsyncOn, \"VSync on\")", js);   // [2026-12-13] Play tab switch
         Assert.Contains("checked: f.vsyncOff !== true, \"aria-label\": \"VSync on\"", js);
         Assert.Contains("if (vsyncOn.checked !== (f.vsyncOff !== true)) e.vsyncOff = !vsyncOn.checked;", js);
         Assert.DoesNotContain("Vsync off (lower input lag", js);

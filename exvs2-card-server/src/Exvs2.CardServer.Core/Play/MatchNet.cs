@@ -64,11 +64,16 @@ public static class MatchNet
     /// <summary>Where the room view puts each seat (from the matchmaker, all optional). Keys are per-room hashes.</summary>
     public sealed record SeatInfo(string? PilotKey, string? SerialKey, string? Name, bool Hidden, string? Server, string? Region, int Bars, string Connection, string Quality, string Home);
 
+    /// <summary>[2026-12-13 lag waits] WaitsRescued / WaitsUnrescued: from the cab's hook log (local cabs with hook 1.3.11 or newer only):
+    /// frames that had to wait for another player's input, split into the ones the short-wait rescue got in time and the real ones it
+    /// did not. The game's own Stalls / StallFrames count both kinds, so they overstate how long a match really froze.</summary>
     public sealed record PlayerNet(uint InputDelay, uint StartDelay, string DelaySource, uint Stalls, uint StallFrames,
-        int? DelayMin = null, int? DelayMax = null, double? DelayAvg = null, string? DelayLabel = null);
+        int? DelayMin = null, int? DelayMax = null, double? DelayAvg = null, string? DelayLabel = null,
+        int? WaitsRescued = null, int? WaitsUnrescued = null);
 
     /// <summary>Hook (or keyDelay) overlay for one local cab, keyed by the player's per-room seat key.</summary>
-    public sealed record HookDelayOverlay(int? Min, int? Max, double? Avg, string Label, string Source, int? InputDelay = null);
+    public sealed record HookDelayOverlay(int? Min, int? Max, double? Avg, string Label, string Source, int? InputDelay = null,
+        int? WaitsRescued = null, int? WaitsUnrescued = null);
 
     /// <summary>Puts hook / keyDelay labels on the local players in a post-match summary. The game's DelaySrcFlag stays in
     /// <see cref="DelaySourceName"/> but is not used for the visible label when an overlay is present: hook 1.2.2+ is
@@ -82,12 +87,16 @@ public static class MatchNet
             if (p.Net is { } n)
                 return p with { Net = n with {
                     InputDelay = h.InputDelay is int d && d >= 0 ? (uint)d : n.InputDelay,
-                    DelaySource = h.Source, DelayMin = h.Min, DelayMax = h.Max, DelayAvg = h.Avg, DelayLabel = h.Label } };
+                    DelaySource = h.Source, DelayMin = h.Min, DelayMax = h.Max, DelayAvg = h.Avg, DelayLabel = h.Label,
+                    WaitsRescued = h.WaitsRescued, WaitsUnrescued = h.WaitsUnrescued } };
             if (h.Label is { Length: > 0 } || h.Min is not null)
-                return p with { Net = new PlayerNet((uint)Math.Max(0, h.InputDelay ?? h.Max ?? h.Min ?? 0), 0, h.Source, 0, 0, h.Min, h.Max, h.Avg, h.Label) };
+                return p with { Net = new PlayerNet((uint)Math.Max(0, h.InputDelay ?? h.Max ?? h.Min ?? 0), 0, h.Source, 0, 0, h.Min, h.Max, h.Avg, h.Label, h.WaitsRescued, h.WaitsUnrescued) };
             return p;
         }).ToList();
-        return s with { Players = players };
+        // the stall flags and the delay note depend on the hook numbers just added: redo them (ping and loss flags stay)
+        var flags = s.Flags.Where(f => !f.StartsWith("Stalls: ", StringComparison.Ordinal) && !f.StartsWith("Waits: ", StringComparison.Ordinal)).ToList();
+        flags.AddRange(StallFlags(players));
+        return s with { Players = players, Flags = flags, Info = DelayInfo(players) };
     }
 
 
@@ -110,7 +119,8 @@ public static class MatchNet
     public sealed record Link(string From, string To, uint Rtt, uint MaxRtt, double LossPercent);
 
     public sealed record Summary(bool HasNetwork, string? Note, ulong PlayedAt, bool Win, string Mode, int Reporters, IReadOnlyList<Player> Players,
-        IReadOnlyList<Link> Links, IReadOnlyList<string> Flags, uint ElapsedSeconds = 0, bool HasBattle = false, int SharedReports = 0);
+        IReadOnlyList<Link> Links, IReadOnlyList<string> Flags, uint ElapsedSeconds = 0, bool HasBattle = false, int SharedReports = 0,
+        IReadOnlyList<string>? Info = null);
 
     /// <summary>The game's end-of-match flags, in plain words (only the set ones).</summary>
     public static IReadOnlyList<string> Feats(Battle b)
@@ -160,6 +170,12 @@ public static class MatchNet
     public const uint SpikeMs = 150;
     /// <summary>Stall frames at or over this are called out (one second at 60 fps).</summary>
     public const uint StallFlagFrames = 60;
+    /// <summary>[2026-12-13 lag waits] A player is flagged for stalls from the hook's real (unrescued) waits once there are at least this
+    /// many; rescued waits never count. Matches with 0-3 of them played smoothly, one with 80 did not.</summary>
+    public const int UnrescuedFlagWaits = 10;
+    /// <summary>The post-match flag and the room card's "laggy" row use the same rule: real waits when the cab's hook reported them,
+    /// else the game's own stall frames.</summary>
+    public static bool StallsBad(PlayerNet? n) => n is null ? false : n.WaitsUnrescued is int u ? u >= UnrescuedFlagWaits : n.StallFrames >= StallFlagFrames;
 
     /// <summary>The game's packet_lost_rate as a percent: a 0..1 fraction is scaled, larger values are taken as a percent already.</summary>
     public static double LossPercent(float rate) => rate <= 1f ? Math.Round(rate * 100.0, 2) : Math.Round(Math.Min(rate, 100f), 2);
@@ -314,15 +330,43 @@ public static class MatchNet
             flags.Add($"Ping spike: {N(l.From)} → {N(l.To)} peaked at {l.MaxRtt} ms (average {l.Rtt} ms).");
         foreach (var l in links.Where(l => l.LossPercent > 0).OrderByDescending(l => l.LossPercent).Take(4))
             flags.Add($"Packet loss: {N(l.From)} → {N(l.To)} lost {l.LossPercent.ToString("0.##", CultureInfo.InvariantCulture)}%.");
-        foreach (var p in players.Where(p => p.Net is { } n && n.StallFrames >= StallFlagFrames).OrderByDescending(p => p.Net!.StallFrames))
-            flags.Add($"Stalls: {p.Name}'s game paused {p.Net!.Stalls} times ({p.Net.StallFrames} frames, about {(p.Net.StallFrames / 60.0).ToString("0.0", CultureInfo.InvariantCulture)} s).");
-        var delays = players.Where(p => p.Net is not null).Select(p => p.Net!.InputDelay).Distinct().ToList();
-        if (delays.Count > 1) flags.Add($"Input delay differed between cabs ({string.Join(", ", players.Where(p => p.Net is not null).Select(p => $"{p.Name} {p.Net!.InputDelay}f"))}).");
+        flags.AddRange(StallFlags(players));
+        var info = DelayInfo(players);   // [2026-12-13 lag waits] different input delays are by design: information, never a flag
 
         var usedShared = sharedBy.Values.Where(x => PersonOfPk(x.Pk) is not null).ToList();
         var has = withNet.Count > 0 || usedShared.Any(x => x.Net is not null || x.Links.Count > 0);
         return new Summary(has, has ? null : "No network data", viewer.PlayedAt, viewer.Win, mode, withNet.Count, players, links, flags,
-            viewer.Battle?.ElapsedSeconds ?? 0, all.Any(r => r.Battle is not null) || usedShared.Any(x => x.Battle is not null), usedShared.Count);
+            viewer.Battle?.ElapsedSeconds ?? 0, all.Any(r => r.Battle is not null) || usedShared.Any(x => x.Battle is not null), usedShared.Count, info);
+    }
+
+    /// <summary>[2026-12-13 lag waits] A cab whose hook counted its waits is judged on the real (unrescued) ones only; the game's own stall
+    /// counters stay the fallback for cabs without that number.</summary>
+    internal static IReadOnlyList<string> StallFlags(IReadOnlyList<Player> players)
+    {
+        var l = new List<string>();
+        foreach (var p in players.Where(p => p.Net is { WaitsUnrescued: not null } && StallsBad(p.Net)).OrderByDescending(p => p.Net!.WaitsUnrescued))
+            l.Add($"Waits: {p.Name}'s game waited {p.Net!.WaitsUnrescued} times for another player's input that did not arrive in time"
+                + (p.Net.WaitsRescued is > 0 ? $" ({p.Net.WaitsRescued} more were rescued in time and are not counted)." : "."));
+        foreach (var p in players.Where(p => p.Net is { WaitsUnrescued: null } && StallsBad(p.Net)).OrderByDescending(p => p.Net!.StallFrames))
+            l.Add($"Stalls: {p.Name}'s game paused {p.Net!.Stalls} times ({p.Net.StallFrames} frames, about {(p.Net.StallFrames / 60.0).ToString("0.0", CultureInfo.InvariantCulture)} s).");
+        return l;
+    }
+
+    /// <summary>[2026-12-13 lag waits] Information (not a warning) when the cabs played at different input delays; each cab picks its own
+    /// delay for its own links (frame-tagged inputs need no agreement), so a mismatch is normal.</summary>
+    internal static IReadOnlyList<string> DelayInfo(IReadOnlyList<Player> players)
+    {
+        var delayed = players.Where(p => p.Net is not null).Select(p => (p.Name, Label: DelayRange(p.Net!))).ToList();
+        if (delayed.Select(d => d.Label).Distinct(StringComparer.Ordinal).Count() <= 1) return Array.Empty<string>();
+        return new[] { $"Input delay by cab: {string.Join(", ", delayed.Select(d => $"{d.Name} {d.Label}"))}. Each cab picks its own delay for its own links, so different numbers are normal." };
+    }
+
+    /// <summary>"5f", or "4–7f" when the hook sampled a range during the match (not just the number saved at the end).</summary>
+    internal static string DelayRange(PlayerNet n)
+    {
+        if (n.DelayMin is int lo && n.DelayMax is int hi && lo != hi) return lo.ToString(CultureInfo.InvariantCulture) + "\u2013" + hi.ToString(CultureInfo.InvariantCulture) + "f";
+        if (n.DelayMin is int one && n.DelayMax is int two && one == two) return one.ToString(CultureInfo.InvariantCulture) + "f";
+        return n.InputDelay.ToString(CultureInfo.InvariantCulture) + "f";
     }
 }
 

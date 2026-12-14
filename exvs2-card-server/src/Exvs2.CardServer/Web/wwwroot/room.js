@@ -51,8 +51,10 @@
       else if (s.relayedLast) nameCell.append(" ", el("span", { class: "pill relay", title: "Was connected through the server relay when the room ended", text: "Relay" }));
       // [2026-12-11 room issues] why this player had trouble (plain words from the Client; never an address or an id)
       if (s.issue && s.issue.pill) nameCell.append(" ", el("span", { class: "pill bad", "data-room-issue": s.issue.code || "", title: s.issue.tip || "", text: s.issue.pill }));
-      // [2026-12-12 room issues] a router problem (port closed / changed) shows on that seat for everyone in the room, also next to another word
+      // [2026-12-13 room disconnect v2] router advice: only ever on your own seat, and only when other players couldn't reach you
       if (s.portIssue && s.portIssue.pill) nameCell.append(" ", el("span", { class: "pill bad", "data-room-issue": s.portIssue.code || "", title: s.portIssue.tip || "", text: s.portIssue.pill }));
+      // [2026-12-13 room ipv6 tag] this player had trouble and their PC has no IPv6 (what their own Client said; never an address)
+      if (s.noIpv6) nameCell.append(" ", el("span", { class: "pill warn", "data-room-ipv6": "none", title: "This player's PC has no IPv6", text: "No IPv6" }));
       // [2026-11-22 drops] this player disconnected (or failed to load) and the match ended early
       if (s.dropped) nameCell.append(" ", el("span", { class: "pill bad", title: "Disconnected or failed to load, so the match ended early.", text: "Disconnected" }));
     }
@@ -70,7 +72,7 @@
     } else suit.append(el("span", { class: "muted", text: live ? "After the match" : "Not reported" }));
     const n = s.net;
     const livePingBad = live && s.pingMs != null && s.pingMs >= 150;
-    const bad = livePingBad || (s.worstMaxRtt ?? 0) >= 150 || (s.worstLossPercent ?? 0) > 0 || (n?.stallFrames ?? 0) >= 60;
+    const bad = livePingBad || (s.worstMaxRtt ?? 0) >= 150 || (s.worstLossPercent ?? 0) > 0 || stallBad(n);
     const tr = el("tr", { class: (s.you ? "me " : "") + (bad ? "laggy " : "") + (s.dropped ? "dropped room-sync-alert" : "") + (s.firstDrop ? " first-drop" : ""), title: s.firstDrop ? "Disconnected first" : null },
       nameCell,
       el("td", { text: s.cpu ? "—" : (s.server || (s.home === "self" ? "This server" : "—")) }),
@@ -83,6 +85,16 @@
       lossCell(s, live));
     tr.dataset.seat = String(s.team) + ":" + (s.name || "") + (s.you ? ":you" : s.here ? ":here" : "");
     return tr;
+  }
+  // [2026-12-13 lag waits] a row is "laggy" for stalls on the cab's real (unrescued) waits when its hook counted them (10 or more),
+  // else on the game's own stall frames (60 or more). Rescued waits never count. Same rule as the post-match flag (MatchNet.StallsBad).
+  const UNRESCUED_BAD = 10, STALL_FRAMES_BAD = 60;
+  function stallBad(n) { return !n ? false : n.waitsUnrescued != null ? n.waitsUnrescued >= UNRESCUED_BAD : (n.stallFrames ?? 0) >= STALL_FRAMES_BAD; }
+  function waitsNote(n) { return n && n.waitsUnrescued != null ? ` · ${n.waitsUnrescued} not rescued` : ""; }
+  function waitsTitle(n) {
+    return n && n.waitsUnrescued != null
+      ? `The game counts ${n.stalls}× · ${n.stallFrames}f, but its hook got ${n.waitsRescued ?? 0} of those waits in time (rescued). ${n.waitsUnrescued} real waits for another player's input.`
+      : "";
   }
   // [2026-12-06 room data] a player at another Client: their own Client shares these numbers (older Clients don't)
   const SHARED_TITLE = "Sent by this player's own Client.";
@@ -103,7 +115,7 @@
     const ln = s.liveNet;
     if (live && (ln?.stallFrames != null || ln?.stallEvents != null)) return el("td", { "data-col": "stalls", text: `${ln.stallEvents ?? 0}× · ${ln.stallFrames ?? 0}f (live)`, title: ln.shared ? SHARED_TITLE : "" });
     if (!n) return el("td", { "data-col": "stalls", class: "muted", text: missingText(s, live), title: missingTitle(s) });
-    return el("td", { "data-col": "stalls", text: `${n.stalls}× · ${n.stallFrames}f`, title: s.shared ? SHARED_TITLE : "" });
+    return el("td", { "data-col": "stalls", text: `${n.stalls}× · ${n.stallFrames}f${waitsNote(n)}`, title: [waitsTitle(n), s.shared ? SHARED_TITLE : ""].filter(Boolean).join(" ") });
   }
   function lossCell(s, live) {
     return el("td", { "data-col": "loss", text: live && s.liveNet?.lossPercent != null ? `${s.liveNet.lossPercent}% (live)` : s.worstLossPercent == null ? (live ? "After the match" : "Not reported") : `${Math.round(s.worstLossPercent * 100) / 100}%` });
@@ -117,6 +129,8 @@
     if (s.worstRtt != null) return el("td", { ...col, text: `${s.worstRtt} ms (max ${s.worstMaxRtt} ms)`, title: "Worst game ping in the battle, from the game's end report." });
     if (live && s.liveNet?.rttMs != null) return el("td", { ...col, text: `${s.liveNet.rttMs} ms (live)`, title: "Measured by the hook on the game's packets." });
     if (live && s.preRttMs != null) return el("td", { ...col, text: `${s.preRttMs} ms (pre-battle)`, title: "The game's own probe right after matching, as reported by a cab here. The in-battle worst follows after the match." });
+    // [2026-12-13 ping limit] a finished room keeps the game's pre-battle ping (a match that never started has no end report)
+    if (!live && s.preRttMs != null) return el("td", { ...col, class: s.issue && s.issue.code === "ping" ? "ping-bad" : "", text: `${s.preRttMs} ms (pre-battle)`, title: "The game's own ping check right before the match, as measured by a cab here." });
     return el("td", { ...col, class: "muted", text: live ? "After the match" : "Not reported" });
   }
   function pingCell(s, live) {
@@ -139,7 +153,7 @@
   function patchSeatRow(tr, s, live) {
     const n = s.net;
     const livePingBad = live && s.pingMs != null && s.pingMs >= 150;
-    const bad = livePingBad || (s.worstMaxRtt ?? 0) >= 150 || (s.worstLossPercent ?? 0) > 0 || (n?.stallFrames ?? 0) >= 60;
+    const bad = livePingBad || (s.worstMaxRtt ?? 0) >= 150 || (s.worstLossPercent ?? 0) > 0 || stallBad(n);
     tr.classList.toggle("me", !!s.you);
     tr.classList.toggle("laggy", !!bad);
     tr.classList.toggle("dropped", !!s.dropped);
@@ -230,8 +244,10 @@
       el("p", { class: "muted", "data-room-meta": "", text: roomMetaText(r, live) }));
     const why = Array.isArray(r.issueLines) ? r.issueLines.filter(x => typeof x === "string" && x) : [];
     // [2026-12-11 room issues] say who and why when the Client knows; otherwise the general line
-    if (notStarted) box.append(el("p", { class: "banner", "data-room-notstarted": "", text: why.length ? `Match didn't start: ${why.join("; ")}.` : noShowLine(r) }));
-    else if (live && why.length) box.append(el("p", { class: "banner bad", "data-room-trouble": "", text: `Trouble connecting: ${why.join("; ")}.` }));
+    // [2026-12-13 room disconnect v2] one sentence per affected seat (issueText); without it the lines are joined
+    const whyText = typeof r.issueText === "string" && r.issueText ? r.issueText : (why.length ? why.join(" ") : "");
+    if (notStarted) box.append(el("p", { class: "banner", "data-room-notstarted": "", text: whyText ? `Match didn't start: ${whyText}` : noShowLine(r) }));
+    else if (live && whyText) box.append(el("p", { class: "banner bad", "data-room-trouble": "", text: `Trouble connecting: ${whyText}` }));
     // [2026-12-11 room issues] the player's own connection: enable IPv6, UPnP or a forwarded UDP port (only sent for your own seat's router problem)
     if (r.selfHint) box.append(el("p", { class: "hint", "data-room-selfhint": "", text: r.selfHint }));
     if (drop) {
