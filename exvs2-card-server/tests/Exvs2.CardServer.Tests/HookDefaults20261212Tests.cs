@@ -29,7 +29,8 @@ public class HookDefaults20261212Tests
     public void New_ini_has_the_shipped_defaults_and_the_marker()
     {
         var ini = HookDllSettings.DefaultIni();
-        foreach (var (k, v) in HookDllSettings.Defaults20261212) Assert.Contains($"\r\n{k}={v}\r\n", ini);
+        foreach (var (k, v) in HookDllSettings.Defaults20261212.Where(e => !HookDllSettings.IsHiddenAlwaysOn(e.Key))) Assert.Contains($"\r\n{k}={v}\r\n", ini);
+        Assert.DoesNotContain("DynamicInputDelay=", ini);   // [2026-12-13] netcode lock: never written
         Assert.Contains($"\r\n{Marker}=1\r\n", ini);
         Assert.Contains($"\r\n; {Marker}: ", ini);
         Assert.Contains("\r\nHolePunch=1\r\n", ini);
@@ -42,7 +43,7 @@ public class HookDefaults20261212Tests
     {
         var doc = IniText.Parse(Encoding.ASCII.GetBytes(OldIni));
         Assert.True(HookDllSettings.ApplyDefaults20261212(doc, out var changes));
-        foreach (var (k, v) in HookDllSettings.Defaults20261212) Assert.Equal(v, doc.Get(HookDllSettings.Section, k)?.Trim());
+        foreach (var (k, v) in HookDllSettings.Defaults20261212.Where(e => !HookDllSettings.IsHiddenAlwaysOn(e.Key))) Assert.Equal(v, doc.Get(HookDllSettings.Section, k)?.Trim());
         Assert.Equal("1", doc.Get(HookDllSettings.Section, Marker));
         Assert.Contains("NativeResolution 0 -> 1", changes);
         Assert.Contains("ShortWaitRescueMs 2 -> auto", changes);

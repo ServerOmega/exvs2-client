@@ -438,9 +438,10 @@ public sealed class HookDllSettings
         var movedLow = ApplyLowLatencyDefaults(doc, out var lowChanges);   // [2026-12-12] low latency defaults, its own marker
         var movedUl26 = ApplyUltraLow26(doc, out var ul26Changes);   // [2026-12-12] UltraLowDelayRttMs 20 -> 26 once, its own marker
         var moved1212 = ApplyDefaults20261212(doc, out var d1212Changes);   // [2026-12-12] shipped netcode/latency/recovery/display defaults once, its own marker
-        if (!movedEarlier && !movedDelay && !movedFrf && !movedHpV6 && !movedLow && !movedUl26 && !moved1212) return null;
+        var movedLock = ApplyNetcodeLock(doc, out var lockChanges);   // [2026-12-13] netcode lock: every start, no marker
+        if (!movedEarlier && !movedDelay && !movedFrf && !movedHpV6 && !movedLow && !movedUl26 && !moved1212 && !movedLock) return null;
         if (Busy(folder) is not null) return null;   // started while we read: leave it for the next chance
-        Catalog?.Snapshot(folder, path, force: false, move: false, note: movedEarlier || movedDelay ? "Before the 2026-12-08 hook defaults" : movedFrf ? "Before the 2026-12-10 FastRoomFail default" : movedHpV6 ? "Before the 2026-12-10 hole punch and IPv6 defaults" : movedLow ? "Before the 2026-12-12 low latency defaults" : movedUl26 ? "Before the 2026-12-12 ultra low delay 26 ms default" : "Before the 2026-12-12 hook defaults");
+        Catalog?.Snapshot(folder, path, force: false, move: false, note: movedEarlier || movedDelay ? "Before the 2026-12-08 hook defaults" : movedFrf ? "Before the 2026-12-10 FastRoomFail default" : movedHpV6 ? "Before the 2026-12-10 hole punch and IPv6 defaults" : movedLow ? "Before the 2026-12-12 low latency defaults" : movedUl26 ? "Before the 2026-12-12 ultra low delay 26 ms default" : moved1212 ? "Before the 2026-12-12 hook defaults" : "Before the delay netcode lock");
         File.Copy(path, BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
         var tmp = path + ".tmp-defaults";
         File.WriteAllBytes(tmp, CrlfNoBom(doc.ToBytes()));   // [2026-12-08] a saved hook ini is always CRLF without BOM
@@ -471,6 +472,8 @@ public sealed class HookDllSettings
             notes.Add($"{name}: raised the ultra low delay ping limit to the new default once ({string.Join(", ", ul26Changes)}).");
         if (moved1212 && d1212Changes.Count > 0)
             notes.Add($"{name}: switched netcode, latency and display settings to the new shared defaults once ({string.Join(", ", d1212Changes)}).");
+        if (movedLock)
+            notes.Add($"{name}: improved delay netcode is always on; removed its setting from {IniName} ({string.Join(", ", lockChanges)}).");
         if (notes.Count == 0) return null;   // only the marker was added: nothing to tell the player
         return string.Join(" ", notes);
     }
@@ -581,6 +584,29 @@ public sealed class HookDllSettings
     /// <summary>True for a key in <see cref="AlwaysOnKeys"/>.</summary>
     public static bool IsAlwaysOn(string key) => AlwaysOnKeys.Contains(key, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>[2026-12-13] Netcode lock: hook ini keys that are always on and hidden. The hook ignores any value for them, and
+    /// every hook this Client has shipped turns them on when the line is missing, so the Client never writes them and removes the
+    /// line (with its comment) from each cab's xinput-hook.ini every time it starts or sets up a cab. Unlocking netcode under
+    /// Advanced doesn't change this: players can't turn the delay netcode off.</summary>
+    public static readonly string[] HiddenAlwaysOnKeys = { "DynamicInputDelay" };
+
+    /// <summary>True for a key in <see cref="HiddenAlwaysOnKeys"/>.</summary>
+    public static bool IsHiddenAlwaysOn(string key) => HiddenAlwaysOnKeys.Contains(key, StringComparer.OrdinalIgnoreCase);
+
+    public const string NetcodeAlwaysOnMessage = "Improved delay netcode is always on for every player, so it can't be turned off.";
+
+    /// <summary>[2026-12-13] Removes every <see cref="HiddenAlwaysOnKeys"/> line (and its "; Key: ..." comment) from the document, so
+    /// the delay netcode runs at the hook's built-in on. <paramref name="changes"/> lists what was removed ("DynamicInputDelay=0 removed").
+    /// True when the document changed.</summary>
+    public static bool ApplyNetcodeLock(IniText doc, out List<string> changes)
+    {
+        changes = new List<string>();
+        foreach (var key in HiddenAlwaysOnKeys)
+            while (doc.Get(Section, key) is { } have && doc.RemoveWithComment(Section, key))
+                changes.Add($"{key}={(have.Trim().Length == 0 ? "(blank)" : have.Trim())} removed");
+        return changes.Count > 0;
+    }
+
     /// <summary>Hook ini keys of the old separate overlay window. The hook no longer reads them; the Client removes them (with their
     /// comment line) from a cab's xinput-hook.ini the next time it writes that file.</summary>
     public static readonly string[] RetiredKeys = { "Overlay", "OverlayShow", "OverlayKey", "OverlayPos" };
@@ -660,6 +686,7 @@ public sealed class HookDllSettings
         if (doc.Get(Section, Defaults20261212Marker) is { } mark && mark.Trim() is { Length: > 0 } m && m != "0") return false;
         foreach (var (key, value) in Defaults20261212)
         {
+            if (IsHiddenAlwaysOn(key)) continue;   // [2026-12-13] netcode lock: never written, always on
             var have = doc.Get(Section, key);
             if (have is null)
             {
@@ -941,7 +968,7 @@ public sealed class HookDllSettings
         HookSettingState Setting((string Key, string Label, string Note, string Default, string Kind) k) =>
             new(k.Key, k.Label, k.Note, doc?.Get(Section, k.Key) ?? k.Default, k.Kind, k.Default, Choices.TryGetValue(k.Key, out var opts) ? opts : null);
         return new HookDllOptions(File.Exists(Path.Combine(folder, ExeFingerprints.HookDllName)), doc is not null, On("Enabled"),
-            Known.Select(k => new HookPatchState(k.Key, k.Label, k.Note, On(k.Key))).ToList(),
+            Known.Select(k => new HookPatchState(k.Key, k.Label, k.Note, IsHiddenAlwaysOn(k.Key) || On(k.Key))).ToList(),
             Extra.Where(k => !IsHiddenScalerKey(k.Key) && !IsHeldKey(k.Key)).Select(Setting).ToList(), HasShipped, ver);
     }
 
@@ -1039,6 +1066,7 @@ public sealed class HookDllSettings
     public string SetValue(string folder, string key, string value)
     {
         value = Normalize(key, value);
+        if (IsHiddenAlwaysOn(key) && !Truthy(value)) throw new GameFolderException(NetcodeAlwaysOnMessage);   // [2026-12-13] netcode lock
         if (IsAlwaysOn(key)) value = "1";   // [2026-12-10] HolePunch, Ipv6Direct and FastRoomFail are always on
         if (LockNetcode && NetcodeProfile.TryGetValue(key, out var locked) && !string.Equals(locked, value, StringComparison.Ordinal))
             throw new GameFolderException(NetcodeLockedMessage);
@@ -1057,6 +1085,7 @@ public sealed class HookDllSettings
         if (before is not null) ApplyTesterDefaults(doc);   // same rule for the spike hold: the player's own value written below wins
         doc.Set(Section, key, value);
         DropRetiredKeys(doc);
+        ApplyNetcodeLock(doc, out _);   // [2026-12-13] the delay netcode line is never kept
         var after = CrlfNoBom(doc.ToBytes());   // [2026-12-08] a saved hook ini is always CRLF without BOM
         if (before is not null)
         {
@@ -1105,6 +1134,7 @@ public sealed class HookDllSettings
     {
         if (!IsKnownKey(key)) throw new GameFolderException($"Unknown hook setting '{key}'.");
         value = Normalize(key, value);   // a bad value is the same for every cab: refuse it before writing any
+        if (IsHiddenAlwaysOn(key) && !Truthy(value)) throw new GameFolderException(NetcodeAlwaysOnMessage);   // [2026-12-13] netcode lock
         if (LockNetcode && NetcodeProfile.TryGetValue(key, out var locked) && !string.Equals(locked, value, StringComparison.Ordinal))
             throw new GameFolderException(NetcodeLockedMessage);
         var list = new List<SetAllResult>();
@@ -1227,7 +1257,7 @@ public sealed class HookDllSettings
         updated |= ApplyTesterDefaults(doc);   // before AddMissing so a present 0 is raised once; later changes stay
         added |= doc.AddMissing(Section, "Enabled", "1", "1 = the hook runs; 0 = the DLL changes nothing.");
         foreach (var k in Known)
-            added |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, "1"), k.Note);
+            if (!IsHiddenAlwaysOn(k.Key)) added |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, "1"), k.Note);
         foreach (var k in Extra)
             added |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, k.Default), k.Note);
         updated |= ApplyPingOverlayDefaultOn(doc);
@@ -1242,6 +1272,7 @@ public sealed class HookDllSettings
             foreach (var (k, v) in NetcodeProfile)
                 if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) updated |= doc.Set(Section, k, v);
         if (dropRetired) removed |= DropRetiredKeys(doc);
+        updated |= ApplyNetcodeLock(doc, out _);   // [2026-12-13] netcode lock: the delay netcode line is removed (hook built-in on)
         var changed = added || removed || updated;
         change = (added ? IniKeysChange.Added : 0) | (removed ? IniKeysChange.Removed : 0) | (updated ? IniKeysChange.Updated : 0);
         if (!changed)
@@ -1469,8 +1500,7 @@ public sealed class HookDllSettings
         sb.Append($"PairKeepSearching={V("PairKeepSearching")}\r\n");
         sb.Append($"; FreePlayNoEnd: a win or loss never ends free play.\r\n");
         sb.Append($"FreePlayNoEnd={V("FreePlayNoEnd")}\r\n");
-        sb.Append("; DynamicInputDelay: improved delay netcode. Part of the shared netcode profile: every cab in a match uses the same value.\r\n");
-        sb.Append($"DynamicInputDelay={V("DynamicInputDelay")}\r\n");
+        sb.Append("; Improved delay netcode is always on for every player (built into the hook; there is no setting for it).\r\n");
         foreach (var k in Extra)
         {
             sb.Append($"; {k.Key}: {k.Note}\r\n");
