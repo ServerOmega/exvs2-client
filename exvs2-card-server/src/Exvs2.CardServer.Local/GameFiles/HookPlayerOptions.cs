@@ -166,6 +166,8 @@ public static class HookPlayerOptions
         "DesyncFinder",
         // [2026-12-13] hook dsg1: DesyncGuard on for every cab; EndMatch / Test set by testers in the cab ini by hand (not player switches)
         "DesyncGuard", "DesyncGuardEndMatch", "DesyncGuardTest",
+        // [2026-12-13] hook 1.3.12 (lli1, pr1, lag1): on by default, set by hand in the cab ini (not player switches)
+        "RawInputPump", "JvsFreshInput", "TapLatch", "PostResultsRescueMs", "SmartDelayLowerRttFloor", "PeerStallReport",
         "RelayTestBlockDirect",   // test only: drops direct packets to the listed seats
         "HolePunch",              // [2026-12-09] set by hand in the cab ini (not a player switch); [2026-12-10] on by default
         "Ipv6Direct",             // [2026-12-10] set by hand in the cab ini (no player switch); on by default
