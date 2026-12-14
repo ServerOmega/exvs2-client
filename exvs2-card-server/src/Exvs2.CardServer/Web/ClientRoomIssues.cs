@@ -209,6 +209,22 @@ public static class ClientRoomIssues
     /// <summary>A ping rounded to 10 ms for "about … ms".</summary>
     public static uint RoundMs(uint ms) => ms < 10 ? ms : (uint)(Math.Round(ms / 10.0) * 10);
 
+    /// <summary>[2026-12-14 prepare check] The game's own connection check while preparing the match (CheckCommunication, udp_hp_result)
+    /// failed without naming anyone: 3 = timed out, 4 = no packets came, 1 = this game canceled it, 2 = another game canceled it.
+    /// One plain line for a room where no seat has a reason. Null for success, the ping limit (its own line) or no result.</summary>
+    public static SeatIssue? PrepareCheck(int udpHp) => udpHp switch
+    {
+        3 => new("prepare", null, "The game checks the connection to every player while preparing the match, before loading. This check timed out.",
+            "The game's connection check while preparing the match timed out.", true),
+        4 => new("prepare", null, "The game checks the connection to every player while preparing the match, before loading. No packets came through.",
+            "The game's connection check while preparing the match got no packets.", true),
+        1 => new("prepare", null, "The game checks the connection to every player while preparing the match, before loading. Your game stopped the check.",
+            "Your game stopped the connection check while preparing the match.", true),
+        2 => new("prepare", null, "The game checks the connection to every player while preparing the match, before loading. Another player's game stopped the check.",
+            "Another player's game stopped the connection check while preparing the match.", true),
+        _ => null,
+    };
+
     /// <summary>The line for a room that failed when nobody can be named.</summary>
     public const string UnnamedLine = "A player's game couldn't connect.";
     public static SeatIssue Unnamed() => new("unnamed", null, "", UnnamedLine, true);

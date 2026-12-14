@@ -994,6 +994,21 @@ public static class ClientCurrentRoom
         return map;
     }
 
+    /// <summary>[2026-12-14 prepare check] The game's own connection-check result (CheckCommunication udp_hp_result) from the newest
+    /// report of a cab here inside this room's time (from when it was first seen to a little after it was last seen).
+    /// Null when no cab here sent one for this room.</summary>
+    internal static int? PrepareCheckOf(ServerContext ctx, IEnumerable<uint> localPilots, DateTimeOffset firstSeen, DateTimeOffset lastSeen)
+    {
+        PreBattleStore.Report? newest = null;
+        foreach (var pid in localPilots)
+        {
+            if (ctx.Game.PreBattle.Of(pid, firstSeen) is not { } r) continue;
+            if (r.At > lastSeen + TimeSpan.FromSeconds(30)) continue;
+            if (newest is null || r.At > newest.At) newest = r;
+        }
+        return newest is null || newest.UdpHp < 0 ? null : newest.UdpHp;
+    }
+
     /// <summary>
     /// [2026-12-10 room card clarity] What the cards here are doing right now, for the line on top of the Current room page:
     /// <c>{ state: "searching" }</c> when a card in a cab here (the signed-in owner's card, for a card owner) is searching for a
@@ -1130,6 +1145,8 @@ public static class ClientCurrentRoom
                     PairWith: x.Select(y => y.PairWith).FirstOrDefault(k => k is not null)));
             // a room that was played has nothing to explain (a dropped player is already shown)
             var issuesOn = !(endReason == "played" && ended != "drop");
+            // [2026-12-14 prepare check] the newest connection-check result a cab here sent for this room (null = none)
+            var prepareHp = PrepareCheckOf(ctx, localPilots, first, g.Max(x => x.Room.LastSeen));
             var lastRelayMarks = !live && memos.Count > 0 ? RelaySeatMarks.Marked(snap.Seats, memos.Select(m => (m.OwnSk, m.State)).ToList()) : new HashSet<string>(StringComparer.Ordinal);
             // [2026-12-13 room disconnect v2] one primary sentence per affected seat (or pair); router advice never goes in the banner
             var issueLines = new List<ClientRoomIssues.SeatIssue>();
@@ -1233,6 +1250,13 @@ public static class ClientCurrentRoom
             }
             // a failed room nobody can be named for (or a cab here heard a seat drop that can't be matched)
             if (issuesOn && issueLines.Count == 0 && (unmatchedLocal || !live && endReason == "failed")) issueLines.Add(ClientRoomIssues.Unnamed());
+            // [2026-12-14 prepare check] nobody could be named, but the game's own check while preparing the match failed: say that
+            if (issuesOn && endReason != "played" && ended != "drop" && prepareHp is int hp && ClientRoomIssues.PrepareCheck(hp) is { } prep
+                && issueLines.All(l => l.Code == "unnamed"))
+            {
+                issueLines.Clear();
+                issueLines.Add(prep);
+            }
             // one line about the player's own connection: a port problem recommends IPv6 / UPnP / a forwarded port; relayed with no IPv6 gets a tip
             var selfHint = ownPortIssue ? ClientRoomIssues.SelfPortHint(v6) : live && ownRelayed && v6 == "none" ? ClientRoomIssues.SelfRelayHint() : null;
             output.Add((live, first, new
