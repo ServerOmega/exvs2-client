@@ -224,6 +224,10 @@ public sealed class HookDllSettings
         ("VsyncOff", "VSync on (Graphics tab)", "1 = show each frame as soon as it is drawn, without waiting for the display refresh, which lowers input lag but can show a tear line. 0 = wait for vsync. On by default (for testing), so VSync is off by default.", "1", "onoff"),
         // [0.1.0-pre.9] Hook dsf3 (older hooks ignore this key). A diagnostic for testers; not shown in the player UI. Off by default.
         ("DesyncFinder", "Desync finder", "1 = every battle frame, compare per-object state hashes with the other cabs and log the first frame, object and field that differ to the dsf-* files in the frame-timing folder (read only; small UDP side channel on the game port + 1000; needs LivePing=1 and FrameTiming=1). 0 = off. Off by default.", "0", "onoff"),
+        // [2026-12-13] Hook dsg1 (older hooks ignore these keys). DesyncGuard on by default; ending the match stays off until it is tested.
+        ("DesyncGuard", "Desync guard", "In online matches, compare a small game snapshot (HP, positions, time, team costs, randomizer states) with the other cabs twice a second; 2 differing checks in a row = out of sync: log line, overlay notice, Client warning; 1 = on (default); 0 = off.", "1", "onoff"),
+        ("DesyncGuardEndMatch", "Desync guard: end the match", "When DesyncGuard finds the match out of sync, end it for everyone through the game's own disconnect exit (partner lost); 0 = off (default until tested); 1 = on.", "0", "onoff"),
+        ("DesyncGuardTest", "Desync guard test", "TEST ONLY - this cab fakes an out-of-sync snapshot from 15 s into every online match, to test the notice and DesyncGuardEndMatch; 0 = off (default).", "0", "onoff"),
     };
 
     /// <summary>
