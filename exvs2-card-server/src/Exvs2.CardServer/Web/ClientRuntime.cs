@@ -681,6 +681,14 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public Func<PathPick, CancellationToken, Task<string?>>? PathPicker { get; set; }
 
     public ServerHandle? Server { get; private set; }
+
+    /// <summary>[2026-12-14] When a cab last registered with this Client's card server (UTC), and whether the card server can say at all
+    /// (it can't before it starts). Feeds the "game never reached the Client" and "LM never heard the cab" messages.</summary>
+    public (bool Known, DateTimeOffset? At) CabRegistration()
+    {
+        try { return Server is { } h ? (true, h.Context.Game.LastCabinetRegisteredAt) : (false, null); }
+        catch { return (false, null); }
+    }
     public bool Started { get; private set; }
     public bool Headless { get; }
     private readonly CancellationTokenSource _cts = new();

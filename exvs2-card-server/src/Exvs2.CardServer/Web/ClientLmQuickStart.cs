@@ -76,6 +76,7 @@ public static class ClientLmQuickStart
             }
         }
         catch { }
+        var reg = rt.CabRegistration();   // [2026-12-14] did the card server see this cab register?
         var snap = new LmHealthSnapshot(
             CardServerRunning: rt.Started && rt.Server is not null,
             CardServer: $"{LmQuickStart.ThisPcHost}:{port}",
@@ -92,7 +93,9 @@ public static class ClientLmQuickStart
             SharedIpReuse: sharedIpReuse,
             ShareHookMissing: shareHookMissing,
             GamePorts: ExtraGamePorts(rt),
-            CabOnlineProblem: rt.CabLink.Line);
+            CabOnlineProblem: rt.CabLink.Line,
+            CabRegisteredAt: reg.At,
+            CabRegisteredKnown: reg.Known);
         return LmHealthCheck.Run(folders, adapters, snap, thisPcOnly, OperatingSystem.IsWindows());
     }
 

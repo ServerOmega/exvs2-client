@@ -1700,7 +1700,7 @@ function lanFolderHint(hint, f) {
 // the exact situation it was dismissed for: that cab's IP, this PC's addresses and the other conditions in the banner. When
 // any of them changes the banner shows again.
 const LAN_DISMISS_KEY = "exvs2.lanHintDismissed";
-const lanDismissSig = hint => JSON.stringify([hint.currentCabIp || "", hint.suggestedCabIp || "", hint.suggestedLmIp || "", hint.adapter || "", hint.localAddresses || [], !!hint.lmNeedsSecondAddress, !!hint.firewall, !!hint.noCabHello]);
+const lanDismissSig = hint => JSON.stringify([hint.currentCabIp || "", hint.suggestedCabIp || "", hint.suggestedLmIp || "", hint.adapter || "", hint.localAddresses || [], !!hint.lmNeedsSecondAddress, !!hint.firewall, !!hint.noCabHello, !!hint.cabNotSeen]);
 const lanDismissed = () => { try { const o = JSON.parse(localStorage.getItem(LAN_DISMISS_KEY) || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch { return {}; } };
 
 function showLanHint(hint) {
@@ -1708,7 +1708,7 @@ function showLanHint(hint) {
   if (!hint || !hint.any) { box?.remove(); return; }
   const dismissKey = hint.folder || "", dismissSig = lanDismissSig(hint);
   if (lanDismissed()[dismissKey] === dismissSig) { box?.remove(); return; }
-  const sig = JSON.stringify([hint.messages, hint.addAddressCommand, hint.firewall && hint.firewall.commands, hint.suggestedCabIp, hint.suggestedLmIp, hint.useThisPcAddress, hint.noCabHello, hint.canAutoSetLmAddress]);
+  const sig = JSON.stringify([hint.messages, hint.addAddressCommand, hint.firewall && hint.firewall.commands, hint.suggestedCabIp, hint.suggestedLmIp, hint.useThisPcAddress, hint.noCabHello, hint.cabNotSeen, hint.title, hint.canAutoSetLmAddress]);
   if (!box) {
     box = el("section", { id: "lan-hint", class: "banner warn", role: "status" });
     const bannerEl = document.getElementById("banner");
@@ -1720,7 +1720,8 @@ function showLanHint(hint) {
     try { const o = lanDismissed(); o[dismissKey] = dismissSig; localStorage.setItem(LAN_DISMISS_KEY, JSON.stringify(o)); } catch { }
     document.getElementById("lan-hint")?.remove();
   });
-  const parts = [x, el("b", { text: "This PC's network needs a change before the cab can reach the LM." })];
+  // [2026-12-14] A game the card server never saw is not a network change: the server sends its own short heading then.
+  const parts = [x, el("b", { text: hint.title || "This PC's network needs a change before the cab can reach the LM." })];
   for (const m of hint.messages || []) parts.push(el("p", { text: m }));
   if (hint.addAddressCommand) parts.push(el("pre", { translate: "no" }, el("code", { translate: "no", text: hint.addAddressCommand })));
   if (hint.suggestedLmIp) parts.push(el("p", { class: "muted", text: "The LM's own address will be " + hint.suggestedLmIp + " after that command. Then press Start LM (or it moves itself if no cab is connected)." }));

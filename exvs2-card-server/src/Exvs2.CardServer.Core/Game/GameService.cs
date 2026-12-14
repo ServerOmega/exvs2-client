@@ -246,6 +246,13 @@ public sealed class GameService
     public Func<System.Net.IPAddress?, MatchmakingConfig?>? CabMatchmaking { get; set; }
     /// <summary>A cab at this address just sent RegisterPcb, so a per-cab server choice can be pinned until the next boot.</summary>
     public event Action<System.Net.IPAddress?>? CabinetRegistered;
+    private long _lastCabRegisteredTicks;
+    /// <summary>[2026-12-14] When a cabinet (never an LM) last sent RegisterPcb to this card server, UTC; null = none since this card server
+    /// started. The Client uses it to tell "the game never reached the Client" from "the LM never heard the cab".</summary>
+    public DateTimeOffset? LastCabinetRegisteredAt
+    {
+        get { var t = Interlocked.Read(ref _lastCabRegisteredTicks); return t == 0 ? null : new DateTimeOffset(t, TimeSpan.Zero); }
+    }
     private static readonly AsyncLocal<string?> Route = new();
     private MatchmakingConfig? RoutedMm()
     {
@@ -420,6 +427,7 @@ public sealed class GameService
         var type = req.RegisterPcb?.PcbType ?? PcbType.PcbCabinet;
         _cards.TouchCabinet(pcb, (int)type, boot: true);
         CardNote(pcb, CardEventKind.Registered);
+        if (type == PcbType.PcbCabinet) Interlocked.Exchange(ref _lastCabRegisteredTicks, Now.UtcTicks);
         try { CabinetRegistered?.Invoke(RemoteAddress.Value); } catch { /* a listener must never break the game */ }
         // [2026-11-24] boot flags as the previous card server sent them (docs/CONFIG.md gameData.sramClear ...)
         var boot = Cfg.GameData;

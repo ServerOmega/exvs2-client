@@ -12,8 +12,14 @@ namespace Exvs2.CardServer.Tests;
 /// <summary>[2026-11-29] Log export: redaction, file selection, Settings / Status UI, and /api/op/logs/export.</summary>
 public class LogExportTests : IDisposable
 {
+    // [2026-12-14] The network section would otherwise probe this machine (adapters, PowerShell) in every export test.
+    public LogExportTests() { LogExportNetwork.SnapshotOverride = () => LogExportNetwork.Blank(); }
+
     public void Dispose()
     {
+        LogExportNetwork.SnapshotOverride = null;
+        LogExportNetwork.RunOverride = null;
+        LogExportNetwork.RegistryOverride = null;
         ClientLogExport.DownloadsDirectoryOverride = null;
         ClientLogExport.Now = null;
         ClientLogExport.SessionStartOverride = null;
