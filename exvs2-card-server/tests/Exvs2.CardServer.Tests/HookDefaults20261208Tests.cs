@@ -52,7 +52,7 @@ public class HookDefaults20261208Tests
     [MemberData(nameof(Cases))]
     public void Missing_key_is_added_at_the_new_default_and_a_value_present_before_the_one_time_move_is_switched_once(string key, string def, string explicitValue)
     {
-        var s = new HookDllSettings(new Run(), Tmp());
+        var s = new HookDllSettings(new Run(), Tmp()) { LockNetcode = false };   // [2026-12-14] unlocked: this test is about the one-time move and a value that is set by hand (a locked cab resets netcode keys on every start)
 
         var missing = Tmp();
         File.WriteAllText(Path.Combine(missing, HookDllSettings.IniName), "[hook]\r\nEnabled=1\r\nLog=1\r\n");

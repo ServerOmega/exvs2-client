@@ -6,6 +6,10 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+### Changed
+
+- **Netcode settings reset on every start:** each time the Client starts a cab, every netcode setting in its xinput-hook.ini (second send of each input, input redundancy, smart delay, ping profiles, time sync, frame pacer, late frame start, short wait rescue, relay and hole punch, and the rest of the delay and send settings) goes back to the shipped default, so a leftover value from an old test or an old Client no longer makes a match laggier. Display, window, overlay, controller and card settings are not touched. These settings now show as locked in Settings > Hook, the same as the other shared netcode settings.
+
 ## [0.1.0-pre.13] - 2026-12-14
 
 ### Added

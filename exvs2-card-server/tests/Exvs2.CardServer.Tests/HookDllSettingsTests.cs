@@ -327,7 +327,7 @@ public class HookDllSettingsTests
     public void EnsureIniKeys_adds_missing_hold_keys_at_the_new_defaults_and_keeps_existing_values()
     {
         var cab = Tmp();
-        var s = new HookDllSettings(new Run(), Tmp());
+        var s = new HookDllSettings(new Run(), Tmp()) { LockNetcode = false };   // [2026-12-14] unlocked: this test is about the one-time move and a value that is set by hand (a locked cab resets netcode keys on every start)
         File.WriteAllText(Path.Combine(cab, HookDllSettings.IniName), $"[hook]\r\nEnabled=1\r\nJitterHoldMs=0\r\n{HookDllSettings.TesterDefaultsMarker}=1\r\n");   // already moved once
         s.EnsureIniKeys(cab);
         var text = File.ReadAllText(Path.Combine(cab, HookDllSettings.IniName));

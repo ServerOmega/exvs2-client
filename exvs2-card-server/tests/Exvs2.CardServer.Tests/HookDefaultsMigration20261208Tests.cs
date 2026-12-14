@@ -80,7 +80,7 @@ public class HookDefaultsMigration20261208Tests
     {
         var cab = Tmp();
         File.WriteAllText(Ini(cab), OldIni, Encoding.ASCII);
-        var s = new HookDllSettings(new Run(), Tmp());
+        var s = new HookDllSettings(new Run(), Tmp()) { LockNetcode = false };   // [2026-12-14] unlocked: this test is about the one-time move and a value that is set by hand (a locked cab resets netcode keys on every start)
         s.AutoInstallAll(new[] { cab });
         Assert.Single(s.DefaultsMigrationNotes);
 

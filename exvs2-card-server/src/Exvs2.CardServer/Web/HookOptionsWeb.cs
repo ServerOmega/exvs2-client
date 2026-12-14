@@ -81,7 +81,7 @@ public static class HookOptionsWeb
             HookPlayerOptions.Groups.Select(g => new CatalogGroup(g.Id, g.Title, g.Note)).ToList(),
             HookPlayerOptions.All.Select(o =>
             {
-                var shared = HookDllSettings.NetcodeProfile.ContainsKey(o.Key);
+                var shared = HookDllSettings.IsNetcodeLocked(o.Key);   // [2026-12-14] the shared profile and every other netcode key the Client resets on each start
                 var locked = o.Locked || (shared && netcodeLocked);
                 var note = o.LockedNote ?? (locked ? NetcodeSharedNote : null);
                 return new CatalogOption(o.Key, o.Group, o.Label, o.Note, o.Kind,

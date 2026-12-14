@@ -100,9 +100,11 @@ public class HookOptionsWebTests
         Assert.True(min["locked"]!.GetValue<bool>());
         Assert.Contains("unlock", min["lockedNote"]!.GetValue<string>());
         Assert.True(cat.Single(x => x!["key"]!.GetValue<string>() == "EarlyInputSend")!["locked"]!.GetValue<bool>());
-        // the credit is not shared netcode: a player can switch it
+        // [2026-12-14] the credit is a netcode key the Client resets to the shipped value on every start, so it is locked too
         var credit = cat.Single(x => x!["key"]!.GetValue<string>() == "EarlySendDelayCredit")!;
-        Assert.False(credit["locked"]!.GetValue<bool>());
+        Assert.True(credit["locked"]!.GetValue<bool>());
+        Assert.True(cat.Single(x => x!["key"]!.GetValue<string>() == "MicroDupSendMs")!["locked"]!.GetValue<bool>());
+        Assert.False(cat.Single(x => x!["key"]!.GetValue<string>() == "TapLatch")!["locked"]!.GetValue<bool>());   // controller keys stay free
         Assert.Equal("EarlyInputSend", credit["parent"]!.GetValue<string>());
         // debug and held timing keys stay out ([2026-12-13] LatencyProbe and LateFrameStart are listed under Advanced now)
         foreach (var k in new[] { "LateFrameStartMarginMs", "Trace", "SharedIpReuseAddr", "DynamicInputDelay", "DesyncGuardEndMatch", "DesyncGuardTest" })
