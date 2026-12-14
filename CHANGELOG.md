@@ -6,9 +6,16 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+## [0.1.0-pre.14] - 2026-12-14
+
 ### Changed
 
+- **Current room explains a failed practice prepare:** when a match doesn't start while the game is preparing it (before loading) and no player can be named, Current room now says how the game's own connection check ended in one plain line: it timed out, no packets came through, or a game stopped the check. A player is still only named when the matchmaker or your own cab is sure.
 - **Netcode settings reset on every start:** each time the Client starts a cab, every netcode setting in its xinput-hook.ini (second send of each input, input redundancy, smart delay, ping profiles, time sync, frame pacer, late frame start, short wait rescue, relay and hole punch, and the rest of the delay and send settings) goes back to the shipped default, so a leftover value from an old test or an old Client no longer makes a match laggier. Display, window, overlay, controller and card settings are not touched. These settings now show as locked in Settings > Hook, the same as the other shared netcode settings.
+
+### Compatibility
+
+- Hook 1.3.13 is unchanged, so players on 0.1.0-pre.13 and 0.1.0-pre.14 are matched together.
 
 ## [0.1.0-pre.13] - 2026-12-14
 
