@@ -118,6 +118,9 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public Exvs2.CardServer.Local.Update.Updater? BannerSource => Updater ?? UpdateChecker;
     /// <summary>How this Client was installed (portable, AppImage, Flatpak, AUR / distro package).</summary>
     public AppInstall Install { get; set; } = AppInstall.FromEnvironment();
+
+    /// <summary>[2026-12-13] Online play is off while this Client is out of date (a newer release is out, or a matchmaker said so). See <see cref="Exvs2.CardServer.Local.Update.OutdatedClient"/>.</summary>
+    public ClientOutdatedGate Outdated { get; }
     /// <summary>[2026-12-02] Signed allowed-hooks list (update feed and matchmaker); consulted by <see cref="HookTrust.Official"/>.</summary>
     public Exvs2.CardServer.Local.Update.AllowedHooksStore AllowedHooks { get; private set; } = null!;
     /// <summary>[2026-12-02] Hook-only updates from the signed feed (null until the Client has a self-updating feed).</summary>
@@ -495,8 +498,11 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public Exvs2.CardServer.Local.Update.UpdateBannerState UpdateBanner(bool includeDismissed = false)
     {
         var src = BannerSource;
+        // [2026-12-13] an out-of-date Client (online play is off) always shows the banner: the "Show a banner" setting and Dismiss don't hide it
+        var outdated = Outdated.State();
         var b = Exvs2.CardServer.Local.Update.UpdateBanner.Compute(src?.Status, src?.Current ?? Exvs2.CardServer.Local.Update.AppVersion.Current(),
-            Settings.Update.Notify, Settings.Update.Mode == Exvs2.CardServer.Local.Update.UpdateMode.Off, Updater is not null, Install);
+            Settings.Update.Notify || outdated.Active, Settings.Update.Mode == Exvs2.CardServer.Local.Update.UpdateMode.Off, Updater is not null, Install);
+        if (outdated.Active) return Exvs2.CardServer.Local.Update.UpdateBanner.ForOutdated(b, outdated, Install.KindName);
         return !includeDismissed && b.Show && b.Version == _bannerDismissed ? b with { Show = false } : b;
     }
 
@@ -647,8 +653,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public ClientParity Parity { get; }
     /// <summary>"Change seat and restart cab" (Cabs page and the Client window).</summary>
     public SeatRestart SeatChange { get; }
-    /// <summary>Pads plugged into this PC, for the Controls page (Windows: XInput + WinMM; elsewhere none). Tests swap it.</summary>
-    public Exvs2.CardServer.Local.Input.IPadSource Pads { get; set; } = OperatingSystem.IsWindows() ? new Exvs2.CardServer.Local.Input.WindowsPadSource() : new Exvs2.CardServer.Local.Input.NullPadSource();
+    /// <summary>Pads plugged into this PC, for the Controls page (Windows: XInput + WinMM; Linux: evdev; elsewhere none). Tests swap it.</summary>
+    public Exvs2.CardServer.Local.Input.IPadSource Pads { get; set; } = OperatingSystem.IsWindows() ? new Exvs2.CardServer.Local.Input.WindowsPadSource() : OperatingSystem.IsLinux() ? new Exvs2.CardServer.Local.Input.LinuxPadSource() : new Exvs2.CardServer.Local.Input.NullPadSource();
     private Exvs2.CardServer.Local.Input.PadWatch? _padWatch;
     /// <summary>[2026-12-03 hotplug] Plug / unplug watch for <see cref="Pads"/> (follows a replaced source in tests).</summary>
     public Exvs2.CardServer.Local.Input.PadWatch PadWatch
@@ -702,6 +708,9 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         Config = lc; Headless = headless || serverProfile; ServerProfile = serverProfile;
         Directory.CreateDirectory(lc.DataDir);
         Settings = ClientSettings.Load(lc.DataDir);
+        Outdated = new ClientOutdatedGate(() => BannerSource?.Status, () => BannerSource?.Current ?? Exvs2.CardServer.Local.Update.AppVersion.Current(),
+            () => Settings.Update.Mode == Exvs2.CardServer.Local.Update.UpdateMode.Off,
+            Exvs2.CardServer.Local.Update.OutdatedClient.IsDeveloperBuild(Exvs2.CardServer.Core.BuildInfo.Version), m => Log.Info("update", m));
         InstallId = ClientInstallId.LoadOrCreate(lc.DataDir);
         AllowedHooks = new Exvs2.CardServer.Local.Update.AllowedHooksStore(lc.DataDir);
         _nextUpdateCheck = Settings.Update.CheckOnStart ? DateTimeOffset.Now.AddSeconds(20) : DateTimeOffset.Now.AddHours(Math.Clamp(Settings.Update.CheckHours, 1, 48));

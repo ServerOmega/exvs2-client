@@ -46,10 +46,19 @@ Nothing outside the sections above is read for this page; serials, tokens, card 
   for several buttons** (per cab) lets one key be listed under several actions; when it's off, the preview still
   allows that but warns.
 - **Pads on the server PC:** this program lists the pads plugged into the PC the cabs run on (Windows: XInput slots
-  0-3 via `xinput1_4.dll`, DirectInput joysticks 0-15 via `winmm.dll`) and shows them live: pressed buttons as the
+  0-3 via `xinput1_4.dll`, DirectInput joysticks 0-15 via `winmm.dll`; Linux: the kernel's evdev nodes, see below) and shows them live: pressed buttons as the
   game's numbers, D-pad / POV, sticks and triggers. Because the program reads them, this works from any browser,
   including a phone. "Bind" listens to these pads first (`POST /api/op/pads/capture`, 8 s). Device paths, vendor ids
   and serials are never sent to the page.
+- **Linux pads (evdev):** the pad list comes from `/sys/class/input` (no permission needed) and live buttons from
+  `/dev/input/event*` (needs read permission, which the signed-in user normally has for pads; a pad Linux refuses is left out and the
+  page says so, then the browser test is used). Only game pads and sticks are listed: nodes with a mouse, keyboard, touchpad, pen or motion
+  sensor shape are skipped. Buttons are numbered like Windows and Wine / Proton number a DirectInput pad: every button key code
+  (0x100-0x13f, then 0x2c0-0x2ff) lowest first, counted from 1, because the kernel gives HID button N the code BTN_SOUTH + N - 1. A
+  Razer Panthera (keys 0x130-0x13d) is Square 1, Cross 2, Circle 3, Triangle 4, L1 5, R1 6 ... Touchpad 14. Two exceptions, because the kernel
+  renames their buttons: an Xbox-style pad is listed as XInput (1 A ... 10 RS, slot by order) and a PlayStation pad on the kernel's own
+  driver (Sony vendor id, no BTN_C / BTN_Z) uses the PS4 order. Pads are `d0`, `d1` ... by event number, Xbox-style pads `x0` ...
+  The numbers Wine / Proton gives the game can still differ for a pad this program has never seen; check them in the game's test menu.
 - **Use this pad (per cab, per player):** each `[controller]` / `[controller-1]` section has a picker that fills
   Name, DeviceId and Mode: XInput pads get `Mode=xinput-native`, `DeviceId` = slot (buttons 1 A, 2 B, 3 X, 4 Y,
   5 LB, 6 RB, 7 Back, 8 Start, 9 LS, 10 RS); DirectInput sticks get `Mode` blank and `DeviceId` = joystick number
@@ -81,6 +90,10 @@ Nothing outside the sections above is read for this page; serials, tokens, card 
   PS4 pads and PS4-mode sticks (Square 1, Cross 2, Circle 3, Triangle 4, L1 5, R1 6, L2 7, R2 8, Share 9, Options 10,
   L3 11, R3 12, PS 13, Touchpad 14), raw order for pads the browser doesn't remap. The numbering can be picked by hand.
   From another device, type the numbers.
+  Firefox on Linux builds a pad's button list from the kernel's key codes instead (17 standard slots by code, then every other code
+  appended): a Razer Panthera shows 19 buttons, where index 0 is Square, 17 is Circle and 18 is R1, so a standard-mapped pad with 19 or more buttons
+  and a Firefox-style id (`vvvv-pppp-name`) uses its own table. Bind takes the first newly pressed button that has a game number, so one
+  that has none never blocks another pressed with it.
 - **Test input:** live, using the binds as edited (saved or not): the key's hook name and the actions it hits, and
   per pad the pressed buttons as game numbers, the actions they hit, and the stick axes.
 - **SnowLauncher.ini:** when the folder has one, its matching sections are updated too (on by default, can be turned
@@ -94,5 +107,5 @@ Nothing outside the sections above is read for this page; serials, tokens, card 
 - Gamepad capture from another device, or from a page that isn't a secure context (use `http://127.0.0.1:…` on the
   server PC).
 - On Linux (Wine / Proton) the numbers the game gets can differ from what the browser sees; check them in the game's
-  test menu.
+  test menu. (This program's own Linux reader numbers buttons the way Wine / Proton does for DirectInput pads.)
 - `KillBool` / `TestBool` / `ServiceBool` in SnowLauncher.ini are left alone (their meaning isn't confirmed).

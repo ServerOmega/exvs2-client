@@ -114,11 +114,27 @@ appimagetool. To run the Client the same way: `./EXVS2_Client-*.AppImage --appim
 zsync / AppImageUpdate information is left off until a public AppImage feed exists
 (see the comment in `packaging/appimage/build-appimage.sh`).
 
-### WebKitGTK inside the AppImage
+### The Client window inside the AppImage (Electron)
 
-The Client's own window needs WebKitGTK. The AppImage carries it (about 95 MB more to download: roughly 114 MB
-without, 209 MB with), so a PC without `webkit2gtk-4.1` still gets the built-in window and the Client never has
-to borrow a browser. No Chromium or Electron is shipped.
+[2026-12-12] The AppImage's own window is a small Electron shell (`packaging/linux/electron`, see its README),
+started by the Client with the exact web UI address. It replaces the bundled WebKitGTK window, which drew a black or
+slow window on NVIDIA + Wayland. Windows keeps WebView2; the AUR package and Flatpak keep the system web view / browser
+window as before.
+
+- **What is bundled**: Electron 45.7.0 from the official GitHub release (SHA-256 pinned in `bundle-electron.sh`),
+  renamed `exvs2-client-window`, in `usr/lib/exvs2-electron`, plus `main.js` / `package.json` (no npm packages).
+  Electron's demo app and the setuid sandbox helper are left out.
+- **Lifetime**: the Client stays the main program (tray, single instance, pickers, updates). The window quits when the
+  Client closes its standard-input pipe or its process is gone, so it never outlives the Client. A second launch brings the
+  window forward (`show` over the pipe). If the window dies right after starting, the Client uses the next window kind.
+- **Sandbox**: Chromium's user-namespace sandbox stays on; `--no-sandbox` is passed only when the distro turned
+  unprivileged user namespaces off (for example Ubuntu 24.04's AppArmor rule).
+- `EXVS2_ELECTRON=off` skips it; `BUNDLE_ELECTRON=0` builds without it.
+
+### WebKitGTK inside the AppImage (optional, off by default)
+
+[2026-12-12] No longer bundled by default (`BUNDLE_WEBKIT=1` adds it back). With it, the AppImage carries WebKitGTK
+(about 95 MB more) for a PC without `webkit2gtk-4.1`, used only when the Electron window is off or can't start.
 
 - **What is bundled**: unmodified Debian 12 (bookworm) packages named, with SHA-256, in
   `packaging/appimage/webkit/webkit-bundle.lock` (WebKitGTK 2.50.x from bookworm-security, JavaScriptCore, GTK 3, GLib
@@ -139,7 +155,7 @@ to borrow a browser. No Chromium or Electron is shipped.
   checked before anything is written.
 - **Build**: `build-appimage.sh` runs `webkit/bundle-webkit.py` (python3 and network access to snapshot.debian.org on the
   first build; downloads are cached in `~/.cache/exvs2-client-build/webkit-debs`; `patchelf` from `PATH` or installed with
-  pip into the cache). `BUNDLE_WEBKIT=0 packaging/appimage/build-appimage.sh` builds the small AppImage without it.
+  pip into the cache). It runs only with `BUNDLE_WEBKIT=1`.
   To move to newer Debian security updates run `python3 packaging/appimage/webkit/resolve-webkit-lock.py [SNAPSHOT]`
   and commit the new lock.
 - **Licenses**: WebKitGTK, GTK and GLib are LGPL and dynamically linked. Their license texts and the pointer to the
@@ -152,7 +168,10 @@ to borrow a browser. No Chromium or Electron is shipped.
 
 ### Test the AppImage
 
-0. WebKitGTK: on a PC without `webkit2gtk-4.1` the Client log says "This PC has no WebKitGTK, so the Client uses the
+0. Client window: the log says "Built-in web UI window open (the Client window (Electron))" and
+   `pgrep -af exvs2-client-window` shows it. Quit from the tray: no `exvs2-client-window` process is left. A second
+   launch brings the window forward. Close the window: the Client stays in the tray (or quits, per Settings).
+   Optional, only with `BUNDLE_WEBKIT=1`: on a PC without `webkit2gtk-4.1` the Client log says "This PC has no WebKitGTK, so the Client uses the
    copy that comes with the AppImage" and the window opens. On a PC that has it, run once with `EXVS2_WEBKIT=bundled`
    (the line then says so, and `pgrep -af WebKit` shows `.../.exwk<pid>/WebKitWebProcess`); a normal start must say
    "This PC has WebKitGTK, so the Client uses it". Games started from the Client must not see any bundled library

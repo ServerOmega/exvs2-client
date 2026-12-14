@@ -15,14 +15,29 @@ namespace Exvs2.CardServer.Local.Update;
 /// <param name="How">For "instructions": appimage, flatpak, pacman, system or dev; null otherwise.</param>
 /// <param name="Command">For flatpak / pacman: the one command that updates it.</param>
 /// <param name="Page">The release page from the (signed or GitHub) feed, when it gives one and it is https.</param>
-public sealed record UpdateBannerState(bool Show, string? Version, string Action, string State, string Package, string? How, string? Command, string? Page)
+/// <param name="Offline">[2026-12-13] This Client is out of date, so online play is off until it is updated (see <see cref="OutdatedClient"/>).
+/// The banner then can't be dismissed. <paramref name="Version"/> may be null (a matchmaker said so, but no newer release is known); the
+/// <paramref name="Action"/> is then "updates" (open the Updates page).</param>
+public sealed record UpdateBannerState(bool Show, string? Version, string Action, string State, string Package, string? How, string? Command, string? Page, bool Offline = false)
 {
     public static readonly UpdateBannerState Hidden = new(false, null, "none", "idle", "portable", null, null, null);
 }
 
 public static class UpdateBanner
 {
-    public const string ActUpdate = "update", ActWait = "wait", ActInstructions = "instructions";
+    public const string ActUpdate = "update", ActWait = "wait", ActInstructions = "instructions", ActUpdates = "updates";
+
+    /// <summary>
+    /// [2026-12-13] The banner for an out-of-date Client (online play is off): the normal banner for the newer release marked
+    /// <see cref="UpdateBannerState.Offline"/>, shown whatever the "Show a banner" setting says (the player has to know why online play is
+    /// off). With no newer release known (a matchmaker refused this version), a banner that opens the Updates page.
+    /// </summary>
+    public static UpdateBannerState ForOutdated(UpdateBannerState normal, OutdatedState outdated, string package)
+    {
+        if (!outdated.Active) return normal;
+        if (normal.Show) return normal with { Offline = true };
+        return new(true, outdated.Version, ActUpdates, "available", package, null, null, null, Offline: true);
+    }
 
     /// <summary>
     /// The banner shows when the check found a Client release newer than this one: states available, downloading and ready,

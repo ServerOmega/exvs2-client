@@ -467,7 +467,7 @@ public sealed class GameService
         if (type == PcbType.PcbCabinet)
             try { CabinetMatchmakingRegistered?.Invoke(pcb, RemoteAddress.Value, r.ServerInfo.FirstOrDefault(s => s.ServerType == ServerType.SrvMatch)?.Uri, held); }
             catch (Exception ex) { _log.LogWarning("cab presence boot notification failed ({Why})", ex.GetType().Name); }
-        _log.LogInformation("cabinet registered {Pcb} type={Type} matchmaker={Label}", pcb, type.ToString(), cutOff ? "none (files failed the check)" : mm.Label);
+        _log.LogInformation("cabinet registered {Pcb} type={Type} matchmaker={Label}", pcb, type.ToString(), cutOff ? "none (held offline)" : mm.Label);
     }
 
     private void NoteFailedBattle(Request req)

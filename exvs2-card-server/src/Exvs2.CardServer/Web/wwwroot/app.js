@@ -1348,7 +1348,7 @@ function showTopUpdateBanner(st) {
   const op = !!(st && st.operatorAccess);
   let box = document.getElementById("top-update-banner");
   const page = document.body.dataset.page || "";
-  if (!b || !b.show || !b.version || window.top !== window.self || page === "anim-preview" || (!op && topUpdateLocalDismissed(b.version))) {
+  if (!b || !b.show || (!b.version && !b.offline) || window.top !== window.self || page === "anim-preview" || (!op && !b.offline && topUpdateLocalDismissed(b.version))) {
     box?.remove(); topUpdateShown = ""; return;
   }
   if (!box) box = el("section", { id: "top-update-banner", class: "top-update-banner", role: "status", "aria-live": "polite", "data-nodirty": "" });
@@ -1357,7 +1357,11 @@ function showTopUpdateBanner(st) {
   const sig = JSON.stringify([b, op, u && u.blockers, u && u.waiting, clientUpdating]);
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
-  const text = el("p", { class: "top-update-text", text: tx("extra.update_banner_text", "A new version of the Client is available (v{0})", b.version) });
+  // [2026-12-13] a Client that is out of date plays offline: say so, and it can't be dismissed (offline play still works)
+  const text = el("p", { class: "top-update-text", text: b.offline
+    ? (b.version ? tx("extra.update_banner_offline", "A new version of the Client is out (v{0}). Online play is off until you update. Offline play still works.", b.version)
+      : tx("extra.update_banner_offline_nover", "This Client is out of date. Online play is off until you update. Offline play still works."))
+    : tx("extra.update_banner_text", "A new version of the Client is available (v{0})", b.version) });
   const acts = el("div", { class: "top-update-acts" });
   const lines = [text];
   if (b.action === "update" && op) {
@@ -1379,6 +1383,8 @@ function showTopUpdateBanner(st) {
       finally { if (!clientUpdating) { go.disabled = false; setText(go, tx("extra.update_banner_button", "Update")); } await loadStatus().catch(() => { }); }
     });
     acts.append(go);
+  } else if (b.action === "updates") {
+    acts.append(el("a", { class: "top-update-go", href: "/updates.html", text: tx("extra.update_banner_open_updates", "Open Updates") }));
   } else if (b.action === "wait") {
     lines.push(el("p", { class: "top-update-how", text: tx("extra.update_banner_installing", "Updating, the Client will restart…") }));
   } else if (b.action === "instructions") {
@@ -1386,7 +1392,8 @@ function showTopUpdateBanner(st) {
     if (b.page) acts.append(el("a", { class: "top-update-go", href: b.page, target: "_blank", rel: "noopener noreferrer", text: tx("extra.update_banner_release_page", "Open the release page") }));
   }
   // (action "update" seen by someone who isn't the operator: just the text and their own Dismiss)
-  if (op) {
+  if (b.offline) { /* no Dismiss: online play stays off until the Client is updated */ }
+  else if (op) {
     const x = el("button", { type: "button", class: "top-update-dismiss", text: tx("extra.update_banner_dismiss", "Dismiss"), title: tx("extra.update_banner_dismiss_title", "Hide this until the Client starts again") });
     x.addEventListener("click", async () => {
       x.disabled = true;

@@ -84,6 +84,9 @@ public sealed partial class ClientParity : IAsyncDisposable
         var line = CardReaderCheck.RowLine(refusal, CardReaderCheck.Inspect(g.Path), tags.Any(t => CardWatch.NoCardSeen(t, running)));
         // [2026-12-06 integrity gate] a game exe, hook DLL or bngrw.dll that fails the check: online play is off for this cab, whether or not a server is picked
         if (IntegrityLine(g) is { } off) return off;
+        // [2026-12-13] a Client that is out of date plays offline until it is updated
+        // (a cab still running from before keeps its online connection until it closes, so only closed or held cabs say it)
+        if ((!running || _rt.Outdated.Holds(g.Path)) && _rt.Outdated.RowLine() is { } outdated) return outdated;
         // [2026-12-06 netcode active] a running cab whose netcode didn't turn on (or is still being checked) can't queue online
         if (refusal is null && running && NetLine(g) is { } net) return net;
         return line;
@@ -265,6 +268,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         Match = new CabMatchBook(rt, this);
         Cabs.Installer ??= rt.Hooks;
         Cabs.OfficialHookRequiredFor ??= name => Match.FolderGoesOnline(name);
+        Cabs.OutdatedNote ??= () => _rt.Outdated.RowLine();   // [2026-12-13] an out-of-date Client starts cabs for offline play only
         Cabs.OfficialLmExePath ??= () => rt.OfficialLmExeToCheck();
         // [2026-12-06 netcode active] per cab: game exe + the hook's own netcode report decide whether it may queue online
         NetGate = new CabNetGate(() => rt.Games.List(), () => Cabs.GameExes,
@@ -416,8 +420,16 @@ public sealed partial class ClientParity : IAsyncDisposable
         // [2026-12-06 netcode active] a cab whose game exe isn't the original or whose netcode didn't turn on gets no matchmaker this boot
         ctx.Game.CabOnlineGate = (pcb, ip) => NetGate.AllowQueue(pcb, ip);
         // [2026-12-06 integrity gate] every cab boot, with or without a server picked: a cab whose game exe, hook DLL or bngrw.dll fails gets no matchmaker
-        ctx.Game.CabIntegrityBoot = (pcb, ip) => Integrity.AllowBoot(pcb, ip);
-        ctx.Game.CabIntegrityBlocked = pcb => Integrity.BlockedForPcb(pcb);
+        // [2026-12-13] an out-of-date Client plays offline: a cab that starts while a newer Client is out (or a matchmaker said this one is too old)
+        // gets no matchmaker, like a cab whose files failed. A cab already running keeps the connection it booted with.
+        ctx.Game.CabIntegrityBoot = (pcb, ip) =>
+        {
+            var passed = Integrity.AllowBoot(pcb, ip);
+            string? folder = null;
+            try { folder = Integrity.FolderFor(pcb, ip)?.Path; } catch (Exception) { }
+            return !_rt.Outdated.CutBoot(folder) && passed;
+        };
+        ctx.Game.CabIntegrityBlocked = pcb => Integrity.BlockedForPcb(pcb) || _rt.Outdated.Active;
         ctx.Game.CardEvent += (pcb, kind) => CardWatch.Note(pcb, kind);
         ctx.Game.CabinetRegistered += ip =>
         {
@@ -697,7 +709,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         try
         {
             foreach (var g in _rt.Games.List())
-                if (Integrity.Check(g).Blocks && CardsInFolder(g.Path).Contains(cardId)) return true;
+                if ((Integrity.Check(g).Blocks || (_rt.Outdated.Holds(g.Path) && CabRunning(g.Path))) && CardsInFolder(g.Path).Contains(cardId)) return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { }
         return false;
@@ -831,6 +843,7 @@ public sealed partial class ClientParity : IAsyncDisposable
             _sentTo[id] = (url, secret);
             if (reply is null) { ConnStatus.TryRemove(id, out _); _sessionByCard.TryRemove(id, out _); continue; }
             ConnStatus[id] = reply;
+            if (reply.UpdateNeeded == TeamUpWire.ReasonClientOutdated) _rt.Outdated.NoteServerSaid();   // [2026-12-13] below this server's minimum Client version: online play is off until updated
             if (reply.PlayerRegion.Length > 0) AutoRegion[id] = reply.PlayerRegion;
             else if (RegionCodes.IsAuto(Regions.Get(id))) AutoRegion.TryRemove(id, out _);
             // [2026-11-20 quality] bug 5: "server doesn't use filters" is kept as a status (Enabled = false), not dropped
@@ -856,7 +869,8 @@ public sealed partial class ClientParity : IAsyncDisposable
             foreach (var id in Here.Active())
             {
                 if (!ConnStatus.TryGetValue(id, out var r)) continue;
-                if (r.UpdateNeeded is { } u && (update is null || u == TeamUpWire.ReasonRelayUnsupported)) update = u;
+                // client_outdated has its own banner at the top of the page (online play is off); this one is for the relay word
+                if (r.UpdateNeeded is { } u && u != TeamUpWire.ReasonClientOutdated && (update is null || u == TeamUpWire.ReasonRelayUnsupported)) update = u;
                 if (r.TeamUp is { } st) lines.Add(new TeamUpLine(ctx?.Cards.FindById(id)?.Name ?? "", st));
             }
         }
