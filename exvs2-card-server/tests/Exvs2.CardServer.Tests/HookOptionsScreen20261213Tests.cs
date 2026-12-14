@@ -103,7 +103,7 @@ public class HookOptionsScreen20261213Tests
         try
         {
             foreach (var d in new[] { a, b }) File.WriteAllText(Path.Combine(d, HookDllSettings.IniName), HookDllSettings.DefaultIni(), Encoding.ASCII);
-            var s = new HookDllSettings(new Run(), Path.GetTempPath());
+            var s = new HookDllSettings(new Run(), Path.GetTempPath()) { LockNetcode = false };   // [2026-12-14] unlocked: this test is about the one-time move and a value that is set by hand (a locked cab resets netcode keys on every start)
             var writes = new[]
             {
                 ("FocusOnlyKeyboard", "0"), ("TapLatch", "0"), ("RawInputPump", "0"), ("JvsFreshInput", "0"),

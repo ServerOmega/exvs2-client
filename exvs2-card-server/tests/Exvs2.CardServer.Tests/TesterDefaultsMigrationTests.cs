@@ -13,7 +13,7 @@ public class TesterDefaultsMigrationTests
     private static string Hook(string cab) => Path.Combine(cab, HookDllSettings.IniName);
     private static string Ft(string cab) => Path.Combine(cab, HookDllSettings.FrametimingIniName);
     private static string Marker => HookDllSettings.TesterDefaultsMarker;
-    private static HookDllSettings Settings() => new(new Run(), Tmp());
+    private static HookDllSettings Settings() => new(new Run(), Tmp()) { LockNetcode = false };   // [2026-12-14] unlocked: these tests are about the one-time move and values set by hand (a locked cab resets netcode keys on every start)
 
     private const string OldFt = "[frametiming]\r\n; mine\r\nEnabled=1\r\nHalfRateDraw=1\r\nLogicCatchUp=0\r\nDesyncLog=0\r\nDesyncEveryFrame=0\r\n";
 

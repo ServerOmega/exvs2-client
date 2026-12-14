@@ -124,7 +124,7 @@ public class LowLatencyDefaultsTests
     {
         var cab = Tmp();
         File.WriteAllText(Ini(cab), OldIni, Encoding.ASCII);
-        var s = new HookDllSettings(new Run(), Tmp());
+        var s = new HookDllSettings(new Run(), Tmp()) { LockNetcode = false };   // [2026-12-14] unlocked: this test is about the one-time move and a value that is set by hand (a locked cab resets netcode keys on every start)
         s.AutoInstallAll(new[] { cab });
         Assert.Single(s.DefaultsMigrationNotes);
 
@@ -199,7 +199,7 @@ public class LowLatencyDefaultsTests
         {
             var cab = Tmp();
             File.WriteAllText(Ini(cab), At20Ini.Replace("UltraLowDelayRttMs=20", "UltraLowDelayRttMs=" + v), Encoding.ASCII);
-            var s = new HookDllSettings(new Run(), Tmp());
+            var s = new HookDllSettings(new Run(), Tmp()) { LockNetcode = false };   // [2026-12-14] unlocked: this test is about the one-time move and a value that is set by hand (a locked cab resets netcode keys on every start)
             s.AutoInstallAll(new[] { cab });
             var text = File.ReadAllText(Ini(cab));
             Assert.Contains($"\r\nUltraLowDelayRttMs={v}\r\n", text);
@@ -208,7 +208,7 @@ public class LowLatencyDefaultsTests
         }
         var c2 = Tmp();
         File.WriteAllText(Ini(c2), At20Ini, Encoding.ASCII);
-        var s2 = new HookDllSettings(new Run(), Tmp());
+        var s2 = new HookDllSettings(new Run(), Tmp()) { LockNetcode = false };   // [2026-12-14] unlocked: this test is about the one-time move and a value that is set by hand (a locked cab resets netcode keys on every start)
         s2.AutoInstallAll(new[] { c2 });
         s2.SetValue(c2, "UltraLowDelayRttMs", "20");   // the player picks 20 again after the move
         s2.AutoInstallAll(new[] { c2 });

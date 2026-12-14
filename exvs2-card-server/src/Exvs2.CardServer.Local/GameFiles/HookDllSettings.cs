@@ -624,6 +624,111 @@ public sealed class HookDllSettings
         return changes.Count > 0;
     }
 
+    /// <summary>[2026-12-14] Netcode keys: every hook ini key that changes how inputs are sent, timed, delayed or routed. On every start of a
+    /// cab (and every time the Client sets one up) each of these is put back to the shipped default, so a leftover value from an old test
+    /// or an old Client (for example MicroDupSendMs=0) never stays. The PingProfile keys are picked up by their prefix, so a new
+    /// PingProfile key is covered without editing this list. A key that is new in <see cref="Extra"/> must be listed here or in
+    /// <see cref="NotNetcodeKeys"/> (a test fails until it is).</summary>
+    static readonly string[] NetcodeKeyNames =
+    {
+        // input delay, ping-based delay and start delay
+        "DelayBattleOnly", "StartDelayFromPing", "PingStartDelay", "LivePing", "LivePingOrdinal",
+        "MaxInputDelay", "MinInputDelay", "StallTrigger", "UltraLowDelayRttMs",
+        "SmartDelay", "SmartDelayMargin", "SmartDelayLossMargin", "SmartDelayJitter", "SmartDelayConfirmMs", "SmartDelaySpacingMs",
+        "SmartDelayLower", "SmartDelayLowerMs", "SmartDelayLowerRttFloor",
+        "AgreedStartDelay", "AgreedStartDelayMargin", "AgreedStartDelayPct",
+        "JitterAwareDelay", "JitterDelayPct", "JitterHoldMs", "JitterLowerStepMs", "JitterRaiseBurst", "SharedInputDelay",
+        "PingProfiles",
+        // sending and recovering inputs
+        "InputRedundancy", "InputRedundancyFill", "FillOverdueMs", "EarlyInputSend", "EarlySendDelayCredit",
+        "MicroDupSendMs", "MicroDupOnLossMs", "ShortWaitRescueMs",
+        // frame timing and time sync between cabs
+        "FramePacer", "FramePacerAlways", "TimeSync", "TimeSyncTarget", "TimeSyncMaxUs", "SubFrameTimeSync",
+        "LateFrameStart", "LateFrameStartMarginMs", "LateFrameStartMarginMinMs", "ExactMath",
+        // reaching other players
+        "RelayFallback", "HolePunch", "Ipv6Direct", "FastRoomFail", "TeamUpLanRedirect",
+    };
+
+    /// <summary>Every <see cref="NetcodeKeyNames"/> entry plus every PingProfile* key of <see cref="Extra"/> (Low, Mid and High).</summary>
+    public static readonly string[] NetcodeKeys =
+        NetcodeKeyNames.Concat(Extra.Select(k => k.Key).Where(k => k.StartsWith("PingProfile", StringComparison.Ordinal) && k != "PingProfiles" && !NetcodeKeyNames.Contains(k, StringComparer.Ordinal)))
+            .Distinct(StringComparer.Ordinal).ToArray();
+
+    /// <summary>Hook ini keys the reset leaves alone, on purpose: display, window and resolution, overlay, controller and keyboard input,
+    /// card and LM setup, logs and diagnostics, test-only switches, after-match rescues, free play and mods, and the Hook patches players
+    /// pick. Together with <see cref="NetcodeKeys"/> this covers every key of <see cref="Known"/> and <see cref="Extra"/>.</summary>
+    public static readonly string[] NotNetcodeKeys =
+    {
+        "Enabled", "PairKeepSearching", "FreePlayNoEnd", "DynamicInputDelay" /* always on; ApplyNetcodeLock removes the line */,
+        "Log", "Trace", "PairKeepContinuePair", "FreePlayNoLimit", "NameProbe", "NameWatch", "NameWatchNames", "CardTrace", "NameRestore",
+        "SelfSerial", "ResultCapture", "ResultCaptureFix", "ResultCaptureSource",
+        "TimeRentalInfinite", "NoMenuTimers", "ClearRentalOnTestReset", "TeamUpPracticeHold", "PracticeNetTrace",
+        "RelayTestBlockDirect", "RelayTestSilenceSeat", "SharedIpReuseAddr", "LmDiscoveryAltPort", "LmSingleCab",
+        "ClientCard", "ClientCardAutoTap", "FrameTiming", "CleanQuit",
+        "WindowScaleWidth", "WindowScaleHeight", "RenderScale", "RenderLog", "NativeResolution", "NoFullscreenFlash", "VsyncOff", "LowLatencyPresent",
+        "MapGuard", "LoadHitchLog", "LatencyProbe", "LatencyProbeSummarySec",
+        "PingOverlay", "PingOverlayProfile", "PingOverlayKey", "PingOverlayKeyMode", "PingOverlayShow", "PingOverlayWhen", "PingOverlayPos",
+        "PingOverlayScale", "PingOverlayOpacity", "PingOverlayGoodMs", "PingOverlayWarnMs",
+        "NoNightMixMatch", "DesyncFinder", "DesyncGuard", "DesyncGuardEndMatch", "DesyncGuardTest",
+        "RawInputPump", "JvsFreshInput", "TapLatch", "FocusOnlyKeyboard",
+        "PostResultsRescueMs", "StuckResultsRescueMs", "RoomDiag", "PairKeepAfterPracticeError", "PeerStallReport",
+    };
+
+    /// <summary>[2026-12-14] The reset table: each <see cref="NetcodeKeys"/> key with the value a new ini gets, which is the shipped template
+    /// value (<see cref="RecommendedDefault"/>: the shared netcode profile, else the built-in default in <see cref="Extra"/>). Derived, so the
+    /// template stays the one place a default is changed. DynamicInputDelay is never written (see <see cref="HiddenAlwaysOnKeys"/>).</summary>
+    public static IReadOnlyList<(string Key, string Value)> NetcodeResetDefaults =>
+        NetcodeKeys.Where(k => !IsHiddenAlwaysOn(k))
+            .Select(k => (Key: k, Value: RecommendedDefault(k, Extra.FirstOrDefault(e => e.Key == k).Default ?? "")))
+            .ToList();
+
+    /// <summary>True for a key in <see cref="NetcodeKeys"/>.</summary>
+    public static bool IsNetcodeResetKey(string key) => NetcodeKeys.Contains(key, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The value a locked netcode key must have (the shared profile, else the reset table); false for a key that is free.</summary>
+    public static bool TryLockedValue(string key, out string value)
+    {
+        if (NetcodeProfile.TryGetValue(key, out var p)) { value = p; return true; }
+        foreach (var (k, v) in NetcodeResetDefaults)
+            if (string.Equals(k, key, StringComparison.OrdinalIgnoreCase)) { value = v; return true; }
+        value = "";
+        return false;
+    }
+
+    /// <summary>True when a netcode key is held at the shipped value (<see cref="TryLockedValue"/>).</summary>
+    public static bool IsNetcodeLocked(string key) => TryLockedValue(key, out _);
+
+    /// <summary>
+    /// [2026-12-14] Puts every <see cref="NetcodeKeys"/> key back to its shipped default (<see cref="NetcodeResetDefaults"/>), whatever the
+    /// ini had (a missing key is added with its comment). Every other line stays as it is: display, overlay, controller and card keys, keys
+    /// the Client doesn't know, comments and order. <paramref name="changes"/> lists what changed ("MicroDupSendMs 0 -> auto", or
+    /// "Key added=value"). True when the document changed.
+    /// </summary>
+    public static bool ApplyNetcodeReset(IniText doc, out List<string> changes)
+    {
+        changes = new List<string>();
+        foreach (var (key, value) in NetcodeResetDefaults)
+        {
+            var have = doc.Get(Section, key);
+            if (have is null)
+            {
+                var note = Extra.FirstOrDefault(k => k.Key == key).Note ?? Known.FirstOrDefault(k => k.Key == key).Note ?? "";
+                if (doc.AddMissing(Section, key, value, note)) changes.Add($"{key} added={value}");
+                continue;
+            }
+            var cur = have.Trim();
+            if (string.Equals(cur, value, StringComparison.OrdinalIgnoreCase)) continue;
+            if (doc.Set(Section, key, value)) changes.Add($"{key} {(cur.Length == 0 ? "(blank)" : cur)} -> {(value.Length == 0 ? "(blank)" : value)}");
+        }
+        return changes.Count > 0;
+    }
+
+    /// <summary>[2026-12-14] What the last <see cref="EnsureIniKeys(string, out IniKeysChange, bool)"/> reset ("MicroDupSendMs 0 -> auto"), for the log and the install note. Empty when nothing was reset.</summary>
+    public IReadOnlyList<string> LastNetcodeReset { get; private set; } = Array.Empty<string>();
+
+    static string NetcodeResetText(IReadOnlyList<string> reset) =>
+        reset.Count == 0 ? "" : " Netcode settings were put back to the defaults (" + string.Join(", ", reset.Take(8)) + (reset.Count > 8 ? $", and {reset.Count - 8} more" : "") + ").";
+
     /// <summary>Hook ini keys of the old separate overlay window. The hook no longer reads them; the Client removes them (with their
     /// comment line) from a cab's xinput-hook.ini the next time it writes that file.</summary>
     public static readonly string[] RetiredKeys = { "Overlay", "OverlayShow", "OverlayKey", "OverlayPos" };
@@ -1085,7 +1190,7 @@ public sealed class HookDllSettings
         value = Normalize(key, value);
         if (IsHiddenAlwaysOn(key) && !Truthy(value)) throw new GameFolderException(NetcodeAlwaysOnMessage);   // [2026-12-13] netcode lock
         if (IsAlwaysOn(key)) value = "1";   // [2026-12-10] HolePunch, Ipv6Direct and FastRoomFail are always on
-        if (LockNetcode && NetcodeProfile.TryGetValue(key, out var locked) && !string.Equals(locked, value, StringComparison.Ordinal))
+        if (LockNetcode && TryLockedValue(key, out var locked) && !string.Equals(locked, value, StringComparison.OrdinalIgnoreCase))
             throw new GameFolderException(NetcodeLockedMessage);
         var ini = Path.Combine(folder, IniName);
         var before = CabFileIo.ReadShared(ini);
@@ -1152,7 +1257,7 @@ public sealed class HookDllSettings
         if (!IsKnownKey(key)) throw new GameFolderException($"Unknown hook setting '{key}'.");
         value = Normalize(key, value);   // a bad value is the same for every cab: refuse it before writing any
         if (IsHiddenAlwaysOn(key) && !Truthy(value)) throw new GameFolderException(NetcodeAlwaysOnMessage);   // [2026-12-13] netcode lock
-        if (LockNetcode && NetcodeProfile.TryGetValue(key, out var locked) && !string.Equals(locked, value, StringComparison.Ordinal))
+        if (LockNetcode && TryLockedValue(key, out var locked) && !string.Equals(locked, value, StringComparison.OrdinalIgnoreCase))
             throw new GameFolderException(NetcodeLockedMessage);
         var list = new List<SetAllResult>();
         foreach (var (name, path) in folders)
@@ -1211,7 +1316,7 @@ public sealed class HookDllSettings
             notes.Add(switches is null || switches.Values.All(v => v) ? $"Wrote {IniName} with every patch on." : $"Wrote {IniName} with {OnText(switches)}.");
         }
         else if (EnsureIniKeys(folder, out var iniChange) && IniKeysChangeText(iniChange) is { Length: > 0 } iniNote)
-            notes.Add(iniNote);
+            notes.Add(iniNote + NetcodeResetText(LastNetcodeReset));
         if (EnsureFrametimingIni(folder))
             notes.Add($"Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate, SkipStages=none and LogicCatchUpEffectBegin=3) and logic catch-up off.");
         else
@@ -1256,6 +1361,7 @@ public sealed class HookDllSettings
     public bool EnsureIniKeys(string folder, out IniKeysChange change, bool dropRetired = true)
     {
         change = IniKeysChange.None;
+        LastNetcodeReset = Array.Empty<string>();
         folder = Path.GetFullPath(folder);
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, IniName);
@@ -1288,6 +1394,10 @@ public sealed class HookDllSettings
         if (LockNetcode)
             foreach (var (k, v) in NetcodeProfile)
                 if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) updated |= doc.Set(Section, k, v);
+        var netcodeReset = new List<string>();
+        if (LockNetcode)   // [2026-12-14] every start: every other netcode key goes back to the shipped default too (an operator who unlocked netcode keeps their own values)
+            updated |= ApplyNetcodeReset(doc, out netcodeReset);
+        LastNetcodeReset = netcodeReset;
         if (dropRetired) removed |= DropRetiredKeys(doc);
         updated |= ApplyNetcodeLock(doc, out _);   // [2026-12-13] netcode lock: the delay netcode line is removed (hook built-in on)
         var changed = added || removed || updated;
@@ -1348,6 +1458,7 @@ public sealed class HookDllSettings
     {
         if (!HasShipped) return new("skipped", $"Patches not installed: this Client has no hook DLL ({ShippedDirName}\\{ExeFingerprints.HookDllName} is missing).", false);
         if (Busy(folder) is { } why) return new("skipped", $"Patches not installed: the game in this folder is running ({why}). Close it, then press Install the hook.", false);
+        LastNetcodeReset = Array.Empty<string>();
         var dst = Path.Combine(folder, ExeFingerprints.HookDllName);
         var hadIni = File.Exists(Path.Combine(folder, IniName));
         string state = "installed";
@@ -1367,7 +1478,7 @@ public sealed class HookDllSettings
                     }
                     else
                         tail = EnsureIniKeys(folder, out var keptChange, dropRetired: false) && IniKeysChangeText(keptChange) is { Length: > 0 } keptNote
-                            ? " " + keptNote
+                            ? " " + keptNote + NetcodeResetText(LastNetcodeReset)
                             : $" Your {IniName} switches were kept.";
                     if (EnsureFrametimingIni(folder))
                         tail += $" Wrote {FrametimingIniName} with smoother frame timing on (HalfRateDraw, VariableRate, SkipStages=none and LogicCatchUpEffectBegin=3) and logic catch-up off.";
@@ -1390,7 +1501,7 @@ public sealed class HookDllSettings
                 "replaced" => $"Patches installed. A different {ExeFingerprints.HookDllName} that isn't the EXVS2 hook was here; it was backed up first.",
                 _ => "Patches installed (hook DLL).",
             };
-            return new(state, lead + (hadIni ? $" Your {IniName} switches were kept." : switches is null || switches.Values.All(v => v) ? $" Wrote {IniName} with every patch on." : $" Wrote {IniName} with {OnText(switches)}.") + " The game reads it when it starts.", hadIni);
+            return new(state, lead + (hadIni ? $" Your {IniName} switches were kept." : switches is null || switches.Values.All(v => v) ? $" Wrote {IniName} with every patch on." : $" Wrote {IniName} with {OnText(switches)}.") + NetcodeResetText(LastNetcodeReset) + " The game reads it when it starts.", hadIni);
         }
         catch (GameFolderException ex) { return new("skipped", "Patches not installed: " + ex.Message, hadIni); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new("error", "Patches not installed: " + ex.Message, hadIni); }
