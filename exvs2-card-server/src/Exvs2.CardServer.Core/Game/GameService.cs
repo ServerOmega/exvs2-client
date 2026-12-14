@@ -830,7 +830,9 @@ public sealed class GameService
             try { ended = _cards.OpenSessions().Where(x => x.Pcb == pcb).Select(x => x.CardId).OfType<long>().Distinct().ToList(); }
             catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
             { _log.LogWarning("Card-out observer metadata unavailable ({ErrorType})", ex.GetType().Name); }
-        var n = _cards.EndSessionsByPcb(pcb);
+        // [2026-12-13 badge after charge] remember which card each ended session belonged to, so the play report
+        // (SaveUserPlayResearchData) the cab sends right after the charge can still save the badge
+        var n = _cards.EndSessionsByPcbRemembering(pcb, CardStore.EndedSessionGrace);
         if (n > 0 && ended.Count > 0)
             try { CardSessionsEnded?.Invoke(ended); }
             catch (Exception ex) { _log.LogWarning("Card-out observer failed ({ErrorType})", ex.GetType().Name); }
@@ -1082,9 +1084,22 @@ public sealed class GameService
         resp.SaveUserPlayResearchData = new();
         var d = req.SaveUserPlayResearchData;
         if (d is null || string.IsNullOrEmpty(d.SessionId)) return;
+        // [2026-12-13 badge after charge] the cab sends this right after the end-of-play charge, which already ended the
+        // session; then the session remembered by the charge names the card instead
         var s = _cards.GetSession(d.SessionId);
-        if (s?.CardId is not { } id || _cards.FindById(id) is not { } card || (d.PilotId != 0 && d.PilotId != card.PilotId)) return;
-        _cards.RenewSession(s.SessionId, SessionTtl);
+        long? cardId = s?.CardId ?? _cards.GetEndedSession(d.SessionId);
+        if (cardId is not { } id)
+        {
+            _log.LogWarning("badge report ignored: session not found (not open, and not ended by a charge in the last {Minutes} min)", (int)CardStore.EndedSessionGrace.TotalMinutes);
+            return;
+        }
+        if (_cards.FindById(id) is not { } card) { _log.LogWarning("badge report ignored: the session's card no longer exists"); return; }
+        if (d.PilotId != 0 && d.PilotId != card.PilotId)
+        {
+            _log.LogWarning("badge report ignored card={Card}: pilot does not match the session's card", card.Uid[..6]);
+            return;
+        }
+        if (s is not null) _cards.RenewSession(s.SessionId, SessionTtl);
         // no badge (0): never clears one, and there is nothing to remember
         if (d.BadgeId == 0) return;
         var before = card.User?.BadgeId ?? 0;
