@@ -236,6 +236,9 @@ public sealed class HookDllSettings
         ("FocusOnlyKeyboard", "Keyboard only when focused", "Ignore keyboard keys while the game window isn't focused; 1 = default; 0 = the old behavior (keys typed in another window reach the game).", "1", "onoff"),
         ("PostResultsRescueMs", "Post-results rescue (ms)", "After a battle, if the search entry never comes back because the transition effect is stuck loading (black screen), switch that effect off after this many ms so the game rebuilds the entry itself; 0 = off; 3000-30000; 8000 = default.", "8000", "int"),
         ("SmartDelayLowerRttFloor", "Mid profile delay floor", "In the Mid ping profile SmartDelay / JitterAwareDelay never lower the input delay below ceil(worst peer RTT / 2 / 16.7) + 1 frames (116 ms -> 5); raises and each cab's own delay are not affected; 0 = off; 1 = default.", "1", "onoff"),
+        // [2026-12-14] Hook 1.3.13 (pkpe1 / rdg1 from ahhlun; older hooks ignore these keys). Set by hand in the cab ini, not player switches.
+        ("RoomDiag", "Room diagnostics", "Read-only room diagnostics for players with RelayFallback=0: FastRoomFail does not run then, but its log lines about the connection step, the practice / training wait and the end of a room (mediator shutdown flags, entry redo, commit to the battle) still go to xinput-hook.log; nothing acts, nothing is sent. 0 = off; 1 = default.", "1", "onoff"),
+        ("PairKeepAfterPracticeError", "Keep the pair after a practice-wait error", "After a battle that started despite a partner-lost error in the pre-battle practice wait, keep the pair together so both cabs re-enter as a duo instead of each with a CPU partner. 0 = off (default while it is tested); 1 = on.", "0", "onoff"),
         ("PeerStallReport", "Lag-wait report", "Per battle, log which remote pad each stalled frame waited on (rescued or not) plus one REPORT-PEER line per peer (RTT p50 / p95 / max, jitter, loss); logging only, changes no timing; 0 = off; 1 = default.", "1", "onoff"),
     };
 
@@ -244,8 +247,8 @@ public sealed class HookDllSettings
     /// starts with ExactMath installed). Full version string is
     /// <see cref="ShippedHookVersion"/>. The first line of hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
     /// </summary>
-    public const string ShippedHookLabel = "1.3.12 delay netcode";   // [2026-12-13] 1.3.11 + pr1 lli1 lag1 dsg1 sdup1 ncl1 fok1 (release/hook-140 f27158e)
-    public const string ShippedHookVersion = "1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1-pr1-lli1-lag1-dsg1-sdup1-ncl1-fok1";
+    public const string ShippedHookLabel = "1.3.13 delay netcode";   // [2026-12-14] 1.3.12 + pkpe1 rdg1 (release/hook-140 869cb97)
+    public const string ShippedHookVersion = "1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1-pr1-lli1-lag1-dsg1-sdup1-ncl1-fok1-pkpe1-rdg1";
 
     /// <summary>The first non-empty line of a hook VERSION.txt (a short label). Null when the file is missing or blank.</summary>
     public static string? ReadShippedVersion(string? text)

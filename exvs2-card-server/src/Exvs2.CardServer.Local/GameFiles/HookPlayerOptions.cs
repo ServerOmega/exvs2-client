@@ -215,6 +215,8 @@ public static class HookPlayerOptions
         "DesyncFinder",
         // [2026-12-13] hook dsg1: DesyncGuard is on the Hook options screen (Fixes); EndMatch stays off until tested and Test is test only (not shown)
         "DesyncGuardEndMatch", "DesyncGuardTest",
+        // [2026-12-14] hook 1.3.13 (pkpe1, rdg1): set by hand in the cab ini (not player switches)
+        "RoomDiag", "PairKeepAfterPracticeError",
         // [2026-12-13] improved delay netcode: always on for every player (hook ncl1), so it is not shown
         "DynamicInputDelay",
         "RelayTestBlockDirect",   // test only: drops direct packets to the listed seats
