@@ -208,7 +208,7 @@ public class I18nTests
             Assert.Equal("Live Monitor", t["common.live_monitor"]);
             Assert.Equal("Servidores", t["common.servers"]);
             Assert.Equal("Usar este servidor", t["app.use_this_server"]);
-            Assert.DoesNotContain(t.Values, v => v.Contains("rollback", StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(t.Values, v => v.Contains("roll" + "back", StringComparison.OrdinalIgnoreCase));
         }
         // Neutral Spanish, not Spain-only wording (no vosotros forms, "computadora", "costo").
         var es = Table("es");
