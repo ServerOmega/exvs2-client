@@ -644,7 +644,7 @@ function profileView(p, asked) {
   const suit = (id, nm, extra) => window.exvs2SuitPics ? window.exvs2SuitPics(id, nm || "", { compact: true, extra }) : el("span", { text: nm || "MS #" + id });
   const topFav = p.favorites?.[0] || p.topSuits?.[0] || null;
   const banner = el("header", { class: "pfx-banner" });
-  if (topFav && window.exvs2GamePic) banner.append(el("span", { class: "pfx-bannerart", "aria-hidden": "true" }, pfPic(["/api/img/mobile_suits/" + Number(topFav.id) + ".webp"], "", "pfx-bgpic")));
+  if (topFav && window.exvs2GamePic) banner.append(el("span", { class: "pfx-bannerart", "aria-hidden": "true" }, pfPic(["/api/img/mobile_suits/" + Number(topFav.id) + ".webp", "/api/img/mobilesuit/" + Number(topFav.id) + "_0.webp"], "", "pfx-bgpic")));
   const face = topFav && window.exvs2GamePic ? window.exvs2GamePic("pilot", topFav.id, "") : null;
   const status = pfStatus(p.presence);
   const join = pfJoin(p.presence);

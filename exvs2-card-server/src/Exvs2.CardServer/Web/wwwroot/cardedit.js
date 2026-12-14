@@ -77,8 +77,11 @@
   const pic = (path, alt, cls) => {
     const tile = () => el("div", { class: "oe-tile " + (cls || ""), text: alt || "" });
     if (path == null) return tile();
-    const i = el("img", { class: "oe-pic " + (cls || ""), src: "/api/img/" + path, alt: alt || "", loading: "lazy", decoding: "async" });
-    i.addEventListener("error", () => i.replaceWith(tile()), { once: true });
+    // [2026-12-13 picture packs] the older layout first, then the same picture in the 1.13.5 pack layout
+    const list = CP() && CP().paths.forPath ? CP().paths.forPath(path) : ["/api/img/" + path];
+    const i = el("img", { class: "oe-pic " + (cls || ""), src: list[0], alt: alt || "", loading: "lazy", decoding: "async" });
+    let k = 0;
+    i.addEventListener("error", () => { k++; if (k < list.length) i.src = list[k]; else i.replaceWith(tile()); });
     return i;
   };
   const width = (node, px) => { node.style.maxWidth = px + "px"; if (node.tagName === "IMG") node.style.width = "100%"; return node; };
