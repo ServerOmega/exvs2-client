@@ -19,8 +19,9 @@ public class DesyncGuardKeysTests
             Assert.DoesNotContain('\n', row.Note);
             Assert.DoesNotContain("roll" + "back", row.Note, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("\r\n" + key + "=" + def + "\r\n", ini);
-            Assert.True(HookPlayerOptions.IsExcluded(key));
-            Assert.False(HookPlayerOptions.IsPlayerFacing(key));
+            // [2026-12-13] DesyncGuard is on the Hook options screen (Fixes); EndMatch (untested) and Test stay off it
+            Assert.Equal(key != "DesyncGuard", HookPlayerOptions.IsExcluded(key));
+            Assert.Equal(key == "DesyncGuard", HookPlayerOptions.IsPlayerFacing(key));
         }
     }
 

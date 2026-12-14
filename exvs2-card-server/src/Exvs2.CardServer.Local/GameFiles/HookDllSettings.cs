@@ -228,10 +228,12 @@ public sealed class HookDllSettings
         ("DesyncGuard", "Desync guard", "In online matches, compare a small game snapshot (HP, positions, time, team costs, randomizer states) with the other cabs twice a second; 2 differing checks in a row = out of sync: log line, overlay notice, Client warning; 1 = on (default); 0 = off.", "1", "onoff"),
         ("DesyncGuardEndMatch", "Desync guard: end the match", "When DesyncGuard finds the match out of sync, end it for everyone through the game's own disconnect exit (partner lost); 0 = off (default until tested); 1 = on.", "0", "onoff"),
         ("DesyncGuardTest", "Desync guard test", "TEST ONLY - this cab fakes an out-of-sync snapshot from 15 s into every online match, to test the notice and DesyncGuardEndMatch; 0 = off (default).", "0", "onoff"),
-        // [2026-12-13] Hook 1.3.12 (lli1 low-latency input, pr1 post-results rescue, lag1 lag-wait report; older hooks ignore these keys). Set by hand in the cab ini, not player switches.
+        // [2026-12-13] Hook 1.3.12 (lli1 low-latency input, pr1 post-results rescue, lag1 lag-wait report; older hooks ignore these keys). On the Hook options screen since 2026-12-13.
         ("RawInputPump", "Raw input pump", "1 = right after each frame starts, hand the queued raw input (DirectInput / Mode=xinput sticks through bngrw.dll) to the game so it is as fresh as XInput pads; 0 = off; 1 = default.", "1", "onoff"),
         ("JvsFreshInput", "Fresh stick sample", "1 = take a fresh JVS (stick / keyboard) sample right when the game reads it instead of the one from the frame before (turns itself off if it is ever slow); 0 = off; 1 = default.", "1", "onoff"),
         ("TapLatch", "Tap latch", "1 = a button tap shorter than one frame on an XInput pad is kept for the next read instead of being lost; 0 = off; 1 = default.", "1", "onoff"),
+        // [2026-12-13] Hook fok1 (older hooks ignore this key): bngrw.dll's GetAsyncKeyState import answers "not pressed" while another window is focused.
+        ("FocusOnlyKeyboard", "Keyboard only when focused", "Ignore keyboard keys while the game window isn't focused; 1 = default; 0 = the old behavior (keys typed in another window reach the game).", "1", "onoff"),
         ("PostResultsRescueMs", "Post-results rescue (ms)", "After a battle, if the search entry never comes back because the transition effect is stuck loading (black screen), switch that effect off after this many ms so the game rebuilds the entry itself; 0 = off; 3000-30000; 8000 = default.", "8000", "int"),
         ("SmartDelayLowerRttFloor", "Mid profile delay floor", "In the Mid ping profile SmartDelay / JitterAwareDelay never lower the input delay below ceil(worst peer RTT / 2 / 16.7) + 1 frames (116 ms -> 5); raises and each cab's own delay are not affected; 0 = off; 1 = default.", "1", "onoff"),
         ("PeerStallReport", "Lag-wait report", "Per battle, log which remote pad each stalled frame waited on (rescued or not) plus one REPORT-PEER line per peer (RTT p50 / p95 / max, jitter, loss); logging only, changes no timing; 0 = off; 1 = default.", "1", "onoff"),
@@ -242,8 +244,8 @@ public sealed class HookDllSettings
     /// starts with ExactMath installed). Full version string is
     /// <see cref="ShippedHookVersion"/>. The first line of hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
     /// </summary>
-    public const string ShippedHookLabel = "1.3.12 delay netcode";   // [2026-12-13] 1.3.11 + pr1 lli1 lag1 dsg1 sdup1 ncl1 (release/hook-140)
-    public const string ShippedHookVersion = "1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1-pr1-lli1-lag1-dsg1-sdup1-ncl1";
+    public const string ShippedHookLabel = "1.3.12 delay netcode";   // [2026-12-13] 1.3.11 + pr1 lli1 lag1 dsg1 sdup1 ncl1 fok1 (release/hook-140 f27158e)
+    public const string ShippedHookVersion = "1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1-pr1-lli1-lag1-dsg1-sdup1-ncl1-fok1";
 
     /// <summary>The first non-empty line of a hook VERSION.txt (a short label). Null when the file is missing or blank.</summary>
     public static string? ReadShippedVersion(string? text)

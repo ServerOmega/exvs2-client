@@ -101,7 +101,7 @@ public class HookDefaults20261212Tests
         foreach (var k in new[] { "SmartDelayLossMargin", "MicroDupSendMs", "LowLatencyPresent", "StuckResultsRescueMs" })
         {
             Assert.True(HookDllSettings.IsKnownKey(k), k);
-            Assert.False(HookPlayerOptions.IsPlayerFacing(k), k);
+            Assert.True(HookPlayerOptions.IsPlayerFacing(k), k);   // [2026-12-13] on the Hook options screen
         }
         Assert.Empty(HookPlayerOptions.UnclassifiedKeys());
         Assert.Equal("auto", HookDllSettings.Normalize("MicroDupSendMs", "Auto"));
