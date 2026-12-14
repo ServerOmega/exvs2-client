@@ -221,7 +221,7 @@ public class NewPlayerBatch1Tests
         Assert.Contains("group(\"Getting started\"", js);
         Assert.Contains("group(\"Play online\"", js);
         Assert.Contains("group(\"Advanced\"", js);
-        Assert.Contains("language: \"start\", games: \"start\", controls: \"start\", pc: \"start\", matchmaking: \"online\", hook: \"online\", room: \"online\", lm: \"online\"", js);
+        Assert.Contains("language: \"start\", controls: \"start\", pc: \"start\", matchmaking: \"online\", hook: \"online\", room: \"online\", lm: \"online\"", js);
     }
 
     static string Asset(string name) => System.Text.Encoding.UTF8.GetString(Exvs2.CardServer.Web.ClientWeb.Asset(name)!);

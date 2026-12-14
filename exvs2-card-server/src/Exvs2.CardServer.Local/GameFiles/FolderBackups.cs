@@ -76,6 +76,8 @@ public sealed class FolderBackups
     public Func<string?>? ShippedVersion { get; set; }
     /// <summary>Tests: open a directory without a shell. Production uses the OS file manager.</summary>
     public Func<string, string?>? OpenDir { get; set; }
+    /// <summary>Tests: open a registered game folder without a shell.</summary>
+    public Func<string, string?>? OpenGameDir { get; set; }
 
     public FolderBackups(Func<DateTimeOffset>? now = null) => _now = now ?? (() => DateTimeOffset.Now);
 
@@ -212,13 +214,27 @@ public sealed class FolderBackups
         return OpenWithShell(dir);
     }
 
+    /// <summary>[2026-12-13] Open a game folder that is already registered with the Client (the caller looks it up by id or name; a
+    /// path from a request is never passed in). Null when the file manager was started, otherwise one plain line.</summary>
+    public string? OpenGameFolder(string registeredPath)
+    {
+        string dir;
+        try { dir = Path.GetFullPath(registeredPath); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return MissingFolderMessage; }
+        if (!Directory.Exists(dir)) return MissingFolderMessage;
+        if (OpenGameDir is { } o) return o(dir);
+        return OpenWithShell(dir);
+    }
+
+    public const string MissingFolderMessage = "This game folder is missing. Check that its drive is connected.";
+
     public static string? OpenWithShell(string dir)
     {
         try
         {
             if (OperatingSystem.IsWindows())
             {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = "explorer.exe", Arguments = dir, UseShellExecute = true });
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = "explorer.exe", Arguments = "\"" + dir + "\"", UseShellExecute = true });
                 return null;
             }
             var psi = new System.Diagnostics.ProcessStartInfo { FileName = "xdg-open", Arguments = dir, UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };

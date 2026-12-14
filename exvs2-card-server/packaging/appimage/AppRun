@@ -11,6 +11,7 @@ export DOTNET_BUNDLE_EXTRACT_BASE_DIR="${XDG_CACHE_HOME:-${HOME}/.cache}/exvs2-c
 mkdir -p "$DOTNET_BUNDLE_EXTRACT_BASE_DIR"
 # WebKitGTK (usr/lib/exvs2-webkit) is not put on LD_LIBRARY_PATH on purpose: the Client loads it by path when the PC has
 # none, so Proton, gamescope, Steam and browsers it starts never see these libraries. EXVS2_WEBKIT=bundled|system overrides.
+# The Client window (Electron) is in usr/lib/exvs2-electron; the Client finds it through $APPDIR. EXVS2_ELECTRON=off skips it.
 # Do not use $HERE as a working data directory.
 cd "${HOME:-/}" || true
 exec "$HERE/usr/bin/exvs2-client" "$@"

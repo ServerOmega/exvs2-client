@@ -30,7 +30,7 @@ public class HookAutoInstallWebTests
         var ra = await c.Post("api/op/games/add", new { path = a, name = "CAB1" });
         Assert.Equal("installed", ra["hook"]!["state"]!.GetValue<string>());
         Assert.True(File.Exists(Path.Combine(a, ExeFingerprints.HookDllName)));
-        Assert.Contains("DynamicInputDelay=1", File.ReadAllText(Path.Combine(a, HookDllSettings.IniName)));
+        Assert.DoesNotContain("DynamicInputDelay=", File.ReadAllText(Path.Combine(a, HookDllSettings.IniName)));   // [2026-12-13] always on, no line
 
         var b = ParityFixtures.GameFolder(c.Dir, "CAB2");
         var rb = await c.Post("api/op/games/add", new { path = b, name = "CAB2", hook = "0" });
@@ -52,7 +52,7 @@ public class HookAutoInstallWebTests
         var ra = await c.Post("api/op/games/add", new { path = a, name = "PICK" });
         Assert.Equal("installed", ra["hook"]!["state"]!.GetValue<string>());
         var ini = File.ReadAllText(Path.Combine(a, HookDllSettings.IniName));
-        Assert.Contains("PairKeepSearching=0", ini); Assert.Contains("FreePlayNoEnd=1", ini); Assert.Contains("DynamicInputDelay=1", ini);   // [2026-12-02] netcode is locked on
+        Assert.Contains("PairKeepSearching=0", ini); Assert.Contains("FreePlayNoEnd=1", ini); Assert.DoesNotContain("DynamicInputDelay=", ini);   // [2026-12-13] netcode lock: always on, no line
         var opts = c.Rt.Hooks.Read(a);
         Assert.Equal(new[] { false, true, true }, opts.Patches.Select(p => p.On));
 

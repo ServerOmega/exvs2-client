@@ -246,6 +246,13 @@ public sealed class GameService
     public Func<System.Net.IPAddress?, MatchmakingConfig?>? CabMatchmaking { get; set; }
     /// <summary>A cab at this address just sent RegisterPcb, so a per-cab server choice can be pinned until the next boot.</summary>
     public event Action<System.Net.IPAddress?>? CabinetRegistered;
+    private long _lastCabRegisteredTicks;
+    /// <summary>[2026-12-14] When a cabinet (never an LM) last sent RegisterPcb to this card server, UTC; null = none since this card server
+    /// started. The Client uses it to tell "the game never reached the Client" from "the LM never heard the cab".</summary>
+    public DateTimeOffset? LastCabinetRegisteredAt
+    {
+        get { var t = Interlocked.Read(ref _lastCabRegisteredTicks); return t == 0 ? null : new DateTimeOffset(t, TimeSpan.Zero); }
+    }
     private static readonly AsyncLocal<string?> Route = new();
     private MatchmakingConfig? RoutedMm()
     {
@@ -420,6 +427,7 @@ public sealed class GameService
         var type = req.RegisterPcb?.PcbType ?? PcbType.PcbCabinet;
         _cards.TouchCabinet(pcb, (int)type, boot: true);
         CardNote(pcb, CardEventKind.Registered);
+        if (type == PcbType.PcbCabinet) Interlocked.Exchange(ref _lastCabRegisteredTicks, Now.UtcTicks);
         try { CabinetRegistered?.Invoke(RemoteAddress.Value); } catch { /* a listener must never break the game */ }
         // [2026-11-24] boot flags as the previous card server sent them (docs/CONFIG.md gameData.sramClear ...)
         var boot = Cfg.GameData;
@@ -467,7 +475,7 @@ public sealed class GameService
         if (type == PcbType.PcbCabinet)
             try { CabinetMatchmakingRegistered?.Invoke(pcb, RemoteAddress.Value, r.ServerInfo.FirstOrDefault(s => s.ServerType == ServerType.SrvMatch)?.Uri, held); }
             catch (Exception ex) { _log.LogWarning("cab presence boot notification failed ({Why})", ex.GetType().Name); }
-        _log.LogInformation("cabinet registered {Pcb} type={Type} matchmaker={Label}", pcb, type.ToString(), cutOff ? "none (files failed the check)" : mm.Label);
+        _log.LogInformation("cabinet registered {Pcb} type={Type} matchmaker={Label}", pcb, type.ToString(), cutOff ? "none (held offline)" : mm.Label);
     }
 
     private void NoteFailedBattle(Request req)
@@ -495,10 +503,23 @@ public sealed class GameService
         try
         {
             PreBattle.Note(new PreBattleStore.Report(Now, c.PilotId, c.SkillPointMobileSuitId, c.ClassId, c.LevelId,
-                c.Players.Select(p => new PreBattleStore.Peer(p.PilotId, p.PcbSerial ?? "", p.SkillPointMobileSuitId, p.Rtt, p.ClassId, p.LevelId)).ToList()));
+                c.Players.Select(p => new PreBattleStore.Peer(p.PilotId, p.PcbSerial ?? "", p.SkillPointMobileSuitId, p.Rtt, p.ClassId, p.LevelId)).ToList(),
+                c.HasUdpHpResult ? (int)c.UdpHpResult : -1,
+                c.StunResult is { HasNatMappingType: true } sm ? (int)sm.NatMappingType : -1,
+                c.StunResult is { HasNatFilteringType: true } sf ? (int)sf.NatFilteringType : -1));
+            // [2026-12-13 ping limit] the game's own pre-battle verdict as a word (no addresses, no ids)
+            var worst = c.Players.Where(p => p.Rtt is > 0 and < 5000).Select(p => p.Rtt).DefaultIfEmpty(0u).Max();
+            _log.LogInformation("pre-battle check: {Result} (nat {Mapping}/{Filtering}, {Peers} peers, worst ping {Worst} ms, limit {Limit} ms)",
+                PreBattleStore.HpWord(c.HasUdpHpResult ? (int)c.UdpHpResult : -1),
+                PreBattleStore.NatWord(c.StunResult is { HasNatMappingType: true } m2 ? (int)m2.NatMappingType : -1),
+                PreBattleStore.NatWord(c.StunResult is { HasNatFilteringType: true } f2 ? (int)f2.NatFilteringType : -1),
+                c.Players.Count, worst, PingLimitMs);
         }
         catch (Exception) { }
     }
+
+    /// <summary>[2026-12-13 ping limit] The game's pre-battle ping limit in effect (gameData.blacklistThresholdRtt, else 300 ms).</summary>
+    public uint PingLimitMs => PreBattleStore.PingLimit(Cfg.GameData.BlacklistThresholdRtt);
 
     private Rsp.LoadGameData LoadGameData() => GameTables.GameData(Cfg, Now, Zone, _log);
 
@@ -817,7 +838,9 @@ public sealed class GameService
             try { ended = _cards.OpenSessions().Where(x => x.Pcb == pcb).Select(x => x.CardId).OfType<long>().Distinct().ToList(); }
             catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
             { _log.LogWarning("Card-out observer metadata unavailable ({ErrorType})", ex.GetType().Name); }
-        var n = _cards.EndSessionsByPcb(pcb);
+        // [2026-12-13 badge after charge] remember which card each ended session belonged to, so the play report
+        // (SaveUserPlayResearchData) the cab sends right after the charge can still save the badge
+        var n = _cards.EndSessionsByPcbRemembering(pcb, CardStore.EndedSessionGrace);
         if (n > 0 && ended.Count > 0)
             try { CardSessionsEnded?.Invoke(ended); }
             catch (Exception ex) { _log.LogWarning("Card-out observer failed ({ErrorType})", ex.GetType().Name); }
@@ -1069,9 +1092,22 @@ public sealed class GameService
         resp.SaveUserPlayResearchData = new();
         var d = req.SaveUserPlayResearchData;
         if (d is null || string.IsNullOrEmpty(d.SessionId)) return;
+        // [2026-12-13 badge after charge] the cab sends this right after the end-of-play charge, which already ended the
+        // session; then the session remembered by the charge names the card instead
         var s = _cards.GetSession(d.SessionId);
-        if (s?.CardId is not { } id || _cards.FindById(id) is not { } card || (d.PilotId != 0 && d.PilotId != card.PilotId)) return;
-        _cards.RenewSession(s.SessionId, SessionTtl);
+        long? cardId = s?.CardId ?? _cards.GetEndedSession(d.SessionId);
+        if (cardId is not { } id)
+        {
+            _log.LogWarning("badge report ignored: session not found (not open, and not ended by a charge in the last {Minutes} min)", (int)CardStore.EndedSessionGrace.TotalMinutes);
+            return;
+        }
+        if (_cards.FindById(id) is not { } card) { _log.LogWarning("badge report ignored: the session's card no longer exists"); return; }
+        if (d.PilotId != 0 && d.PilotId != card.PilotId)
+        {
+            _log.LogWarning("badge report ignored card={Card}: pilot does not match the session's card", card.Uid[..6]);
+            return;
+        }
+        if (s is not null) _cards.RenewSession(s.SessionId, SessionTtl);
         // no badge (0): never clears one, and there is nothing to remember
         if (d.BadgeId == 0) return;
         var before = card.User?.BadgeId ?? 0;

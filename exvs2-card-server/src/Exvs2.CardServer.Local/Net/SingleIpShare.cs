@@ -26,4 +26,8 @@ public static class SingleIpShare
     public const string CabFound = "Your cab found the stand-in LM on this PC's network address.";
     public const string NoHookKey = "The cab isn't set to reach the LM on this PC's address yet. Press Fix.";
     public const string NoCabHello = "Your cab is running but hasn't found the LM. Close the cab, press Fix, then Play again.";
+    /// <summary>[2026-12-14] The card server did see the cab, so the game is up; the LM never heard it.</summary>
+    public const string NoCabHelloReached = "Your cab reached the Client but hasn't found the LM. Close the cab, press Fix, then Play again.";
+    public const string NoCabHelloVpnTip = "If it still fails, turn off any VPN and allow vsac29_Release.exe and exvs2-client.exe through Windows Firewall on both Private and Public networks.";
+    public static string NoLmHello(bool windows) => windows ? NoCabHelloReached + " " + NoCabHelloVpnTip : NoCabHelloReached;
 }

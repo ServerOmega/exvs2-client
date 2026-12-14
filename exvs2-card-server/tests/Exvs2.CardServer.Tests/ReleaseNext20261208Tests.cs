@@ -96,7 +96,7 @@ public class ReleaseNext20261208Tests : IDisposable
 
     static readonly string[] TimingKeys = { "LatencyProbe", "LatencyProbeSummarySec", "LateFrameStart", "LateFrameStartMarginMs", "EarlySendDelayCredit" };
     // [2026-12-08] EarlySendDelayCredit is offered in Settings > Hook > Advanced now; the rest stay hidden.
-    static readonly string[] HiddenTimingKeys = { "LatencyProbe", "LatencyProbeSummarySec", "LateFrameStart", "LateFrameStartMarginMs" };
+    static readonly string[] HiddenTimingKeys = { "LatencyProbeSummarySec", "LateFrameStartMarginMs" };   // [2026-12-13] LatencyProbe and LateFrameStart are on the Hook options screen
 
     [Fact]
     public void The_template_lists_the_new_timing_keys_with_crlf_and_no_bom()

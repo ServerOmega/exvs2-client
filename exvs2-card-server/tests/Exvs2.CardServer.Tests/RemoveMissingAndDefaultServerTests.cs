@@ -264,15 +264,16 @@ public class RemoveMissingAndDefaultServerTests
     {
         var en = Asset("i18n.en.json");
         Assert.Contains(MatchmakingCarryover.NoDefaultServer, en);
-        foreach (var loc in new[] { "en.json", "ja.json", "zh-Hant.json", "zh-Hans.json", "ko.json" })
+        foreach (var loc in new[] { "en.json", "ja.json", "zh-Hant.json", "zh-Hans.json", "ko.json", "es.json", "pt.json" })
         {
             var t = Asset("i18n." + loc);
             Assert.Contains("rooms.this_client_s_matchmaker_has", t);
             Assert.Contains("extra.mm_not_set", t);
             Assert.Contains("cardedit.no_matchmaking_server_set", t);
             Assert.Contains("server.this_client_has_no_matchmaker", t);
-            Assert.Contains("Servers", t);
-            Assert.Contains("Use this server", t);
+            // es / pt name the buttons as they are translated in their own UI ("Servidores" / "Usar este servidor").
+            Assert.Contains(loc is "es.json" or "pt.json" ? "Servidores" : "Servers", t);
+            Assert.Contains(loc is "es.json" or "pt.json" ? "Usar este servidor" : "Use this server", t);
         }
     }
 }

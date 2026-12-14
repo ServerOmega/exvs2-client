@@ -14,14 +14,15 @@ namespace Exvs2.CardServer.Web;
 /// </summary>
 public static class LinuxAppWindow
 {
-    public enum Kind { ChromiumApp, FirefoxProfile }
+    /// <summary>[2026-12-12] <see cref="Kind.Electron"/>: the Client's own Electron shell (<see cref="LinuxElectronShell"/>), not a browser.</summary>
+    public enum Kind { ChromiumApp, FirefoxProfile, Electron }
 
     /// <param name="Command">The executable (or <c>flatpak</c> when <see cref="FlatpakId"/> is set).</param>
     /// <param name="Label">A short name for the log and Settings, e.g. "Google Chrome".</param>
     public sealed record Browser(string Command, Kind Kind, string Label, string? FlatpakId = null)
     {
         /// <summary>What the Client log and Settings say, e.g. "a window of Google Chrome (WebKitGTK isn't installed)".</summary>
-        public string WindowWhat => "a window of " + Label + " (WebKitGTK isn't installed)";
+        public string WindowWhat => Kind == Kind.Electron ? "the Client window (Electron)" : "a window of " + Label + " (WebKitGTK isn't installed)";
         public bool IsFlatpak => !string.IsNullOrEmpty(FlatpakId);
     }
 
@@ -126,6 +127,7 @@ public static class LinuxAppWindow
     public static ProcessStartInfo StartInfo(Browser browser, string url, string profileDir)
     {
         if (browser is null) throw new ArgumentNullException(nameof(browser));
+        if (browser.Kind == Kind.Electron) return LinuxElectronShell.StartInfo(browser.Command, url, profileDir, Environment.ProcessId);
         if (string.IsNullOrWhiteSpace(url) || !url.StartsWith("http://127.0.0.1:", StringComparison.Ordinal)
             && !url.StartsWith("http://localhost:", StringComparison.Ordinal))
             throw new ArgumentException("The app window only opens this Client's own loopback URL.", nameof(url));

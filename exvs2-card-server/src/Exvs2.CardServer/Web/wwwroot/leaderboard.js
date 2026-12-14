@@ -122,10 +122,13 @@ pages.leaderboards = async () => {
   // Search and filters (player name, suit, game mode = the board) never renumber: every row keeps its true rank.
   // This Client's own pilots fill in what the board lacks (player level for the badge, favorite suit before the first
   // snapshot with a suit reached the matchmaker).
+  // [2026-12-13 show names] Every row shows its real name. "Hidden pilot" is only the fallback for a row with no name
+  // (for example from an older server that never sent one); the hidden flag alone no longer hides a name.
+  const named = r => !!(r.name && String(r.name).trim());
   const localBy = new Map();
-  for (const r of local.level || []) if (r.name) localBy.set(MF.norm(r.name), { level: Number(r.level ?? r.playerLevelId) || 0, fav: Number(r.favMsId) || 0 });
-  const effSuit = r => r.hidden ? 0 : (Number(r.topSuitId) || localBy.get(MF.norm(r.name || ""))?.fav || 0);
-  const levelOf = r => r.hidden ? 0 : (Number(r.level) || localBy.get(MF.norm(r.name || ""))?.level || 0);
+  for (const r of local.level || []) if (named(r)) localBy.set(MF.norm(r.name), { level: Number(r.level ?? r.playerLevelId) || 0, fav: Number(r.favMsId) || 0 });
+  const effSuit = r => !named(r) ? 0 : (Number(r.topSuitId) || localBy.get(MF.norm(r.name || ""))?.fav || 0);
+  const levelOf = r => !named(r) ? 0 : (Number(r.level) || localBy.get(MF.norm(r.name || ""))?.level || 0);
   let me = null;
   try { me = await api("/api/card/me"); } catch { }
   const myName = me && me.name ? String(me.name) : "";
@@ -136,19 +139,19 @@ pages.leaderboards = async () => {
   const filtered = () => {
     const q = MF.norm(cf.name.name), want = cf.suit.suit ? Number(cf.suit.suit) : 0;
     return boardRows(curBoard()).filter(({ r }) => {
-      if (q) { const n = MF.norm(r.hidden ? "" : r.name); if (cf.name.exact ? n !== q : !n.includes(q)) return false; }
+      if (q) { const n = MF.norm(named(r) ? r.name : ""); if (cf.name.exact ? n !== q : !n.includes(q)) return false; }
       if (want && effSuit(r) !== want) return false;
       return true;
     });
   };
   const rowEl = ({ r, prov }) => {
     const big = !prov && r.rank >= 1 && r.rank <= 10, medal = !prov && r.rank >= 1 && r.rank <= 3 ? " lbx-m" + r.rank : "";
-    const shown = r.hidden ? "Hidden pilot" : (r.name || "Hidden pilot");
-    const mine = !!myName && !r.hidden && MF.norm(r.name) === MF.norm(myName);
+    const shown = named(r) ? r.name : "Hidden pilot";
+    const mine = !!myName && named(r) && MF.norm(r.name) === MF.norm(myName);
     const winRate = r.winRate != null ? r.winRate + "%" : "";
     return el("li", { class: "lbx-row" + (big ? " lbx-big" : "") + medal + (prov ? " lb-prov" : "") + (mine ? " lb-me" : ""), "data-mine": mine ? "1" : null },
       el("span", { class: "lbx-rank", text: prov || !r.rank ? "—" : String(r.rank) }),
-      el("span", { class: "lbx-who" }, rankBadge(levelOf(r)), el("span", { class: "lbx-name", text: shown, "data-pname": r.hidden ? "" : (r.name || "") }), (src.cur.id === "all" && r.server) ? el("span", { class: "lbx-srv muted", text: r.server, translate: "no" }) : null),
+      el("span", { class: "lbx-who" }, rankBadge(levelOf(r)), el("span", { class: "lbx-name", text: shown, "data-pname": named(r) ? r.name : "" }), (src.cur.id === "all" && r.server) ? el("span", { class: "lbx-srv muted", text: r.server, translate: "no" }) : null),
       el("span", { class: "lbx-cls", text: classText(r.classId, r.grade), translate: r.classId ? "no" : null }),
       el("span", { class: "lbx-n", title: "Rate", text: String(r.rate ?? "") }),
       el("span", { class: "lbx-n", title: "Wins", text: String(r.wins ?? "") }),
@@ -196,7 +199,7 @@ pages.leaderboards = async () => {
     showSource();
   });
   const srvSlot = sources.length > 1 ? el("label", { class: "lbx-field" }, el("span", { text: "Server" }), srvSel) : null;
-  const namesOf = () => { const m = new Map(); for (const { r } of boardRows(curBoard())) if (!r.hidden && r.name) m.set(r.name, (m.get(r.name) || 0) + 1); return [...m].map(([name, count]) => ({ name, count })).sort((x, y) => x.name.localeCompare(y.name)); };
+  const namesOf = () => { const m = new Map(); for (const { r } of boardRows(curBoard())) if (named(r)) m.set(r.name, (m.get(r.name) || 0) + 1); return [...m].map(([name, count]) => ({ name, count })).sort((x, y) => x.name.localeCompare(y.name)); };
   const suitsOf = () => { const m = new Map(); for (const { r } of boardRows(curBoard())) { const id = effSuit(r); if (id) m.set(id, (m.get(id) || 0) + 1); } return [...m].map(([id, count]) => ({ id, count })); };
   const mkName = () => MF.playerPicker([], cf.name, redraw, { label: "Player", placeholder: "Any player", getPlayers: namesOf });
   const mkSuit = () => MF.suitPicker(cf.suit, suitsOf, redraw, { label: "Suit", placeholder: "Any suit" });
@@ -214,7 +217,7 @@ pages.leaderboards = async () => {
   const myBtn = el("button", { type: "button", text: "My Rank" });
   if (!myName) { myBtn.disabled = true; myBtn.title = "Sign in with a card, or pick one on My card, to find your rank."; }
   myBtn.addEventListener("click", () => {
-    const b = curBoard(), mine = x => !x.r.hidden && MF.norm(x.r.name) === MF.norm(myName);
+    const b = curBoard(), mine = x => named(x.r) && MF.norm(x.r.name) === MF.norm(myName);
     if (!boardRows(b).some(mine)) {
       note.textContent = L("extra.lb_not_ranked", "{0} isn't on the {1} board yet (a pilot is ranked after {2} confirmed matches, and only the top {3} are shown here).", myName, title[b.board] || b.board, b.minMatches || 5, (b.rows || []).length);
       note.hidden = false; return;

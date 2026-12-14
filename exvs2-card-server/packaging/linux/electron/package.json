@@ -1,0 +1,10 @@
+{
+  "name": "exvs2-client-window",
+  "productName": "EXVS2 Client",
+  "desktopName": "exvs2-client.desktop",
+  "version": "1.0.0",
+  "description": "EXVS2 Client window for Linux (started by exvs2-client).",
+  "main": "main.js",
+  "license": "GPL-3.0-or-later",
+  "private": true
+}

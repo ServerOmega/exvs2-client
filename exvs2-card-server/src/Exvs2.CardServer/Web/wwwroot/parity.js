@@ -13,17 +13,25 @@ const STATE = { card_in: "Card in", searching: "Searching", in_match: "In a matc
 // withBarsFlag copies a list reply's barsMeasured (false only) onto each of its rows.
 const withBarsFlag = (p, list) => list?.barsMeasured === false ? { ...p, barsMeasured: false } : p;
 const badges = r => el("span", { class: "badges" }, r.barsMeasured === false && window.exvs2QNone ? window.exvs2QNone() : window.exvs2QIcon(r.bars, r.connection, r.rttMs), window.exvs2RegionChip?.(r.region), window.exvs2ViaChip?.(r.via));
-const ver = v => el("td", { class: "ver" + (!v || v === "unknown" ? " muted" : ""), text: v || "unknown" });
+const ver = (v, col = "") => el("td", { "data-label": col === " plgame" ? "Game" : "Client", class: "ver" + col + (!v || v === "unknown" ? " muted" : ""), text: v || "unknown", title: v && v !== "unknown" ? v : null });
+// [2026-12-13 players fit] On a narrow panel the Client and Game columns are hidden (parity.css, container queries on .plfit) and
+// this one "Versions" cell shows both, stacked and shortened with an ellipsis; the full text is in its tooltip.
+const versCell = p => {
+  const c = p.clientVersion && p.clientVersion !== "unknown" ? p.clientVersion : "", g = p.gameVersion && p.gameVersion !== "unknown" ? p.gameVersion : "";
+  const td = el("td", { "data-label": "Versions", class: "plvers" + (!c && !g ? " muted" : ""), title: `Client: ${c || "unknown"}\nGame: ${g || "unknown"}` },
+    el("span", { class: "plvers-c", text: c || "unknown" }), el("span", { class: "plvers-g", text: g || "unknown" }));
+  return td;
+};
 // 2026-11-19 flair: numbers from the card, named from the operator's own labels file (no art, no shipped names)
 const CLASS = { 1: "Pilot", 2: "Valiant", 3: "Ace", 4: "Extreme" };
 // [2026-12-08] No Badge column. Favorite suit: the suit's picture from the player's own image folder (/api/img, never
 // shipped), the name beside it; a missing picture leaves just the name. Class/Grade: a small tier chip drawn by this page
 // (the game's class art isn't in any image folder) and the name, e.g. "Extreme 2".
+const suitNameOf = (p, labels) => (labels?.suits || {})[String(p.favMsId)] || (window.exvs2SuitDisplay ? window.exvs2SuitDisplay(p.favMsId) : `MS #${p.favMsId}`);
 const suitCell = (p, labels) => {
-  const suits = labels?.suits || {};
-  if (!p.favMsId) return el("td", { text: "—" });
-  const name = suits[String(p.favMsId)] || (window.exvs2SuitDisplay ? window.exvs2SuitDisplay(p.favMsId) : `MS #${p.favMsId}`);
-  const td = el("td", { class: "plsuit" });
+  if (!p.favMsId) return el("td", { class: "plsuit", "data-label": "Favorite suit", text: "—" });
+  const name = suitNameOf(p, labels);
+  const td = el("td", { class: "plsuit", "data-label": "Favorite suit" });
   const path = window.exvs2GamePicPath ? window.exvs2GamePicPath("suit", p.favMsId) : "";
   if (path) {
     const img = el("img", { class: "plsuit-pic", src: path, alt: "", loading: "lazy", decoding: "async" });
@@ -35,14 +43,15 @@ const suitCell = (p, labels) => {
 };
 // [2026-12-08] the game's own class plate when this PC's game files gave us one (/api/classplates, made locally from the
 // player's files, never bundled); the grade number goes on top like in the game. Otherwise the drawn chip.
-let PL_PLATES = false;
+let PL_PLATES = false, plPlatesAt = 0;
 const plLoadPlates = async () => {
-  if (PL_PLATES) return;
+  if (PL_PLATES || Date.now() - plPlatesAt < 30000) return;   // [2026-12-13 perf] not asked again on every refresh while the game files aren't read
+  plPlatesAt = Date.now();
   try { PL_PLATES = !!(await api("/api/classplates")).ready; } catch { PL_PLATES = false; }
 };
 const classChip = (cls, g) => el("span", { class: "clschip t" + cls, "aria-hidden": "true" }, el("b", { text: CLASS[cls][0] }), g ? el("i", { text: String(g) }) : null);
 const classCell = p => {
-  if (!CLASS[p.classId]) return el("td", { text: "—" });
+  if (!CLASS[p.classId]) return el("td", { class: "plclass", "data-label": "Class/Grade", text: "—" });
   const g = p.grade >= 1 && p.grade <= 10 ? p.grade : 0;
   let art = classChip(p.classId, g);
   if (PL_PLATES) {
@@ -50,10 +59,82 @@ const classCell = p => {
     art = el("span", { class: "plplate", "aria-hidden": "true" }, img, g ? el("b", { text: String(g) }) : null);
     img.addEventListener("error", () => art.replaceWith(classChip(p.classId, g)), { once: true });
   }
-  return el("td", { class: "plclass", translate: "no" }, art, el("span", { text: CLASS[p.classId] + (g ? " " + g : "") }));
+  return el("td", { class: "plclass", "data-label": "Class/Grade", translate: "no" }, art, el("span", { text: CLASS[p.classId] + (g ? " " + g : "") }));
 };
-const flair = (p, labels) => [suitCell(p, labels), classCell(p)];
+// [2026-12-13] Player level: the player-level picture from the Client's image source (the same /api/img folder Leaderboards and My card
+// use; nothing is bundled) and "Lv. N" beside it. Without the picture just the text shows. 0 / not sent (an older matchmaker, or a
+// player who hides it in the game's own card settings) shows a dash.
+const levelCell = p => {
+  const n = Math.floor(Number(p.level));
+  if (!(n >= 1)) return el("td", { class: "pllevel muted", "data-label": "Level", text: "—" });
+  const td = el("td", { class: "pllevel", "data-label": "Level", translate: "no" });
+  if (n <= 1000) {
+    const img = el("img", { class: "pllevel-pic", src: `/api/img/player_level/0/${n}.webp`, alt: "", loading: "lazy", decoding: "async" });
+    img.addEventListener("error", () => img.remove(), { once: true });
+    td.append(img);
+  }
+  td.append(el("span", { text: "Lv. " + n }));
+  return td;
+};
+// [2026-12-13 perf] The three flair cells of a row, each with a signature: the table only rebuilds a cell whose signature changed,
+// so the suit and class pictures are not created (and asked for) again on every refresh.
+const flairParts = (p, labels) => [
+  [p.favMsId ? p.favMsId + "|" + suitNameOf(p, labels) : "-", () => suitCell(p, labels)],
+  [CLASS[p.classId] ? [p.classId, p.grade >= 1 && p.grade <= 10 ? p.grade : 0, PL_PLATES ? 1 : 0].join("/") : "-", () => classCell(p)],
+  [p.level >= 1 ? String(p.level) : "-", () => levelCell(p)],
+];
+// [2026-12-13 perf] A table body that keeps one <tr> per player and one <td> per column. update(items) takes [{ key, cls, title,
+// cells: [[signature, build], ...] }]: a row that is still there keeps its node, a cell whose signature is unchanged is left alone,
+// a changed cell is replaced, new rows are added, rows that left are removed and the order is fixed with the fewest moves.
+// Nothing is rebuilt when nothing changed (the usual refresh). A key that appears twice gets a ~2, ~3 suffix. Returns the counts.
+// plKeyedTable:begin
+const plKeyedTable = tbody => {
+  const rows = new Map();
+  return {
+    size: () => rows.size,
+    update(items) {
+      const seen = new Set(), order = [];
+      let built = 0, kept = 0;
+      for (const it of items) {
+        let key = it.key, n = 1;
+        while (seen.has(key)) key = it.key + "~" + (++n);
+        seen.add(key);
+        let r = rows.get(key);
+        if (!r) { r = { tr: document.createElement("tr"), cells: [], cls: "", title: null }; rows.set(key, r); }
+        const cls = it.cls || "", title = it.title == null ? null : it.title;
+        if (r.cls !== cls) { r.tr.className = cls; r.cls = cls; }
+        if (r.title !== title) { if (title == null) r.tr.removeAttribute("title"); else r.tr.setAttribute("title", title); r.title = title; }
+        it.cells.forEach((cell, i) => {
+          const c = r.cells[i];
+          if (c && c.sig === cell[0]) { kept++; return; }
+          const td = cell[1]();
+          built++;
+          if (c) c.td.replaceWith(td); else r.tr.append(td);
+          r.cells[i] = { sig: cell[0], td };
+        });
+        while (r.cells.length > it.cells.length) r.cells.pop().td.remove();
+        order.push(r.tr);
+      }
+      for (const k of [...rows.keys()]) if (!seen.has(k)) rows.delete(k);
+      let cur = tbody.firstChild;
+      for (const tr of order) { if (cur === tr) cur = cur.nextSibling; else tbody.insertBefore(tr, cur); }
+      while (cur) { const next = cur.nextSibling; cur.remove(); cur = next; }
+      return { built, kept, rows: order.length };
+    },
+  };
+};
+// plKeyedTable:end
+// [2026-12-13 perf] fn runs once, ms after the last call (a burst of filter clicks repaints once). .now() runs it at once.
+// plDebounce:begin
+const plDebounce = (fn, ms) => {
+  let t = 0;
+  const f = () => { clearTimeout(t); t = setTimeout(() => { t = 0; fn(); }, ms); };
+  f.now = () => { clearTimeout(t); t = 0; fn(); };
+  return f;
+};
+// plDebounce:end
 const emptyRow = (n, t) => el("tr", {}, el("td", { colspan: n, class: "muted", text: t }));
+const emptyItem = (n, t) => ({ key: "~empty", cells: [[n + "|" + t, () => el("td", { colspan: n, class: "muted", text: t })]] });
 
 // [2026-11-19] LM seat map (/api/lm/seats). Shared by Status (read-only) and Cabs (click a cab, then a free seat).
 // Same look as the old web UI / launcher "LM Seats" map: 4 x 4 tiles, each with the seat name, a coloured state word
@@ -217,6 +298,26 @@ if ((document.body?.dataset.page === "home" || document.body?.dataset.page === "
 const plNotLinked = (rel, serverId) => !!serverId && !!rel && rel[serverId] === "not-linked";
 // plNotLinked:end
 
+// [2026-12-13 server tags] The small tag in the Server column: which servers can match with yours. It uses only what the Client already
+// has: the saved server list (which one is in use) and the cross-match links from /api/op/crossmatch (the player's own master list).
+// "active" -> Your server, "linked" -> Cross-server, "not-linked" -> Not linked. "unknown" (no master list, an older master, a server
+// the master doesn't list, link info too old) gets no tag: nothing is guessed.
+// plServerTag:begin
+const PL_SERVER_TAGS = {
+  yours: { text: "Your server", title: "The matchmaking server this Client plays on." },
+  cross: { text: "Cross-server", title: "Linked to your server: its players can be matched with you." },
+  none: { text: "Not linked", title: "Not linked to your server: its players can't be matched with you." },
+};
+const plServerTag = (rel, serverId, activeId) => {
+  if (!serverId) return null;
+  const r = rel && rel[serverId];
+  if (r === "active" || (activeId && serverId === activeId)) return "yours";
+  if (r === "linked") return "cross";
+  if (r === "not-linked") return "none";
+  return null;
+};
+// plServerTag:end
+
 // [2026-12-08] Players page, one page with the old Server browser: tabs Players (default), Server, Match preferences, Master list.
 // Players has two sub-tabs: "On the matchmaking server" (default) and "At this Client" (#here). Filter chips and the counter
 // boxes pick which players show. A player in a public custom room gets a Join link; private rooms are never clickable.
@@ -242,6 +343,33 @@ const plMatches = (p, f) => {
     default: return true;
   }
 };
+// [2026-12-13 custom room players] When your card is in a custom room, a chip with that room's name ("Room: <name>") filters the
+// list to that room's players. Your rooms come from /api/card/rooms (signed-in card only; room ids, never codes). Which one:
+// the room your own presence row shows you searching or playing in, else the room picked for your cab, else your only room.
+// plMyRoom:begin
+const plRoomRef = p => {
+  if (!p || !p.room) return null;
+  if (p.room.kind === "public" && p.room.id) return { kind: "public", id: String(p.room.id) };
+  if (p.privateRoom && p.privateRoom.id) return { kind: "private", id: String(p.privateRoom.id) };
+  return { kind: "private", id: null };
+};
+// rows: [{ p, serverId }]; me: { name, profileKey } or null; mine: /api/card/rooms reply or null
+const plMyRoom = (rows, me, mine) => {
+  const rooms = (mine && mine.enabled !== false && Array.isArray(mine.rooms)) ? mine.rooms.filter(r => r && r.roomId != null) : [];
+  if (!rooms.length) return null;
+  const isMe = p => !!me && ((me.profileKey && p.profileKey) ? p.profileKey === me.profileKey : !!me.name && p.name === me.name);
+  for (const x of rows || []) {
+    if (!isMe(x.p)) continue;
+    const ref = plRoomRef(x.p);
+    const hit = ref && ref.id != null ? rooms.find(r => String(r.roomId) === ref.id) : null;
+    if (hit) return { id: String(hit.roomId), kind: hit.kind === "public" ? "public" : "private", name: hit.name || "" };
+  }
+  const pick = rooms.find(r => r.selected) || (rooms.length === 1 ? rooms[0] : null);
+  return pick ? { id: String(pick.roomId), kind: pick.kind === "public" ? "public" : "private", name: pick.name || "" } : null;
+};
+const plInMyRoom = (p, room) => { if (!room) return false; const ref = plRoomRef(p); return !!ref && ref.id != null && ref.id === room.id; };
+// plMyRoom:end
+
 const plModeText = p => PL_MODE[String(p.mode || "").toLowerCase()] || p.mode || "";
 // [2026-12-08] players in (or connecting to) your current room go to the top of both player lists. Stable: each group keeps
 // the order the server sent, so rows don't jump on refresh. inRoom(x) says whether a row is one of your room's seats.
@@ -264,13 +392,16 @@ pages.players = async () => {
   if (new URLSearchParams(location.search).get("from") === "servers") {
     history.replaceState(null, "", "/players" + (location.hash && location.hash !== "#" ? location.hash : (status.operatorAccess ? "#servers" : "")));
   }
-  window.exvs2PlayersTabs?.();
+  // [2026-12-13 perf] tabOn: the Players page tab is the one showing (the other page tabs ask for nothing); kick() refreshes now.
+  let tabOn = true, kick = null;
+  window.exvs2PlayersTabs?.(id => { tabOn = id === "players"; if (tabOn) kick?.(); });
   // sub-tabs: #here opens At this Client
   const subApply = (id, write) => {
     if (id !== "here") id = "server";
     $$("#plsubtabs .tab").forEach(b => { const on = b.dataset.plsub === id; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
     $$("[data-plpanel]").forEach(n => { n.hidden = n.dataset.plpanel !== id; });
     if (write) history.replaceState(null, "", location.pathname + location.search + (id === "here" ? "#here" : "#players"));
+    if (id === "here") kick?.();   // the Client's own cards are only read while this tab shows
   };
   const hashSub = () => ((location.hash || "").replace(/^#/, "").toLowerCase() === "here" ? "here" : "server");
   $$("#plsubtabs .tab").forEach(b => b.addEventListener("click", () => subApply(b.dataset.plsub, true)));
@@ -281,10 +412,20 @@ pages.players = async () => {
   // filters (chips) and the counter boxes that turn them on
   const on = new Set();
   let lastPaint = null;
+  // [2026-12-13 custom room players] your custom room, or null (chip hidden)
+  let myRoom = null, myRoomSig = null, myRooms = null, myRoomsAt = 0, meCard = null;
   const paintChips = () => {
     const host = $("#plfilters"); if (!host) return;
-    if (!host.children.length) host.replaceChildren(...PL_FILTERS.map(([id, text]) =>
-      el("button", { type: "button", class: "chip plchip", "data-f": id, "aria-pressed": "false", text, onclick: () => toggle(id) })));
+    const sig = myRoom ? myRoom.id + "|" + myRoom.name : "";
+    if (!host.children.length || sig !== myRoomSig) {
+      myRoomSig = sig;
+      const chips = PL_FILTERS.map(([id, text]) =>
+        el("button", { type: "button", class: "chip plchip", "data-f": id, "aria-pressed": "false", text, onclick: () => toggle(id) }));
+      if (myRoom) chips.push(el("button", { type: "button", class: "chip plchip plroomchip", "data-f": "myroom", "aria-pressed": "false",
+        title: "Show only the players in your custom room", onclick: () => toggle("myroom") },
+        el("span", { text: "Room:" }), " ", el("span", { class: "plroomname", translate: "no", text: myRoom.name || "Your room" })));
+      host.replaceChildren(...chips);
+    }
     for (const b of host.children) {
       const sel = b.dataset.f === "all" ? on.size === 0 : on.has(b.dataset.f);
       b.classList.toggle("on", sel); b.setAttribute("aria-pressed", String(sel));
@@ -295,20 +436,22 @@ pages.players = async () => {
       t.classList.toggle("on", sel); t.setAttribute("aria-pressed", String(sel));
     });
   };
+  // [2026-12-13 perf] the chips light up at once; the list repaints once after a burst of clicks
+  const repaintSoon = plDebounce(() => lastPaint?.(), 60);
   const toggle = id => {
     if (id === "all") on.clear(); else if (on.has(id)) on.delete(id); else on.add(id);
-    paintChips(); lastPaint?.();
+    paintChips(); repaintSoon();
   };
   const pick = key => {
     on.clear(); for (const f of PL_PICK[key] || []) on.add(f);
-    subApply("server", true); paintChips(); lastPaint?.();
+    subApply("server", true); paintChips(); repaintSoon.now();
     $("#pltbl")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
   if (status.operatorAccess) window.exvs2MountPlayerCounts($("#srvsum"), { onPick: pick });
   paintChips();
 
   // your current room: who you're matched with (blue), who disconnected (red), and the hook's cab-to-cab ping
-  let roomSeats = [];
+  let roomSeats = [], seatByKey = new Map(), seatByName = new Map();
   const loadRoom = async () => {
     try {
       const r = await api("/api/room/current");
@@ -318,9 +461,14 @@ pages.players = async () => {
       // highlights the rows of your room's players for as long as the room is live.
       roomSeats = live.flatMap(others);
     } catch { roomSeats = []; }
+    // [2026-12-13 perf] looked up by key or name instead of a scan of the seats for every row (the first seat wins, as before)
+    seatByKey = new Map(); seatByName = new Map();
+    for (const s of roomSeats) {
+      if (s.profileKey) { if (!seatByKey.has(s.profileKey)) seatByKey.set(s.profileKey, s); }
+      else if (!seatByName.has(s.name)) seatByName.set(s.name, s);
+    }
   };
-  const seatOf = p => roomSeats.find(s => (s.profileKey && p.profileKey && s.profileKey === p.profileKey))
-    || roomSeats.find(s => !s.profileKey && s.name === p.name);
+  const seatOf = p => (p.profileKey && seatByKey.get(p.profileKey)) || seatByName.get(p.name);
     const p2p = s => s && s.pingMs > 0 && s.pingSource !== "server" ? s.pingMs : null;
 
   const joinRoom = (room, serverId) => async e => {
@@ -336,7 +484,7 @@ pages.players = async () => {
   const relayPill = (p, seat) => p.relayed || seat?.relayed
     ? el("span", { class: "pill relay", title: "Connected through the server relay", text: "Relay" }) : null;
   const statusCell = (p, serverId, serverLabel = null) => {
-    const td = el("td", { class: "plstate" });
+    const td = el("td", { class: "plstate", "data-label": "Status" });
     const base = p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state);
     if (p.room) {
       const word = p.state === "in_match" ? "In a custom room match" : p.state === "searching" ? "Searching in a custom room" : "In a custom room";
@@ -373,8 +521,9 @@ pages.players = async () => {
     if (p.state === "searching" && p.waiting) td.append(" ", el("small", { class: "muted", text: "(waiting in practice)" }));
     return td;
   };
+  // [2026-12-13 players fit] data-label names the column, used as the label when a narrow panel stacks each row (parity.css)
   const nameCell = (p, seat) => {
-    const td = el("td", {});
+    const td = el("td", { "data-label": "Player" });
     const n = el("span", { class: "plname", text: p.name || "Unnamed player",
       "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null,
       title: seat ? (seat.dropped ? "Disconnected from your room" : "In your room") : null });
@@ -384,7 +533,7 @@ pages.players = async () => {
   // [2026-12-08] Connection column: the bars and wired/Wi-Fi icon (only here, not under the name), plus the hook's
   // cab-to-cab ping for players in your current match
   const connCell = (p, seat) => {
-    const td = el("td", {}, badges(p));
+    const td = el("td", { "data-label": "Connection" }, badges(p));
     const ms = p2p(seat);
     if (ms != null) td.append(" ", el("small", { class: "plp2p " + (ms < 80 ? "ping-ok" : ms < 150 ? "ping-mid" : "ping-bad"), text: `${ms} ms cab to cab`, title: "Measured by the hook in your current match" }));
     return td;
@@ -404,54 +553,89 @@ pages.players = async () => {
   };
   const rowHighlight = seat => seat ? (seat.dropped ? "pl-dropped-row" : "pl-matched-row") : "";
   const rowTitle = seat => seat ? (seat.dropped ? "Disconnected from your room" : "In your room") : null;
-  const playerRow = (p, labels, serverLabel, serverId, showSrv = serverLabel != null) => {
+  // [2026-12-13 perf] Every row is described as { key, cls, title, cells: [[signature, build], ...] } and handed to a keyed table
+  // (plKeyedTable): a refresh with nothing new changes nothing in the page, and a changed player only replaces the cells that changed.
+  const remoteTable = plKeyedTable($("#remote")), hereTable = plKeyedTable($("#here"));
+  // [2026-12-13 players fit] the stacked narrow layout shows each cell's data-label; copy it from the header cell, which the
+  // language support has already translated, so the labels follow the chosen language.
+  const plFitLabels = tbody => {
+    const table = tbody?.closest("table"), heads = table?.tHead?.rows[0]?.cells;
+    if (!heads) return;
+    for (const tr of tbody.rows) {
+      if (tr.cells.length !== heads.length) continue;
+      [...tr.cells].forEach((td, i) => { const t = heads[i].textContent.trim(); if (t && td.getAttribute("data-label") !== t) td.setAttribute("data-label", t); });
+    }
+  };
+  const sigOf = (...a) => JSON.stringify(a);
+  // [2026-12-13 server tags] the server's name, then its tag (if the Client knows how it relates to your server)
+  const plServerCell = (label, tag) => {
+    const td = el("td", { "data-label": "Server" }, el("span", { class: "plsrvname", text: label }));
+    if (tag) td.append(" ", el("span", { class: "pill pl-srvtag pl-srv-" + tag, text: PL_SERVER_TAGS[tag].text, title: PL_SERVER_TAGS[tag].title }));
+    return td;
+  };
+  const playerItem = (p, labels, serverLabel, serverId, showSrv = serverLabel != null) => {
     const seat = seatOf(p);
+    const notLinked = plNotLinked(plCrossRel, serverId);
     // [2026-12-08 highlight] the whole row is outlined and tinted while the room is live, in the battle too
     // (blue = in your room, red = disconnected)
-    const state = statusCell(p, serverId, serverLabel);
-    const rpill = relayPill(p, seat);
-    if (rpill) state.append(" ", rpill);
-    return el("tr", { class: rowHighlight(seat), title: rowTitle(seat) },
-      nameCell(p, seat), state,
-      el("td", { text: plModeText(p) }),
-      connCell(p, seat), ...flair(p, labels), ver(p.clientVersion), ver(p.gameVersion),
-      showSrv && serverLabel != null ? el("td", { text: serverLabel }) : null);
+    const cells = [
+      [sigOf(p.name, p.profileKey, seat ? (seat.dropped ? 1 : 2) : 0), () => nameCell(p, seat)],
+      [sigOf(p.state, p.activity, p.waiting, p.room, p.privateRoom, !!(p.relayed || seat?.relayed), serverId, notLinked, notLinked ? (listed.find(x => x.id === serverId)?.label || serverLabel) : null),
+        () => { const td = statusCell(p, serverId, serverLabel); const rpill = relayPill(p, seat); if (rpill) td.append(" ", rpill); return td; }],
+      [plModeText(p), () => el("td", { "data-label": "Mode", text: plModeText(p) })],
+      [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured, p2p(seat)), () => connCell(p, seat)],
+      ...flairParts(p, labels),
+      [p.clientVersion || "", () => ver(p.clientVersion, " plcli")], [p.gameVersion || "", () => ver(p.gameVersion, " plgame")],
+      [sigOf(p.clientVersion, p.gameVersion), () => versCell(p)],
+    ];
+    if (showSrv && serverLabel != null) {
+      const tag = plServerTag(plCrossRel, serverId, listed.find(x => x.active)?.id);
+      cells.push([sigOf(serverLabel, tag), () => plServerCell(serverLabel, tag)]);
+    }
+    return { key: (serverId || "") + "|" + (p.profileKey || "n:" + (p.name || "")), cls: rowHighlight(seat), title: rowTitle(seat), cells };
   };
+  let legendDone = false;
   const ensureLegend = () => {
-    if ($("#qlegend-players") || !window.exvs2BarsLegend) return;
+    if (legendDone || !window.exvs2BarsLegend) return;
+    legendDone = true;
+    if ($("#qlegend-players")) return;
     const lg = window.exvs2BarsLegend(); lg.id = "qlegend-players";
     $("#srvmsg")?.before(lg);
   };
+  const setText = (n, t) => { if (n && n.textContent !== t) n.textContent = t; };
   // rows: [{ p, labels, serverLabel, serverId }]; filtered here so a chip click repaints without asking the servers again
   const paintRemote = (title, msg, rows, showSrv, emptyText) => {
     lastPaint = () => paintRemote(title, msg, rows, showSrv, emptyText);
-    if ($("#plsrvth")) $("#plsrvth").hidden = !showSrv;
-    $("#srvtitle").textContent = title;
-    $("#srvmsg").textContent = msg;
+    const th = $("#plsrvth"); if (th && th.hidden === showSrv) th.hidden = !showSrv;
+    const srvLegend = $("#plsrvlegend"); if (srvLegend && srvLegend.hidden === showSrv) srvLegend.hidden = !showSrv;
+    setText($("#srvtitle"), title);
+    setText($("#srvmsg"), msg);
     ensureLegend();
-    const cols = showSrv ? 9 : 8;
-    const shown = plRoomFirst(on.size ? rows.filter(x => [...on].some(f => plMatches(x.p, f))) : rows, x => !!seatOf(x.p));
-    $("#remote").replaceChildren(...(shown.length ? shown.map(x => playerRow(x.p, x.labels, x.serverLabel, x.serverId, showSrv))
-      : [emptyRow(cols, rows.length ? "Nobody matches this filter right now." : emptyText)]));
+    const cols = showSrv ? 10 : 9;
+    const shown = plRoomFirst(on.size ? rows.filter(x => [...on].some(f => f === "myroom" ? plInMyRoom(x.p, myRoom) : plMatches(x.p, f))) : rows, x => !!seatOf(x.p));
+    remoteTable.update(shown.length ? shown.map(x => playerItem(x.p, x.labels, x.serverLabel, x.serverId, showSrv))
+      : [emptyItem(cols, rows.length ? "Nobody matches this filter right now." : emptyText)]);
+    plFitLabels($("#remote"));
     // [2026-12-08] no exvs2DecorateNames here: it appends a second set of bars and the wired/Wi-Fi icon under each name,
     // and this table already has a Connection column (which stays visible, scrolling sideways, on narrow screens)
   };
-  const drawListed = async (id) => {
+  const drawListed = async (id, seq) => {
     const showSrv = !id;
     if (!listed.length) { paintRemote("On the matchmaking server", "Add a server to see its players.", [], false, "—"); return; }
     if (!showSrv) {
       const s = listed.find(x => x.id === id);
       if (!s) { paintRemote("On the matchmaking server", "Pick a server to see its players.", [], false, "—"); return; }
       const r = await api(`/api/op/servers/${s.id}/players`);
-      if ($("#plserver") && $("#plserver").value !== s.id) return;
+      if (seq !== drawSeq || ($("#plserver") && $("#plserver").value !== s.id)) return;
       const title = "On the matchmaking server" + (s.label ? " · " + s.label : "") + (s.version ? " · v" + s.version : "");
+      updateMyRoom((r.players || []).map(p => ({ p, serverId: s.id })));
       paintRemote(title, r.message || (r.truncated ? "Showing the first players only." : ""),
         (r.players || []).map(p => ({ p: withBarsFlag(p, r), labels: r.labels, serverLabel: s.label, serverId: s.id })), false,
         r.state === "online" ? "Nobody on this server right now." : "—");
       return;
     }
     const lists = await Promise.all(listed.map(s => api(`/api/op/servers/${s.id}/players`).then(r => ({ s, r })).catch(() => ({ s, r: null }))));
-    if ($("#plserver") && $("#plserver").value) return;
+    if (seq !== drawSeq || ($("#plserver") && $("#plserver").value)) return;
     const out = [];
     let labels = {}, msg = "", truncated = false, anyOnline = false;
     for (const { s, r } of lists) {
@@ -462,76 +646,163 @@ pages.players = async () => {
       if (r.state === "online") anyOnline = true;
       for (const p of r.players || []) out.push({ p: withBarsFlag(p, r), labels: r.labels || labels, serverLabel: s.label, serverId: s.id });
     }
+    updateMyRoom(out);
     paintRemote("On the matchmaking server · all servers", msg || (truncated ? "Showing the first players only." : ""), out, true,
       anyOnline ? "Nobody on these servers right now." : "—");
   };
-  const hereRow = (p, labels, seat = seatOf(p)) => el("tr", { class: rowHighlight(seat), title: rowTitle(seat) },
-    el("td", { text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null }),
-    el("td", {}, p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state), relayPill(p, seat) ? " " : null, relayPill(p, seat)),
-    el("td", {}, badges(p)), ...flair(p, labels), ver(p.clientVersion), ver(p.gameVersion));
+  const hereItem = (p, labels, seat = seatOf(p)) => {
+    const relayed = !!(p.relayed || seat?.relayed);
+    return {
+      key: "here|" + (p.profileKey || "n:" + (p.name || "")), cls: rowHighlight(seat), title: rowTitle(seat),
+      cells: [
+        [sigOf(p.name, p.profileKey), () => el("td", { "data-label": "Player", text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null })],
+        [sigOf(p.state, p.activity, relayed), () => el("td", { "data-label": "Status" }, p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state), relayPill(p, seat) ? " " : null, relayPill(p, seat))],
+        [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured), () => el("td", { "data-label": "Connection" }, badges(p))],
+        ...flairParts(p, labels), [p.clientVersion || "", () => ver(p.clientVersion, " plcli")], [p.gameVersion || "", () => ver(p.gameVersion, " plgame")],
+        [sigOf(p.clientVersion, p.gameVersion), () => versCell(p)],
+      ],
+    };
+  };
   // [2026-12-08 cross-match] which saved servers aren't linked to the one in use (light read, no probes)
   const loadCrossRel = async () => { try { plCrossRel = (await api("/api/op/crossmatch")).servers || {}; } catch { plCrossRel = {}; } };
-  const draw = async () => {
+  // [2026-12-13 perf] what a refresh asks for. The Client's own cards ("At this Client") and the on/off switch come from /api/players,
+  // which also reads the active matchmaker once more: asked only while that tab shows (and about once a minute for the switch), since
+  // the server list below it already has the same rows. The saved servers and the cross-match links barely change: kept 30 and 60 s.
+  // The class plates are looked up once (again after 30 s while the game files aren't read yet). A page that isn't an operator's skips
+  // the operator-only reads. A newer refresh (a filter, the server picker) makes an older one drop its answer instead of painting it.
+  let drawSeq = 0, lastDraw = 0, lastHere = 0, lastServers = 0, lastCross = 0, firstDraw = true, listSig = "";
+  const hereOpen = () => !$('[data-plpanel="here"]')?.hidden;
+  const paintHere = r => {
+    const rows = (r.here || []).map(p => withBarsFlag(p, r.server));   // [2026-12-10 bars] dash when the server in use doesn't measure bars
+    hereTable.update(rows.length ? plRoomFirst(rows, p => !!seatOf(p)).map(p => hereItem(p, r.labels))
+      : [emptyItem(8, r.enabled ? "No cards in right now." : "Off.")]);
+    plFitLabels($("#here"));
+  };
+  // [2026-12-13 custom room players] your rooms (signed-in card), kept 15 s; not signed in = no chip
+  const loadMyRooms = async force => {
+    if (!status.signedInCard) { myRooms = null; meCard = null; return; }
+    if (!force && myRoomsAt && Date.now() - myRoomsAt < 15000) return;
+    myRoomsAt = Date.now();
+    try { myRooms = await api("/api/card/rooms"); } catch { myRooms = null; }
+    if (!meCard) { try { const me = await api("/api/card/me"); meCard = { name: me.name || status.cardName || "", profileKey: null }; } catch { meCard = status.cardName ? { name: status.cardName, profileKey: null } : null; } }
+  };
+  let lastRows = [];
+  const updateMyRoom = rows => {
+    if (rows) lastRows = rows;
+    const next = plMyRoom(lastRows, meCard, myRooms);
+    const changed = JSON.stringify(next) !== JSON.stringify(myRoom);
+    myRoom = next;
+    if (!myRoom && on.has("myroom")) on.delete("myroom");
+    if (changed) paintChips();
+  };
+  const draw = async (force = false) => {
+    const seq = ++drawSeq;
+    await loadMyRooms(force);
+    lastDraw = Date.now();
     await window.exvs2LoadSuitNames?.();
-    const [r] = await Promise.all([api("/api/players"), loadRoom(), plLoadPlates(), loadCrossRel()]);
-    $("#listoff").hidden = r.enabled;
-    r.here = (r.here || []).map(p => withBarsFlag(p, r.server));   // [2026-12-10 bars] dash when the server in use doesn't measure bars
-    $("#here").replaceChildren(...(r.here.length ? plRoomFirst(r.here, p => !!seatOf(p)).map(p => hereRow(p, r.labels))
-      : [emptyRow(7, r.enabled ? "No cards in right now." : "Off.")]));
-    if (status.operatorAccess) {
-      try { listed = (await api("/api/op/servers")).servers || []; fillPlayerPicker(); } catch { listed = []; }
-      if (listed.length) { await drawListed($("#plserver") ? $("#plserver").value : ""); return; }
+    if (status.operatorAccess && (force || firstDraw || Date.now() - lastServers > 30000)) {
+      try { listed = (await api("/api/op/servers")).servers || []; } catch { listed = []; }
+      lastServers = Date.now();
+      const ls = sigOf(listed.map(s => [s.id, s.label, s.active]));
+      if (ls !== listSig) { listSig = ls; fillPlayerPicker(); }
     }
+    const viaList = status.operatorAccess && listed.length > 0;
+    const wantHere = !viaList || hereOpen() || firstDraw || Date.now() - lastHere > 60000;
+    const wantCross = status.operatorAccess && (force || firstDraw || Date.now() - lastCross > 60000);
+    const [r] = await Promise.all([wantHere ? api("/api/players") : null, loadRoom(), plLoadPlates(), wantCross ? loadCrossRel().then(() => { lastCross = Date.now(); }) : null]);
+    if (seq !== drawSeq) return;
+    firstDraw = false;
+    if (r) { lastHere = Date.now(); $("#listoff").hidden = r.enabled; paintHere(r); }
+    if (viaList) { await drawListed($("#plserver") ? $("#plserver").value : "", seq); return; }
     const s = r.server;
+    updateMyRoom((s?.players || []).map(p => ({ p, serverId: s.id })));
     paintRemote("On the matchmaking server" + (s?.label ? " · " + s.label : "") + (s?.version ? " · v" + s.version : ""),
       s ? (s.message || (s.truncated ? "Showing the first players only." : "")) : "",
       (s?.players || []).map(p => ({ p: withBarsFlag(p, s), labels: r.labels, serverLabel: s.label, serverId: s.id })), false,
       s?.state === "online" ? "Nobody on the list right now." : "—");
   };
+  kick = () => draw(true).catch(err => banner(err.message, "bad"));
+  const serverPicked = plDebounce(kick, 150);
   if (status.operatorAccess) {
     const st = await api("/api/op/parity"); $("#plon").checked = st.playerList;
-    $("#plsave").addEventListener("click", e => busy(e.target, async () => { await api("/api/op/parity", { playerList: $("#plon").checked }); banner("Saved."); await draw(); }));
-    $("#plserver")?.addEventListener("change", () => draw().catch(err => banner(err.message, "bad")));
+    $("#plsave").addEventListener("click", e => busy(e.target, async () => { await api("/api/op/parity", { playerList: $("#plon").checked }); banner("Saved."); await draw(true); }));
+    $("#plserver")?.addEventListener("change", serverPicked);
   }
-  await draw(); pollVisible(() => draw(), 10000);
+  await draw(true);
+  // [2026-12-13 perf] refreshed every 10 s while this tab shows and the Players tab is the one open; a tab in the background or another
+  // page tab (Server, Match preferences, Master list) asks for nothing, and coming back refreshes at once.
+  pollVisible(() => { if (tabOn && Date.now() - lastDraw > 2500) return draw(); }, 10000, 1e12);
 };
 
-// [2026-12-04] Cabs sub-tabs: Game folders first (default), then Seat map, Cards in cabs, Multi-cab IPs, Arrange windows.
-// The 1-2-3 startup strip stays above the tabs. A URL hash (#seatmap, #folders, #cards, #ips) wins.
+// [2026-12-13] Cabs tabs across the top: Cabs (default), Cards, Seat map, Arrange windows, Advanced.
+// A URL hash wins (#cards, #seatmap, #ips, old #folders…), then /cabs?cab=<folder> (the Client's per-cab Settings button,
+// which opens on the Cabs tab), then the tab picked earlier in this session, then Cabs.
 function mountCabTabs() {
   const bar = document.getElementById("cabtabs");
   if (!bar || bar.dataset.ready) return;
   bar.dataset.ready = "1";
-  const ids = ["seatmap", "folders", "cards", "ips", "arrange", "linux"];
-  const alias = { seatmap: "seatmap", seat: "seatmap", seats: "seatmap",
-    folders: "folders", folder: "folders", gamefolders: "folders", games: "folders",
+  const ids = ["cabs", "cards", "seatmap", "arrange", "advanced"];
+  const alias = { cabs: "cabs", cab: "cabs",
+    seatmap: "seatmap", seat: "seatmap", seats: "seatmap",
+    folders: "cabs", folder: "cabs", gamefolders: "cabs", games: "cabs",
     cards: "cards", card: "cards", cabcards: "cards",
-    ips: "ips", ip: "ips", multicab: "ips", "multi-cab": "ips", "mc-ips": "ips",
-    arrange: "arrange", tile: "arrange", tiles: "arrange", windows: "arrange",
-    linux: "linux", proton: "linux", runners: "linux", gamescope: "linux", gamemode: "linux" };
+    ips: "advanced", ip: "advanced", multicab: "advanced", "multi-cab": "advanced", "mc-ips": "advanced", advanced: "advanced",
+    linked: "advanced", linux: "advanced", proton: "advanced", runners: "advanced", gamescope: "advanced", gamemode: "advanced",
+    arrange: "arrange", tile: "arrange", tiles: "arrange", windows: "arrange" };
   const KEY = "exvs2.cabs.tab";
-  const fromHash = () => alias[(location.hash || "").replace(/^#/, "").toLowerCase()] || "";
-  // [2026-12-04] Game folders is the default: a plain /cabs opens it; a #hash picks another tab.
-  // ?cab=<folder id> (the Client window's per-cab Settings button) also opens Game folders on that cab.
-  const fromStore = () => "folders";
+  const tabs = () => [...bar.querySelectorAll('[role="tab"]')];
+  // Seat map and Arrange windows are multi-cab only (hidden with one cab or none).
+  const shown = b => !b.hidden && !(b.classList.contains("multi-only") && ["one", "none"].includes(document.body.dataset.cabs));
+  const usable = id => { const b = tabs().find(t => t.dataset.tab === id); return !!b && shown(b); };
+  const hashName = () => { try { return decodeURIComponent((location.hash || "").replace(/^#/, "")).toLowerCase(); } catch { return ""; } };
+  const fromHash = () => alias[hashName()] || "";
+  const fromStore = () => { try { return sessionStorage.getItem(KEY) || ""; } catch { return ""; } };
+  const wantCab = () => { try { return !!new URLSearchParams(location.search).get("cab"); } catch { return false; } };
+  let cur = "cabs";
   const apply = (id, writeHash) => {
-    if (!ids.includes(id)) id = "folders";
-    bar.querySelectorAll(".tab").forEach(b => {
+    if (!ids.includes(id) || !usable(id)) id = "cabs";
+    cur = id;
+    tabs().forEach(b => {
       const on = b.dataset.tab === id;
       b.classList.toggle("on", on);
       b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
     });
     document.querySelectorAll("[data-cabtab]").forEach(p => { p.hidden = p.dataset.cabtab !== id; });
-    try { localStorage.setItem(KEY, id); } catch { }
     if (writeHash) {
-      const want = "#" + id;
-      if (location.hash !== want) history.replaceState(null, "", location.pathname + location.search + want);
+      const want = id === "cabs" ? "" : "#" + id;
+      if (location.hash !== want && (location.hash || want)) history.replaceState(null, "", location.pathname + location.search + want);
     }
   };
-  bar.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => apply(b.dataset.tab, true)));
-  window.addEventListener("hashchange", () => apply(fromHash() || fromStore() || "folders", false));
-  apply(fromHash() || fromStore() || "folders", false);
-  window.exvs2ShowCabTab = id => apply(alias[id] || id, true);
+  const remember = id => { try { sessionStorage.setItem(KEY, id); } catch { } };
+  const pick = id => { apply(id, true); remember(cur); };
+  tabs().forEach(b => b.addEventListener("click", () => pick(b.dataset.tab)));
+  // Arrow keys move between the visible tabs (Left/Right, Up/Down, Home/End) and open the one they land on.
+  bar.addEventListener("keydown", e => {
+    const list = tabs().filter(shown);
+    const i = list.indexOf(document.activeElement);
+    if (i < 0 || !list.length) return;
+    let j;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") j = (i + 1) % list.length;
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") j = (i - 1 + list.length) % list.length;
+    else if (e.key === "Home") j = 0;
+    else if (e.key === "End") j = list.length - 1;
+    else return;
+    e.preventDefault();
+    list[j].focus();
+    pick(list[j].dataset.tab);
+  });
+  const initial = () => fromHash() || (wantCab() ? "cabs" : "") || fromStore() || "cabs";
+  window.addEventListener("hashchange", () => { const h = fromHash(); apply(h || "cabs", false); if (h) remember(cur); });
+  // When the cab count is known (or changes), a tab that is no longer shown falls back to Cabs.
+  if (window.MutationObserver) new MutationObserver(() => { if (!usable(cur)) apply("cabs", false); }).observe(document.body, { attributes: true, attributeFilter: ["data-cabs"] });
+  apply(initial(), false);
+  if (fromHash() || wantCab()) remember(cur);   // a deep link counts as the tab picked this session
+  window.exvs2ShowCabTab = id => {
+    pick(alias[id] ?? id);
+    const p = document.querySelector('[data-cabtab="' + cur + '"]:not([hidden])');
+    if (p && cur !== "cabs") p.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 }
 
 // [2026-11-28] Linux launch (Cabs › Linux launch tab and each cab's Linux runner dialog): runners found on this PC,
@@ -587,6 +858,16 @@ const lxRunners = async refresh => (lxScan = await api("/api/op/linux/runners" +
 const lxToolState = (pill, tool) => { pill.textContent = tool && tool.available ? "Installed" : "Not installed"; pill.className = "pill " + (tool && tool.available ? "ok" : "warn"); };
 const lxRunnerLabel = r => r.name + (r.version && !r.name.includes(r.version) ? " · " + r.version : "") + " — " + r.source;
 
+// [2026-12-13 cab folder] a long game folder path is shortened in the middle ("E:\Games\Mobile_Suit…\EXVS2IB_V29"); the full path is the tooltip
+// cabFolderShort:begin
+const cabFolderShort = (path, max = 40) => {
+  const p = String(path || "");
+  if (p.length <= max) return p;
+  const keep = max - 1, head = Math.ceil(keep * 0.4);
+  return p.slice(0, head) + "…" + p.slice(p.length - (keep - head));
+};
+// cabFolderShort:end
+
 pages.cabs = async () => {
   mountCabTabs();
   if (!status.operatorAccess) return banner("Operator only.", "warn");
@@ -594,10 +875,14 @@ pages.cabs = async () => {
   const draw = async () => {
     data = await api("/api/op/cabs");
     const lmOk = data.lm.ready, lmDot = lmOk ? "ok" : data.lm.mode === "off" ? "off" : "warn";
+    // [2026-12-13 facelift] one status line: Card server · LM · X of Y running
+    const nRun = data.cabs.filter(c => c.running).length;
+    const dot = cls => el("i", { class: "dot " + cls, "aria-hidden": "true" });
     $("#order")?.replaceChildren(
-      el("div", { class: "light" }, el("i", { class: "dot " + (data.cardServer ? "ok" : "bad"), "aria-hidden": "true" }), el("div", {}, el("b", { text: "1 · Card server" }), el("span", { text: data.cardServer ? "Running" : "Not running" }))),
-      el("div", { class: "light" }, el("i", { class: "dot " + lmDot, "aria-hidden": "true" }), el("div", {}, el("b", { text: "2 · LM / relay" }), el("span", { text: lmOk ? "Ready" : data.lm.mode === "off" ? "Built-in LM is Off: cabs will have no LM unless one is running elsewhere" : "Starts before the cabs" }))),
-      el("div", { class: "light" }, el("i", { class: "dot off", "aria-hidden": "true" }), el("div", {}, el("b", { text: "3 · Cabs" }), el("span", { text: `${data.cabs.filter(c => c.running).length} running` }))));
+      el("span", { class: "st" }, dot(data.cardServer ? "ok" : "bad"), data.cardServer ? "Card server" : "Card server is not running"),
+      el("span", { class: "st" }, dot(lmDot), lmOk ? "LM ready" : data.lm.mode === "off" ? "Built-in LM off" : "LM starts with the cabs"),
+      el("span", { class: "st" }, dot(nRun ? "ok" : "off"), data.cabs.length ? nRun + " of " + data.cabs.length + " running" : "No cabs yet"));
+    document.body.dataset.cabs = data.cabs.length > 1 ? "multi" : data.cabs.length === 1 ? "one" : "none";
     const split = $("#matchsplit");
     if (split) { split.hidden = !data.matchSplitWarning; split.textContent = data.matchSplitWarning || ""; }
     drawRows();
@@ -661,44 +946,75 @@ pages.cabs = async () => {
 
   // [2026-12-07] SHA-256 of a file that failed the check, next to every approved hash, under this cab's row (shared with Home).
   const fillIntegrityHashes = window.fillIntegrityHashes;
+  // [2026-12-13 facelift] each cab is a card: name, seat, state; Card and Matchmaking chips; Play, Settings and a ⋯ menu
+  // (Change card, Change seat, Gamepad play, Start without LM, Remove). "Include in Play all" ticks live in the bar above the cards.
+  let openMenu = null;
+  const closeMenu = () => { if (openMenu) { openMenu.menu.hidden = true; openMenu.btn.setAttribute("aria-expanded", "false"); openMenu = null; } };
+  document.addEventListener("click", e => { if (openMenu && !openMenu.wrap.contains(e.target)) closeMenu(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenu(); });
+  let vault = null;
+  const cardLabelOf = c => {
+    const k = vault?.cards?.find(x => x.inCab === c.name);
+    if (k) return k.label || k.masked || "Card";
+    const vc = vault?.cabs?.find(x => x.id === (c.id || c.name) || x.name === c.name);
+    return vc?.masked ? "Card " + vc.masked : "No card yet";
+  };
   const makeRow = c => {
     const r = { name: c.name };
-    // [2026-11-19] Item 28: the row's tick is the saved "start with Play" choice (per folder id, shared with the Client
-    // window). The top Play button and "Start ticked cabs" both use it; it saves at once.
-    r.pick = el("input", { type: "checkbox", value: c.id || c.name, "aria-label": `Start ${c.name} with Play all`, title: "This cab starts when you press the main Play button at the top. Ticked cabs launch together.", onchange: () => {
+    r.pick = el("input", { type: "checkbox", value: c.id || c.name, "aria-label": "Start " + c.name + " with Play all", onchange: () => {
       r.pick.dataset.saving = "1";
       busy(null, async () => { try { await api("/api/op/cabs/launch-with-play", { name: r.id, on: r.pick.checked });
-        banner(r.pick.checked ? `${r.name} starts with Play all.` : `${r.name} no longer starts with Play all (its own Play still works).`); } finally { delete r.pick.dataset.saving; } }); } });
-    r.nolm = el("input", { type: "checkbox", "aria-label": `Start ${c.name} without an LM`, title: "Start this cab without the Client starting or waiting for any LM. The game looks for an LM at boot and typically shows an LM error; online matchmaking and LM features will not be available.", onchange: () => {
+        banner(r.pick.checked ? r.name + " starts with Play all." : r.name + " no longer starts with Play all (its own Play still works)."); } finally { delete r.pick.dataset.saving; } }); } });
+    r.inclName = el("span");
+    r.incl = el("label", { class: "check cabincl-item" }, r.pick, r.inclName);
+    r.nolm = el("input", { type: "checkbox", "aria-label": "Start " + c.name + " without an LM", onchange: () => {
       r.nolm.dataset.saving = "1";
       busy(null, async () => { try { await api("/api/op/cabs/start-without-lm", { name: r.id, on: r.nolm.checked });
-        banner(r.nolm.checked ? `${r.name} starts without an LM.` : `${r.name} no longer starts without an LM.`); } finally { delete r.nolm.dataset.saving; } }); } });
+        banner(r.nolm.checked ? r.name + " starts without an LM." : r.name + " no longer starts without an LM."); } finally { delete r.nolm.dataset.saving; } }); } });
     r.pill = el("span", { class: "pill" });
     r.toggle = el("button", { type: "button", class: "cabtoggle", "aria-label": "Play or stop " + c.name, onclick: () => toggleCab(r) });
     r.settings = el("button", { type: "button", class: "ghost", "aria-expanded": "false", text: "Settings", onclick: ev => { ev.stopPropagation(); openSettings(r.id); } });
-    r.remove = el("button", { type: "button", class: "ghost", text: "Remove", title: "Remove this folder from the Client. Game files are not touched.", onclick: ev => { ev.stopPropagation(); if (r.c && r.c.running) { banner("Stop " + r.name + " first, then remove it.", "warn"); return; } busy(ev.target, async () => { if (await removeGameFolder(r.id, r.name)) await draw(); }); } });
+    r.remove = el("button", { type: "button", class: "ghost danger-text", role: "menuitem", text: "Remove folder", title: "Remove this folder from the Client. Game files are not touched.", onclick: ev => { ev.stopPropagation(); closeMenu(); if (r.c && r.c.running) { banner("Stop " + r.name + " first, then remove it.", "warn"); return; } busy(ev.target, async () => { if (await removeGameFolder(r.id, r.name)) await draw(); }); } });
     r.seatBox = el("div", { class: "seatbox" });
-    r.title = el("b", { class: "cabname" }); r.tag = el("span", { class: "pill cabtag", hidden: true }); r.path = el("div", { class: "muted cabpath" });
-    r.cardLine = el("div", { class: "cabcard", role: "status", hidden: true });
+    r.title = el("b", { class: "cabname" }); r.tag = el("span", { class: "pill cab-seat", hidden: true }); r.path = el("div", { class: "muted cabpath" });
+    r.cardLine = el("div", { class: "cabline", role: "status", hidden: true });
     r.readerActs = el("div", { class: "row cab-reader-acts", hidden: true });
-    // [2026-12-05] a closed cab whose Server= is on this PC but on a port the Client doesn't open: one line and a Fix button
     r.portText = el("span", {});
     r.portFix = el("button", { type: "button", class: "ghost", text: "Fix", title: "Point this cab at the port the Client listens on", onclick: ev => { ev.stopPropagation(); busy(ev.target, async () => { const x = await api("/api/op/cabs/fix-port", { name: r.id }); banner(x.message || "Fixed."); await draw(); }); } });
-    r.portLine = el("div", { class: "cabcard", role: "status", hidden: true }, r.portText, " ", r.portFix);
+    r.portLine = el("div", { class: "cabline", role: "status", hidden: true }, r.portText, " ", r.portFix);
     r.hashBox = el("div", { class: "cab-hashes", hidden: true });
-    r.runner = el("td", { class: "c-run" });
+    r.runner = el("span", { class: "c-run" });
     r.pad = el("input", { type: "checkbox", "aria-label": "Gamepad play for " + c.name, onchange: () => previewPad(r) });
     r.padLabel = el("span");
-    r.padBox = el("td", {}, el("label", { class: "check", title: "Test menu Gamepad (useGamePad). When off, pads do nothing in game." }, r.pad, r.padLabel));
-    r.server = el("td", { class: "cabsrv" });
-    r.tr = el("tr", { "data-cab": c.id || c.name }, el("td", {}, r.pick), el("td", {}, r.nolm), el("td", {}, r.title, " ", r.tag, r.path, r.cardLine, r.hashBox, r.readerActs, r.portLine), el("td", {}, el("div", { class: "cabstate" }, r.pill, r.toggle)), r.server, r.padBox, el("td", { class: "acts" }, el("span", { class: "actrow" }, r.settings, r.remove)), el("td", { class: "c-seat" }, r.seatBox), r.runner);
+    r.cardChip = el("button", { type: "button", class: "chip", title: "Change card", onclick: () => window.exvs2ShowCabTab?.("cards") });
+    r.server = el("span", { class: "chip cabsrv" });
+    // [2026-12-13] the cab's game folder: same pill look; the full path is the tooltip; clicking opens it in the file manager
+    r.folderChip = el("button", { type: "button", class: "chip cabfolder", translate: "no", onclick: ev => { ev.stopPropagation(); openCabFolder(r, ev.currentTarget); } });
+    r.menuBtn = el("button", { type: "button", class: "ghost cab-more", "aria-haspopup": "true", "aria-expanded": "false", "aria-label": "More for " + c.name, text: "⋯" });
+    const item = (text, fn) => el("button", { type: "button", class: "ghost", role: "menuitem", text, onclick: ev => { ev.stopPropagation(); closeMenu(); fn(); } });
+    r.openFolder = el("button", { type: "button", class: "ghost cab-openfolder", role: "menuitem", text: "Open folder", title: "Show this cab's game folder in your file manager.", onclick: ev => { ev.stopPropagation(); closeMenu(); openCabFolder(r, ev.currentTarget); } });
+    r.menu = el("div", { class: "cab-menu", role: "menu", hidden: true },
+      r.openFolder,
+      item("Change card…", () => window.exvs2ShowCabTab?.("cards")),
+      el("div", { class: "cab-menu-seat" }, el("span", { class: "muted", text: "Change seat" }), r.seatBox),
+      el("label", { class: "check" }, r.pad, el("span", { text: "Gamepad play" }), r.padLabel),
+      el("label", { class: "check" }, r.nolm, el("span", { text: "Start without LM" })),
+      r.remove);
+    r.menu.addEventListener("click", ev => ev.stopPropagation());
+    r.menuWrap = el("div", { class: "cab-menuwrap" }, r.menuBtn, r.menu);
+    r.menuBtn.addEventListener("click", ev => { ev.stopPropagation(); const was = openMenu && openMenu.menu === r.menu; closeMenu(); if (!was) { r.menu.hidden = false; r.menuBtn.setAttribute("aria-expanded", "true"); openMenu = { menu: r.menu, btn: r.menuBtn, wrap: r.menuWrap }; } });
+    r.tr = el("article", { class: "card cabcard", "data-cab": c.id || c.name },
+      el("div", { class: "cabcard-head" }, el("div", { class: "cabcard-name" }, r.title, " ", r.tag), r.pill),
+      el("div", { class: "cabcard-chips" }, el("span", { class: "chip-l", text: "Card" }), r.cardChip, el("span", { class: "chip-l", text: "Matchmaking" }), r.server, el("span", { class: "chip-l", text: "Folder" }), r.folderChip, r.runner),
+      r.cardLine, r.hashBox, r.readerActs, r.portLine,
+      el("div", { class: "cabcard-acts" }, r.toggle, r.settings, r.menuWrap));
     return r;
   };
   // [2026-12-09] "Seat N · folder" next to the cab's name. The seat is the cab's own number; until it is known only the folder shows.
   const setCabTag = (r, c) => { const t = cabTag({ ...c, seat: c.seat ?? seats[c.name]?.currentSeat }); setText(r.tag, t); r.tag.hidden = !t; };
   const drawRows = () => {
     const tbody = $("#cabrows");
-    if (!(data?.cabs || []).length) { rows.clear(); tbody.replaceChildren(emptyRow(9, "No game folders yet. Press Add folder.")); return; }
+    if (!(data?.cabs || []).length) { rows.clear(); tbody.replaceChildren(el("div", { class: "card cab-empty" }, el("b", { text: "No cabs yet" }), el("p", { class: "muted", text: "Press + Add cab below and pick your game folder." }))); $("#cabincl-list")?.replaceChildren(); return; }
     const key = c => c.id || c.name;
     const want = data.cabs.map(key);
     for (const k of [...rows.keys()]) if (!want.includes(k)) rows.delete(k);
@@ -708,7 +1024,8 @@ pages.cabs = async () => {
       r.id = key(c); r.name = c.name; r.c = c;
       if (r.title.textContent !== c.name) { r.title.textContent = c.name; r.title.title = c.name; }
       setCabTag(r, c);
-      if (r.path.textContent !== c.path) { r.path.textContent = c.path; r.path.title = c.path; }   // [2026-11-22] one line, full path on hover
+      if (r.title.title !== c.path) r.title.title = c.path || c.name;   // [2026-12-13] full path on hover
+      setText(r.inclName, c.name); setText(r.cardChip, cardLabelOf(c));
       const cardLine = (data.cardLines && data.cardLines[key(c)]) || "";   // [2026-12-05] plain card line from the Client
       setText(r.cardLine, cardLine); r.cardLine.hidden = !cardLine;
       r.cardLine.classList.toggle("integrity-bad", !!(cardLine && (data.cardLinesBad || []).includes(key(c))));   // [2026-12-06] red: online play is off for this cab
@@ -719,7 +1036,7 @@ pages.cabs = async () => {
       const runnerSig = data.windows ? "windows" : [c.runner, c.runnerLabel, c.runnerPath].join("\0");
       if (r.runnerSig !== runnerSig) {
         r.runnerSig = runnerSig;
-        if (data.windows) r.runner.replaceChildren(el("span", { class: "muted", text: "Windows" }));
+        if (data.windows) r.runner.replaceChildren();
         else {
           const kind = c.runner === "proton" ? "Proton" : c.runner === "umu" ? "umu-run" : "Wine";
           const label = c.runnerLabel || kind;
@@ -734,6 +1051,9 @@ pages.cabs = async () => {
       const label = mv.liveLabel || mv.label || fallback;
       const srvText = label + (mv.pending ? " (next start: " + mv.label + ")" : "");
       if (setText(r.server, srvText)) r.server.title = mv.note ? srvText + "\n" + mv.note : srvText;
+      const folderPath = c.path || "";
+      if (setText(r.folderChip, cabFolderShort(folderPath))) { r.folderChip.title = folderPath; r.folderChip.setAttribute("aria-label", "Open folder: " + folderPath); }
+      r.folderChip.disabled = !folderPath;
       syncPad(r, c);
       const open = !!(ed && ed.openId === key(c));
       setText(r.settings, open ? "Close" : "Settings");
@@ -747,8 +1067,13 @@ pages.cabs = async () => {
     // Re-attach only if the order or membership changed, so focused controls aren't detached.
     const now = [...tbody.children];
     if (now.length !== order.length || now.some((n, i) => n !== order[i])) tbody.replaceChildren(...order);
+    const incl = $("#cabincl-list"), want2 = [...rows.values()].map(r => r.incl);
+    if (incl && (incl.children.length !== want2.length || [...incl.children].some((n, i) => n !== want2[i]))) incl.replaceChildren(...want2);
     bindRemoveMissing($("#rmmissing"), data.cabs, draw);
   };
+  // [2026-12-13] Open this cab's registered game folder in the OS file manager (the Client opens it; only this PC). A missing folder
+  // or a remote browser gets one plain line from the Client.
+  const openCabFolder = (r, btn) => busy(btn, async () => { await api("/api/op/cabs/open-folder", { name: r.id }); });
   // [2026-11-20] Only this row's button is disabled while it stops; other cabs can be stopped at the same time.
   const toggleCab = r => busy(r.toggle, async () => {
     const stop = r.toggle.classList.contains("danger");   // [i18n] the label may be translated
@@ -1054,16 +1379,28 @@ pages.cabs = async () => {
   ed = bindFolderSettings({ modal: true, onClose: () => drawRows(), afterChange: async () => { await draw(); if (window.exvs2RefreshLinked) await window.exvs2RefreshLinked(); } });
   ed.wirePreview();
   bindAddFolder({ afterAdd: async () => { await draw(); if (window.exvs2RefreshLinked) await window.exvs2RefreshLinked(); } });
+  // [2026-12-13 facelift] one "+ Add cab" menu: Add existing folder, Find game folders (added by the finder), Create extra cabs
+  { const ab = $("#addcabbtn"), am = $("#addmenu");
+    if (ab && am) {
+      ab.addEventListener("click", ev => { ev.stopPropagation(); am.hidden = !am.hidden; ab.setAttribute("aria-expanded", String(!am.hidden)); });
+      am.addEventListener("click", () => { am.hidden = true; ab.setAttribute("aria-expanded", "false"); });
+      document.addEventListener("click", ev => { if (!am.hidden && !am.contains(ev.target) && ev.target !== ab) { am.hidden = true; ab.setAttribute("aria-expanded", "false"); } });
+    }
+    $("#addlinked")?.addEventListener("click", () => { window.exvs2ShowCabTab?.("advanced"); $("#mc-linked")?.scrollIntoView({ behavior: "smooth", block: "start" }); });
+  }
+  window.exvs2OnVault = v => { vault = v; if (data) drawRows(); };
+  const loadVault = async () => { try { vault = await api("/api/op/vault"); if (data) drawRows(); } catch { } };
+  loadVault(); setInterval(() => { if (!document.hidden) loadVault(); }, 20000);
   $("#pvok")?.addEventListener("click", () => { padCancel = null; for (const r of rows.values()) if (r.pad) delete r.pad.dataset.saving; }, true);
   $("#preview")?.addEventListener("close", () => { if (padCancel) { const fn = padCancel; padCancel = null; fn(); } });
   await draw();
   if ($("#seatmap")) await drawMap();
   // [2026-11-28] Linux launch tab: Linux only (Windows starts the exe itself).
-  if (!data.windows && $("#cabtab-btn-linux")) { $("#cabtab-btn-linux").hidden = false; initLinuxTab(); }
-  else if ((location.hash || "").replace(/^#/, "") in { linux: 1, proton: 1, runners: 1, gamescope: 1, gamemode: 1 } && window.exvs2ShowCabTab) window.exvs2ShowCabTab("seatmap");
+  if (!data.windows && $("#lxcard")) { $("#lxcard").hidden = false; initLinuxTab(); }
+  else if ((location.hash || "").replace(/^#/, "") in { linux: 1, proton: 1, runners: 1, gamescope: 1, gamemode: 1 } && window.exvs2ShowCabTab) window.exvs2ShowCabTab("advanced");
   if ($("#extlm")) $("#extlm").checked = data.externalLm;
   if ($("#delay")) { $("#delay").value = data.delaySeconds; $("#delay").addEventListener("change", () => busy(null, () => api("/api/op/parity", { cabDelaySeconds: +$("#delay").value || 0 }))); }
-  $("#selall").addEventListener("click", () => busy(null, async () => { for (const r of rows.values()) if (!r.pick.disabled && !r.pick.checked) {
+  $("#selall")?.addEventListener("click", () => busy(null, async () => { for (const r of rows.values()) if (!r.pick.disabled && !r.pick.checked) {
     r.pick.checked = true; await api("/api/op/cabs/launch-with-play", { name: r.id, on: true }); } banner("All cabs start with Play."); }));
   // [2026-12-04] Stop all cabs: every running cab at the same time (force-quit of each cab's process tree);
   // the rows show each cab's own progress while it runs.

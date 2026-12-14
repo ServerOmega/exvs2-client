@@ -29,8 +29,10 @@ public class BatchFixes1045Tests
         // [2026-12-02 item 18] the actions share one wrapping cell so every button stays visible
         // [2026-12-05] the name cell also holds the plain card line under the name
         // [2026-12-07] and the SHA-256 list for a file that failed the check
-        Assert.Contains("const tr = el(\"tr\", {}, el(\"td\", {}, launch), nameCell, state, el(\"td\", { class: \"acts\" }, toggle, pick, change, undo, settings));", js);
-        Assert.Contains("const nameCell = el(\"td\", { class: \"nm\" }, name, cardLine, hashBox, readerActs, portLine, autoLab);", js);
+        // [2026-12-13 Home facelift] one compact row: Play/Stop, Settings and a ··· menu (seat, Undo, auto-tap) in the actions cell
+        Assert.Contains("const tr = el(\"tr\", {}, el(\"td\", { class: \"wp\" }, launch), nameCell, el(\"td\", { class: \"acts\" }, toggle, settings, more));", js);
+        Assert.Contains("const menu = el(\"div\", { class: \"h-menu\" }, seatLab, change, undo, autoLab);", js);
+        Assert.Contains("el(\"div\", { class: \"h-meta\" }, state, seatTxt), cardLine, hashBox, readerActs, portLine);", js);
         Assert.Contains(".home .h-cabs-wrap{overflow-x:visible}", css);
         Assert.Contains("setText(r.name, c.title); r.name.title = c.title;", js);
         Assert.Contains(".home .h-cabs td.nm{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap", css);
@@ -164,15 +166,17 @@ public class BatchFixes1045Tests
     }
 
     [Fact]
-    public void Combat_is_the_first_and_default_stats_tab_and_match_history_is_history_only()
+    public void Profile_is_the_first_and_default_stats_tab_and_match_history_is_history_only()
     {
         var html = Asset("stats.html"); var js = Asset("stats.js"); var play = Asset("cardplay.js");
         var tabs = html[html.IndexOf("id=\"stattabs\"", StringComparison.Ordinal)..];
         Assert.True(tabs.IndexOf("data-tab=\"combat\"", StringComparison.Ordinal) < tabs.IndexOf("data-tab=\"suits\"", StringComparison.Ordinal));
-        Assert.Contains("class=\"tab on\" role=\"tab\" data-tab=\"combat\">Combat", html);
+        // [2026-12-13 profile tab] Profile is first and the default now; Combat is second
+        Assert.True(tabs.IndexOf("data-tab=\"profile\"", StringComparison.Ordinal) < tabs.IndexOf("data-tab=\"combat\"", StringComparison.Ordinal));
+        Assert.Contains("class=\"tab on\" role=\"tab\" data-tab=\"profile\">Profile", html);
         Assert.Contains("id=\"combatcard\"", html);
         Assert.Contains("/cardplay.js", html);
-        Assert.Contains("const ids = [\"combat\", \"suits\", \"level\", \"class\"];", js);
+        Assert.Contains("const ids = [\"profile\", \"combat\", \"suits\", \"level\", \"class\"];", js);
         Assert.Contains("window.exvs2FillCombatStats?.(body, data)", js);
         Assert.Contains("/api/card/history/cards", js);
         Assert.Contains("window.exvs2FillCombatStats = (host, data)", play);
@@ -293,7 +297,7 @@ public class BatchFixes1045Tests
         Assert.Contains("Port ${r.port} uses ${r.server}", js);
     }
 
-    [Fact]
+    [Fact(Skip = "Replaced by CabsFaceliftTests: the 2026-12-13 Cabs facelift dropped the cab table and the Game folders tab")]
     public void Cabs_game_folders_table_has_balanced_fixed_columns_and_one_line_cells()
     {
         var html = Asset("cabs.html"); var css = Asset("app.css"); var js = Asset("parity.js");

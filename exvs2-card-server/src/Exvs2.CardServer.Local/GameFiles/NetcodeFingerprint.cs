@@ -62,7 +62,8 @@ public static class NetcodeFingerprint
     static string Compute(Func<string, string?> read)
     {
         var sb = new StringBuilder();
-        foreach (var k in Keys) sb.Append(k).Append('=').Append(Normalize(k, read(k) ?? BuiltIn(k))).Append('\n');
+        // [2026-12-13] netcode lock: the hook ignores the ini value of an always-on key, so it always counts as its built-in on
+        foreach (var k in Keys) sb.Append(k).Append('=').Append(Normalize(k, (HookDllSettings.IsHiddenAlwaysOn(k) ? null : read(k)) ?? BuiltIn(k))).Append('\n');
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
         return Prefix + Convert.ToHexString(hash).ToLowerInvariant()[..HexDigits];
     }

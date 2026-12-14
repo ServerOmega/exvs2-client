@@ -35,7 +35,7 @@ const KEY_STATUS = {
   "own-key": ["Connected (own key)", "ok"], shared: ["Private key saved", "ok"], env: ["From EXVS2_TAG_SECRET", "ok"],
   "needs-invite": ["Needs invite code", "warn"], "invite-invalid": ["Invite code not accepted", "warn"],
   "needs-shared-secret": ["Needs a private key", "warn"], rejected: ["Rejected, re-register", "warn"], blocked: ["Blocked by the server", "bad"],
-  unreachable: ["Not reachable yet", ""], "rate-limited": ["Waiting to retry", ""], taken: ["Couldn't register", "warn"], full: ["Server is full", "warn"],
+  unreachable: ["Not reachable yet", ""], "rate-limited": ["Waiting to retry", ""], "source-full": ["Too many keys", "warn"], taken: ["Couldn't register", "warn"], full: ["Server is full", "warn"],
   error: ["Couldn't register", "warn"], none: ["Not registered yet", ""],
 };
 const keyStatusText = k => { const t = KEY_STATUS[k?.status]?.[0] || "Not registered yet"; return k?.message ? `${t}. ${k.message}` : t + "."; };
@@ -496,12 +496,8 @@ async function openProfile({ key = "", name = "", pilot = "", label = "" } = {})
   d.addEventListener("close", () => d.remove());
   d.addEventListener("click", e => { if (e.target === d) d.close(); });
   document.body.append(d); d.showModal();
-  try {
-    const q = new URLSearchParams(); if (key) q.set("key", key); if (name) q.set("name", name);
-    if (/^[1-9][0-9]{0,9}$/.test(String(pilot))) q.set("pilot", String(pilot));
-    const [p] = await Promise.all([api("/api/profile?" + q.toString()), window.exvs2LoadSuitNames?.(), pfLoadPics()]);
-    body.replaceChildren(...profileView(p, name || label));
-  } catch (err) { body.replaceChildren(el("p", { class: "bad", text: err.message || String(err) })); }
+  // [2026-12-13 inline profile] the same load and render, shared by the popup and the inline profile (My card, Stats)
+  await fillProfile(body, { key, name, pilot, label });
 }
 // [2026-11-23] "1 battle" / "2 battles": the ending sits in a glued placeholder ("{0} battle{1}"), which i18n.js empties
 // for every other language, so translations stay one string.
@@ -648,7 +644,7 @@ function profileView(p, asked) {
   const suit = (id, nm, extra) => window.exvs2SuitPics ? window.exvs2SuitPics(id, nm || "", { compact: true, extra }) : el("span", { text: nm || "MS #" + id });
   const topFav = p.favorites?.[0] || p.topSuits?.[0] || null;
   const banner = el("header", { class: "pfx-banner" });
-  if (topFav && window.exvs2GamePic) banner.append(el("span", { class: "pfx-bannerart", "aria-hidden": "true" }, pfPic(["/api/img/mobile_suits/" + Number(topFav.id) + ".webp"], "", "pfx-bgpic")));
+  if (topFav && window.exvs2GamePic) banner.append(el("span", { class: "pfx-bannerart", "aria-hidden": "true" }, pfPic(["/api/img/mobile_suits/" + Number(topFav.id) + ".webp", "/api/img/mobilesuit/" + Number(topFav.id) + "_0.webp"], "", "pfx-bgpic")));
   const face = topFav && window.exvs2GamePic ? window.exvs2GamePic("pilot", topFav.id, "") : null;
   const status = pfStatus(p.presence);
   const join = pfJoin(p.presence);
@@ -754,6 +750,34 @@ function profileView(p, asked) {
   return [banner, cols, foot];
 }
 window.exvs2OpenProfile = openProfile;
+// [2026-12-13 inline profile] Loads one profile (/api/profile) and draws it with profileView, the same view the popup shows.
+async function fillProfile(body, { key = "", name = "", pilot = "", label = "" } = {}) {
+  try {
+    const q = new URLSearchParams(); if (key) q.set("key", key); if (name) q.set("name", name);
+    if (/^[1-9][0-9]{0,9}$/.test(String(pilot))) q.set("pilot", String(pilot));
+    const [p] = await Promise.all([api("/api/profile?" + q.toString()), window.exvs2LoadSuitNames?.(), pfLoadPics()]);
+    body.replaceChildren(...profileView(p, name || label));
+  } catch (err) { body.replaceChildren(el("p", { class: "bad", text: err.message || String(err) })); }
+}
+// [2026-12-13 inline profile] Draws a profile straight into a page (no popup): the signed-in card's own profile with
+// { mine: true } (its profile key comes from /api/card/profile-share, else its name), or any player by key / name.
+// The wrapper carries the popup's "pf pfx" classes so the profile looks the same as other players see it.
+async function renderProfile(host, { key = "", name = "", pilot = "", label = "", mine = false } = {}) {
+  if (!host) return;
+  host.classList.add("pf", "pfx", "pf-inline");
+  const body = el("div", { class: "pf-body" }, el("p", { class: "muted mo-loading", text: "Loading…" }));
+  host.replaceChildren(body);
+  if (mine && !key) {
+    try { key = (await api("/api/card/profile-share")).key || ""; } catch { /* fall back to the name */ }
+    if (!key && !name) { try { name = (await api("/api/card/me")).name || ""; } catch { } }
+  }
+  if (!key && !name && !/^[1-9][0-9]{0,9}$/.test(String(pilot))) {
+    body.replaceChildren(el("p", { class: "muted", text: "Sign in with your card on My card to see your profile here." }));
+    return;
+  }
+  await fillProfile(body, { key, name: key ? "" : name, pilot, label });
+}
+window.exvs2RenderProfile = renderProfile;
 window.exvs2MarkProfileLinks = markProfileLinks;
 
 // 2026-11-19: ONE nav for every page (order and Play button the same everywhere). The static <nav> in each page is a
@@ -775,7 +799,7 @@ const SIDE_NAV = [
   ["/rooms", "Custom rooms", false, "rooms", "Private lobbies"], ["/replays", "Replays", false, "replays", "Saved battles"],
   ["/leaderboards", "Leaderboards", false, "lb", "Rankings"], ["/stats", "Stats", false, "stats", "Win rates & suits"],
 ];
-const NAV_ALIAS = { "/servers": "/players", "/event": "/settings", "/setup": "/settings", "/index": "/home", "/": "/home", "/games": "/settings",
+const NAV_ALIAS = { "/servers": "/players", "/event": "/settings", "/setup": "/settings", "/index": "/home", "/": "/home", "/games": "/cabs",
   "/binds": "/settings", "/patches": "/settings", "/updates": "/settings", "/logs": "/settings" };
 function navHere() {
   const path = NAV_ALIAS[location.pathname] || (/^\/(setup|settings)\//.test(location.pathname || "") ? "/settings" : location.pathname);
@@ -1324,7 +1348,7 @@ function showTopUpdateBanner(st) {
   const op = !!(st && st.operatorAccess);
   let box = document.getElementById("top-update-banner");
   const page = document.body.dataset.page || "";
-  if (!b || !b.show || !b.version || window.top !== window.self || page === "anim-preview" || (!op && topUpdateLocalDismissed(b.version))) {
+  if (!b || !b.show || (!b.version && !b.offline) || window.top !== window.self || page === "anim-preview" || (!op && !b.offline && topUpdateLocalDismissed(b.version))) {
     box?.remove(); topUpdateShown = ""; return;
   }
   if (!box) box = el("section", { id: "top-update-banner", class: "top-update-banner", role: "status", "aria-live": "polite", "data-nodirty": "" });
@@ -1333,7 +1357,11 @@ function showTopUpdateBanner(st) {
   const sig = JSON.stringify([b, op, u && u.blockers, u && u.waiting, clientUpdating]);
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
-  const text = el("p", { class: "top-update-text", text: tx("extra.update_banner_text", "A new version of the Client is available (v{0})", b.version) });
+  // [2026-12-13] a Client that is out of date plays offline: say so, and it can't be dismissed (offline play still works)
+  const text = el("p", { class: "top-update-text", text: b.offline
+    ? (b.version ? tx("extra.update_banner_offline", "A new version of the Client is out (v{0}). Online play is off until you update. Offline play still works.", b.version)
+      : tx("extra.update_banner_offline_nover", "This Client is out of date. Online play is off until you update. Offline play still works."))
+    : tx("extra.update_banner_text", "A new version of the Client is available (v{0})", b.version) });
   const acts = el("div", { class: "top-update-acts" });
   const lines = [text];
   if (b.action === "update" && op) {
@@ -1355,6 +1383,8 @@ function showTopUpdateBanner(st) {
       finally { if (!clientUpdating) { go.disabled = false; setText(go, tx("extra.update_banner_button", "Update")); } await loadStatus().catch(() => { }); }
     });
     acts.append(go);
+  } else if (b.action === "updates") {
+    acts.append(el("a", { class: "top-update-go", href: "/updates.html", text: tx("extra.update_banner_open_updates", "Open Updates") }));
   } else if (b.action === "wait") {
     lines.push(el("p", { class: "top-update-how", text: tx("extra.update_banner_installing", "Updating, the Client will restart…") }));
   } else if (b.action === "instructions") {
@@ -1362,7 +1392,8 @@ function showTopUpdateBanner(st) {
     if (b.page) acts.append(el("a", { class: "top-update-go", href: b.page, target: "_blank", rel: "noopener noreferrer", text: tx("extra.update_banner_release_page", "Open the release page") }));
   }
   // (action "update" seen by someone who isn't the operator: just the text and their own Dismiss)
-  if (op) {
+  if (b.offline) { /* no Dismiss: online play stays off until the Client is updated */ }
+  else if (op) {
     const x = el("button", { type: "button", class: "top-update-dismiss", text: tx("extra.update_banner_dismiss", "Dismiss"), title: tx("extra.update_banner_dismiss_title", "Hide this until the Client starts again") });
     x.addEventListener("click", async () => {
       x.disabled = true;
@@ -1669,7 +1700,7 @@ function lanFolderHint(hint, f) {
 // the exact situation it was dismissed for: that cab's IP, this PC's addresses and the other conditions in the banner. When
 // any of them changes the banner shows again.
 const LAN_DISMISS_KEY = "exvs2.lanHintDismissed";
-const lanDismissSig = hint => JSON.stringify([hint.currentCabIp || "", hint.suggestedCabIp || "", hint.suggestedLmIp || "", hint.adapter || "", hint.localAddresses || [], !!hint.lmNeedsSecondAddress, !!hint.firewall, !!hint.noCabHello]);
+const lanDismissSig = hint => JSON.stringify([hint.currentCabIp || "", hint.suggestedCabIp || "", hint.suggestedLmIp || "", hint.adapter || "", hint.localAddresses || [], !!hint.lmNeedsSecondAddress, !!hint.firewall, !!hint.noCabHello, !!hint.cabNotSeen]);
 const lanDismissed = () => { try { const o = JSON.parse(localStorage.getItem(LAN_DISMISS_KEY) || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch { return {}; } };
 
 function showLanHint(hint) {
@@ -1677,7 +1708,7 @@ function showLanHint(hint) {
   if (!hint || !hint.any) { box?.remove(); return; }
   const dismissKey = hint.folder || "", dismissSig = lanDismissSig(hint);
   if (lanDismissed()[dismissKey] === dismissSig) { box?.remove(); return; }
-  const sig = JSON.stringify([hint.messages, hint.addAddressCommand, hint.firewall && hint.firewall.commands, hint.suggestedCabIp, hint.suggestedLmIp, hint.useThisPcAddress, hint.noCabHello, hint.canAutoSetLmAddress]);
+  const sig = JSON.stringify([hint.messages, hint.addAddressCommand, hint.firewall && hint.firewall.commands, hint.suggestedCabIp, hint.suggestedLmIp, hint.useThisPcAddress, hint.noCabHello, hint.cabNotSeen, hint.title, hint.canAutoSetLmAddress]);
   if (!box) {
     box = el("section", { id: "lan-hint", class: "banner warn", role: "status" });
     const bannerEl = document.getElementById("banner");
@@ -1689,7 +1720,8 @@ function showLanHint(hint) {
     try { const o = lanDismissed(); o[dismissKey] = dismissSig; localStorage.setItem(LAN_DISMISS_KEY, JSON.stringify(o)); } catch { }
     document.getElementById("lan-hint")?.remove();
   });
-  const parts = [x, el("b", { text: "This PC's network needs a change before the cab can reach the LM." })];
+  // [2026-12-14] A game the card server never saw is not a network change: the server sends its own short heading then.
+  const parts = [x, el("b", { text: hint.title || "This PC's network needs a change before the cab can reach the LM." })];
   for (const m of hint.messages || []) parts.push(el("p", { text: m }));
   if (hint.addAddressCommand) parts.push(el("pre", { translate: "no" }, el("code", { translate: "no", text: hint.addAddressCommand })));
   if (hint.suggestedLmIp) parts.push(el("p", { class: "muted", text: "The LM's own address will be " + hint.suggestedLmIp + " after that command. Then press Start LM (or it moves itself if no cab is connected)." }));
@@ -4001,6 +4033,7 @@ pages.servers = async () => {
     return el("span", { class: "pill " + cls, text, title: k.message || "" }); };
   const needsInvite = s => /^(needs-invite|invite-invalid)$/.test(s.tagKey?.status || "");
   const canRegister = s => !s.tagKey || !/^(shared|env|needs-invite|invite-invalid)$/.test(s.tagKey.status);
+  const KEYS_FULL_LINE = "This server has too many keys from your address. Open Manage my keys to remove old ones.";
   const lockLine = s => s.lockMessage || "This server needs an invite. Enter one to join.";
   // Locked only when this Client cannot use the server yet (invite required and no key). An invite-only
   // server this Client already registered with is not locked.
@@ -4096,6 +4129,7 @@ pages.servers = async () => {
       if (!confirm(`Trade the pasted private key for this Client's own key from ${s.label}? If the server hands out no keys, the private key stays.`)) return;
       await register(s, "", true); await draw();
     }));
+    if (!/^(shared|env|needs-shared-secret)$/.test(s.tagKey?.status || "")) add("Manage my keys", () => openKeys(s));
     if (showPrivateKeyButton(s)) add("Private key", () => openSecret(s));
     const remove = add("Remove", e => busy(e.target, async () => {
       if (s.active) return banner("Switch to another server before removing the active one.", "warn");
@@ -4165,7 +4199,8 @@ pages.servers = async () => {
           el("div", { class: "srvname-line" }, dot, el("b", { text: s.label }), s.active ? el("span", { class: "pill ok", text: " Active " }) : s.pending ? el("span", { class: "pill warn", text: "Switches after the match" }) : null, s.fromMaster ? el("span", { class: "pill", title: "Listed for you by your master list. Use it, favorite it or edit it to keep it.", text: "From master list" }) : null, xmChip(s), kebab),
           el("div", { class: "muted srvaddr", title: s.matchUrl, text: s.matchUrl + transportNote(s) }),
           xmLine(s),
-          isLocked(s) ? el("div", { class: "oneline", text: lockLine(s) }) : null),
+          isLocked(s) ? el("div", { class: "oneline", text: lockLine(s) }) : null,
+          s.tagKey?.status === "source-full" ? el("div", { class: "oneline keysfull" }, el("span", { text: KEYS_FULL_LINE }), act("Manage my keys", () => openKeys(s), "")) : null),
         el("td", {}, region),
         playersCell(s),
         el("td", { class: "srvping " + pingClass(s.pingMs), title: s.pingMs != null ? "Round trip from this Client to the server's status page" : "", text: s.pingMs != null ? `${s.pingMs} ms` : "—" }),
@@ -4244,6 +4279,47 @@ pages.servers = async () => {
     $("#editdlg").close();
     await draw();
   }));
+  // [2026-12-13] Manage my keys: the keys a server holds from this address (name, last used, never the secret). Tick some and
+  // Revoke selected, or Revoke all unused (everything except this Client's key and any key used in the last few minutes).
+  // After removing keys the Client asks for its own key again by itself.
+  const kdlg = $("#keysdlg");
+  let keyRows = [];
+  const keyAgo = k => k.inUse ? "In use just now" : k.lastSeenUtc ? "Last used " + pfRelTime(k.lastSeenUtc) : "Never used";
+  const ticked = () => $$("#keyslist input[type=checkbox]:checked").map(x => x.dataset.id);
+  const paintKeys = () => {
+    const list = $("#keyslist");
+    list.replaceChildren(...(keyRows.length ? keyRows.map(k => el("label", { class: "check keyrow" + (k.current ? " cur" : "") },
+      el("input", { type: "checkbox", "data-id": k.id, disabled: k.current, "aria-label": "Select " + (k.name || "key"), onchange: syncKeys }),
+      el("span", { class: "keyname", text: k.name || "Key" }),
+      el("span", { class: "muted", text: keyAgo(k) }),
+      k.current ? el("span", { class: "pill ok", text: "This Client" }) : k.inUse ? el("span", { class: "pill warn", text: "In use now" }) : null))
+      : [el("p", { class: "muted", text: "This server holds no keys from your address." })]));
+    syncKeys();
+  };
+  const unusedKeys = () => keyRows.filter(k => !k.current && !k.inUse);
+  function syncKeys() {
+    const n = ticked().length;
+    $("#keysgo").disabled = n === 0; $("#keysgo").textContent = n ? `Revoke selected (${n})` : "Revoke selected";
+    $("#keysunused").disabled = unusedKeys().length === 0;
+    $("#keyscount").textContent = keyRows.length ? `${keyRows.length} key${keyRows.length === 1 ? "" : "s"} from your address on this server.` : "";
+  }
+  const loadKeys = async () => {
+    $("#keysnote").textContent = "";
+    try { const r = await api(`/api/op/servers/${current.id}/keys`); keyRows = r.keys || []; paintKeys(); }
+    catch (err) { keyRows = []; paintKeys(); $("#keysnote").textContent = err.message; }
+  };
+  function openKeys(s) { current = s; $("#keysname").textContent = s.label; keyRows = []; paintKeys(); kdlg.showModal(); loadKeys(); }
+  const revokeKeys = (btn, ids, includeInUse, what) => busy(btn, async () => {
+    if (!ids.length) return;
+    if (!confirm(`Remove ${what} from ${current.label}? A Client still using a removed key gets a new one by itself.`)) return;
+    const r = await api(`/api/op/servers/${current.id}/keys/revoke`, { ids, includeInUse });
+    const k = r.tagKey || {};
+    banner(`Removed ${r.revoked} key${r.revoked === 1 ? "" : "s"}.` + (r.skippedInUse ? ` ${r.skippedInUse} in use now, so kept.` : "") + (k.status === "own-key" ? " This Client is registered." : k.status && k.status !== "shared" ? " " + keyStatusText(k) : ""), k.status === "own-key" || k.status === "shared" ? "" : "warn");
+    await loadKeys(); await draw();
+  });
+  $("#keysgo").addEventListener("click", e => revokeKeys(e.target, ticked(), true, `${ticked().length} selected key${ticked().length === 1 ? "" : "s"}`));
+  $("#keysunused").addEventListener("click", e => revokeKeys(e.target, unusedKeys().map(k => k.id), false, `all ${unusedKeys().length} unused key${unusedKeys().length === 1 ? "" : "s"}`));
+  $("#keysclose").addEventListener("click", () => kdlg.close());
   // Private key: write-only. The box never shows the saved value; only Saved / Not set.
   const dlg = $("#secdlg");
   const openSecret = s => { current = s; $("#secname").textContent = s.label; $("#secstate").textContent = s.secretSaved ? "Saved" : "Not set"; $("#secval").value = ""; $("#secclear").hidden = !s.secretSaved; dlg.showModal(); $("#secval").focus(); };
@@ -4301,7 +4377,8 @@ function bindFolderSettings(opts) {
   const pv = name => document.getElementById(ids[name]);
   let data = null, preview = null, openId = null, currentEdit = () => ({});
   // [2026-11-22] open cab-settings sub-tab; ?tab=network|graphics|test|dev|controls deep-links it
-  let folderTab = new URLSearchParams(location.search).get("tab") || "network";
+  // [2026-12-13 facelift] tabs are Play, Controls, Card & Network and Advanced; older ?tab= links still land on the right one
+  let folderTab = (q => ({ network: "net", graphics: "play", test: "advanced", dev: "advanced" })[q] || q)(new URLSearchParams(location.search).get("tab") || "") || "play";
   const fid = f => f.id || f.name;
   const load = async () => { data = await api("/api/op/games"); return data; };
   const after = async () => { if (opts.afterChange) await opts.afterChange(); };
@@ -4372,7 +4449,6 @@ function bindFolderSettings(opts) {
     if (data?.matchSplitWarning) notes.push(el("p", { class: "banner warn", text: data.matchSplitWarning }));
     if (mid.note) notes.push(el("p", { class: "hint", text: mid.note }));
     if (mid.pending && !mid.note) notes.push(el("p", { class: "hint", text: "Takes effect next cab start." }));
-    notes.push(el("p", { class: "hint", text: "This sets this cab's config.ini Server= to the card-server port for that matchmaking server. Cabs on different servers only match each other if those servers are linked (federated). A running cab keeps its current server until you close it and start it again." }));
     return el("div", {}, el("label", {}, "Matchmaking server", sel), ...notes);
   };
   const folderCard = f => {
@@ -4414,7 +4490,10 @@ function bindFolderSettings(opts) {
     // [2026-11-19] Full dev menu through the folder's own bngrw.dll ([devmenu] EnableFullDevMenu); only the ini line changes.
     const devmenu = el("input", { type: "checkbox", id: "devmenu-" + (f.id || f.name), checked: !!f.fullDevMenu, disabled: f.dllSupportsDevMenu !== true });
     const o = f.devOptions || {};
-    const keyDelay = el("input", { type: "number", min: 0, max: 16, value: o.keyDelay ?? "", "aria-label": "Input latency in frames", disabled: o.keyDelay == null && !f.hasTestMode });
+    // [2026-12-13 facelift] Input delay is a frames dropdown on the Play tab (keyDelay, 0-16)
+    const keyDelay = el("select", { "aria-label": "Input latency in frames", disabled: o.keyDelay == null && !f.hasTestMode },
+      ...(o.keyDelay == null ? [el("option", { value: "", text: "Not set" })] : []),
+      ...Array.from({ length: 17 }, (_, i) => el("option", { value: String(i), text: i === 1 ? "1 frame" : i + " frames", selected: o.keyDelay === i })));
     const d6 = el("input", { type: "checkbox", checked: o.debug6 === 1, disabled: o.debug6 == null, "aria-label": "Connect during ALL.Net maintenance" });
     const d27 = el("input", { type: "checkbox", checked: o.debug27 === 1, disabled: o.debug27 == null, "aria-label": "No error when PCB 1 or 2 are absent" });
     const wan = el("input", { type: "number", min: 0, max: 9999, value: o.wanMatchingGroupId ?? "", disabled: o.wanMatchingGroupId == null && !f.hasTestMode, "aria-label": "Online matching ID" });
@@ -4518,89 +4597,86 @@ function bindFolderSettings(opts) {
       show(folderTab);
       return [bar, ...panes];
     };
-    const hookPill = opts.compact ? null : (h => h ? el("a", { href: "/settings/hook", class: "pill " + (h.installed && h.enabled ? "ok" : "warn"), title: "Hook DLL (XINPUT9_1_0.dll) in this folder. Hook settings shows each switch.",
-            text: !h.installed ? "Patches not installed" : h.enabled ? "Patches on" : "Patches off (xinput-hook.ini)" }) : null)(data.hooks?.[f.name]);
-    const removeBtn = opts.compact ? null : el("button", { class: "ghost", onclick: e => busy(e.target, async () => { if (removeFolderConfirm(f.name || "this folder")) { await api("/api/op/games/remove", { name: f.id || f.name }); draw(); } }), text: "Remove" });
-    return el("section", { class: "card folder" + (opts.compact ? " compact" : "") },
-      el("header", {}, el("div", {}, nameRow(f), el("div", { class: "path", text: f.path })),
-        el("div", {}, f.running ? el("span", { class: "pill warn", text: "Cab is running: changes apply after the cab restarts" }) : el("span", { class: "pill ok", text: "Cab closed" }), " ",
-          hookPill, hookPill ? " " : "",
-          f.canUndo ? el("button", { class: "ghost", disabled: !!f.running, title: f.running ? "Undo is blocked while the cab is running: it moves files the game may have open." : "", onclick: e => busy(e.target, async () => { if (f.running) return; const r = await api("/api/op/games/undo", { name: f.id || f.name }); banner(r.message); draw(); }), text: "Undo last save" }) : null, " ",
-          removeBtn)),
-      f.testModeProblem ? el("p", { class: "banner warn", text: f.testModeProblem }) : null,
-      ...folderTabs([["network", "Network", [
+    // [2026-12-13 facelift] Cab Settings: Play (what a player changes), Controls, Card & Network (only with 2+ cabs or a
+    // failed address check) and Advanced (closed groups). Every field still feeds the same edit() and one Preview / save.
+    const nCabs = (data.folders || []).filter(x => !x.error).length;
+    const checks = data.ipChecks?.[f.name] || [];
+    const netProblem = checks.some(c => c.level === "bad" || c.level === "warn");
+    const field = (label, ctl, help) => el("label", {}, el("span", { class: "cs-l", text: label }), ctl, help ? el("small", { class: "muted", text: help }) : null);
+    const sw = (box, label) => el("label", { class: "check cs-switch" }, box, el("span", { text: label }));
+    const group = (title, kids) => el("details", { class: "cs-group" }, el("summary", { text: title }), el("div", { class: "cs-groupbody" }, ...kids.filter(Boolean)));
+    const removeBtn = opts.compact ? null : el("button", { type: "button", class: "danger", onclick: e => busy(e.target, async () => { if (removeFolderConfirm(f.name || "this folder")) { await api("/api/op/games/remove", { name: f.id || f.name }); if (modal) closeModal(false); draw(); } }), text: "Remove this folder" });
+    const playKids = [
       matchServerRow(f),
-      el("div", { class: "grid2" },
-        el("label", {}, "TERMINAL No. (seat)", t, el("small", { class: "muted", text: f.terminal != null ? `Now: Seat ${f.terminal} · PCB_${String(f.terminal - 1).padStart(2, "0")}` : "Not set" })),
-        el("label", {}, "Card server address", server), el("label", {}, "This cab's address", pcbPick,
-          el("small", { class: "muted", text: data.folders?.filter(x => !x.error).length === 1 ? "The stand-in LM uses the same address." : "Pick the address this cab uses. Custom IP is only if the list doesn't have it." }))),
-      // [2026-11-19] lmnfig.ini's IP is the real LM's own setting, not where the cab looks for the LM.
-      el("details", { class: "reallm", open: !!data.realLm && (data.ipChecks?.[f.name] || []).some(c => /real LM/.test(c.text) && c.level !== "ok") },
-        el("summary", { text: "Real LM" }),
-        el("div", { class: "grid2" }, el("label", {}, "Real LM IP (lmnfig.ini, only used when you run the real LM)", lmPick)),
-        data.realLm ? null : el("p", { class: "hint", text: "The built-in LM is in use, so this address isn't used and isn't checked." })),
-      f.battleModeNotOnline > 0 ? el("label", { class: "check" }, bm, `Change ${f.battleModeNotOnline} battle mode setting(s) to online (0)`) : null,
-      el("label", { class: "check" }, serial, `Randomize cab serial${f.serialSet ? "" : " (none set)"} · the value is never shown`),
-      el("ul", { class: "plain hint" }, ...(data.ipChecks?.[f.name] || []).map(c => el("li", { class: c.level === "bad" ? "bad" : c.level === "warn" ? "warn" : "", text: c.text }))),
-      lanFolderHint(data.lanHint, f),
-      el("p", { class: "hint", text: (data.lanHint && data.lanHint.addAddressCommand)
-        ? "Changing an IP here only edits the game's files. It doesn't add the address to this PC's network adapter; use the command shown on this page (it is not run for you)."
-        : "Changing an IP here only edits the game's files. It doesn't add the address to this PC's network adapter; do that in your system's network settings, or with Multi-cab IPs on Cabs (Windows)." })]],
-      ["graphics", "Graphics", [
-      el("div", { class: "grid2" }, el("label", {}, "Cab resolution", res), el("label", {}, "Cab display mode", dmode), el("label", {}, "Cab frame limit", fl), el("label", {}, "Cab opening screens", skip)),
-      el("div", { class: "grid2" }, el("label", {}, "LM resolution", lres), el("label", {}, "LM display mode", lmode), el("label", {}, "LM frame limit", lfl), el("label", {}, "LM opening screens", lskip)),
-      el("p", { class: "hint", text: "Frame limit keeps the game at 60 fps. The game only uses it in a window or borderless, and only after the cab restarts." }),
+      el("h4", { class: "cs-sect", text: "Display" }),
+      el("div", { class: "grid2 cs-grid" }, field("Display mode", dmode), field("Resolution", res), field("Frame limit (60 fps)", fl), field("Skip opening screens", skip)),
+      sw(vsyncOn, "VSync on"),
       note8k,
-      el("label", { class: "check" }, vsyncOn, " VSync on", el("span", { class: "pill", text: "Default: off" })),
-      el("p", { class: "hint", text: "On: the game waits for the screen refresh before showing each frame. Off: each frame is shown as soon as it is drawn, which lowers input lag but can show a tear line. Only this cab's xinput-hook.ini changes (backed up first). Needs the hook build with VsyncOff; older hooks ignore it." }),
-      f.hasSnowLauncher ? el("label", { class: "check" }, snow, "Also update SnowLauncher.ini (server, IPs, serial, frame limit, skip-all), so SnowLauncher doesn't put the old values back") : null,
-      f.hasSnowLauncher && f.snowOutOfSync?.length ? el("p", { class: "banner warn", text: `SnowLauncher.ini differs from the game files for: ${f.snowOutOfSync.join(", ")}. SnowLauncher may write its values back when it starts the game.` }) : null]],
-      ["test", "Test menu", [
-      el("p", { class: "hint", text: "These are the in-game TEST menu settings that have a known stored value and range in 29/testmode_pcb.json. Game PCB ID is TERMINAL No. under Network; Gamepad is the Gamepad play box below. Preview, save and undo like the other settings. If the cab is running, changes apply after it restarts. The file is backed up first." }),
-      el("div", { class: "testmenu" },
-        f.hasTestMode ? tmGroup("Game options", el("p", { class: "hint", text: "Game PCB ID (GAME PCB ID) is TERMINAL No. in Network above. Game pad is the Gamepad play box under Dev menu." })) : el("p", { class: "muted", text: "29/testmode_pcb.json not found; it is created by the game's test menu." }),
-        f.hasTestMode ? tmGroup("Coin options") : null,
-        f.hasTestMode ? tmGroup("Close time setting") : null,
-        f.hasTestMode ? tmGroup("Game PCBs setting") : null,
-        f.hasTestMode ? tmGroup("Livemonitor options") : null,
-        (data.options && data.options.testMenuOmitted && data.options.testMenuOmitted.length)
-          ? el("details", {}, el("summary", { text: "Not included (no safe stored value or known range)" }),
-              el("ul", { class: "plain hint" }, ...data.options.testMenuOmitted.map(x => el("li", { text: x.item + " — " + x.reason }))))
-          : null)]],
-      ["dev", "Dev menu", [
-      el("label", { class: "check" }, devmenu, "Full dev menu (Development settings at the bottom of the Test menu)"),
-      el("p", { class: "hint", text: f.dllSupportsDevMenu === true
-        ? "Writes [devmenu] EnableFullDevMenu in config.ini and lmnfig.ini; the exe and bngrw.dll aren't changed. Takes effect when the cab starts. Preview, save and undo like the other settings. If the cab is running, changes apply after it restarts."
-        : f.dllSupportsDevMenu === false ? "This folder's bngrw.dll doesn't read EnableFullDevMenu, so this can't be turned on here." : "No bngrw.dll in this folder, so this can't be turned on here." }),
-      f.dllSupportsDevMenu === true ? el("ul", { class: "plain hint" },
-        el("li", { class: "warn", text: "With the dev menu on, set debug option #6 (connect during ALL.Net maintenance) below, or online play can fail from 9 AM to 2 PM PT (2-7 AM in Japan)." }),
-        el("li", { class: "warn", text: "Keep the online matching ID (wanMatchingGroupId) at 0, or this cab only matches cabs with the same ID." })) : null,
-      el("details", { class: "devopts", open: true },
-        el("summary", { text: "Dev menu options" }),
-        el("p", { class: "hint", text: "These values live in 29/testmode_pcb.json and apply even when the full dev menu is off. Preview, save and undo like the other settings. If the cab is running, changes apply after it restarts. The file is backed up first. bngrw.dll also has convenience INI switches (EnableInGamePerformanceMeter, EnableQuickSkinChange, EnableVstgTimePauser) that it only applies when Full dev menu is off." }),
-        f.hasTestMode ? el("div", { class: "grid2" },
-          el("label", {}, "Input latency (frames)", keyDelay, el("small", { class: "muted", text: "keyDelay, 0–16. Now: " + (o.keyDelay ?? "not in the file") })),
-          el("label", {}, "Online matching ID", wan, el("small", { class: "muted", text: "wanMatchingGroupId. 0 = default public matching." })),
-          el("label", {}, "LAN matching ID", lan, el("small", { class: "muted", text: "lanMatchingGroupId. 0 = default." })),
-          el("label", {}, "Initial win streak", streak, el("small", { class: "muted", text: "initWinstreakCount." })),
-          el("label", {}, "CPU route stage count", stages, el("small", { class: "muted", text: "routeBattleStageNum." }))) : el("p", { class: "muted", text: "29/testmode_pcb.json not found; it is created by the game's test menu." }),
+      el("h4", { class: "cs-sect", text: "Input" }),
+      el("div", { class: "grid2 cs-grid" },
+        el("div", { class: "cs-cell" }, sw(padPlay, "Gamepad play"), f.useGamePad == null ? el("small", { class: "muted", text: "Turn Gamepad on in the game's test menu first." }) : null),
+        field("Input delay", keyDelay, "Lower feels snappier. 4 is the arcade default.")),
+    ];
+    const netKids = [
+      el("div", { class: "grid2 cs-grid" },
+        field("Seat (TERMINAL No.)", t, f.terminal != null ? "Now: Seat " + f.terminal : "Not set"),
+        field("This cab's address", pcbPick, "Picked for you. Only change it if a check below fails.")),
+      checks.length ? el("ul", { class: "plain hint" }, ...checks.map(c => el("li", { class: c.level === "bad" ? "bad" : c.level === "warn" ? "warn" : "", text: c.text }))) : null,
+      lanFolderHint(data.lanHint, f),
+    ];
+    const advKids = [
+      data.realLm ? group("LM display", [
+        el("div", { class: "grid2 cs-grid" }, field("LM resolution", lres), field("LM display mode", lmode), field("LM frame limit", lfl), field("LM opening screens", lskip)),
+        field("Real LM IP (lmnfig.ini, only used when you run the real LM)", lmPick)]) : null,
+      group("Dev menu", [
+        el("label", { class: "check" }, devmenu, "Full dev menu (Development settings at the bottom of the Test menu)"),
+        f.dllSupportsDevMenu === true ? el("p", { class: "hint warn", text: "Keep option #6 on and the online matching ID at 0, or online play can fail." })
+          : el("p", { class: "hint", text: f.dllSupportsDevMenu === false ? "This folder's bngrw.dll can't turn the dev menu on." : "No bngrw.dll in this folder." }),
+        f.hasTestMode ? el("div", { class: "grid2 cs-grid" },
+          field("Online matching ID", wan, "0 = normal public matching."), field("LAN matching ID", lan, "0 = default."),
+          field("Initial win streak", streak), field("CPU route stage count", stages)) : el("p", { class: "muted", text: "29/testmode_pcb.json not found; it is created by the game's test menu." }),
         f.hasTestMode ? el("div", {},
           el("label", { class: "check" }, d6, "#6 Connect during ALL.Net maintenance (JST 2–7)"),
           el("label", { class: "check" }, d27, "#27 No error when PCB 1/2 are absent")) : null,
         f.hasTestMode ? el("details", { class: "devparams" },
           el("summary", { text: "All debug parameters (#0–61)" }),
-          el("p", { class: "hint", text: "On/off flags from Development settings → Debug parameter editor. #6 and #27 are also above. Labels come from the game's own editor." }),
-          el("div", {}, ...tmSpec.filter(o => o.group === "Development settings").map(tmControl))) : null),
-      el("label", { class: "check", title: "The game's test menu Gamepad setting (useGamePad). When this is off, pads do nothing in game." }, padPlay, " Gamepad play"),
-      f.useGamePad == null
-        ? el("p", { class: "hint", text: "29/testmode_pcb.json has no Gamepad (useGamePad) setting; turn it on in the test menu first." })
-        : el("p", { class: "hint", text: "When this is off, the game ignores every pad, whatever the binds say. Previewed and saved like the other settings. If the cab is running, changes apply after it restarts." })]],
+          el("div", {}, ...tmSpec.filter(o => o.group === "Development settings").map(tmControl))) : null]),
+      group("Test menu", [
+        el("div", { class: "testmenu" },
+          f.hasTestMode ? tmGroup("Game options") : el("p", { class: "muted", text: "29/testmode_pcb.json not found; it is created by the game's test menu." }),
+          f.hasTestMode ? tmGroup("Coin options") : null,
+          f.hasTestMode ? tmGroup("Close time setting") : null,
+          f.hasTestMode ? tmGroup("Game PCBs setting") : null,
+          f.hasTestMode ? tmGroup("Livemonitor options") : null,
+          (data.options && data.options.testMenuOmitted && data.options.testMenuOmitted.length)
+            ? el("details", {}, el("summary", { text: "Not included (no safe stored value or known range)" }),
+                el("ul", { class: "plain hint" }, ...data.options.testMenuOmitted.map(x => el("li", { text: x.item + " — " + x.reason }))))
+            : null)]),
+      group("Files", [
+        field("Card server address", server),
+        f.battleModeNotOnline > 0 ? el("label", { class: "check" }, bm, "Change " + f.battleModeNotOnline + " battle mode setting(s) to online (0)") : null,
+        el("label", { class: "check" }, serial, "Randomize cab serial" + (f.serialSet ? "" : " (none set)") + " · the value is never shown"),
+        f.hasSnowLauncher ? el("label", { class: "check" }, snow, "Also update SnowLauncher.ini so it doesn't put the old values back") : null,
+        f.hasSnowLauncher && f.snowOutOfSync?.length ? el("p", { class: "banner warn", text: "SnowLauncher.ini differs from the game files for: " + f.snowOutOfSync.join(", ") + "." }) : null]),
+      removeBtn ? group("Danger", [el("p", { class: "hint", text: "Takes this folder off the Client. Game files are not deleted." }), removeBtn]) : null,
+    ];
+    const tabs = [["play", "Play", playKids],
       ["controls", "Controls", [
-      // [2026-11-28] The full Controls page (cab controller, keyboard and pad press-to-bind, Test input), framed for this
-      // cab only. It keeps its own Preview Changes and Save, which backs up the cab's files first like every other save.
-      el("p", { class: "hint", "data-i18n": "extra.cab_controls_hint", text: "Controls for this cab. Bind keys and pads by pressing them. Controls have their own Preview Changes and Save (backed up first), separate from the other tabs." }),
-      el("iframe", { class: "cab-ctl-frame", loading: "lazy", title: "Controls", src: "/binds?embed=1&cabonly=1&cab=" + encodeURIComponent(f.id || f.name) })]]].filter(t => !opts.compact || t[0] !== "controls")),
-      el("div", { class: "row end folder-foot" }, el("button", { type: "button", onclick: e => busy(e.target, async () => { if (!ipPickerCheck(pcbSel, { allowEmpty: true }) || !ipPickerCheck(lmSel, { allowEmpty: true })) return; showPreview(await previewEdits(f, edit())); }), text: "Preview Changes and Save" })));
+        el("p", { class: "hint", "data-i18n": "extra.cab_controls_hint", text: "Controls for this cab. Bind keys and pads by pressing them. Controls have their own Preview Changes and Save (backed up first), separate from the other tabs." }),
+        el("iframe", { class: "cab-ctl-frame", loading: "lazy", title: "Controls", src: "/binds?embed=1&cabonly=1&cab=" + encodeURIComponent(f.id || f.name) })]],
+      (nCabs > 1 || netProblem) ? ["net", "Card & Network", netKids] : null,
+      ["advanced", "Advanced", advKids]].filter(Boolean).filter(t => !opts.compact || t[0] !== "controls");
+    const name = nameRow(f); name.title = f.path || "";
+    return el("section", { class: "card folder cabset" + (opts.compact ? " compact" : "") },
+      el("header", { class: "cs-head" }, el("div", {}, name),
+        el("div", { class: "cs-headacts" }, f.running ? el("span", { class: "pill warn", text: "Running" }) : el("span", { class: "pill", text: "Stopped" }),
+          f.canUndo ? el("button", { class: "ghost", disabled: !!f.running, title: f.running ? "Undo is blocked while the cab is running: it moves files the game may have open." : "", onclick: e => busy(e.target, async () => { if (f.running) return; const r = await api("/api/op/games/undo", { name: f.id || f.name }); banner(r.message); draw(); }), text: "Undo last save" }) : null)),
+      f.testModeProblem ? el("p", { class: "banner warn", text: f.testModeProblem }) : null,
+      ...folderTabs(tabs),
+      el("div", { class: "row end folder-foot cs-foot" },
+        el("span", { class: "cs-note", text: f.running ? "Cab is running: changes apply after the cab restarts." : "Changes take effect next time this cab starts." }),
+        modal ? el("button", { type: "button", class: "ghost", onclick: () => closeModal(true), text: "Cancel" }) : null,
+        el("button", { type: "button", class: "primary", onclick: e => busy(e.target, async () => { if (!ipPickerCheck(pcbSel, { allowEmpty: true }) || !ipPickerCheck(lmSel, { allowEmpty: true })) return; showPreview(await previewEdits(f, edit())); }), text: "Review and save" })));
   };
   // [2026-11-19] Rename in place: the pencil turns the name into a text box (Enter/Save, Esc/Cancel). Only the label
   // changes; the folder on disk keeps its name. Links use the folder's stable id, so they survive a rename.
@@ -5153,7 +5229,7 @@ pages.card = async () => {
   const hint = $("#nocards");
   if (hint) {
     hint.hidden = folders.length > 0 || !status.local;
-    if (!folders.length && status.local) hint.replaceChildren(el("span", {}, "No game folder with a card.ini yet. Add your game folder on ", el("a", { href: "/games", text: "Game folders" }), " and its card shows here as a one-click sign-in."));
+    if (!folders.length && status.local) hint.replaceChildren(el("span", {}, "No game folder with a card.ini yet. Add your game folder on ", el("a", { href: "/cabs", text: "Game folders" }), " and its card shows here as a one-click sign-in."));
     else if (!folders.length) hint.replaceChildren(el("span", { text: "One-click card sign-in only works on the PC running this Client. Type your access code below." }));
     else hint.hidden = true;
   }
@@ -5753,19 +5829,21 @@ function netSummaryView(s) {
   const names = Object.fromEntries((s.players || []).map(p => [p.key, p.name]));
   const team = t => t === "yours" ? "Your team" : t === "theirs" ? "Opponents" : "Not placed";
   const head = el("tr", {}, ["Player", "Team", "Suit", "Input delay", "Start delay", "Stalls", "Worst ping", "Ping spike", "Loss"].map(h => el("th", { text: h, "data-i18n": h === "Loss" ? "extra.packet_loss" : null })));
-  const rows = (s.players || []).map(p => el("tr", { class: (p.you ? "me " : "") + ((p.worstMaxRtt ?? 0) >= 150 || (p.worstLossPercent ?? 0) > 0 || (p.net?.stallFrames ?? 0) >= 60 ? "laggy" : "") },
+  const rows = (s.players || []).map(p => el("tr", { class: (p.you ? "me " : "") + ((p.worstMaxRtt ?? 0) >= 150 || (p.worstLossPercent ?? 0) > 0 || (p.net && (p.net.waitsUnrescued != null ? p.net.waitsUnrescued >= 10 : (p.net.stallFrames ?? 0) >= 60)) ? "laggy" : "") },
     el("td", {}, el("span", { "data-name": p.hidden ? null : p.name, "data-profile": p.hidden || p.cpu ? null : p.name, text: p.name + (p.you ? " (you)" : "") }), p.here ? el("span", { class: "pill", title: "A cab at this Client", text: "here" }) : null),
     el("td", { text: p.cpu ? "CPU" : team(p.team) }),
     el("td", {}, suitPics(p.suitId, p.suitName, { compact: true })),
     el("td", { text: p.net ? netDelayLabel(p.net) : "—", title: p.net ? (p.net.delayLabel && p.net.inputDelay != null ? "Reported " + p.net.inputDelay + "f at save" : "") : (p.cpu ? "" : "Their Client didn't share their delay and stalls (older Clients don't).") }),
     el("td", { text: p.net ? p.net.startDelay + "f" : "—" }),
-    el("td", { text: p.net ? `${p.net.stalls}× · ${p.net.stallFrames}f` : "—" }),
+    el("td", { text: p.net ? `${p.net.stalls}× · ${p.net.stallFrames}f${p.net.waitsUnrescued != null ? ` · ${p.net.waitsUnrescued} not rescued` : ""}` : "—", title: p.net && p.net.waitsUnrescued != null ? `The game counts ${p.net.stalls}× · ${p.net.stallFrames}f, but the hook got ${p.net.waitsRescued ?? 0} of those waits in time (rescued). ${p.net.waitsUnrescued} real waits for another player's input.` : "" }),
     el("td", { text: p.worstRtt == null ? "—" : p.worstRtt + " ms" }),
     el("td", { text: p.worstMaxRtt == null ? "—" : p.worstMaxRtt + " ms" }),
     el("td", { text: pct(p.worstLossPercent) })));
   box.append(el("div", { class: "scrollx" }, el("table", { class: "tbl" }, el("thead", {}, head), el("tbody", {}, rows))));
   if ((s.flags || []).length) box.append(el("ul", { class: "netflags" }, s.flags.map(f => el("li", { text: f }))));
   else box.append(el("p", { class: "ok", text: "No ping spikes, packet loss or long stalls in this match." }));
+  // [2026-12-13 lag waits] information, not a warning (e.g. different input delays per cab are by design)
+  if ((s.info || []).length) box.append(el("ul", { class: "netinfo muted" }, s.info.map(f => el("li", { text: f }))));
   if ((s.links || []).length) {
     const d = el("details", {}, el("summary", { text: `Every link (${s.links.length}, as each cab measured it)` }),
       el("table", { class: "tbl" }, el("thead", {}, el("tr", {}, ["From", "To", "Ping", "Max ping", "Loss"].map(h => el("th", { text: h, "data-i18n": h === "Loss" ? "extra.packet_loss" : null })))),

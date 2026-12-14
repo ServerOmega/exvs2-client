@@ -38,3 +38,155 @@
 .home .searchline{list-style:none;margin:0 0 12px;padding:8px 14px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:var(--radius);background:var(--panel);color:var(--ink);font-size:.95rem}
 .home .searchline[hidden]{display:none}
 .home .searchline li{padding:2px 0;font-variant-numeric:tabular-nums}
+
+
+/* [2026-12-13 Home facelift] Wider, two-column, customizable Home (Customize drawer: home-layout.js). Built on the page's own
+   theme variables (Default / VS Mobile and the other looks). Flat: no tilt, shine or 3D. */
+body[data-page=home] main{width:100%;box-sizing:border-box}
+.home .h-head{align-items:center}
+.home .h-head .h-grow,.home .h-cust .h-grow{flex:1}
+.home .h-head #h-versions{font-size:13px}
+.home .h-head button{padding:7px 14px}
+.home .h-strip{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);margin:0 0 14px;overflow:hidden}
+.home .h-strip-row{display:flex;align-items:center;gap:12px;padding-right:14px}
+.home .h-strip .lights{display:flex;flex:1 1 auto;min-width:0;margin:0;gap:0}
+.home .h-strip .light{flex:1 1 0;min-width:0;background:transparent;border:0;border-right:1px solid var(--line);border-radius:0;padding:10px 18px;align-items:center}
+.home .h-strip .light:last-child{border-right:0}
+.home .h-strip .light b{font-size:14px;line-height:1.25}
+.home .h-strip .light span{display:block;font-size:12.5px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.home .h-strip .light span.bad{color:var(--bad)}
+.home .h-strip button.play{flex:none;min-width:7rem;padding:9px 24px;font-weight:700}
+.home .h-strip .searchline{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:8px 16px;border:0;border-top:1px solid var(--line);border-radius:0;background:color-mix(in srgb,var(--accent) 6%,var(--panel))}
+.home .h-strip .searchline[hidden]{display:none}
+.home .h-strip .searchline li{padding:2px 12px;border:1px solid var(--accent);border-radius:99px;font-size:13px}
+.home .h-grid{display:flex;flex-direction:column;gap:14px}
+.home .h-grid[data-ready]{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px;align-items:start}
+.home .h-grid[data-cols="1"]{grid-template-columns:minmax(0,1fr)}
+.home .h-grid[data-cols="1"] .h-col:empty{display:none}
+@media (max-width:1059px){.home .h-grid[data-cols=auto]{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:759px){.home .h-grid[data-ready]{grid-template-columns:minmax(0,1fr)}}
+.home .h-col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.home .h-col:empty{display:none}
+.home .h-grid .card{margin:0}
+.home [data-w][data-off]{display:none!important}
+.home .h-w-help{display:flex;flex-direction:column;gap:14px}
+.home .h-w-help:not(:has(.card:not([hidden]))){display:none}
+.home .h-wh{align-items:center;gap:10px}
+.home .h-wh h2{margin:0}
+.home .h-wh .h-cabsum{font-size:12.5px;margin-right:auto}
+.home .h-wh .h-wlink{font-size:13px;font-weight:700;margin-left:auto}
+/* cabs: compact rows */
+.home .h-cabs td{padding:9px 6px;border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
+.home .h-cabs tr:last-child td{border-bottom:0}
+.home .h-cabs td.wp{width:26px}
+.home .h-cabs td.nm{max-width:none;width:100%}
+.home .h-cabs .h-nmrow{display:flex;align-items:center;gap:8px;font-size:15px}
+.home .h-cabs .h-nmrow .dot{width:10px;height:10px;margin:0;flex:none}
+.home .h-cabs .h-nmrow .nmt{min-width:0;white-space:nowrap}
+.home .h-cabs .h-meta{font-weight:400;font-size:12.5px;color:var(--muted);margin-left:18px}
+.home .h-cabs .h-meta .st.ok{color:var(--ok);font-weight:700}
+.home .h-cabs td.nm .cabcard,.home .h-cabs td.nm .cab-hashes,.home .h-cabs td.nm .cab-reader-acts{margin-left:18px;font-size:12.5px}
+.home .h-cabs td.acts{flex-wrap:nowrap;justify-content:flex-end;white-space:nowrap}
+.home .h-cabs td.acts .cabtoggle{min-width:5rem;font-weight:700}
+.home .h-cabs td.acts .cabtoggle:not(.danger):not(:disabled){background:var(--ok);border-color:var(--ok);color:#fff}
+.home details.h-more{position:relative}
+.home details.h-more>summary{list-style:none;cursor:pointer;font-weight:700;letter-spacing:.1em;padding:6px 11px}
+.home details.h-more>summary::-webkit-details-marker{display:none}
+.home .h-menu{position:absolute;z-index:30;right:0;top:calc(100% + 4px);width:250px;display:flex;flex-direction:column;gap:6px;padding:10px;background:var(--panel);border:1px solid var(--accent);border-radius:8px;box-shadow:0 10px 30px #0008;white-space:normal}
+.home .h-menu .h-menu-seat{display:flex;flex-direction:row;align-items:center;gap:8px;margin:0}
+.home .h-menu .h-menu-seat select{flex:1;min-width:0}
+.home .h-menu label.cab-card-opts{font-size:13px;margin:4px 0 0;color:var(--ink)}
+/* quick actions */
+.home .h-buttons{flex-wrap:wrap;gap:8px;margin:0}
+.home .h-w-quick #h-arrangemsg{margin:8px 0 0}
+/* players: three headline tiles, then a compact two-column list */
+.home .h-w-players .srvsum{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0 18px;margin:10px 0 0}
+.home .h-w-players .srvsum-tile{order:4;grid-column:span 3;min-width:0;flex-direction:row-reverse;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border:0;border-bottom:1px solid color-mix(in srgb,var(--line) 45%,transparent);border-radius:0;background:transparent}
+.home .h-w-players .srvsum-tile b{font-size:14px;opacity:1}
+.home .h-w-players .srvsum-tile span{color:var(--muted);font-size:13px;opacity:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home .h-w-players .srvsum-tile:is([data-sum=online],[data-sum=searching],[data-sum=inMatch]){grid-column:span 2;flex-direction:column;align-items:flex-start;gap:0;padding:8px 12px;margin:0 0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.home .h-w-players .srvsum-tile[data-sum=online]{order:1}.home .h-w-players .srvsum-tile[data-sum=searching]{order:2}.home .h-w-players .srvsum-tile[data-sum=inMatch]{order:3}
+.home .h-w-players .srvsum-tile:is([data-sum=online],[data-sum=searching],[data-sum=inMatch]) b{font-size:24px;line-height:1.15}
+.home .h-w-players .srvsum{column-gap:10px}
+.home .h-w-players .srvsum-note{order:5;grid-column:1/-1;margin-top:8px;font-size:12.5px}
+/* servers */
+.home .h-mlrows li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:10px;padding:7px 0;border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
+.home .h-mlrows li:last-child{border-bottom:0}
+.home .h-mlrows li .nm{font-size:14px;font-weight:700}
+.home .h-mlrows li .pill{grid-column:3}
+.home .h-mlrows li .ct{grid-column:2/-1;font-size:12.5px}
+/* log: folded by default to one line */
+.home .h-log.folded h2{margin:0}
+/* Customize bar (above the cards) and the cards' handle bars */
+.home .h-seg{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.home .h-seg button{border:0;border-right:1px solid var(--line);border-radius:0;background:transparent;color:var(--muted);padding:8px 6px}
+.home .h-seg button:last-child{border-right:0}
+.home .h-seg button.on{background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--ink);font-weight:700}
+.home .h-cust-list{list-style:none;margin:0;padding:0}
+.home .h-cust-list li{display:flex;align-items:center;gap:8px;padding:5px 8px;margin:0 0 5px;border:1px solid var(--line);border-radius:9px;background:color-mix(in srgb,var(--accent) 5%,transparent)}
+.home .h-cust-list li.off{background:transparent;border-style:dashed}
+.home .h-cust-list li.off b{color:var(--muted)}
+.home .h-cust-list li.dragging{opacity:.5}
+.home .h-cust-list li.h-cust-split{background:transparent;border:0;border-top:2px dashed var(--accent);border-radius:0;margin:8px 0;padding-top:6px}
+.home .h-cust-list li.h-cust-split.dim{opacity:.5}
+.home .h-grip{color:var(--muted);cursor:grab;width:16px;text-align:center;letter-spacing:-2px;user-select:none}
+.home .h-cust-tx{flex:1;min-width:0;line-height:1.2}
+.home .h-cust-tx b{display:block;font-size:14px}
+.home .h-cust-tx small{color:var(--muted);font-size:12px}
+.home .h-arrows{display:flex;gap:3px}
+.home .h-arrow{width:26px;height:26px;padding:0;font-size:11px;line-height:1}
+.home .h-arrow:disabled{opacity:.3}
+.home input.h-switch{appearance:none;-webkit-appearance:none;width:42px;height:24px;margin:0;flex:none;border-radius:99px;background:#1a3a46;border:1px solid var(--line);position:relative;cursor:pointer}
+.home input.h-switch::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#9ab0b6}
+.home input.h-switch:checked{background:var(--ok);border-color:var(--ok)}
+.home input.h-switch:checked::after{left:20px;background:#fff}
+.home input.h-switch:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:1059px){.home .h-strip-row{flex-wrap:wrap}.home .h-strip .lights{flex-wrap:wrap;flex-basis:100%}.home .h-strip .light{flex:1 1 220px;border-right:0}.home .h-strip button.play{margin:0 0 10px 16px}}
+.home .h-w-players .srvsum-tile:is([data-sum=online],[data-sum=searching],[data-sum=inMatch]) span{white-space:normal;overflow:visible;line-height:1.25}
+
+/* [2026-12-13 Home layout] Customize bar: sticky above the cards, with the cards' own handle bars for dragging. Flat: no tilt or shine. */
+.home .h-cust{position:sticky;top:0;z-index:40;margin:0 0 14px;padding:10px 14px 8px;background:var(--panel);border:1px solid var(--accent);border-radius:var(--radius);box-shadow:0 8px 22px #0006}
+.home .h-cust[hidden]{display:none}
+.home .h-cust-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.home .h-cust-bar .h-cust-tx{flex:1 1 220px}
+.home .h-cust-bar h2{margin:0;font-size:18px}
+.home .h-cust-hint{margin:2px 0 0;color:var(--accent);font-weight:700;font-size:14px}
+.home .h-cust-bar .h-seg{flex:0 1 300px}
+.home .h-cust-note{margin:6px 0 0;font-size:12.5px}
+.home .h-cust-more{margin-top:6px}
+.home .h-cust-more>summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--accent)}
+.home .h-cust-more .h-cust-list{margin-top:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:0 10px;max-height:320px;overflow:auto}
+.home .h-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.home .h-handle{display:none}
+.home .h-grid.h-editing .h-handle{display:flex;align-items:center;gap:8px;margin:0 0 10px;padding:3px 4px;border:1px dashed var(--accent);border-radius:8px;background:color-mix(in srgb,var(--accent) 14%,transparent);user-select:none}
+.home .h-grid.h-editing .h-w-help>.h-handle{margin-bottom:0}
+.home .h-grab{flex:none;cursor:grab;touch-action:none;min-width:44px;padding:6px 10px;border:1px solid var(--accent);border-radius:6px;background:var(--panel);color:var(--accent);font:700 17px/1 sans-serif;letter-spacing:-2px}
+.home .h-grab:active{cursor:grabbing}
+.home .h-grab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.home .h-hname{flex:1;min-width:0;font-weight:700;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home .h-hide{flex:none;padding:3px 12px;font-size:12.5px}
+.home .h-grid.h-editing [data-w]:not([data-off]){outline:1px dashed color-mix(in srgb,var(--accent) 50%,transparent);outline-offset:3px}
+.home .h-grid.h-editing .h-col{min-height:64px}
+.home .h-grid.h-editing .h-col:empty{display:flex;align-items:center;justify-content:center;min-height:90px;border:2px dashed var(--line);border-radius:12px;color:var(--muted)}
+.home .h-grid.h-editing .h-col:empty::after{content:"Drop cards here"}
+.home .h-grid.h-editing[data-cols="1"] .h-col:empty{display:none}
+.home .h-grid [data-w].h-dragging{position:relative;z-index:60;opacity:.85;pointer-events:none;transition:none;box-shadow:0 14px 34px #000a}
+.home .h-grid.h-dragging-any{cursor:grabbing;user-select:none}
+.h-drop{position:fixed;z-index:70;border-radius:3px;background:var(--accent);pointer-events:none;box-shadow:0 0 0 1px #0006}
+.h-drop[hidden]{display:none}
+.h-drop.zone{background:color-mix(in srgb,var(--accent) 18%,transparent);border:2px solid var(--accent)}
+
+/* [2026-12-13 Home layout] Cabs card: every row fits the card at any width. The name column is the one that shrinks (it wraps to
+   two lines, then cuts with an ellipsis; the full name is the tooltip), the buttons stay whole inside the card. Before, the
+   nowrap name and the nowrap buttons set the table's minimum width past the card, so Settings and ··· hung over the next
+   column (on top of the Players card) and the page scrolled sideways. */
+.home .h-cabs,.home .h-cabs tbody{display:block;width:100%;max-width:100%}
+.home .h-cabs tr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:8px;border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
+.home .h-cabs tr:last-child{border-bottom:0}
+.home .h-cabs td{min-width:0;border:0}
+.home .h-cabs td.nm{max-width:none;width:auto;white-space:normal;overflow-wrap:anywhere}
+.home .h-cabs .h-nmrow .nmt{flex:1 1 auto;min-width:0;white-space:normal;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.home .h-cabs .cab-hash-line,.home .h-cabs .cab-hash-bit,.home .h-cabs .cabcard{white-space:normal;overflow-wrap:anywhere;min-width:0}
+.home .h-cabs td.acts{flex-wrap:wrap;gap:6px;justify-content:flex-end;min-width:0}
+@media (max-width:760px){.home .h-cabs tr{grid-template-columns:auto minmax(0,1fr)}.home .h-cabs td.acts{grid-column:1/-1;justify-content:flex-start;padding-top:0;padding-left:34px}}
+.home .h-cabs-wrap{overflow-x:visible;max-width:100%}

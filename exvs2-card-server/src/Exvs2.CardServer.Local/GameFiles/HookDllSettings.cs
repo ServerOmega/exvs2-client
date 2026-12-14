@@ -224,6 +224,19 @@ public sealed class HookDllSettings
         ("VsyncOff", "VSync on (Graphics tab)", "1 = show each frame as soon as it is drawn, without waiting for the display refresh, which lowers input lag but can show a tear line. 0 = wait for vsync. On by default (for testing), so VSync is off by default.", "1", "onoff"),
         // [0.1.0-pre.9] Hook dsf3 (older hooks ignore this key). A diagnostic for testers; not shown in the player UI. Off by default.
         ("DesyncFinder", "Desync finder", "1 = every battle frame, compare per-object state hashes with the other cabs and log the first frame, object and field that differ to the dsf-* files in the frame-timing folder (read only; small UDP side channel on the game port + 1000; needs LivePing=1 and FrameTiming=1). 0 = off. Off by default.", "0", "onoff"),
+        // [2026-12-13] Hook dsg1 (older hooks ignore these keys). DesyncGuard on by default; ending the match stays off until it is tested.
+        ("DesyncGuard", "Desync guard", "In online matches, compare a small game snapshot (HP, positions, time, team costs, randomizer states) with the other cabs twice a second; 2 differing checks in a row = out of sync: log line, overlay notice, Client warning; 1 = on (default); 0 = off.", "1", "onoff"),
+        ("DesyncGuardEndMatch", "Desync guard: end the match", "When DesyncGuard finds the match out of sync, end it for everyone through the game's own disconnect exit (partner lost); 0 = off (default until tested); 1 = on.", "0", "onoff"),
+        ("DesyncGuardTest", "Desync guard test", "TEST ONLY - this cab fakes an out-of-sync snapshot from 15 s into every online match, to test the notice and DesyncGuardEndMatch; 0 = off (default).", "0", "onoff"),
+        // [2026-12-13] Hook 1.3.12 (lli1 low-latency input, pr1 post-results rescue, lag1 lag-wait report; older hooks ignore these keys). On the Hook options screen since 2026-12-13.
+        ("RawInputPump", "Raw input pump", "1 = right after each frame starts, hand the queued raw input (DirectInput / Mode=xinput sticks through bngrw.dll) to the game so it is as fresh as XInput pads; 0 = off; 1 = default.", "1", "onoff"),
+        ("JvsFreshInput", "Fresh stick sample", "1 = take a fresh JVS (stick / keyboard) sample right when the game reads it instead of the one from the frame before (turns itself off if it is ever slow); 0 = off; 1 = default.", "1", "onoff"),
+        ("TapLatch", "Tap latch", "1 = a button tap shorter than one frame on an XInput pad is kept for the next read instead of being lost; 0 = off; 1 = default.", "1", "onoff"),
+        // [2026-12-13] Hook fok1 (older hooks ignore this key): bngrw.dll's GetAsyncKeyState import answers "not pressed" while another window is focused.
+        ("FocusOnlyKeyboard", "Keyboard only when focused", "Ignore keyboard keys while the game window isn't focused; 1 = default; 0 = the old behavior (keys typed in another window reach the game).", "1", "onoff"),
+        ("PostResultsRescueMs", "Post-results rescue (ms)", "After a battle, if the search entry never comes back because the transition effect is stuck loading (black screen), switch that effect off after this many ms so the game rebuilds the entry itself; 0 = off; 3000-30000; 8000 = default.", "8000", "int"),
+        ("SmartDelayLowerRttFloor", "Mid profile delay floor", "In the Mid ping profile SmartDelay / JitterAwareDelay never lower the input delay below ceil(worst peer RTT / 2 / 16.7) + 1 frames (116 ms -> 5); raises and each cab's own delay are not affected; 0 = off; 1 = default.", "1", "onoff"),
+        ("PeerStallReport", "Lag-wait report", "Per battle, log which remote pad each stalled frame waited on (rescued or not) plus one REPORT-PEER line per peer (RTT p50 / p95 / max, jitter, loss); logging only, changes no timing; 0 = off; 1 = default.", "1", "onoff"),
     };
 
     /// <summary>
@@ -231,8 +244,8 @@ public sealed class HookDllSettings
     /// starts with ExactMath installed). Full version string is
     /// <see cref="ShippedHookVersion"/>. The first line of hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
     /// </summary>
-    public const string ShippedHookLabel = "1.3.11 delay netcode";
-    public const string ShippedHookVersion = "1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1";
+    public const string ShippedHookLabel = "1.3.12 delay netcode";   // [2026-12-13] 1.3.11 + pr1 lli1 lag1 dsg1 sdup1 ncl1 fok1 (release/hook-140 f27158e)
+    public const string ShippedHookVersion = "1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1-pr1-lli1-lag1-dsg1-sdup1-ncl1-fok1";
 
     /// <summary>The first non-empty line of a hook VERSION.txt (a short label). Null when the file is missing or blank.</summary>
     public static string? ReadShippedVersion(string? text)
@@ -356,6 +369,7 @@ public sealed class HookDllSettings
         ["JitterHoldMs"] = (0, 120000),
         ["JitterLowerStepMs"] = (0, 60000),
         ["FillOverdueMs"] = (1, 1000),
+        ["PostResultsRescueMs"] = (0, 30000),   // [2026-12-13] hook pr1: 0 = off, the hook clamps 1-2999 up to 3000
         ["PingProfileLowMaxMs"] = (1, 999),
         ["PingProfileMidMaxMs"] = (1, 999),
         ["PingProfilePct"] = (50, 100),
@@ -438,9 +452,10 @@ public sealed class HookDllSettings
         var movedLow = ApplyLowLatencyDefaults(doc, out var lowChanges);   // [2026-12-12] low latency defaults, its own marker
         var movedUl26 = ApplyUltraLow26(doc, out var ul26Changes);   // [2026-12-12] UltraLowDelayRttMs 20 -> 26 once, its own marker
         var moved1212 = ApplyDefaults20261212(doc, out var d1212Changes);   // [2026-12-12] shipped netcode/latency/recovery/display defaults once, its own marker
-        if (!movedEarlier && !movedDelay && !movedFrf && !movedHpV6 && !movedLow && !movedUl26 && !moved1212) return null;
+        var movedLock = ApplyNetcodeLock(doc, out var lockChanges);   // [2026-12-13] netcode lock: every start, no marker
+        if (!movedEarlier && !movedDelay && !movedFrf && !movedHpV6 && !movedLow && !movedUl26 && !moved1212 && !movedLock) return null;
         if (Busy(folder) is not null) return null;   // started while we read: leave it for the next chance
-        Catalog?.Snapshot(folder, path, force: false, move: false, note: movedEarlier || movedDelay ? "Before the 2026-12-08 hook defaults" : movedFrf ? "Before the 2026-12-10 FastRoomFail default" : movedHpV6 ? "Before the 2026-12-10 hole punch and IPv6 defaults" : movedLow ? "Before the 2026-12-12 low latency defaults" : movedUl26 ? "Before the 2026-12-12 ultra low delay 26 ms default" : "Before the 2026-12-12 hook defaults");
+        Catalog?.Snapshot(folder, path, force: false, move: false, note: movedEarlier || movedDelay ? "Before the 2026-12-08 hook defaults" : movedFrf ? "Before the 2026-12-10 FastRoomFail default" : movedHpV6 ? "Before the 2026-12-10 hole punch and IPv6 defaults" : movedLow ? "Before the 2026-12-12 low latency defaults" : movedUl26 ? "Before the 2026-12-12 ultra low delay 26 ms default" : moved1212 ? "Before the 2026-12-12 hook defaults" : "Before the delay netcode lock");
         File.Copy(path, BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
         var tmp = path + ".tmp-defaults";
         File.WriteAllBytes(tmp, CrlfNoBom(doc.ToBytes()));   // [2026-12-08] a saved hook ini is always CRLF without BOM
@@ -471,6 +486,8 @@ public sealed class HookDllSettings
             notes.Add($"{name}: raised the ultra low delay ping limit to the new default once ({string.Join(", ", ul26Changes)}).");
         if (moved1212 && d1212Changes.Count > 0)
             notes.Add($"{name}: switched netcode, latency and display settings to the new shared defaults once ({string.Join(", ", d1212Changes)}).");
+        if (movedLock)
+            notes.Add($"{name}: improved delay netcode is always on; removed its setting from {IniName} ({string.Join(", ", lockChanges)}).");
         if (notes.Count == 0) return null;   // only the marker was added: nothing to tell the player
         return string.Join(" ", notes);
     }
@@ -581,6 +598,29 @@ public sealed class HookDllSettings
     /// <summary>True for a key in <see cref="AlwaysOnKeys"/>.</summary>
     public static bool IsAlwaysOn(string key) => AlwaysOnKeys.Contains(key, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>[2026-12-13] Netcode lock: hook ini keys that are always on and hidden. The hook ignores any value for them, and
+    /// every hook this Client has shipped turns them on when the line is missing, so the Client never writes them and removes the
+    /// line (with its comment) from each cab's xinput-hook.ini every time it starts or sets up a cab. Unlocking netcode under
+    /// Advanced doesn't change this: players can't turn the delay netcode off.</summary>
+    public static readonly string[] HiddenAlwaysOnKeys = { "DynamicInputDelay" };
+
+    /// <summary>True for a key in <see cref="HiddenAlwaysOnKeys"/>.</summary>
+    public static bool IsHiddenAlwaysOn(string key) => HiddenAlwaysOnKeys.Contains(key, StringComparer.OrdinalIgnoreCase);
+
+    public const string NetcodeAlwaysOnMessage = "Improved delay netcode is always on for every player, so it can't be turned off.";
+
+    /// <summary>[2026-12-13] Removes every <see cref="HiddenAlwaysOnKeys"/> line (and its "; Key: ..." comment) from the document, so
+    /// the delay netcode runs at the hook's built-in on. <paramref name="changes"/> lists what was removed ("DynamicInputDelay=0 removed").
+    /// True when the document changed.</summary>
+    public static bool ApplyNetcodeLock(IniText doc, out List<string> changes)
+    {
+        changes = new List<string>();
+        foreach (var key in HiddenAlwaysOnKeys)
+            while (doc.Get(Section, key) is { } have && doc.RemoveWithComment(Section, key))
+                changes.Add($"{key}={(have.Trim().Length == 0 ? "(blank)" : have.Trim())} removed");
+        return changes.Count > 0;
+    }
+
     /// <summary>Hook ini keys of the old separate overlay window. The hook no longer reads them; the Client removes them (with their
     /// comment line) from a cab's xinput-hook.ini the next time it writes that file.</summary>
     public static readonly string[] RetiredKeys = { "Overlay", "OverlayShow", "OverlayKey", "OverlayPos" };
@@ -660,6 +700,7 @@ public sealed class HookDllSettings
         if (doc.Get(Section, Defaults20261212Marker) is { } mark && mark.Trim() is { Length: > 0 } m && m != "0") return false;
         foreach (var (key, value) in Defaults20261212)
         {
+            if (IsHiddenAlwaysOn(key)) continue;   // [2026-12-13] netcode lock: never written, always on
             var have = doc.Get(Section, key);
             if (have is null)
             {
@@ -941,7 +982,7 @@ public sealed class HookDllSettings
         HookSettingState Setting((string Key, string Label, string Note, string Default, string Kind) k) =>
             new(k.Key, k.Label, k.Note, doc?.Get(Section, k.Key) ?? k.Default, k.Kind, k.Default, Choices.TryGetValue(k.Key, out var opts) ? opts : null);
         return new HookDllOptions(File.Exists(Path.Combine(folder, ExeFingerprints.HookDllName)), doc is not null, On("Enabled"),
-            Known.Select(k => new HookPatchState(k.Key, k.Label, k.Note, On(k.Key))).ToList(),
+            Known.Select(k => new HookPatchState(k.Key, k.Label, k.Note, IsHiddenAlwaysOn(k.Key) || On(k.Key))).ToList(),
             Extra.Where(k => !IsHiddenScalerKey(k.Key) && !IsHeldKey(k.Key)).Select(Setting).ToList(), HasShipped, ver);
     }
 
@@ -1039,6 +1080,7 @@ public sealed class HookDllSettings
     public string SetValue(string folder, string key, string value)
     {
         value = Normalize(key, value);
+        if (IsHiddenAlwaysOn(key) && !Truthy(value)) throw new GameFolderException(NetcodeAlwaysOnMessage);   // [2026-12-13] netcode lock
         if (IsAlwaysOn(key)) value = "1";   // [2026-12-10] HolePunch, Ipv6Direct and FastRoomFail are always on
         if (LockNetcode && NetcodeProfile.TryGetValue(key, out var locked) && !string.Equals(locked, value, StringComparison.Ordinal))
             throw new GameFolderException(NetcodeLockedMessage);
@@ -1057,6 +1099,7 @@ public sealed class HookDllSettings
         if (before is not null) ApplyTesterDefaults(doc);   // same rule for the spike hold: the player's own value written below wins
         doc.Set(Section, key, value);
         DropRetiredKeys(doc);
+        ApplyNetcodeLock(doc, out _);   // [2026-12-13] the delay netcode line is never kept
         var after = CrlfNoBom(doc.ToBytes());   // [2026-12-08] a saved hook ini is always CRLF without BOM
         if (before is not null)
         {
@@ -1105,6 +1148,7 @@ public sealed class HookDllSettings
     {
         if (!IsKnownKey(key)) throw new GameFolderException($"Unknown hook setting '{key}'.");
         value = Normalize(key, value);   // a bad value is the same for every cab: refuse it before writing any
+        if (IsHiddenAlwaysOn(key) && !Truthy(value)) throw new GameFolderException(NetcodeAlwaysOnMessage);   // [2026-12-13] netcode lock
         if (LockNetcode && NetcodeProfile.TryGetValue(key, out var locked) && !string.Equals(locked, value, StringComparison.Ordinal))
             throw new GameFolderException(NetcodeLockedMessage);
         var list = new List<SetAllResult>();
@@ -1227,7 +1271,7 @@ public sealed class HookDllSettings
         updated |= ApplyTesterDefaults(doc);   // before AddMissing so a present 0 is raised once; later changes stay
         added |= doc.AddMissing(Section, "Enabled", "1", "1 = the hook runs; 0 = the DLL changes nothing.");
         foreach (var k in Known)
-            added |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, "1"), k.Note);
+            if (!IsHiddenAlwaysOn(k.Key)) added |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, "1"), k.Note);
         foreach (var k in Extra)
             added |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, k.Default), k.Note);
         updated |= ApplyPingOverlayDefaultOn(doc);
@@ -1242,6 +1286,7 @@ public sealed class HookDllSettings
             foreach (var (k, v) in NetcodeProfile)
                 if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) updated |= doc.Set(Section, k, v);
         if (dropRetired) removed |= DropRetiredKeys(doc);
+        updated |= ApplyNetcodeLock(doc, out _);   // [2026-12-13] netcode lock: the delay netcode line is removed (hook built-in on)
         var changed = added || removed || updated;
         change = (added ? IniKeysChange.Added : 0) | (removed ? IniKeysChange.Removed : 0) | (updated ? IniKeysChange.Updated : 0);
         if (!changed)
@@ -1469,8 +1514,7 @@ public sealed class HookDllSettings
         sb.Append($"PairKeepSearching={V("PairKeepSearching")}\r\n");
         sb.Append($"; FreePlayNoEnd: a win or loss never ends free play.\r\n");
         sb.Append($"FreePlayNoEnd={V("FreePlayNoEnd")}\r\n");
-        sb.Append("; DynamicInputDelay: improved delay netcode. Part of the shared netcode profile: every cab in a match uses the same value.\r\n");
-        sb.Append($"DynamicInputDelay={V("DynamicInputDelay")}\r\n");
+        sb.Append("; Improved delay netcode is always on for every player (built into the hook; there is no setting for it).\r\n");
         foreach (var k in Extra)
         {
             sb.Append($"; {k.Key}: {k.Note}\r\n");

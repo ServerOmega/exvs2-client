@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Home · EXVS2 Client</title><script src="/theme.js"></script><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/skins.css"><link rel="stylesheet" href="/home.css"><script src="/app.js" defer></script><script src="/parity.js" defer></script><script src="/home.js" defer></script></head>
+<title>Home · EXVS2 Client</title><script src="/theme.js"></script><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/skins.css"><link rel="stylesheet" href="/home.css"><script src="/app.js" defer></script><script src="/parity.js" defer></script><script src="/home-layout.js" defer></script><script src="/home.js" defer></script></head>
 <body data-page="home"><header class="top"><a class="brand" href="/"><span class="logo">EX</span><span id="srvname">EXVS2 Client</span></a>
 <button type="button" id="play" class="play" data-op hidden>Play</button>
 <nav><a href="/home">Home</a><a href="/room">Current room</a><a href="/players">Players</a><a href="/cabs" data-op>Cabs</a><a href="/settings" data-op>Settings</a></nav>
@@ -10,63 +10,76 @@
 <main class="home">
 <section class="card update" id="update" hidden></section>
 <p class="banner warn" id="h-only" hidden>Cab controls, startup options and the live log are for the operator on the PC running the Client.</p>
-<div class="h-head h-local" hidden><h1 id="h-name" translate="no">EXVS2 Client</h1><p class="muted" id="h-versions" aria-label="Versions"></p></div>
-<div class="banner warn h-note h-local" id="h-note" hidden><span id="h-notetext"></span> <button type="button" id="h-install" hidden>Install update</button> <a class="btn" id="h-setup" href="/setup" hidden>Setup</a></div>
-<section class="lights" id="h-lights" aria-live="polite"></section>
-<ul class="searchline" id="h-searching" aria-live="polite" aria-label="Players searching" hidden></ul>
-<p class="lmmode-line muted" id="lmmode-line" role="status" hidden></p>
-<p class="banner warn" id="lmnotice" role="status" hidden></p>
-<div class="row h-buttons h-local" hidden>
-<button type="button" id="h-play" class="play">Play</button>
+<div class="h-head"><h1 id="h-name" translate="no">Home</h1><p class="muted h-local" id="h-versions" aria-label="Versions" hidden></p><span class="h-grow"></span>
 <button type="button" id="h-browser" class="ghost" hidden title="Open this page in your default browser instead of the Client's own window.">Open in browser</button>
-<button type="button" id="h-lm-start">Start LM</button>
-<button type="button" id="h-lm-stop" class="ghost" hidden>Stop LM</button>
-<button type="button" id="h-arrange" class="ghost">Arrange game windows</button>
-<button type="button" id="h-lmip" class="ghost" title="Choose the address the stand-in LM uses (Auto, or one of this PC's addresses).">LM IP…</button>
-<button type="button" id="h-port" class="ghost" title="Change the card server's port (default 28080).">Port…</button>
-</div>
-<p class="hint h-local" id="h-arrangemsg" hidden></p>
-<section class="card h-options h-local" hidden><h2>When the Client starts</h2>
-<label class="check"><input type="checkbox" id="h-openweb"> Open the web UI when the Client starts</label>
-<label class="check" id="h-webwindow-row" hidden><input type="checkbox" id="h-webwindow"> Show the web UI in the Client's own window (not the browser)</label>
-<label class="check"><input type="checkbox" id="h-startlm"> Start LM when the Client starts</label>
-<label class="check" id="h-closetray-row" hidden><input type="checkbox" id="h-closetray"> Closing the Client's window keeps it running in the tray</label>
-<p class="hint">Same settings as Settings › This PC and Settings › LM. With the last one off, closing the window quits the Client.</p></section>
-<section class="card" id="playercounts-card" data-op hidden><h2>Players</h2>
-<div class="srvsum" id="srvsum" aria-live="polite"></div>
-<p class="hint">Totals across the matchmaking servers in your server browser. Players in menus or practice don't count. <a href="/players">Open the Players tab</a></p></section>
-<section class="card h-master h-local" id="h-master" hidden aria-label="Master list servers"><div class="row spread"><h2>Master list</h2><span class="muted" id="h-masterevery"></span></div>
-<ul class="plain h-mlrows" id="h-mlrows"></ul><p class="muted" id="h-mlmsg" hidden></p></section>
-<section class="card h-local" hidden><div class="row spread"><h2>Cabs</h2><a class="btn ghost" href="/cabs">Open Cabs</a></div>
-<div class="h-cabs-wrap"><table class="tbl h-cabs"><thead><tr><th>Start with Play</th><th>Cab</th><th>Status</th><th>Actions</th></tr></thead><tbody id="h-cabs"></tbody></table></div>
-<p class="muted" id="h-nocabs" hidden>No game folders yet: add one on Cabs, or run setup.</p></section>
-<section class="card" id="h-versions-card"><h2>Versions</h2><table class="tbl"><tbody id="versions"></tbody></table>
-<p class="hint">The game version is IB 1.13, build 106547 (what the test menu shows for vsac29_Release.exe) unless the operator sets one.</p></section>
-<section class="card"><h2>Stand-in LM seats</h2><p class="muted" id="lmmsg"></p>
-<div id="seatmap" class="seatmap" aria-live="polite"></div><p class="muted" id="seathub" hidden></p>
-<div id="hublms" class="hublms" hidden></div>
-<p class="hint">Seat numbers are the cab's TERMINAL No.; the game window title shows the same seat as PCB_xx (PCB_00 is seat 1). After changing TERMINAL No. in the test menu, restart that cab.</p></section>
+<button type="button" id="h-customize" class="ghost h-local" hidden aria-haspopup="dialog" aria-controls="h-cust">Customize</button></div>
+<div class="banner warn h-note h-local" id="h-note" hidden><span id="h-notetext"></span> <button type="button" id="h-install" hidden>Install update</button> <a class="btn" id="h-setup" href="/setup" hidden>Setup</a></div>
+<p class="banner warn" id="lmnotice" role="status" hidden></p>
+<section class="h-strip" aria-label="Status"><div class="h-strip-row"><section class="lights" id="h-lights" aria-live="polite"></section>
+<button type="button" id="h-play" class="play h-local" hidden>Play</button></div>
+<ul class="searchline" id="h-searching" aria-live="polite" aria-label="Players searching" hidden></ul></section>
+<p class="lmmode-line muted" id="lmmode-line" role="status" hidden></p>
 <section class="card" data-op id="lmhealth-card" hidden><h2>Stand-in LM health</h2>
 <p class="muted" id="lmhealth-msg"></p>
 <details class="adv" id="lmhealth-more"><summary>Details</summary><ul class="plain" id="lmhealth" aria-live="polite"></ul></details>
 <div class="row" id="lmhealth-actions"></div>
 <p class="hint">This checks that the card server, the stand-in LM and your cab folders agree, so a first boot is less likely to show 21-01 or 21-31. <a href="/setup/quick">Open Quick start</a></p>
 </section>
+<section class="h-cust" id="h-cust" role="region" aria-labelledby="h-cust-title" hidden>
+<div class="h-cust-bar"><div class="h-cust-tx"><h2 id="h-cust-title">Customize Home</h2><p class="h-cust-hint">Drag cards to rearrange</p></div>
+<div class="h-seg" id="h-cust-cols" role="radiogroup" aria-label="Columns"><button type="button" role="radio" data-cols="auto">Auto</button><button type="button" role="radio" data-cols="2">2 columns</button><button type="button" role="radio" data-cols="1">1 column</button></div>
+<button type="button" class="ghost" id="h-cust-reset">Reset layout</button><button type="button" id="h-cust-done">Done</button></div>
+<p class="hint h-cust-note">Grab a card by its handle (⋮⋮) and drop it where you want it, or use the arrow keys on the handle. Saved on this PC for the Client window and your browser.</p>
+<details class="h-cust-more" id="h-cust-more"><summary>Show or hide cards</summary><ol class="h-cust-list" id="h-cust-list"></ol></details>
+<p class="h-sr" id="h-cust-live" role="status" aria-live="polite"></p>
+</section>
+<div class="h-grid" id="h-grid">
+<section class="card h-local h-w-cabs" data-w="cabs" hidden><div class="row spread h-wh"><h2>Cabs</h2><span class="muted h-cabsum" id="h-cabsum"></span><a class="h-wlink" href="/cabs">Open Cabs ›</a></div>
+<div class="h-cabs-wrap"><table class="tbl h-cabs"><tbody id="h-cabs"></tbody></table></div>
+<p class="muted" id="h-nocabs" hidden>No game folders yet: add one on Cabs, or run setup.</p></section>
+<section class="card h-local h-w-quick" data-w="quick" hidden><h2>Quick actions</h2>
+<div class="row h-buttons">
+<button type="button" id="h-lm-start">Start LM</button>
+<button type="button" id="h-lm-stop" class="ghost" hidden>Stop LM</button>
+<button type="button" id="h-arrange" class="ghost">Arrange game windows</button>
+<button type="button" id="h-lmip" class="ghost" title="Choose the address the stand-in LM uses (Auto, or one of this PC's addresses).">LM IP…</button>
+<button type="button" id="h-port" class="ghost" title="Change the card server's port (default 28080).">Port…</button>
+</div>
+<p class="hint" id="h-arrangemsg" hidden></p></section>
+<section class="card h-options h-local" data-w="startup" hidden><h2>When the Client starts</h2>
+<label class="check"><input type="checkbox" id="h-openweb"> Open the web UI when the Client starts</label>
+<label class="check" id="h-webwindow-row" hidden><input type="checkbox" id="h-webwindow"> Show the web UI in the Client's own window (not the browser)</label>
+<label class="check"><input type="checkbox" id="h-startlm"> Start LM when the Client starts</label>
+<label class="check" id="h-closetray-row" hidden><input type="checkbox" id="h-closetray"> Closing the Client's window keeps it running in the tray</label>
+<p class="hint">Same settings as Settings › This PC and Settings › LM. With the last one off, closing the window quits the Client.</p></section>
+<section class="card h-w-players" id="playercounts-card" data-w="players" data-op hidden><div class="row spread h-wh"><h2>Players</h2><a class="h-wlink" href="/players">Open Players ›</a></div>
+<div class="srvsum" id="srvsum" aria-live="polite"></div></section>
+<section class="card h-master h-local h-w-servers" id="h-master" data-w="servers" hidden aria-label="Master list servers"><div class="row spread h-wh"><h2>Servers</h2><span class="muted" id="h-masterevery"></span></div>
+<ul class="plain h-mlrows" id="h-mlrows"></ul><p class="muted" id="h-mlmsg" hidden></p></section>
+<section class="card" id="h-versions-card" data-w="versions"><h2>Versions</h2><table class="tbl"><tbody id="versions"></tbody></table>
+<p class="hint">The game version is IB 1.13, build 106547 (what the test menu shows for vsac29_Release.exe) unless the operator sets one.</p></section>
+<section class="card h-w-seats" data-w="seats"><h2>Stand-in LM seats</h2><p class="muted" id="lmmsg"></p>
+<div id="seatmap" class="seatmap" aria-live="polite"></div><p class="muted" id="seathub" hidden></p>
+<div id="hublms" class="hublms" hidden></div>
+<p class="hint">Seat numbers are the cab's TERMINAL No.; the game window title shows the same seat as PCB_xx (PCB_00 is seat 1). After changing TERMINAL No. in the test menu, restart that cab.</p></section>
+<div class="h-w-help" data-w="help">
 <section class="card" data-op id="helpsec"><h2>Help</h2>
 <p class="muted">If something goes wrong, export a log bundle to share. Secrets, card IDs and your IPs are removed first.</p>
 <div class="row"><a class="btn" href="/settings/export">Export logs</a> <a class="btn ghost" href="/settings/log">Open the log</a></div>
 </section>
 <section class="card" data-op id="h-operator"><h2>Operator</h2><div class="row"><button id="csrestart" class="ghost">Restart card server</button><a class="btn ghost" href="/setup">Run setup again</a></div>
 <p class="hint">Restart card server restarts only the card server (and this web page with it) inside the Client. The LM, relay and cabs keep running.</p></section>
-<dialog id="csdlg"><h2>Restart the card server?</h2><p>Only the card server restarts (a few seconds). The stand-in LM and relay keep running. Open cabs lose the card server for a few seconds and reconnect on their next request; a cab mid-match may drop that match's results. This page reconnects by itself.</p>
-<ul id="cswarn" class="plain banner warn" hidden></ul><p id="csok" class="muted" hidden>Nothing is running right now.</p>
-<div class="row end"><button class="ghost" id="cscancel">Cancel</button><button id="csgo">Restart card server</button></div></dialog>
-<section class="card h-log h-local" hidden><div class="row spread"><h2>Log</h2>
+</div>
+<section class="card h-log h-local" data-w="log" hidden><div class="row spread"><h2>Log</h2>
 <div class="row h-logtools" id="h-logtools"><input id="h-filter" placeholder="Filter log" aria-label="Filter log" data-nodirty>
 <select id="h-level" aria-label="Level" data-nodirty><option value="">All levels</option><option value="info" selected>Info and up</option><option value="warn">Warnings and errors</option><option value="error">Errors</option></select>
 <button type="button" id="h-copy" class="ghost">Copy</button><a class="btn ghost" href="/settings/log">Open the log</a></div>
 <button type="button" id="h-logtoggle" class="ghost" aria-expanded="true">Hide log</button></div>
 <pre id="h-log" class="log h-logbox" aria-live="off"></pre></section>
+</div>
+<dialog id="csdlg"><h2>Restart the card server?</h2><p>Only the card server restarts (a few seconds). The stand-in LM and relay keep running. Open cabs lose the card server for a few seconds and reconnect on their next request; a cab mid-match may drop that match's results. This page reconnects by itself.</p>
+<ul id="cswarn" class="plain banner warn" hidden></ul><p id="csok" class="muted" hidden>Nothing is running right now.</p>
+<div class="row end"><button class="ghost" id="cscancel">Cancel</button><button id="csgo">Restart card server</button></div></dialog>
 <dialog id="h-lmipdlg"><h2>LM IP</h2><p id="h-lmipnow"></p>
 <label>Address <select id="h-lmipsel"></select></label>
 <p class="fielderr" id="h-lmipwarn" hidden></p>

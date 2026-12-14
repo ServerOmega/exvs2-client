@@ -35,8 +35,11 @@ public class HookOptionsWebTests
         Assert.Contains("FrameTiming", keys);
         Assert.DoesNotContain("Trace", keys);
         Assert.DoesNotContain("PadLog", keys);
-        var did = v["catalog"]!.AsArray().Single(o => o!["key"]!.GetValue<string>() == "DynamicInputDelay");
-        Assert.True(did!["locked"]!.GetValue<bool>());
+        Assert.DoesNotContain("DynamicInputDelay", keys);   // [2026-12-13] always on for every player, so not shown
+        Assert.Contains("FocusOnlyKeyboard", keys);
+        // [2026-12-13] SubFrameTimeSync is shared netcode: listed read-only while netcode is locked
+        Assert.True(v["catalog"]!.AsArray().Single(o => o!["key"]!.GetValue<string>() == "SubFrameTimeSync")!["locked"]!.GetValue<bool>());
+        Assert.False(v["catalog"]!.AsArray().Single(o => o!["key"]!.GetValue<string>() == "FocusOnlyKeyboard")!["locked"]!.GetValue<bool>());
         Assert.Equal("0", v["values"]!.AsArray().Single(o => o!["key"]!.GetValue<string>() == "TimeRentalInfinite")!["value"]!.GetValue<string>());
         var st = await c.PostRaw("api/op/hook-options", new { key = "TimeRentalInfinite", value = "1" });
         Assert.Equal(HttpStatusCode.BadRequest, st.StatusCode);
@@ -101,8 +104,8 @@ public class HookOptionsWebTests
         var credit = cat.Single(x => x!["key"]!.GetValue<string>() == "EarlySendDelayCredit")!;
         Assert.False(credit["locked"]!.GetValue<bool>());
         Assert.Equal("EarlyInputSend", credit["parent"]!.GetValue<string>());
-        // debug and held timing keys stay out
-        foreach (var k in new[] { "LatencyProbe", "LateFrameStart", "LateFrameStartMarginMs", "Trace", "SharedIpReuseAddr" })
+        // debug and held timing keys stay out ([2026-12-13] LatencyProbe and LateFrameStart are listed under Advanced now)
+        foreach (var k in new[] { "LateFrameStartMarginMs", "Trace", "SharedIpReuseAddr", "DynamicInputDelay", "DesyncGuardEndMatch", "DesyncGuardTest" })
             Assert.DoesNotContain(cat, x => x!["key"]!.GetValue<string>() == k);
         // the log switch stays in the list
         Assert.Contains(cat, x => x!["key"]!.GetValue<string>() == "Log");
@@ -112,7 +115,8 @@ public class HookOptionsWebTests
         c.Rt.Hooks.LockNetcode = false;
         var u = await c.Get("api/op/hook-options");
         Assert.False(u["catalog"]!.AsArray().Single(x => x!["key"]!.GetValue<string>() == "MinInputDelay")!["locked"]!.GetValue<bool>());
-        Assert.True(u["catalog"]!.AsArray().Single(x => x!["key"]!.GetValue<string>() == "DynamicInputDelay")!["locked"]!.GetValue<bool>());
+        Assert.False(u["catalog"]!.AsArray().Single(x => x!["key"]!.GetValue<string>() == "SubFrameTimeSync")!["locked"]!.GetValue<bool>());
+        Assert.DoesNotContain(u["catalog"]!.AsArray(), x => x!["key"]!.GetValue<string>() == "DynamicInputDelay");   // never offered, even unlocked
     }
 
     [Fact]

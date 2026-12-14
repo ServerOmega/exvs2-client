@@ -79,16 +79,26 @@ public static class CardImages
         return LiveRoot(rt);
     }
 
-    /// <summary>Finds a file in the imported copy first, then in the live folder. Null if neither has it.</summary>
+    /// <summary>Finds a file in the imported copy first, then in the live folder. Null if neither has it.
+    /// [2026-12-13 picture packs] A picture missing under the path the pages ask for is looked up again under the
+    /// other picture pack layout (see <see cref="PicturePackAliases"/>), in the imported copy and then the live folder.</summary>
     public static string? ResolveServed(ClientRuntime rt, string area, string rel, string[] ext)
     {
-        if (CardImageImport.Root(rt) is { } imp)
+        var imp = CardImageImport.Root(rt);
+        if (imp is not null)
         {
             var hit = Resolve(imp, area, rel, ext);
             if (hit is not null) return hit;
         }
         var (live, _) = LiveRoot(rt);
-        return live is null ? null : Resolve(live, area, rel, ext);
+        var direct = live is null ? null : Resolve(live, area, rel, ext);
+        if (direct is not null || !area.Equals("images", StringComparison.OrdinalIgnoreCase)) return direct;
+        foreach (var alt in PicturePackAliases.For(rel))
+        {
+            if (imp is not null && Resolve(imp, area, alt, ext) is { } a) return a;
+            if (live is not null && Resolve(live, area, alt, ext) is { } b) return b;
+        }
+        return null;
     }
 
     /// <summary>A child of <paramref name="dir"/> by name, ignoring case (old files mix 100_0.webp and 100_0.WEBP).</summary>

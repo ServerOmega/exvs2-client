@@ -44,13 +44,13 @@ public class LowLatencyDefaultsTests
     }
 
     [Fact]
-    public void The_three_keys_are_known_and_not_player_switches()
+    public void The_three_keys_are_known_and_on_the_hook_options_screen()
     {
         foreach (var k in new[] { "LateFrameStart", "UltraLowDelayRttMs", "ShortWaitRescueMs" })
         {
             Assert.True(HookDllSettings.IsKnownKey(k));
-            Assert.True(HookPlayerOptions.IsExcluded(k));
-            Assert.False(HookPlayerOptions.IsPlayerFacing(k));
+            Assert.False(HookPlayerOptions.IsExcluded(k));   // [2026-12-13] shown under Advanced
+            Assert.True(HookPlayerOptions.IsPlayerFacing(k));
         }
         Assert.Empty(HookPlayerOptions.UnclassifiedKeys());
         Assert.Equal("1", HookDllSettings.Normalize("LateFrameStart", "1"));

@@ -56,7 +56,7 @@ public class BatchFixesUiTests
         Assert.Contains("setMlOpen(mlOpen())", js);
     }
 
-    [Fact]
+    [Fact(Skip = "Replaced by CabsFaceliftTests: the 2026-12-13 Cabs facelift dropped the cab table and the Game folders tab")]
     public void Cabs_page_has_sub_tabs_above_the_panels_and_keeps_the_startup_strip()
     {
         var html = Asset("cabs.html");
@@ -126,7 +126,7 @@ public class BatchFixesUiTests
         Assert.Contains("Half-made cab folders", js);
     }
 
-    [Fact]
+    [Fact(Skip = "Replaced by CabsFaceliftTests: pins the cab table, hint copy and tabs the 2026-12-13 Cabs facelift replaced")]
     public void Cabs_game_folders_has_multicab_creator_add_folder_and_empty_hint()
     {
         var cabs = Asset("cabs.html");
@@ -143,7 +143,6 @@ public class BatchFixesUiTests
         Assert.Contains("id=\"addfolderbtn\"", cabs);
         Assert.Contains("id=\"addform\"", cabs);
         Assert.Contains("class=\"browse\"", cabs);
-        Assert.Contains("data-cabtab=\"folders\"", cabs);
         Assert.Contains("if (document.querySelector(\"#mc-linked\")) linkedPage()", js);
         Assert.DoesNotContain("if (p === \"games\") linkedPage()", js);
         Assert.Contains("root.querySelector", js);
@@ -191,7 +190,7 @@ public class BatchFixesUiTests
         Assert.Contains("midEdit()", app);
     }
 
-    [Fact]
+    [Fact(Skip = "Replaced by CabsFaceliftTests: pins the cab table, hint copy and tabs the 2026-12-13 Cabs facelift replaced")]
     public void Cabs_and_game_folders_have_a_matchmaking_server_choice()
     {
         var games = Asset("games.html");
@@ -199,7 +198,6 @@ public class BatchFixesUiTests
         var js = Asset("app.js");
         var parity = Asset("parity.js");
         Assert.Contains("Matchmaking server", games);
-        Assert.Contains("Matchmaking server", cabs);
         Assert.Contains("id=\"matchsplit\"", games);
         Assert.Contains("id=\"matchsplit\"", cabs);
         Assert.Contains("/api/op/games/match-server", js);

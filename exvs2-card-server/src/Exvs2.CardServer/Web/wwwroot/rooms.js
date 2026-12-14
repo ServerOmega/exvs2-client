@@ -88,7 +88,7 @@
     if (hint) {
       hint.hidden = folders.length > 0;
       if (!folders.length) hint.replaceChildren(status.local
-        ? el("span", {}, "No game folder with a card.ini yet. Add your game folder on ", el("a", { href: "/games", text: "Game folders" }), " and its card shows here as a one-click sign-in.")
+        ? el("span", {}, "No game folder with a card.ini yet. Add your game folder on ", el("a", { href: "/cabs", text: "Game folders" }), " and its card shows here as a one-click sign-in.")
         : el("span", { text: "One-click card sign-in only works on the PC running this Client. Type your access code below." }));
     }
     $("#cardform").addEventListener("submit", e => { e.preventDefault();
@@ -165,18 +165,134 @@
     }));
     xmMark(body, rooms, xmRel);
   };
+  // [2026-12-13 custom room players] Players tab: who is searching or playing in a custom room right now, grouped by room.
+  // Data: /api/rooms/players (each saved server's player list, the same presence rows the Players page shows). A player in a public
+  // room carries it in p.room (id, name, mode, class range); a player in a private room carries p.room = {kind:"private"} and, on
+  // newer matchmakers, p.privateRoom (a room id handle, name if set). An older matchmaker sends no privateRoom: those players can't be
+  // told apart by room, so they go in one "Private rooms" group per server. /api/card/rooms says which rooms are yours.
+  // crpRooms:begin
+  const crpRoomOf = p => {
+    if (!p || !p.room) return null;
+    if (p.room.kind === "public" && p.room.id) return { kind: "public", id: String(p.room.id), info: p.room };
+    if (p.privateRoom && p.privateRoom.id) return { kind: "private", id: String(p.privateRoom.id), info: p.privateRoom };
+    return { kind: "private", id: null, info: null };
+  };
+  // same room listed by two linked servers (a federated room shows on both): one group, keyed by its home and id
+  const crpKey = (serverId, r) => r.id == null ? `${serverId}|private|?` : `${(r.info && r.info.home) || serverId}|${r.kind}|${r.id}`;
+  const crpMineIds = mine => new Set(((mine && mine.rooms) || []).map(r => String(r.roomId)));
+  const crpGroupRooms = (servers, mine) => {
+    const mineIds = crpMineIds(mine);
+    const selected = mine && mine.selectedRoomId != null ? String(mine.selectedRoomId) : null;
+    const groups = new Map(), seen = new Set();
+    const listed = new Map();   // room details from the servers' room lists, for rooms nobody is searching in right now
+    for (const s of servers || []) {
+      const sid = String(s.id ?? "");
+      for (const x of [...(s.publicRooms || []), ...(s.privateRooms || [])]) {
+        if (!x || !x.id) continue;
+        const k = crpKey(sid, { kind: x.kind === "private" ? "private" : "public", id: String(x.id), info: x });
+        if (!listed.has(k)) listed.set(k, { x, s });
+      }
+    }
+    for (const s of servers || []) {
+      const sid = String(s.id ?? "");
+      for (const p of s.players || []) {
+        const r = crpRoomOf(p);
+        if (!r) continue;
+        const key = crpKey(sid, r);
+        const who = p.profileKey || "n:" + (p.name || "");   // a federated room lists the same player on each linked server
+        if (seen.has(who + "|" + key)) continue;   // the same player listed twice for one room
+        seen.add(who + "|" + key);
+        let g = groups.get(key);
+        if (!g) {
+          const l = listed.get(key);
+          const info = r.info || (l && l.x) || {};
+          g = { key, kind: r.kind, id: r.id, unknown: r.id == null, name: info.name || "", mode: info.mode || null,
+            classMin: info.classMin || null, classMax: info.classMax || null, members: info.members ?? null, limit: info.limit ?? null, home: info.home || null,
+            serverLabel: (l && l.s.label) || s.label || "", serverId: sid, active: !!(l ? l.s.active : s.active), players: [] };
+          groups.set(key, g);
+        }
+        g.players.push(p);
+      }
+    }
+    // your rooms with nobody searching right now still show (first), so you can see your room is quiet
+    for (const m of (mine && mine.rooms) || []) {
+      const id = String(m.roomId);
+      if ([...groups.values()].some(g => g.id === id)) continue;
+      const hit = [...listed.entries()].find(([, v]) => String(v.x.id) === id);
+      const info = hit ? hit[1].x : m;
+      groups.set("mine|" + id, { key: "mine|" + id, kind: m.kind === "public" ? "public" : "private", id, unknown: false, name: info.name || m.name || "",
+        mode: info.mode || m.mode || null, classMin: info.classMin || m.classMin || null, classMax: info.classMax || m.classMax || null,
+        members: info.members ?? m.members ?? null, limit: info.limit ?? m.memberLimit ?? null,
+        serverLabel: hit ? hit[1].s.label : ((servers || []).find(s => s.active)?.label || ""), serverId: hit ? String(hit[1].s.id) : "", active: true, players: [] });
+    }
+    // a federated room can be listed with its home on one server and without it on another: same kind and id, and a home
+    // somewhere, means one room (federated ids carry the home's block, so they don't clash with another server's ids)
+    for (const g of [...groups.values()]) {
+      if (g.id == null || !(g.home)) continue;
+      for (const [k, o] of [...groups.entries()]) {
+        if (o === g || o.id !== g.id || o.kind !== g.kind || o.home) continue;
+        for (const p of o.players) if (!g.players.some(q => (q.profileKey || "n:" + (q.name || "")) === (p.profileKey || "n:" + (p.name || "")))) g.players.push(p);
+        groups.delete(k);
+      }
+    }
+    const out = [...groups.values()];
+    for (const g of out) {
+      g.mine = g.id != null && mineIds.has(g.id);
+      g.picked = g.mine && selected != null && g.id === selected;
+    }
+    const rank = g => g.picked ? 0 : g.mine ? 1 : g.unknown ? 3 : 2;
+    return out.map((g, i) => ({ g, i })).sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i).map(o => o.g);
+  };
+  const crpPlayerCount = groups => groups.reduce((n, g) => n + g.players.length, 0);
+  // crpRooms:end
+  const CRP_MODE = { solo: "Solo", team: "Team", mix: "Mix" };
+  const crpClass = g => g.classMin && g.classMax ? (g.classMin === g.classMax ? CLS[g.classMin] : `${CLS[g.classMin] || g.classMin}–${CLS[g.classMax] || g.classMax}`) : "Any class";
+  let crpTimer = null;
+  const loadRoomPlayers = async () => {
+    const host = $("#roomplayergroups"); if (!host) return;
+    let d, mine = null;
+    try { d = await api("/api/rooms/players"); }
+    catch (e) { host.replaceChildren(el("p", { class: "muted", text: e.message })); return; }
+    try { mine = await api("/api/card/rooms"); } catch { mine = null; }
+    const cnt = $("#roomplayercount");
+    if (d.enabled === false) { host.replaceChildren(el("p", { class: "muted", text: "Custom rooms are off on this Client." })); if (cnt) cnt.hidden = true; return; }
+    const groups = crpGroupRooms(d.servers || [], mine && mine.enabled !== false ? mine : null);
+    const n = crpPlayerCount(groups);
+    if (cnt) { cnt.hidden = !n; cnt.textContent = String(n); }
+    const stamp = $("#roomplayersstamp"); if (stamp) stamp.textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    if (!groups.length) { host.replaceChildren(el("p", { class: "muted openempty", text: "Nobody is in a custom room right now." })); return; }
+    host.replaceChildren(...groups.map(g => {
+      const type = g.kind === "private" ? el("span", { class: "pill roompriv" }, lock(), " Private") : el("span", { class: "pill roompub", text: "Public" });
+      const title = g.unknown ? "Private rooms" : (g.name || "Room");
+      const meta = [`${PUB_MODE[g.mode] || g.mode || "Solo"} · ${crpClass(g)}`, (g.serverLabel || "") + (g.active && !g.mine ? " (yours)" : "")].filter(Boolean);
+      const names = g.players.length ? el("ul", { class: "crplayers" }, ...g.players.map(p =>
+        el("li", {}, el("span", { class: "plname", text: p.name || "Unnamed player", translate: "no",
+          "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null }))))
+        : el("p", { class: "muted", text: "Nobody from this room is searching or playing right now." });
+      return el("div", { class: "roomrow crgroup" + (g.mine ? " picked" : ""), "data-roomid": g.id || null },
+        el("div", { class: "crgroup-head" }, el("b", { text: title, translate: g.unknown ? null : "no" }), " ", g.unknown ? null : type, " ",
+          el("span", { class: "muted", text: `${g.players.length} ${g.players.length === 1 ? "player" : "players"}` }), " ",
+          g.picked ? el("span", { class: "pill ok", text: "Your room" }) : g.mine ? el("span", { class: "pill ok", text: "Joined" }) : null),
+        g.unknown ? el("div", { class: "muted", text: "This server doesn't say which private room each player is in." }) : null,
+        g.unknown ? el("div", { class: "muted", text: meta[1] || "" }) : el("div", { class: "muted" }, el("span", { translate: "no", text: meta[0] }), meta[1] ? " · " : null, meta[1] || null),
+        names);
+    }));
+  };
+  const crpShowing = () => $("#roomplayerspane") && !$("#roomplayerspane").hidden && !$("#roomsui").hidden && document.visibilityState !== "hidden";
+  const startCrpRefresh = () => { clearInterval(crpTimer); crpTimer = setInterval(() => { if (crpShowing()) loadRoomPlayers(); }, OPEN_REFRESH_MS); };
+
   // auto-refresh only while the Open rooms tab is showing and the page is visible
   const openShowing = () => $("#openpane") && !$("#openpane").hidden && !$("#roomsui").hidden && document.visibilityState !== "hidden";
   const startOpenRefresh = () => { clearInterval(openTimer); openTimer = setInterval(() => { if (openShowing()) loadPublic(); }, OPEN_REFRESH_MS); };
-  const ROOMS_TAB_ALIAS = { open: "open", "open-rooms": "open", public: "open", list: "open", my: "my", create: "my", join: "my", rooms: "my" };
+  const ROOMS_TAB_ALIAS = { open: "open", "open-rooms": "open", public: "open", list: "open", my: "my", create: "my", join: "my", rooms: "my", players: "players", "room-players": "players" };
   let roomsTab = () => "my";
   const setupRoomsTabs = () => {
     // ?tab=open opens the list directly too (links); the hash wins when both are given
     const q = (new URLSearchParams(location.search).get("tab") || "").toLowerCase();
     if (q && !location.hash) history.replaceState(null, "", location.pathname + location.search + "#" + (ROOMS_TAB_ALIAS[q] || "my"));
-    roomsTab = window.exvs2HashTabs ? window.exvs2HashTabs("roomstabs", "rtab", ROOMS_TAB_ALIAS, "my", id => { if (id === "open" && !$("#roomsui").hidden) loadPublic(); }) : () => "my";
+    roomsTab = window.exvs2HashTabs ? window.exvs2HashTabs("roomstabs", "rtab", ROOMS_TAB_ALIAS, "my", id => { if ($("#roomsui").hidden) return; if (id === "open") loadPublic(); if (id === "players") loadRoomPlayers(); }) : () => "my";
   };
-  const afterLogin = async () => { $("#login").hidden = true; $("#roomsui").hidden = false; await loadRooms(); await applyOldDefaults(); await loadPublic(); };
+  const afterLogin = async () => { $("#login").hidden = true; $("#roomsui").hidden = false; await loadRooms(); await applyOldDefaults(); await loadPublic(); await loadRoomPlayers(); };
 
   pages.rooms = async () => {
     fillSelect("rfes", FES, 0);
@@ -184,8 +300,9 @@
     $("#roomsclock").textContent = "Now " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " on this PC. Rooms close at the daily reset.";
     $("#roomsrefresh").addEventListener("click", () => busy($("#roomsrefresh"), loadRooms));
     $("#pubrefresh")?.addEventListener("click", () => busy($("#pubrefresh"), loadPublic));
-    setupRoomsTabs(); startOpenRefresh();
-    document.addEventListener("visibilitychange", () => { if (openShowing()) loadPublic(); });
+    setupRoomsTabs(); startOpenRefresh(); startCrpRefresh();
+    $("#roomplayersrefresh")?.addEventListener("click", () => busy($("#roomplayersrefresh"), loadRoomPlayers));
+    document.addEventListener("visibilitychange", () => { if (openShowing()) loadPublic(); if (crpShowing()) loadRoomPlayers(); });
     $("#roomjoin").addEventListener("submit", e => { e.preventDefault(); busy(e.submitter, async () => {
       const r = await api("/api/card/rooms/join", { code: $("#roomcode").value });
       $("#roomcode").value = "";

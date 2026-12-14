@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Exvs2.CardServer.Tests;
 
-/// <summary>[2026-11-22] All five languages have the same keys, placeholders, notice and offline fonts.</summary>
+/// <summary>[2026-11-22] All seven languages (en, ja, zh-Hant, zh-Hans, ko, es, pt) have the same keys, placeholders, notice and offline fonts.</summary>
 public class I18nTests
 {
     static string Text(string name) => Encoding.UTF8.GetString(ClientWeb.Asset(name)!);
@@ -113,7 +113,7 @@ public class I18nTests
         foreach (var tier in new[] { "Pilot", "Valiant", "Ace", "Extreme" })
             Assert.Equal(2, Regex.Matches(html, $"<option value=\"\\d\"( selected)? translate=\"no\">{tier}</option>").Count);
         Assert.Contains("translate: \"no\", text: `${CLS[r.classMin]", Text("rooms.js"));
-        Assert.Contains("el(\"td\", { class: \"plclass\", translate: \"no\" }", Text("parity.js"));
+        Assert.Contains("el(\"td\", { class: \"plclass\", \"data-label\": \"Class/Grade\", translate: \"no\" }", Text("parity.js"));
         Assert.Equal("クラス", Table("ja")["common.class"]);
         Assert.Equal("클래스", Table("ko")["common.class"]);
         Assert.DoesNotContain(Table("ja").Values, v => v.Contains("階級"));
@@ -152,10 +152,75 @@ public class I18nTests
     [InlineData("zh-Hans", "zh-Hans")]
     [InlineData("KO", "ko")]
     [InlineData("en", "en")]
+    [InlineData("es", "es")]
+    [InlineData("PT", "pt")]
+    [InlineData("pt-BR", "pt")]
+    [InlineData("pt_BR", "pt")]
+    [InlineData("pt-PT", "pt")]
+    [InlineData("es-419", "es")]
+    [InlineData("es-ES", "es")]
+    [InlineData("es-MX", "es")]
+    [InlineData("ES-mx", "es")]
+    [InlineData("en-US", "en")]
+    [InlineData("zh", null)]
+    [InlineData("zh-TW", null)]
+    [InlineData("fr-CA", null)]
+    [InlineData("pt-", null)]
+    [InlineData("pt-BR/../x", null)]
     [InlineData("fr", null)]
     [InlineData("../../en", null)]
     [InlineData(null, null)]
     public void Normalizes_only_supported_locales(string? input, string? expected) => Assert.Equal(expected, ClientI18n.Normalize(input));
+
+    [Fact]
+    public void Spanish_and_portuguese_are_listed_detected_and_really_translated()
+    {
+        Assert.Contains("es", ClientI18n.Locales);
+        Assert.Contains("pt", ClientI18n.Locales);
+        var js = Text("i18n.js");
+        Assert.Contains("[\"es\", \"Español\"]", js);
+        Assert.Contains("[\"pt\", \"Português\"]", js);
+        Assert.Contains("if (/^es(?:[-_]|$)/.test(l)) return \"es\";", js);
+        Assert.Contains("if (/^pt(?:[-_]|$)/.test(l)) return \"pt\";", js);
+        // Only Japanese and Chinese join "First sentence. Second sentence." parts without a space.
+        Assert.Contains("outp.join(loc === \"ja\" || loc.indexOf(\"zh\") === 0 ? \"\" : \" \")", js);
+
+        var en = Table("en");
+        // English words that can stay as they are: game terms, product names, file and shell commands, SVG / HTML templates.
+        var english = new Regex(@"\b(the|and|you|your|this|that|with|from|please|press|click|will|have|are|is|can|then|when)\b");
+        foreach (var loc in new[] { "es", "pt" })
+        {
+            var t = Table(loc);
+            Assert.Equal(en.Count, t.Count);
+            // Not a copy of English: nearly every string differs (the same ones stay English in both: markup, commands, game terms).
+            var same = t.Keys.Count(k => t[k] == en[k]);
+            Assert.InRange(same, 0, en.Count / 8);
+            foreach (var (key, value) in t)
+            {
+                if (value == en[key]) continue;
+                var plain = Regex.Replace(value, "<[^>]*>", "");
+                Assert.False(english.IsMatch(plain), $"{loc}: {key} still has English words: {value}");
+            }
+            // Longer sentences of English must really be translated (not just a name or an acronym).
+            foreach (var key in en.Keys)
+                if (Regex.IsMatch(en[key], @"^[A-Z][a-z]+ [a-z]+ [a-z]+ [a-z]+") && !en[key].Contains('<'))
+                    Assert.NotEqual(en[key], t[key]);
+            Assert.Equal("Live Monitor", t["common.live_monitor"]);
+            Assert.Equal("Servidores", t["common.servers"]);
+            Assert.Equal("Usar este servidor", t["app.use_this_server"]);
+            Assert.DoesNotContain(t.Values, v => v.Contains("roll" + "back", StringComparison.OrdinalIgnoreCase));
+        }
+        // Neutral Spanish, not Spain-only wording (no vosotros forms, "computadora", "costo").
+        var es = Table("es");
+        Assert.DoesNotContain(es.Values, v => v.Contains("vosotros") || v.Contains(" hacéis") || v.Contains("ordenador"));
+        Assert.Equal("Esta computadora, una cabina", es["setup.this_computer_one_cab"]);
+        // The about-translations note names both new languages, in every table.
+        Assert.Contains("Spanish and Portuguese", en["i18n.mt.about_body"]);
+        Assert.Contains("スペイン語", Table("ja")["i18n.mt.about_body"]);
+        Assert.Contains("스페인어", Table("ko")["i18n.mt.about_body"]);
+        Assert.Contains("español", es["i18n.mt.about_body"]);
+        Assert.Contains("português", Table("pt")["i18n.mt.about_body"]);
+    }
 
     [Fact]
     public async Task Language_routes_fonts_validation_origin_checks_and_persistence()

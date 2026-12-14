@@ -146,7 +146,7 @@ public class TestMenuAndControlsTests
     public void CabsAndGameFolders_ShowTheTestMenuPanel()
     {
         var js = Text("app.js");
-        Assert.Contains("[\"test\", \"Test menu\", [", js);
+        Assert.Contains("group(\"Test menu\", [", js);   // [2026-12-13] a closed group under Advanced
         Assert.Contains("e.testMenu = tm", js);
         Assert.Contains("tmGroup(\"Coin options\")", js);
         Assert.Contains("tmGroup(\"Close time setting\")", js);

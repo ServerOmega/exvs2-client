@@ -118,7 +118,7 @@ public class WebUiBugHuntTests
         Assert.Contains("{0} bound", en);
         Assert.Contains("Default: off", en);
         // the stats line is two nodes, so each part matches its own pattern
-        Assert.Contains("el(\"span\", { \"data-mo-count\": \"usage-battles-\" + scope, text: `${d.battles} online battle(s) played here` })", Asset("stats.js"));   // [2026-11-23] counts up (motion.js)
+        Assert.Contains("el(\"span\", { \"data-mo-count\": \"usage-battles-\" + want, text: (local ? `${d.battles} online battle(s) played here` : `${d.battles} battle(s) counted`) })", Asset("stats.js"));   // [2026-11-23] counts up (motion.js)
     }
 
     [Fact]
@@ -391,7 +391,7 @@ public class WebUiBugHuntTests
 
     [Theory]
     [InlineData("/cabs", null)]
-    [InlineData("/games", "games")]
+    [InlineData("/games", null)]   // [2026-12-13] /games redirects to /cabs
     [InlineData("/binds", "controls")]
     [InlineData("/controls", "controls")]
     [InlineData("/patches", "hook")]
@@ -451,15 +451,15 @@ public class WebUiBugHuntTests
     public void Cab_settings_are_split_into_sub_tabs_with_one_preview_and_dirty_dots()
     {
         var js = Asset("app.js");
-        foreach (var t in new[] { "[\"network\", \"Network\", [", "[\"graphics\", \"Graphics\", [", "[\"test\", \"Test menu\", [", "[\"dev\", \"Dev menu\", [", "[\"controls\", \"Controls\", [" })
+        foreach (var t in new[] { "[[\"play\", \"Play\", playKids]", "[\"controls\", \"Controls\", [", "[\"net\", \"Card & Network\", netKids]", "[\"advanced\", \"Advanced\", advKids]" })
             Assert.Contains(t, js);
         Assert.Contains("panes.forEach(p => p.hidden = p.dataset.ftab !== id)", js);   // hidden, not removed: edits survive
         Assert.Contains("btns[i].classList.toggle(\"dirty\"", js);
-        Assert.Contains("get(\"tab\") || \"network\"", js);
+        Assert.Contains("get(\"tab\") || \"\") || \"play\"", js);
         Assert.Contains("folder-foot", js);
         Assert.Contains(".folder-tabs .tab.dirty::after", Asset("app.css"));
         var parity = Asset("parity.js");
-        Assert.Contains("fromHash() || fromStore() || \"folders\"", parity);   // Game folders is the default; a #hash picks another tab
+        Assert.Contains("apply(initial(), false)", parity);   // [2026-12-13] Cabs tabs: a #hash, then ?cab=, then the session tab, then Cabs
         Assert.Contains("await openSettings(wantCab)", parity);
         foreach (var f in new[] { "app.js", "parity.js", "cabs.html", "games.html" })
             Assert.DoesNotContain("can't match each other", Asset(f));
@@ -474,10 +474,10 @@ public class WebUiBugHuntTests
         Assert.Contains("data-stattab=\"suits\" hidden><h2>Suit usage</h2>", html);   // [2026-11-22] Combat is first now
         Assert.Contains("data-stattab=\"level\" hidden><h2>Player level</h2>", html);
         Assert.Contains("data-stattab=\"class\" hidden><h2>Class rate</h2>", html);
-        Assert.Contains("id=\"scopemine\"", html);   // Whole server / My card stay inside Suit usage
+        Assert.Contains("id=\"usagesrc\"", html);   // [2026-12-13] the Server menu stays inside Suit usage
         Assert.Contains("id=\"burstrows\"", html[html.IndexOf("data-stattab=\"suits\"")..html.IndexOf("data-stattab=\"level\"")]);
         var js = Asset("stats.js");
-        Assert.Contains("|| \"combat\"", js);
+        Assert.Contains("|| \"profile\"", js);   // [2026-12-13 profile tab] Profile is the default tab
         Assert.Contains("history.replaceState(null, \"\", location.pathname + location.search + \"#\" + id)", js);
     }
 

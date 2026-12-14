@@ -19,7 +19,9 @@ public static class ClientLanHint
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public static object View(ClientRuntime rt, IReadOnlyList<LmLanCandidate>? adapters = null, LinuxFirewallHint? firewall = null, DateTimeOffset? now = null)
+    /// <param name="cabRegistration">Test seam: what the card server says about a cab registering (null = ask the running card server).</param>
+    public static object View(ClientRuntime rt, IReadOnlyList<LmLanCandidate>? adapters = null, LinuxFirewallHint? firewall = null, DateTimeOffset? now = null,
+        (bool Known, DateTimeOffset? At)? cabRegistration = null)
     {
         adapters ??= SafeAdapters();
         var folders = new List<LmFolderLan>();
@@ -33,9 +35,13 @@ public static class ClientLanHint
         try { if (rt.Parity.Cabs.LastStartedUtc() is { } t) since = DateTime.SpecifyKind(t, DateTimeKind.Utc); } catch { }
         var cabRunning = false;
         try { cabRunning = rt.Parity.Cabs.RunningCount() > 0; } catch { }
-        var hello = LanSetupHint.HelloMissing(lm.State == LmState.Running, lm.Cabs, cabRunning, since, now ?? DateTimeOffset.UtcNow);
+        // [2026-12-14] Ask the card server first: did this cab ever register with it during this launch?
+        var (known, regAt) = cabRegistration ?? rt.CabRegistration();
+        var state = LanSetupHint.Hello(lm.State == LmState.Running, lm.Cabs, cabRunning, since, now ?? DateTimeOffset.UtcNow, regAt, known);
         var linux = OperatingSystem.IsLinux();
-        var hint = LanSetupHint.Build(adapters, folders, lm.LanIp, linux, firewall, hello);
+        var hint = LanSetupHint.Build(adapters, folders, lm.LanIp, linux, firewall,
+            noCabHello: state == LanSetupHint.HelloState.LmNotHeard, cabNotSeen: state == LanSetupHint.HelloState.CabNotSeen,
+            cardServerSawCab: known ? since is { } t0 && LanSetupHint.SawCab(regAt, t0) : null);
         return Dto(hint, adapters.Where(LmLanPick.Usable).Select(c => c.Address.ToString()).OrderBy(a => a, StringComparer.Ordinal).ToList());
     }
 
@@ -58,6 +64,8 @@ public static class ClientLanHint
             ? new { likely = true, tool = h.Firewall.Tool, commands = h.Firewall.Commands, message = h.Firewall.Message }
             : null,
         noCabHello = h.NoCabHello,
+        cabNotSeen = h.CabNotSeen,
+        title = h.Title,
         cabLmSplit = h.CabLmSplit,
         canAutoSetLmAddress = h.LmNeedsSecondAddress && h.AddAddressCommand is not null && h.SuggestedLmIp is not null,
         autoSetLmAddressButton = AutoButton,

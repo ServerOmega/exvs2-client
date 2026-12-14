@@ -1,5 +1,5 @@
 "use strict";
-// [2026-11-22] Web UI languages (en, ja, zh-Hant, zh-Hans, ko). Loaded from theme.js in <head>, before the page's own
+// [2026-11-22] Web UI languages (en, ja, zh-Hant, zh-Hans, ko, es, pt). Loaded from theme.js in <head>, before the page's own
 // scripts. String tables: /i18n/{locale}.json, key -> text, English is the source and the fallback.
 // - Markup can name a key: data-i18n="key" (text), data-i18n-attr="placeholder:key title:key".
 // - Everything else is translated by its English source text: text nodes and title / placeholder / aria-label / alt /
@@ -11,7 +11,7 @@
 // - Non-English tables are machine translated: the picker says so, a one-time banner links to where corrections go.
 (function () {
   var KEY = "exvs2.lang", SRV = "exvs2.lang.server", SEEN = "exvs2.lang.mtSeen.";
-  var LOCALES = [["en", "English"], ["ja", "日本語"], ["zh-Hant", "繁體中文"], ["zh-Hans", "简体中文"], ["ko", "한국어"]];
+  var LOCALES = [["en", "English"], ["ja", "日本語"], ["zh-Hant", "繁體中文"], ["zh-Hans", "简体中文"], ["ko", "한국어"], ["es", "Español"], ["pt", "Português"]];
   var REPORT = "https://github.com/ServerOmega/exvs2-card-server/issues/new";
   var ATTRS = ["title", "placeholder", "aria-label", "alt", "label"];
   var SKIP = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, CODE: 1, PRE: 1, KBD: 1, NOSCRIPT: 1 };
@@ -26,6 +26,8 @@
       var l = String(list[i] || "").toLowerCase();
       if (l.indexOf("ja") === 0) return "ja";
       if (l.indexOf("ko") === 0) return "ko";
+      if (/^es(?:[-_]|$)/.test(l)) return "es";   // es-419, es-ES, es-MX ...
+      if (/^pt(?:[-_]|$)/.test(l)) return "pt";   // pt-BR, pt-PT ...
       if (l.indexOf("zh") === 0) return /hant|-tw|-hk|-mo/.test(l) ? "zh-Hant" : "zh-Hans";
       if (l.indexOf("en") === 0) return "en";
     }
@@ -87,7 +89,7 @@
     if (parts.length > 1 && parts.length < 8) {
       var outp = [], any = false;
       for (var p = 0; p < parts.length; p++) { var tp = tr(parts[p], (depth || 0) + 1); if (tp != null) any = true; outp.push(tp != null ? tp : parts[p]); }
-      if (any) return outp.join(loc === "en" ? " " : (loc === "ko" ? " " : ""));
+      if (any) return outp.join(loc === "ja" || loc.indexOf("zh") === 0 ? "" : " ");
     }
     // "3 / 16 cabs · 13 free seats · isolated": status lines joined with " · ".
     var dots = s.split(" · ");

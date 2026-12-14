@@ -20,6 +20,7 @@ public sealed class App : Application
     private TrayIcon? _tray;
     private WebUiHost? _web;
     private PickerHost? _pickers;
+    private readonly List<System.Runtime.InteropServices.PosixSignalRegistration> _signals = new();
 
     public override void Initialize()
     {
@@ -76,6 +77,13 @@ public sealed class App : Application
             _tray.Clicked += (_, _) => Open();
             TrayIcon.SetIcons(this, new TrayIcons { _tray });
             if (Program.Instance is { } inst) inst.ShowRequested += () => Dispatcher.UIThread.Post(Open);   // a second launch
+            // [2026-12-12] Linux: a session logout or "kill" (SIGTERM / SIGHUP) quits like the tray's Quit, so the card server
+            // stops cleanly and the Client window (Electron) closes with it instead of being left behind.
+            if (OperatingSystem.IsLinux())
+            {
+                foreach (var sig in new[] { System.Runtime.InteropServices.PosixSignal.SIGTERM, System.Runtime.InteropServices.PosixSignal.SIGHUP })
+                    _signals.Add(System.Runtime.InteropServices.PosixSignalRegistration.Create(sig, c => { c.Cancel = true; Dispatcher.UIThread.Post(Quit); }));
+            }
             rt.Notify += (title, body) => Dispatcher.UIThread.Post(() => Toast.Show(title, body));
             if (!Program.NoBrowser) rt.OpenStartupBrowser(reopen: Program.ShowUi);
             else rt.Log.Info("client", "Started with --no-browser: the web UI opens from the tray icon (Open EXVS2 Client).");

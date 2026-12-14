@@ -8,13 +8,13 @@
   // [2026-12-02 item 21] Three groups for a new player: Getting started, Play online, Advanced (operator and upkeep).
   // The third field is the page a tab opens in a frame; GROUP says which group a tab is in (unlisted: Advanced).
   const TABS = [
-    ["language", "Language & look"], ["games", "Game folders", "/games"], ["controls", "Controls", "/binds"], ["pc", "This PC"],
+    ["language", "Language & look"], ["controls", "Controls", "/binds"], ["pc", "This PC"],
     ["matchmaking", "Matchmaking"], ["hook", "Hook settings"], ["room", "Current room"], ["lm", "LM"],
     ["server", "Server"], ["port", "Card server port"], ["event", "Event mode"], ["password", "Operator password"], ["security", "Security"],
     ["import", "Import cards"], ["images", "Image source"], ["backups", "Backups"], ["export", "Export logs"],
     ["updates", "Updates", "/updates"], ["log", "Log", "/logs"],
   ];
-  const GROUP = { language: "start", games: "start", controls: "start", pc: "start", matchmaking: "online", hook: "online", room: "online", lm: "online" };
+  const GROUP = { language: "start", controls: "start", pc: "start", matchmaking: "online", hook: "online", room: "online", lm: "online" };
   const groupOf = t => GROUP[t[0]] || "adv";
 
   const ALIAS = { langsec: "language", portsec: "port", roomautosec: "room", lmsec: "lm", eventlink: "event", exportsec: "export", imgsrc: "images",

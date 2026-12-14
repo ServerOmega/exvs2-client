@@ -144,15 +144,16 @@ public sealed class LeaderboardSnapshotSubmitter : IAsyncDisposable
             try { kept = KeptKeys?.Invoke(); } catch (Exception) { kept = null; }
             IReadOnlyDictionary<long, bool>? keptHidden;
             try { keptHidden = KeptHidden?.Invoke(); } catch (Exception) { keptHidden = null; }
-            var entries = Build(mm.SubmitMinMatches, _cards(), GradeTable(), FavSuits(), kept, keptHidden, TopSuits);
-            var payload = new
+            var cards = _cards();
+            var usage = CardUsage();
+            var entries = Build(mm.SubmitMinMatches, cards, GradeTable(), FavSuits(), kept, keptHidden, TopSuits, usage);
+            var json = Body(now, entries);
+            // [2026-12-13 suit usage] too big for the matchmaker: send the same snapshot without usage (the boards matter more)
+            if (usage is not null && json.Length > MaxBodyWithUsage)
             {
-                serverId = 0,
-                generatedUnixMs = now.ToUnixTimeMilliseconds(),
-                full = true,
-                entries,
-            };
-            var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+                entries = Build(mm.SubmitMinMatches, cards, GradeTable(), FavSuits(), kept, keptHidden, TopSuits, null);
+                json = Body(now, entries);
+            }
             using var req = new HttpRequestMessage(HttpMethod.Post, tag.TrimEnd('/') + "/leaderboard/submit")
             {
                 Content = new StringContent(json, Encoding.UTF8, "application/json"),
@@ -215,16 +216,37 @@ public sealed class LeaderboardSnapshotSubmitter : IAsyncDisposable
         try { return Grades?.Invoke(); } catch (Exception) { return null; }
     }
 
+    /// <summary>[2026-12-13 suit usage] Each card's suit and burst counts (see PlayStats.UsageByCard), sent as `usage` so the matchmaker can add up
+    /// suit usage for its "Suit usage" page. Counts only. Dropped when the snapshot would be too big for the matchmaker's size limit.</summary>
+    public Func<IReadOnlyDictionary<long, Exvs2.CardServer.Core.Stats.UsageReport>>? Usage { get; init; }
+
+    /// <summary>Snapshots above this size are sent without usage (the matchmaker refuses bodies above 512 KB by default).</summary>
+    public const int MaxBodyWithUsage = 400 * 1024;
+
+    private IReadOnlyDictionary<long, Exvs2.CardServer.Core.Stats.UsageReport>? CardUsage()
+    {
+        try { return Usage?.Invoke(); } catch (Exception) { return null; }
+    }
+
     private IReadOnlyDictionary<long, uint>? FavSuits()
     {
         try { return FavoriteSuits?.Invoke(); } catch (Exception) { return null; }
     }
 
+    private static string Body(DateTimeOffset now, List<object> entries) => JsonSerializer.Serialize(new
+    {
+        serverId = 0,
+        generatedUnixMs = now.ToUnixTimeMilliseconds(),
+        full = true,
+        entries,
+    }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+
     public static List<object> Build(int minMatches, IReadOnlyList<CardRecord> cards,
         IReadOnlyList<Exvs2.CardServer.Protocol.Game.Response.Types.LoadClassMatch.Types.ClassGradeThreshold>? grades = null,
         IReadOnlyDictionary<long, uint>? favoriteSuits = null,
         IReadOnlyDictionary<long, string>? keptKeys = null,
-        IReadOnlyDictionary<long, bool>? keptHidden = null, Func<long, (uint ClassSolo, uint ClassTeam, uint Mix)>? topSuits = null)
+        IReadOnlyDictionary<long, bool>? keptHidden = null, Func<long, (uint ClassSolo, uint ClassTeam, uint Mix)>? topSuits = null,
+        IReadOnlyDictionary<long, Exvs2.CardServer.Core.Stats.UsageReport>? usage = null)
     {
         minMatches = Math.Max(1, minMatches);
         var list = new List<object>();
@@ -241,7 +263,10 @@ public sealed class LeaderboardSnapshotSubmitter : IAsyncDisposable
             if (keptKeys is not null && keptKeys.TryGetValue(c.CardId, out var kept)) key = kept;
             else if (c.Key is { Length: 32 }) key = CardKeys.FromKey(c.Key).LeaderboardKey;
             else continue;
-            var hidden = keptHidden is not null && keptHidden.TryGetValue(c.CardId, out var kh) ? kh : !c.User.OpenPlayerLevel;
+            // [2026-12-13 show names] The community boards show every pilot's real name: neither the card's "Show player level"
+            // setting nor a board name choice kept from another card server hides it any more. hidden is only true (with no
+            // name) for a card that has no name at all.
+            var hidden = string.IsNullOrWhiteSpace(c.Name);
             var fav = !hidden && favoriteSuits is not null && favoriteSuits.TryGetValue(c.CardId, out var fs) ? fs : 0u;
             (uint ClassSolo, uint ClassTeam, uint Mix) top = (fav, fav, fav);
             if (topSuits is not null) try { top = topSuits(c.CardId); } catch (Exception) { top = (fav, fav, fav); }
@@ -254,9 +279,20 @@ public sealed class LeaderboardSnapshotSubmitter : IAsyncDisposable
                 classSolo = soloM > 0 ? Stats(p.ClassSoloWin, p.ClassSoloLose, p.ClassIdSolo, ClassRank.Shown(p.GradeSolo, grades, false, p.ClassIdSolo, p.RateSolo), p.RateSolo, top.ClassSolo) : null,
                 classTeam = teamM > 0 ? Stats(p.ClassTeamWin, p.ClassTeamLose, p.ClassIdTeam, ClassRank.Shown(p.GradeTeam, grades, true, p.ClassIdTeam, p.RateTeam), p.RateTeam, top.ClassTeam) : null,
                 mix = mixM > 0 ? Stats(p.FreeWin, p.FreeLose, 0, 0, 0, top.Mix) : null,
+                usage = UsageOf(usage, c.CardId),
             });
         }
         return list;
+    }
+
+    /// <summary>[2026-12-13 suit usage] <c>{ suits: [[id, battles, wins], ...], bursts: [[type, battles, wins], ...] }</c>; null (left out of the JSON
+    /// by the matchmaker's reader) when the card has none.</summary>
+    private static object? UsageOf(IReadOnlyDictionary<long, Exvs2.CardServer.Core.Stats.UsageReport>? usage, long cardId)
+    {
+        if (usage is null || !usage.TryGetValue(cardId, out var u)) return null;
+        var suits = u.Suits.Take(400).Select(x => new[] { (long)x.Id, x.Battles, x.Wins }).ToList();
+        var bursts = u.Bursts.Take(8).Select(x => new[] { (long)x.Id, x.Battles, x.Wins }).ToList();
+        return suits.Count == 0 && bursts.Count == 0 ? null : new { suits, bursts };
     }
 
     private static object Stats(uint w, uint l, uint classId, uint grade, float rate, uint topSuit = 0) => new

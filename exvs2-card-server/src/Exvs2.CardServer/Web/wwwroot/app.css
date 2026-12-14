@@ -268,7 +268,7 @@ label.inline.grow{flex:1 1 260px}label.inline.grow input,.row label.inline.grow 
 #s-folders .cabrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}#s-folders .cabrow .stepmsg{margin:0}
 /* [2026-11-19] Wide-table pages use the window's width; short cells and headers don't wrap; long addresses truncate (full text on hover). */
 body[data-page=servers] main{max-width:min(1800px,100%)}
-body[data-page=players] main,body[data-page=stats] main,body[data-page=cabs] main,body[data-page=replays] main,body[data-page=leaderboards] main,body[data-page=history] main{max-width:min(1600px,100%)}
+body[data-page=home] main,body[data-page=players] main,body[data-page=stats] main,body[data-page=cabs] main,body[data-page=replays] main,body[data-page=leaderboards] main,body[data-page=history] main{max-width:min(1600px,100%)}
 /* [2026-11-22] Current room post-match Battle table: 1680px uses the space beside the sidebar at 1920 (same cap as Cabs). */
 body[data-page=room] main{max-width:min(1680px,100%);width:100%}
 /* Controls and Setup > Controller: use the screen on wide and ultrawide displays, capped so the bind table stays readable. */
@@ -538,6 +538,12 @@ tr.cab-focus>td{background:var(--nav-on)}
 .dangerzone h3{margin:0 0 8px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--bad)}
 .dangerzone .warn-copy,.dangerdlg .warn-copy{color:var(--bad-ink)}
 dialog.dangerdlg{border-color:var(--bad-line)}
+/* [2026-12-13] Manage my keys */
+.keyslist{display:flex;flex-direction:column;gap:6px;margin:10px 0;max-height:48vh;overflow:auto}
+.keyrow{display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.keyrow.cur{border-color:var(--accent)}.keyrow .keyname{font-weight:600;overflow-wrap:anywhere}.keyrow .muted{margin-left:auto}
+#keysnote:empty{display:none}#keysnote{color:var(--bad-ink)}
+.srvname .keysfull{color:var(--warn);margin-top:4px}
 /* [2026-12-04] Cabs > Game folders: fit every cab on screen like Home, with no sideways scroll from ~1024px up.
    Tight columns, a truncated folder path (full path on hover), smaller controls; rows stack when the pane is narrow. */
 body[data-page=cabs] main{max-width:min(1680px,100%);width:100%;min-width:0;box-sizing:border-box}
@@ -902,6 +908,15 @@ body.ss-on .relayonly.ss-reveal,body.ss-on .officialonly.ss-reveal,body.ss-on .l
 .ss-count{flex:none;min-width:20px;padding:0 6px;border-radius:10px;background:var(--accent);color:var(--bg);font-size:11px;font-weight:700;line-height:18px;text-align:center}
 ::highlight(ss-hit){background-color:#2db7e5;color:#01040b}
 .ss-mark{background:#2db7e5;color:#01040b;border-radius:2px}
+/* [2026-12-13] Settings search polish: the key hint, the highlighted result (Up / Down), the flash on arrival, the empty-results card.
+   Colors only; nothing moves, shines or tilts. */
+.ssearch-keys{margin:2px 0 0;color:var(--muted);font-size:12px}
+.ssearch:not(:focus-within) .ssearch-keys{display:none}
+.ss-cur{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+.ss-flash{animation:ss-flash 2.4s ease-out}
+@keyframes ss-flash{0%,55%{background:color-mix(in srgb,var(--accent) 26%,transparent)}100%{background:transparent}}
+@media (prefers-reduced-motion:reduce){.ss-flash{animation:none;background:color-mix(in srgb,var(--accent) 26%,transparent)}}
+.ss-none-msg p{margin:0}
 
 /* [2026-12-08 profile] Wide player profile: banner on top, who they are on the left, record / suits / matches on the right.
    Pictures are the player's own game files (never shipped); every one has a plain text fallback. One column on a narrow window. */
@@ -967,3 +982,12 @@ dialog.pf.pfx .pf-notes{padding:0 22px}
 /* [2026-12-10] "Show access code" dialog on Cards in cabs */
 .cardreveal-code{font-family:ui-monospace,Consolas,monospace;font-size:1.25em;letter-spacing:.08em;user-select:all;margin-right:.6em}
 .cardreveal-row{display:flex;align-items:center;flex-wrap:wrap;gap:.4em}
+
+/* [2026-12-13 inline profile] A profile drawn straight into a page (My card > Profile, Stats > Combat) instead of the popup. */
+.pf.pfx.pf-inline{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--panel);margin-top:8px}
+.pf.pf-inline .pf-body{padding:0 0 4px}
+.pf.pf-inline .pf-notes{padding:0 22px 8px}
+#statsprofile .pf.pf-inline{margin-top:10px}
+/* The inline profile sits in a narrower column than the popup, so stack its two columns when the panel itself is narrow. */
+.pf.pfx.pf-inline{container-type:inline-size}
+@container (max-width:760px){.pf.pf-inline .pfx-cols{grid-template-columns:1fr;padding:6px 14px 0}.pf.pf-inline .pfx-banner{padding:16px 14px 12px}.pf.pf-inline .pfx-banner .pf-name{font-size:24px}}

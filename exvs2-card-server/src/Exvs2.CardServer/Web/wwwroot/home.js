@@ -84,11 +84,15 @@ pages.home = async () => {
       start.dataset.action = v.action || ""; stop.dataset.action = v.action || "";
     }
     const a = $("#h-arrange"); a.disabled = !d.arrange.enabled; a.title = d.arrange.help || "";
+    // [2026-12-13 Home facelift] Arrange game windows only means something with two or more cabs
+    const many = (d.cabs || []).length >= 2;
+    a.hidden = !many;
     const last = d.arrange.last;
     if (last && last.lines && last.lines.length) {
-      $("#h-arrangemsg").hidden = false; setText($("#h-arrangemsg"), "Arrange game windows: " + last.lines[0]);
+      $("#h-arrangemsg").hidden = false; setText($("#h-arrangemsg"), last.lines[0]);
       $("#h-arrangemsg").title = last.lines.slice(1).join("\n");
     } else if (!d.arrange.enabled && d.arrange.help) { $("#h-arrangemsg").hidden = false; setText($("#h-arrangemsg"), d.arrange.help); }
+    if (!many) $("#h-arrangemsg").hidden = true;
     $("#h-browser").hidden = !SHELL;
   };
 
@@ -99,6 +103,11 @@ pages.home = async () => {
     $("#h-webwindow-row").hidden = !o.webWindow; set("#h-webwindow", o.webUiMode !== "browser");
     $("#h-closetray-row").hidden = !o.webWindow; set("#h-closetray", o.closeToTray !== false);
   };
+
+  const homeLayout = window.exvs2HomeLayout($("#h-grid"));
+  // ··· menus: one open at a time, closed by a click elsewhere or Esc
+  document.addEventListener("click", e => { document.querySelectorAll(".home details.h-more[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".home details.h-more[open]").forEach(d => { d.open = false; }); });
 
   // ---- cab rows: updated in place while the same cabs are listed (a rebuild mid-click swallowed the click) ----
   const rows = new Map();
@@ -115,15 +124,18 @@ pages.home = async () => {
     const portFix = el("button", { type: "button", class: "ghost", text: "Fix", title: "Point this cab at the port the Client listens on" });
     const portLine = el("div", { class: "cabcard", role: "status", hidden: true }, portText, " ", portFix);
     portFix.addEventListener("click", () => busy(portFix, async () => { const x = await api("/api/op/cabs/fix-port", { name: c.id }); banner(x.message || "Fixed."); await refresh(); }));
-    const state = el("td", { class: "st" });
+    const state = el("span", { class: "st" });
+    // [2026-12-13 Home facelift] compact row: dot + name, one meta line (state · seat), then Play/Stop, Settings and ···
+    const dot = el("i", { class: "dot off", "aria-hidden": "true" });
+    const seatTxt = el("span", { class: "h-seat" });
     const toggle = el("button", { type: "button", class: "cabtoggle", "aria-label": "Play or stop " + c.name });
     const pick = el("select", { "aria-label": "New seat for " + c.name, "data-nodirty": "" });
     const change = el("button", { type: "button", class: "ghost", text: "Change seat", title: "Change this cab's seat and restart it" });
     const undo = el("button", { type: "button", class: "ghost", text: "Undo" });
     const settings = el("a", { class: "btn ghost", href: c.settings, "aria-label": "Open settings for " + c.name, text: "Settings" });
     toggle.addEventListener("click", () => cabPlay(c.id));
-    change.addEventListener("click", () => seat(c.id, +pick.value || null));
-    undo.addEventListener("click", () => seat(c.id, null));
+    change.addEventListener("click", () => { more.open = false; seat(c.id, +pick.value || null); });
+    undo.addEventListener("click", () => { more.open = false; seat(c.id, null); });
     // [2026-12-02 item 18] One actions cell that wraps, so every button stays visible without a sideways scrollbar.
     const autoInp = el("input", { type: "checkbox" });
     const autoLab = el("label", { class: "cab-card-opts check" }, autoInp, " Tap my card automatically");
@@ -131,9 +143,14 @@ pages.home = async () => {
       const x = await api("/api/op/vault/autotap", { folder: c.id, on: autoInp.checked });
       if (x && x.message) banner(x.message);
     }));
-    const nameCell = el("td", { class: "nm" }, name, cardLine, hashBox, readerActs, portLine, autoLab);
-    const tr = el("tr", {}, el("td", {}, launch), nameCell, state, el("td", { class: "acts" }, toggle, pick, change, undo, settings));
-    return { tr, launch, name, cardLine, hashBox, readerActs, portLine, portText, autoInp, autoLab, state, toggle, pick, change, cab: c };
+    // Seat picking, Undo and auto-tap live under ··· (and on Cabs), so the row stays one clean line.
+    const seatLab = el("label", { class: "h-menu-seat" }, el("span", { text: "Seat" }), pick);
+    const menu = el("div", { class: "h-menu" }, seatLab, change, undo, autoLab);
+    const more = el("details", { class: "h-more" }, el("summary", { class: "btn ghost", title: "Seat and card options", "aria-label": "More for " + c.name, text: "···" }), menu);
+    const nameCell = el("td", { class: "nm" }, el("div", { class: "h-nmrow" }, dot, name), el("div", { class: "h-meta" }, state, seatTxt), cardLine, hashBox, readerActs, portLine);
+    launch.title = "Start this cab with Play";
+    const tr = el("tr", {}, el("td", { class: "wp" }, launch), nameCell, el("td", { class: "acts" }, toggle, settings, more));
+    return { tr, launch, name, dot, seatTxt, more, cardLine, hashBox, readerActs, portLine, portText, autoInp, autoLab, state, toggle, pick, change, cab: c };
   };
   const updateRow = (r, c) => {
     r.cab = c;
@@ -149,6 +166,8 @@ pages.home = async () => {
     setText(r.portText, c.portLine || ""); r.portLine.hidden = !c.portLine;   // [2026-12-05] stale Server= port line (with Fix)
     setText(r.state, c.stopping === "closing" ? "Closing…" : c.stopping === "force-closing" ? "Ending…" : c.running ? "Running" : "Stopped");
     r.state.className = "st " + (c.running ? "ok" : "off");
+    r.dot.className = "dot " + (c.running ? "ok" : c.stopping ? "warn" : "off");
+    setText(r.seatTxt, c.seat ? " · Seat " + c.seat : "");
     if (!cabBusy.has(c.id)) {
       const forcing = c.stopping === "closing", ending = c.stopping === "force-closing";
       setText(r.toggle, forcing ? "Force stop" : ending ? "Ending…" : c.running ? "Stop" : "Play");
@@ -170,6 +189,8 @@ pages.home = async () => {
   };
   const drawCabs = list => {
     const body = $("#h-cabs");
+    const on = list.filter(c => c.running).length;
+    setText($("#h-cabsum"), list.length ? `${on} of ${list.length} running` : "");
     $("#h-nocabs").hidden = list.length > 0;
     const ids = list.map(c => c.id).join("\n");
     if (body.dataset.ids !== ids) {
@@ -181,6 +202,7 @@ pages.home = async () => {
   };
 
   const draw = d => { data = d; setText($("#h-name"), d.name); setText($("#h-versions"), `Client ${d.versions.client} · Game ${d.versions.game}${d.versions.gamePlaceholder ? " (placeholder)" : ""}${d.versions.matchmaker ? " · Matchmaking server " + d.versions.matchmaker : ""}`);
+    if (d.layout) homeLayout.set(d.layout);
     drawLights(d); drawMaster(d.master); drawNote(d); drawButtons(d); drawOptions(d.options); drawCabs(d.cabs || []); };
   const refresh = async () => {
     if (drawing) return; drawing = true;
@@ -298,7 +320,8 @@ pages.home = async () => {
     setText($("#h-logtoggle"), on ? "Show log" : "Hide log"); $("#h-logtoggle").setAttribute("aria-expanded", on ? "false" : "true");
     try { localStorage.setItem(FOLD, on ? "1" : "0"); } catch { }
   };
-  let folded = false; try { folded = localStorage.getItem(FOLD) === "1"; } catch { }
+  // [2026-12-13 Home facelift] the Log card starts folded (one line) until it is opened; that choice is remembered here
+  let folded = true; try { folded = localStorage.getItem(FOLD) !== "0"; } catch { }
   fold(folded);
   $("#h-logtoggle").addEventListener("click", () => fold(!$(".h-log").classList.contains("folded")));
   const fmt = l => `${new Date(l.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })} ${l.level.toUpperCase().padEnd(5)} [${l.source}] ${l.text}`;

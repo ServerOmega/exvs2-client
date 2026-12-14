@@ -102,6 +102,12 @@ public sealed class ClientTagKeys
             // the user's pasted secret wins; only an explicit "Switch to own key" (force) trades it in. The shared secret is
             // sent once with that request, so the matchmaker hands out a trusted key (this Client's players stay its own)
             if (saved is not null && !force && !unlock) return StatusFor(id);
+            // [2026-12-13] a server that said "too many keys from your address" (or "too many tries") is not asked again
+            // until its wait is over, however often something calls this (Use this server, page loads); a typed invite code
+            // or Re-register (force) always tries
+            if (saved is null && !force && string.IsNullOrWhiteSpace(invite) && _status.TryGetValue(id, out var waiting)
+                && waiting.Word is "source-full" or "rate-limited" && _nextTry.TryGetValue(id, out var until) && Now() < until)
+                return waiting;
             var tag = TagUrlFor(e);
             var r = tag.Length == 0 ? new TagKeyResult(TagKeyStatus.Unsupported)
                 : await TagKeyClient.RegisterAsync(_http, tag, Label(), invite, saved, ct);
@@ -133,7 +139,8 @@ public sealed class ClientTagKeys
             var st = new Status(r.Word, Explain(r), now);
             _status[id] = st;
             var n = _fails.AddOrUpdate(id, 1, (_, x) => x + 1);
-            _nextTry[id] = now + (NeedsPerson.Contains(st.Word) ? TimeSpan.FromHours(6) : TimeSpan.FromMinutes(Math.Min(60, 2 * Math.Pow(2, Math.Min(5, n - 1)))));
+            _nextTry[id] = now + (st.Word == "source-full" ? TimeSpan.FromMinutes(15)   // a person can fix it (Manage my keys); a fix retries at once
+                : NeedsPerson.Contains(st.Word) ? TimeSpan.FromHours(6) : TimeSpan.FromMinutes(Math.Min(60, 2 * Math.Pow(2, Math.Min(5, n - 1)))));
             _rt.Log.Info("settings", $"No own key from {e.Label} yet: {st.Word}.");
             return st;
         }
@@ -148,6 +155,7 @@ public sealed class ClientTagKeys
         TagKeyStatus.Unsupported => "This server is older and doesn't hand out keys. Paste the private key from its operator.",
         TagKeyStatus.Revoked => "The server's operator blocked this Client's key.",
         TagKeyStatus.RateLimited => "Too many tries from this address. The Client tries again later.",
+        TagKeyStatus.SourceFull => TagKeyClient.SourceFullMessage,
         TagKeyStatus.Unreachable => "Couldn't reach the server. The Client tries again later.",
         _ => r.Message ?? "The server refused. The Client tries again later.",
     };
@@ -257,6 +265,62 @@ public sealed class ClientTagKeys
     public void ThrowIfBlocked(string id)
     {
         if (AccessBlocked(id)) throw new ApiException(409, InviteNeededCode, InviteNeededMessage);
+    }
+
+    // ------------------------------------------------------------------ [2026-12-13] Manage my keys
+
+    /// <summary>One line the page shows when the server can't list or remove keys from here.</summary>
+    public const string NoManageMessage = "This server can't remove keys from here. Ask its operator.";
+
+    private static ApiException ManageError(TagKeyClient.OwnKeysResult r) => r.Status switch
+    {
+        TagKeyClient.OwnKeysStatus.Unsupported or TagKeyClient.OwnKeysStatus.Closed => new(409, "manage_keys_unsupported", NoManageMessage),
+        TagKeyClient.OwnKeysStatus.RateLimited => new(429, "rate_limited", "Too many tries. Wait a minute and try again."),
+        TagKeyClient.OwnKeysStatus.Unreachable => new(502, "unreachable", "Couldn't reach the server. Try again later."),
+        _ => new(502, "manage_keys", r.Message ?? "The server didn't answer as expected. Try again later."),
+    };
+
+    private string? OwnKeyOf(string id) => _rt.Servers.ReadSecret(id) is { } s && TagKeyClient.IsOwnKey(s) ? s : null;
+
+    /// <summary>The keys the server holds from this address, newest first, with this Client's own marked. Never key secrets.</summary>
+    public async Task<(IReadOnlyList<TagKeyClient.OwnKey> Keys, int Max)> ListKeysAsync(string id, CancellationToken ct = default)
+    {
+        if (EnvSecret) throw new ApiException(409, "env_secret", "EXVS2_TAG_SECRET is set for this program, so per-server keys can't be used. Remove it and start again.");
+        var e = _rt.Servers.Get(id);
+        var tag = TagUrlFor(e);
+        if (tag.Length == 0) throw new ApiException(409, "manage_keys_unsupported", NoManageMessage);
+        var r = await TagKeyClient.ListOwnAsync(_http, tag, OwnKeyOf(id), ct);
+        if (r.Status != TagKeyClient.OwnKeysStatus.Ok) throw ManageError(r);
+        return (r.Keys.OrderByDescending(k => k.Current).ThenByDescending(k => k.LastSeenUtc ?? k.CreatedUtc ?? DateTimeOffset.MinValue).ToList(), r.Max);
+    }
+
+    /// <summary>Remove some of this address's keys on the server. Without an own key saved (stuck at "too many keys"),
+    /// registration is retried right away. Returns what the server did and the new key status.</summary>
+    public async Task<(TagKeyClient.OwnKeysResult Result, Status Key)> RevokeKeysAsync(string id, IReadOnlyCollection<string> ids, bool includeInUse, CancellationToken ct = default)
+    {
+        if (EnvSecret) throw new ApiException(409, "env_secret", "EXVS2_TAG_SECRET is set for this program, so per-server keys can't be used. Remove it and start again.");
+        if (ids.Count is 0 or > 100 || ids.Any(i => string.IsNullOrWhiteSpace(i) || i.Length > 64 || i.Any(char.IsControl)))
+            throw new ApiException(400, "ids", "Pick at least one key to remove.");
+        var e = _rt.Servers.Get(id);
+        var tag = TagUrlFor(e);
+        if (tag.Length == 0) throw new ApiException(409, "manage_keys_unsupported", NoManageMessage);
+        var r = await TagKeyClient.RevokeOwnAsync(_http, tag, OwnKeyOf(id), ids, includeInUse, ct);
+        if (r.Status != TagKeyClient.OwnKeysStatus.Ok) throw ManageError(r);
+        _rt.Log.Info("settings", $"Removed {r.Revoked} old key(s) from {e.Label}.");
+        if (r.Revoked > 0)
+        {
+            // room was made: forget the wait and register again now when this Client has no key
+            _nextTry.TryRemove(id, out _);
+            _fails.TryRemove(id, out _);
+            if (_rt.Servers.ReadSecret(id) is null)
+            {
+                _status.TryRemove(id, out _);
+                try { await EnsureAsync(id, ct: ct); }
+                catch (ApiException) { throw; }
+                catch (Exception ex) when (ex is not OperationCanceledException) { _rt.Log.Warn("settings", "Couldn't get a key: " + ex.GetType().Name); }
+            }
+        }
+        return (r, StatusFor(id));
     }
 
     /// <summary>Forget what happened for a server (its secret was cleared or replaced by hand).</summary>

@@ -24,7 +24,13 @@ public sealed record LanSetupHint(
     bool NoCabHello,
     IReadOnlyList<string> Messages)
 {
-    public bool Any => CabIpNotOnThisPc || LmNeedsSecondAddress || Firewall.LikelyBlocked || NoCabHello || CabLmSplit;
+    public bool Any => CabIpNotOnThisPc || LmNeedsSecondAddress || Firewall.LikelyBlocked || NoCabHello || CabNotSeen || CabLmSplit;
+
+    /// <summary>[2026-12-14] The cab has been running a while, but this Client's card server never saw it register: the game itself is
+    /// stuck (loading, a black screen) or something is holding it, so the LM's UDP ports are not the problem yet.</summary>
+    public bool CabNotSeen { get; init; }
+    /// <summary>Short heading for the banner, or null for the default "This PC's network needs a change..." line.</summary>
+    public string? Title => CabNotSeen && !CabIpNotOnThisPc && !LmNeedsSecondAddress && !CabLmSplit && !Firewall.LikelyBlocked && !NoCabHello ? NotSeenTitle : null;
 
     /// <summary>[2026-12-03] One side is on loopback ("Only this computer") and the other on the LAN: the cab can't reach the LM.</summary>
     public bool CabLmSplit { get; init; }
@@ -36,8 +42,37 @@ public sealed record LanSetupHint(
         "The cab (PCB) IP isn't an address of this PC right now. Press Use this PC's address to point it at an address this PC already has (the change is previewed and the file is backed up first).";
     public const string LmNeedsOwn =
         "The cab and the LM can't share one address (the cab would show 21-01). Add a second IPv4 to this PC, then press Start LM. This command lasts until reboot or a Wi-Fi reconnect (it doesn't change your DHCP address):";
+    /// <summary>[2026-12-14] Said only when this Client's card server really saw the cab register (so the game is up) and the LM
+    /// still heard nothing. The old text claimed the card server had been reached whether or not it had.</summary>
     public const string NoHello =
-        "The cab started (it reached the card server) but the LM hasn't heard from it. A firewall that blocks the LM's UDP ports often causes error 21-31.";
+        "The game started and reached the Client, but the LM hasn't heard from it (error 21-31). A firewall or a VPN is usually in the way.";
+    public const string NoHelloStepWindows =
+        "Next: turn off any VPN, then allow vsac29_Release.exe and exvs2-client.exe through Windows Firewall on both Private and Public networks (Windows Security › Firewall & network protection › Allow an app through firewall). Then close the game and press Play again.";
+    public const string NoHelloStepOther =
+        "Next: turn off any VPN. If your firewall blocks UDP ports 48000 and 49000–49015, allow them (the commands show below when the Client can see your firewall). Then close the game and press Play again.";
+    /// <summary>The registration check was not available (older callers): say only what is known, never that the card server was reached.</summary>
+    public const string NoHelloUnchecked =
+        "The LM hasn't heard from the cab (error 21-31). A firewall or a VPN is usually in the way.";
+
+    /// <summary>[2026-12-14] The cab runs, but the card server never saw it register.</summary>
+    public const string NotSeenTitle = "The game hasn't contacted the Client yet.";
+    public const string NotSeen =
+        "The game started but hasn't contacted the Client yet. It may be stuck loading (a black screen), or security software may be holding it.";
+    public const string NotSeenStep =
+        "Next: close the game and press Play again. If it keeps happening, allow the game and this Client in your antivirus, then use Settings › Export logs and send the file to whoever is helping you.";
+
+    public static string NoHelloStep(bool windows) => windows ? NoHelloStepWindows : NoHelloStepOther;
+
+    /// <summary>Why the cab and the LM never met, for a cab that has run a while with no LM contact.</summary>
+    public enum HelloState
+    {
+        /// <summary>Nothing to say yet (LM not running, a cab already heard, no cab running, or still within the grace time).</summary>
+        None,
+        /// <summary>The card server never saw this cab register: the game is not up.</summary>
+        CabNotSeen,
+        /// <summary>The card server saw the cab, but the LM heard nothing from it.</summary>
+        LmNotHeard,
+    }
 
     /// <param name="linux">When true, include an <c>ip addr add</c> command. Tests set this; production uses the OS.</param>
     public static LanSetupHint Build(
@@ -47,7 +82,9 @@ public sealed record LanSetupHint(
         bool linux,
         LinuxFirewallHint? firewall = null,
         bool noCabHello = false,
-        Func<LinuxFirewallSnapshot>? firewallSnap = null)
+        Func<LinuxFirewallSnapshot>? firewallSnap = null,
+        bool cabNotSeen = false,
+        bool? cardServerSawCab = null)
     {
         var usable = LmLanPick.WithoutVpn(adapters).Where(LmLanPick.Usable).ToList();   // [2026-12-09] a VPN address is never this PC's cab address
         var local = usable.Select(c => c.Address).ToHashSet();
@@ -115,12 +152,19 @@ public sealed record LanSetupHint(
         if (lmNeeds && addCmd is not null) msgs.Add(LmNeedsOwn);
         else if (lmNeeds) msgs.Add("The cab and the LM can't share one address (the cab would show 21-01). Add a second IPv4 address to this PC's network adapter, then press Start LM.");
         if (fw.LikelyBlocked) msgs.Add(fw.Message);
-        if (noCabHello) msgs.Add(NoHello);
+        // [2026-12-14] Card server first: a cab it never saw is a stuck game, not a blocked port. noCabHello means the LM heard
+        // nothing; it is only blamed on the firewall / a VPN when the card server did see the cab (cardServerSawCab null = not checked).
+        if (cabNotSeen) { msgs.Add(NotSeen); msgs.Add(NotSeenStep); noCabHello = false; }
+        else if (noCabHello)
+        {
+            if (cardServerSawCab == true) { msgs.Add(NoHello); msgs.Add(NoHelloStep(!linux)); }
+            else msgs.Add(NoHelloUnchecked);
+        }
 
         return new(
             cabNotHere, suggestedCab?.ToString(), currentCab, folder?.Name,
             lmNeeds, suggestedLm, addCmd, iface, prefix,
-            fw, noCabHello, msgs) { CabLmSplit = split };
+            fw, noCabHello, msgs) { CabLmSplit = split, CabNotSeen = cabNotSeen };
     }
 
     /// <summary>This PC's main LAN address: a real adapter with a gateway first.</summary>
@@ -128,9 +172,34 @@ public sealed record LanSetupHint(
         usable.Where(c => !LmLanPick.IsVirtual(c)).OrderByDescending(c => c.HasGateway).ThenBy(c => c.Order).FirstOrDefault()
         ?? usable.OrderBy(c => c.Order).FirstOrDefault();
 
-    /// <summary>A cab process has been up long enough, the card server has seen it, but the LM still has no cab.</summary>
-    public static bool HelloMissing(bool lmRunning, int lmCabs, bool cabRunning, DateTimeOffset? cabSince, DateTimeOffset now) =>
-        lmRunning && lmCabs == 0 && cabRunning && cabSince is { } t && now - t >= TimeSpan.FromSeconds(12);
+    /// <summary>How long a running cab may go unheard by the LM before the banner speaks.</summary>
+    public static readonly TimeSpan LmHelloAfter = TimeSpan.FromSeconds(12);
+    /// <summary>How long a running cab may go unseen by the card server before the banner speaks (a slow first load is not a hang).</summary>
+    public static readonly TimeSpan CabSeenAfter = TimeSpan.FromSeconds(30);
+
+    /// <summary>A cab process has been up long enough, the card server has seen it, but the LM still has no cab.
+    /// <paramref name="cardServerSawCabAt"/>: when a cab last registered with this Client's card server (null = never);
+    /// <paramref name="registrationKnown"/> false means the caller can't tell, so only the old LM-only rule applies.</summary>
+    public static bool HelloMissing(bool lmRunning, int lmCabs, bool cabRunning, DateTimeOffset? cabSince, DateTimeOffset now,
+        DateTimeOffset? cardServerSawCabAt = null, bool registrationKnown = false) =>
+        Hello(lmRunning, lmCabs, cabRunning, cabSince, now, cardServerSawCabAt, registrationKnown) == HelloState.LmNotHeard;
+
+    /// <summary>[2026-12-14] The card server is checked first. A cab it never saw register this launch is <see cref="HelloState.CabNotSeen"/>
+    /// (after <see cref="CabSeenAfter"/>); a cab it saw that the LM never heard is <see cref="HelloState.LmNotHeard"/> (after <see cref="LmHelloAfter"/>).</summary>
+    public static HelloState Hello(bool lmRunning, int lmCabs, bool cabRunning, DateTimeOffset? cabSince, DateTimeOffset now,
+        DateTimeOffset? cardServerSawCabAt = null, bool registrationKnown = false)
+    {
+        if (!(lmRunning && lmCabs == 0 && cabRunning && cabSince is { } t)) return HelloState.None;
+        var up = now - t;
+        if (!registrationKnown) return up >= LmHelloAfter ? HelloState.LmNotHeard : HelloState.None;
+        if (SawCab(cardServerSawCabAt, t)) return up >= LmHelloAfter ? HelloState.LmNotHeard : HelloState.None;
+        return up >= CabSeenAfter ? HelloState.CabNotSeen : HelloState.None;
+    }
+
+    /// <summary>The card server saw a cab register at or after this launch (two seconds of slack: the cab can't register before it exists,
+    /// but the Client stamps its start a moment late).</summary>
+    public static bool SawCab(DateTimeOffset? registeredAt, DateTimeOffset cabSince) =>
+        registeredAt is { } r && r >= cabSince - TimeSpan.FromSeconds(2);
 
     /// <summary>Pick a free IPv4 on the same subnet (.250 first, then .249, .248, .200, then 254 down to 2, skipping the
     /// network, broadcast, .1, and addresses already on this PC or used by a cab).</summary>
