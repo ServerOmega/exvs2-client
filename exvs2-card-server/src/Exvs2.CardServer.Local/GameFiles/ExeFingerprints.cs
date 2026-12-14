@@ -38,13 +38,13 @@ public static class ExeFingerprints
 
     /// <summary>[2026-11-19] Our XINPUT9_1_0.dll hook (in-memory patches; the exe on disk stays original). Hash only.</summary>
     public const string HookDllName = "XINPUT9_1_0.dll";
-    /// <summary>[2026-12-14 test build] The hook this Client ships: 1.3.13 = 1.3.12 + pkpe1 (PairKeepAfterPracticeError, off by default) + rdg1 (RoomDiag, read-only room diagnostics).
+    /// <summary>[0.1.0-pre.13] The hook this Client ships: 1.3.13 = 1.3.12 + pkpe1 (PairKeepAfterPracticeError, off by default) + rdg1 (RoomDiag, read-only room diagnostics).
     /// [2026-12-13] Before that: 1.3.12 = 1.3.11 + pr1 (post-results rescue) + lli1 (lower input latency) + lag1 (lag-wait report)
     /// + dsg1 (desync guard) + sdup1 (slim duplicate sends, REPORT-TX) + ncl1 (delay netcode always on) + fok1 (keyboard ignored while the game window is not focused).
     /// [0.1.0-pre.12] Before that: 1.3.11 (1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1). It is 1.3.10 plus lower-latency frame timing and display, a short-wait input rescue, a fix for loading stalls over mixed local and internet addresses, and native resolution on by default.
     /// A newer one comes through the signed allowed-hooks list or a newer Client.</summary>
     public const string CurrentHookDllSha256 = "47c4751708c084fac1c4d1d85f2d36260f6144ff1bcad6256a1e544542d09d09";
-    /// <summary>[2026-12-14 test build] Hook 1.3.12 (release/hook-140 f27158e), the hook of the previous test batch. Still official so a cab that has it can play online;
+    /// <summary>[0.1.0-pre.13] Hook 1.3.12 (release/hook-140 f27158e), the hook of the last test builds. Still official so a cab that has it can play online;
     /// Play replaces it with the bundled hook when the cab is closed.</summary>
     public const string Hook1312Sha256 = "3bb0b89e2ddd9e055bc870764a61019434ec912a4898c4676c06145d6282bb39";
     /// <summary>[2026-12-13 test build 4d0e9d8] Hook 1.3.12 before fok1 (release/hook-140 8164dc9), only in that unreleased test build. Still official so a
