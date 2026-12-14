@@ -17,6 +17,7 @@ internal sealed class ClientContinueDiagnostics(ClientRuntime rt)
         public readonly DateTimeOffset At = at;
         public long Offset = offset;
         public int Count;
+        public readonly HashSet<string> Warned = new();
     }
 
     internal void ResultSaved(long cardId)
@@ -31,7 +32,7 @@ internal sealed class ClientContinueDiagnostics(ClientRuntime rt)
             var doc = IniText.Parse(File.Exists(ini) ? File.ReadAllBytes(ini) : Array.Empty<byte>());
             var availability = doc.Get("hook", "Log") == "0" ? "hook-log-off" :
                 doc.Get("hook", "RelayFallback") == "0" ? "relay-fallback-off" :
-                doc.Get("hook", "LivePing") == "0" || doc.Get("hook", "LivePingOrdinal") == "0" ? "network-hooks-not-enabled" :
+                doc.Get("hook", "LivePing") == "0" ? "network-hooks-not-enabled" :
                 "requires-hook-startup-byte-plan-and-network-attachment";
             lock (_gate)
             {
@@ -64,7 +65,7 @@ internal sealed class ClientContinueDiagnostics(ClientRuntime rt)
                     if (!File.Exists(path)) continue;
                     var result = ContinueHookLog.Read(path, watch.Offset, TimeZoneInfo.Local, watch.At);
                     watch.Offset = result.Offset;
-                    if (result.Reset || result.Truncated)
+                    if ((result.Reset || result.Truncated) && watch.Warned.Add(result.Reset ? "log-reset" : "tail-truncated"))
                         rt.Log.Warn("continue-diagnostic", $"Hook continuation v1: run={_run} cab={watch.Cab} room={watch.Room} coverage={(result.Reset ? "log-reset" : "tail-truncated")}");
                     foreach (var observation in result.Observations.Take(32 - watch.Count))
                     {
