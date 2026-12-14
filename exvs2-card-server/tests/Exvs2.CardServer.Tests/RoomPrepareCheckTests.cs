@@ -67,7 +67,7 @@ public class RoomPrepareCheckTests
         c.Rt.Server!.Context!.Game.PreBattle.Note(Pre(a.Pilot, 3, DateTimeOffset.UtcNow));
         var room = (await c.Get("api/room/current"))["rooms"]!.AsArray().Single()!;
         Assert.Equal("live", room["state"]!.GetValue<string>());
-        Assert.Equal("The game's connection check while preparing the match timed out.", room["issueText"]!.GetValue<string>());
+        Assert.Equal("the game's connection check while preparing the match timed out.", room["issueText"]!.GetValue<string>());
     }
 
     [Fact]
