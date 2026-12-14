@@ -5065,5 +5065,7 @@
   "extra.hookopt_psr_note": "Após cada batalha, registra qual jogador cada pausa por lag esperou. Só registro; não muda o tempo. Ativado por padrão.",
   "extra.hookopt_ltp": "Log de tempo de entrada",
   "extra.hookopt_ltp_note": "Registra quanto tempo suas entradas levam para chegar à tela, para diagnosticar problemas. Não muda o tempo. Desligado por padrão.",
-  "server.linux_isn_t_letting_the": "O Linux não está deixando o Client ler um controle. Adicione seu usuário ao grupo \"input\", depois saia da sessão e entre de novo, ou use o teste no navegador abaixo."
+  "server.linux_isn_t_letting_the": "O Linux não está deixando o Client ler um controle. Adicione seu usuário ao grupo \"input\", depois saia da sessão e entre de novo, ou use o teste no navegador abaixo.",
+  "binds.pad_xbox_numbers_no_access": "O Linux não deixa o jogo abrir este controle diretamente, então aqui os botões dele usam a numeração do Xbox (Cross 1, Circle 2, Square 3). Permita o acesso ao dispositivo /dev/hidraw dele para usar a numeração normal.",
+  "binds.pad_xbox_numbers_sdl": "Suas configurações do Proton enviam este controle pelo SDL, então aqui os botões dele usam a numeração do Xbox (Cross 1, Circle 2, Square 3)."
 }

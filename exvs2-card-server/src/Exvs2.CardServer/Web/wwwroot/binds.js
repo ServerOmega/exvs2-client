@@ -180,6 +180,8 @@
         el("td", { text: `${where(p)}${p.api === "xinput" ? "" : " · " + p.buttons + " buttons"}${p.modes?.length > 1 ? " · either mode" : ""}` }),
         el("td", { text: srv.sections.filter(x => x.matched === p.key && x.enabled).map(x => `${x.folder} ${x.label}`).join(", ") || "—" }),
         el("td", { class: "mono live", text: "…" }))))));
+    // [2026-12-13 fight sticks] A stick the game numbers in Xbox order gets one plain line under the list.
+    if (srv.available) for (const p of srv.pads) if (p.notice) rows.push(el("p", { class: "hint", "data-pad-notice": p.key }, el("span", { text: (p.label || p.name) + ": " }), el("span", { text: p.notice })));
     box.replaceChildren(...rows);
     // [2026-11-19] item 35: one summary line ("3 pads found · Show"), friendly Windows names; conflicts as a one-line banner.
     const names = srv.available ? srv.pads.map(p => p.name) : [];

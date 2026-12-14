@@ -8,10 +8,11 @@ namespace Exvs2.CardServer.Local.Input;
 /// Name is the product name (e.g. "Razer Panthera PS4"); RawName is WinMM's own name when that differs (often the generic
 /// "Microsoft PC-joystick driver"), kept so older INI files that saved the generic name still match.</summary>
 /// A pad Windows sees through both APIs (an Xbox-style pad) is ONE device: Api/Index are XInput, and DirectInputId is its
-/// WinMM/DirectInput number too, so the operator can choose either mode for it.</summary>
+/// WinMM/DirectInput number too, so the operator can choose either mode for it.
+/// Notice ([2026-12-13], Linux): one plain line when the game numbers this pad's buttons differently from the usual, or null.</summary>
 public sealed record PadDevice(string Key, string Name, string Api, int Index, int Buttons, int Axes, bool HasPov,
     string? RawName = null, int? XInputSlot = null, int? DirectInputId = null, int? Vid = null, int? Pid = null,
-    string? RawPath = null, int TwinNo = 1, int TwinCount = 1)
+    string? RawPath = null, int TwinNo = 1, int TwinCount = 1, string? Notice = null)
 {
     /// <summary>True when another pad of the same model is plugged in too. The game matches a controller section by its Name
     /// first, so a Name can't tell two identical pads apart: such a pad is picked by its device path instead.</summary>

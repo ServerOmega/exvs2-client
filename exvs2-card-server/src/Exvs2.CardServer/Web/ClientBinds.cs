@@ -104,7 +104,7 @@ public static class ClientBinds
                     var modes = new[] { p.XSlot is not null ? "xinput" : null, p.DiId is not null ? "directinput" : null }.OfType<string>()
                         .Select(api => { var m = PadLogic.Assign(p, api); return new { api, mode = m.Mode, deviceId = m.DeviceId, name = m.Name, usePath }; });
                     // The device path itself never goes to the page: only whether this pad is picked by it (usePath).
-                    return new { p.Key, p.Name, label = p.Label, twin = p.HasTwin, usePath, p.Api, p.Index, vidPid = p.VidPid, p.Buttons, p.Axes, p.HasPov, xinputSlot = p.XSlot, directInputId = p.DiId, keys = p.StateKeys, assign = new { mode = a.Mode, deviceId = a.DeviceId, name = a.Name, usePath }, modes };
+                    return new { p.Key, p.Name, label = p.Label, twin = p.HasTwin, usePath, p.Api, p.Index, vidPid = p.VidPid, p.Buttons, p.Axes, p.HasPov, xinputSlot = p.XSlot, directInputId = p.DiId, notice = p.Notice, keys = p.StateKeys, assign = new { mode = a.Mode, deviceId = a.DeviceId, name = a.Name, usePath }, modes };
                 }),
                 sections = uses.Select(u =>
                 {

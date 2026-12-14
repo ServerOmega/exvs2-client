@@ -24,6 +24,7 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 ### Fixed
 
 - **Linux: controls bind with your own stick:** on Linux the Client now reads controllers itself, so Controls shows your stick (a Razer Panthera, an Xbox pad, a PlayStation pad) and Bind captures the same button numbers the game uses, in any browser. Before, Linux only had the browser's pad test, and a Razer Panthera showed "not bindable" on some buttons (and Circle bound as the wrong button). If Linux won't let the Client read a controller, Controls says so and the browser test still works. Firefox's own 19-button layout for such a stick is also numbered correctly now.
+- **Linux: fight stick buttons are no longer scrambled:** Proton only gives the game a raw controller for PlayStation 4, PlayStation 5 and Switch Pro pads; a Razer Panthera or other fight stick went through a layer that renumbered its buttons (Cross 1, Circle 2, Square 3 ...), so Start, Coin / Card and Test landed on the wrong buttons. When the Client starts a Proton or umu cab it now asks Proton to use the stick directly (`PROTON_ENABLE_HIDRAW`, filled in for each connected non-Xbox stick Linux lets the game open), unless you already set `PROTON_ENABLE_HIDRAW`, `PROTON_DISABLE_HIDRAW` or `PROTON_PREFER_SDL`. If Linux won't let the game open the stick, Controls numbers it the way the game will see it and says so in one line.
 
 ## [0.1.0-pre.12] - 2026-12-12
 

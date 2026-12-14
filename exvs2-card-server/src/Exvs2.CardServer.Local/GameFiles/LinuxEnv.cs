@@ -29,6 +29,22 @@ public static class LinuxEnv
         return env;
     }
 
+    /// <summary>
+    /// [2026-12-13 fight sticks] Adds <c>PROTON_ENABLE_HIDRAW=0xVVVV/0xPPPP[,...]</c> for every connected pad that Proton would otherwise
+    /// send through Wine's SDL layer (which renumbers its buttons in Xbox order) and that this user can open as /dev/hidraw. Nothing is
+    /// added when the user already set PROTON_ENABLE_HIDRAW, PROTON_DISABLE_HIDRAW or PROTON_PREFER_SDL (<paramref name="isSet"/>, which
+    /// should see the settings and the inherited environment), or when no such pad is plugged in. Returns the value added, or null.
+    /// </summary>
+    public static string? WithHidraw(Dictionary<string, string> env, Func<string, bool> isSet, Func<Exvs2.CardServer.Local.Input.HidrawPlan> plan)
+    {
+        if (isSet(Exvs2.CardServer.Local.Input.LinuxHidraw.EnableVar) || isSet(Exvs2.CardServer.Local.Input.LinuxHidraw.DisableVar) || isSet(Exvs2.CardServer.Local.Input.LinuxHidraw.PreferSdlVar)) return null;
+        Exvs2.CardServer.Local.Input.HidrawPlan p;
+        try { p = plan(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        var v = Exvs2.CardServer.Local.Input.LinuxHidraw.Value(p, isSet);
+        if (v is not null) env[Exvs2.CardServer.Local.Input.LinuxHidraw.EnableVar] = v;
+        return v;
+    }
+
     private static string? Get(Dictionary<string, string>? d, string k) => d is not null && d.TryGetValue(k, out var v) ? v : null;
 
     public static bool EffectiveGameMode(LinuxGlobal? global, LinuxRunner cab) => cab.GameMode ?? global?.GameMode ?? false;

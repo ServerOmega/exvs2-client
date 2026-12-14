@@ -101,8 +101,10 @@ public static class CabLaunch
     /// A wrapper that is turned on but not installed (<paramref name="which"/> returns null) is left out and noted.
     /// <paramref name="global"/> null = no global settings (wrappers off). Windows: the exe itself, as before.
     /// <paramref name="tile"/>: [2026-11-28] the Arrange tile this cab will get; gamescope opens at that size (see <see cref="LinuxEnv.ForTile"/>).
+    /// <paramref name="hidraw"/>: [2026-12-13] the pads plugged in that can be given to the game as raw HID; Proton / umu cabs then get
+    /// <c>PROTON_ENABLE_HIDRAW</c> for them (see <see cref="LinuxEnv.WithHidraw"/>). Null = leave the environment alone.
     /// </summary>
-    public static LaunchPlan Compose(string gameFolder, string exeName, LinuxRunner? linux, LinuxGlobal? global, bool? windows = null, string? reuseShim = null, Func<string, string?>? which = null, (int W, int H)? tile = null, bool? spawnOnHost = null, IReadOnlyDictionary<string, string>? extraEnv = null)
+    public static LaunchPlan Compose(string gameFolder, string exeName, LinuxRunner? linux, LinuxGlobal? global, bool? windows = null, string? reuseShim = null, Func<string, string?>? which = null, (int W, int H)? tile = null, bool? spawnOnHost = null, IReadOnlyDictionary<string, string>? extraEnv = null, Func<Exvs2.CardServer.Local.Input.HidrawPlan>? hidraw = null)
     {
         var exe = Path.Combine(gameFolder, exeName);
         var onWindows = windows ?? OperatingSystem.IsWindows();
@@ -140,6 +142,9 @@ public static class CabLaunch
         psi.WorkingDirectory = gameFolder;
         psi.UseShellExecute = false;
         var env = LinuxEnv.Effective(global, linux);
+        // [2026-12-13 fight sticks] Proton sends every pad but DS4 / DualSense / Switch Pro through SDL, which scrambles a fight stick's button numbers.
+        if (hidraw is not null && linux.Kind is RunnerKind.Proton or RunnerKind.Umu)
+            LinuxEnv.WithHidraw(env, k => env.ContainsKey(k) || psi.Environment.ContainsKey(k), hidraw);
         foreach (var (k, v) in env) psi.Environment[k] = v;
         foreach (var (k, v) in extraEnv ?? new Dictionary<string, string>()) psi.Environment[k] = v;   // [2026-12-05] card handoff (Wine/Proton pass it on)
         // [2026-11-28] Proton / Wine / umu: preload the socket shim in front of anything the user already preloads.

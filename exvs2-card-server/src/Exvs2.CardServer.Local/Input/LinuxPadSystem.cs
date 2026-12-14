@@ -4,9 +4,10 @@ using System.Runtime.InteropServices;
 namespace Exvs2.CardServer.Local.Input;
 
 /// <summary>One Linux input event node (/dev/input/eventN) with what the kernel says it can do. Nothing here is a secret:
-/// the node path stays inside this program, the page only ever sees the pad's name and button numbers.</summary>
+/// the node path stays inside this program, the page only ever sees the pad's name and button numbers. <c>Hidraw</c> is the pad's
+/// /dev/hidrawN device when it has one.</summary>
 public sealed record EvdevNode(string Node, string Name, int Vid, int Pid, IReadOnlySet<int> Keys, IReadOnlySet<int> Abs,
-    bool HasRel = false, IReadOnlySet<int>? Props = null, string? Product = null);
+    bool HasRel = false, IReadOnlySet<int>? Props = null, string? Product = null, string? Hidraw = null);
 
 /// <summary>One absolute axis as the kernel reports it right now.</summary>
 public sealed record EvdevAbs(int Value, int Min, int Max);
@@ -23,6 +24,9 @@ public interface IEvdevSystem
     IReadOnlyList<EvdevNode> Nodes();
     /// <summary>The current state of a node, or null when it can't be read (no permission, or it was unplugged).</summary>
     EvdevSnapshot? Read(EvdevNode node);
+    /// <summary>[2026-12-13] Whether this user can read and write the pad's /dev/hidraw device (what Proton needs to give the game the
+    /// raw pad). Null = this system can't tell, which counts as yes.</summary>
+    bool? HidrawOpenable(EvdevNode node) => null;
 }
 
 /// <summary>How a Linux pad's buttons are numbered for the game.</summary>
@@ -36,6 +40,10 @@ public enum EvdevLayout
     /// <summary>A PlayStation 4 / 5 pad on the kernel's own driver, which gives Cross, Circle, Triangle and Square their
     /// gamepad codes; the game numbers them in the PS4 order (Square 1, Cross 2, Circle 3, Triangle 4, L1 5 ...).</summary>
     PlayStation,
+    /// <summary>[2026-12-13] A PS4-shaped stick that Wine's SDL layer takes (the game can't open its raw device): the game then gets the
+    /// buttons in Xbox order, Cross 1, Circle 2, Square 3, Triangle 4, L1 5, R1 6, Share 7, Options 8, L3 9, R3 10. L2 and R2 become an
+    /// analog axis and PS and Touchpad are dropped, so they have no number.</summary>
+    XboxMapped,
 }
 
 /// <summary>Pure rules for Linux pads (tested on any OS): which input nodes are pads, how their buttons are numbered and how a
@@ -99,6 +107,11 @@ public static class EvdevLogic
         [BtnWest] = 1, [BtnSouth] = 2, [BtnEast] = 3, [BtnNorth] = 4, [BtnTl] = 5, [BtnTr] = 6, [BtnTl2] = 7, [BtnTr2] = 8,
         [BtnSelect] = 9, [BtnStart] = 10, [BtnThumbL] = 11, [BtnThumbR] = 12, [BtnMode] = 13,
     };
+    /// <summary>Raw DirectInput number of a PS4-shaped stick (Square 1, Cross 2, Circle 3 ...) → the Xbox number Wine's SDL layer gives it.</summary>
+    private static readonly Dictionary<int, int> XboxFromRaw = new()
+    {
+        [2] = 1, [3] = 2, [1] = 3, [4] = 4, [5] = 5, [6] = 6, [9] = 7, [10] = 8, [11] = 9, [12] = 10,
+    };
     private static readonly Dictionary<int, int> XInputNumbers = new()
     {
         [BtnSouth] = 1, [BtnEast] = 2, [BtnNorth] = 3, [BtnWest] = 4, [BtnTl] = 5, [BtnTr] = 6, [BtnSelect] = 7, [BtnStart] = 8, [BtnThumbL] = 9, [BtnThumbR] = 10,
@@ -117,6 +130,9 @@ public static class EvdevLogic
             case EvdevLayout.XInput:
                 foreach (var c in buttonCodes) if (d.Contains(c) && XInputNumbers.TryGetValue(c, out var x)) res.Add(x);
                 break;
+            case EvdevLayout.XboxMapped:
+                for (var i = 0; i < buttonCodes.Count; i++) if (d.Contains(buttonCodes[i]) && XboxFromRaw.TryGetValue(i + 1, out var xb)) res.Add(xb);
+                break;
             default:
                 for (var i = 0; i < buttonCodes.Count; i++) if (d.Contains(buttonCodes[i])) res.Add(i + 1);
                 break;
@@ -129,6 +145,7 @@ public static class EvdevLogic
     public static int ButtonCount(EvdevLayout layout, IReadOnlyList<int> buttonCodes) => layout switch
     {
         EvdevLayout.XInput => 10,
+        EvdevLayout.XboxMapped => XboxFromRaw.Count,
         EvdevLayout.PlayStation => PlayStationNumbers.Keys.Count(buttonCodes.Contains),
         _ => buttonCodes.Count,
     };
@@ -182,8 +199,17 @@ public static class EvdevLogic
 public sealed class LinuxPadSource : IPadSource
 {
     private readonly IEvdevSystem _sys;
+    private readonly Func<string, string?> _setting;
     public LinuxPadSource() : this(new SysfsEvdevSystem()) { }
-    public LinuxPadSource(IEvdevSystem sys) => _sys = sys;
+    /// <param name="setting">[2026-12-13] Looks up a Proton variable the user set (PROTON_ENABLE_HIDRAW, PROTON_DISABLE_HIDRAW,
+    /// PROTON_PREFER_SDL) in the Client's Linux settings; the process environment is checked after it. Null = environment only.</param>
+    public LinuxPadSource(IEvdevSystem sys, Func<string, string?>? setting = null)
+    {
+        _sys = sys;
+        _setting = setting ?? (_ => null);
+    }
+
+    private string? Setting(string name) => _setting(name) ?? Environment.GetEnvironmentVariable(name);
 
     public bool Available => _sys.Present;
 
@@ -203,11 +229,17 @@ public sealed class LinuxPadSource : IPadSource
         var res = new List<Entry>();
         var unreadable = 0;
         int dInput = 0, xSlot = 0;
+        // [2026-12-13] The same decision the launch makes (LinuxEnv.WithHidraw), so Controls numbers a stick the way the game gets it.
+        var user = LinuxHidraw.ChoiceOf(Setting);
+        var plan = LinuxHidraw.PlanFor(_sys);
         foreach (var n in _sys.Nodes().Where(EvdevLogic.IsPad).OrderBy(x => NodeNumber(x.Node)).ThenBy(x => x.Node, StringComparer.Ordinal))
         {
             if (_sys.Read(n) is not { } snap) { unreadable++; continue; }
             var layout = EvdevLogic.LayoutOf(n);
             var codes = EvdevLogic.ButtonCodes(n.Keys);
+            string? notice = null;
+            if (layout == EvdevLayout.DirectInput && LinuxHidraw.IsPs4Shaped(codes) && LinuxHidraw.Route(n, plan, user) is { Raw: false } way)
+            { layout = EvdevLayout.XboxMapped; notice = way.Note; }
             var name = EvdevLogic.FriendlyName(n);
             var raw = string.Equals(name, n.Name, StringComparison.Ordinal) ? null : n.Name;
             var buttons = EvdevLogic.ButtonCount(layout, codes);
@@ -223,7 +255,7 @@ public sealed class LinuxPadSource : IPadSource
             else
             {
                 key = "d" + dInput;
-                pad = new PadDevice(key, name, "directinput", dInput, buttons, axes, pov, raw, DirectInputId: dInput, Vid: n.Vid, Pid: n.Pid);
+                pad = new PadDevice(key, name, "directinput", dInput, buttons, axes, pov, raw, DirectInputId: dInput, Vid: n.Vid, Pid: n.Pid, Notice: notice);
                 dInput++;
             }
             res.Add(new Entry(key, n, layout, codes, pad, snap));
@@ -287,6 +319,11 @@ public sealed class SysfsEvdevSystem : IEvdevSystem, IDisposable
 
     public SysfsEvdevSystem(string sysClassInput = "/sys/class/input", string devInput = "/dev/input") { _sys = sysClassInput; _dev = devInput; }
 
+    /// <summary>[2026-12-13] True inside a Flatpak, where this program can't see the host's /dev permissions: every pad counts as openable.</summary>
+    public bool AssumeOpenable { get; init; }
+
+    public bool? HidrawOpenable(EvdevNode node) => AssumeOpenable ? null : node.Hidraw is { } h && LinuxHidraw.CanReadWrite(h);
+
     public bool Present => OperatingSystem.IsLinux() && Directory.Exists(_sys) && Directory.Exists(_dev);
 
     private static string? Text(string path)
@@ -313,7 +350,8 @@ public sealed class SysfsEvdevSystem : IEvdevSystem, IDisposable
             var rel = EvdevLogic.ParseBits(Text(Path.Combine(caps, "rel")), WordBits).Count > 0;
             var props = EvdevLogic.ParseBits(Text(Path.Combine(d, "properties")), WordBits);
             int Hex(string f) => int.TryParse(Text(Path.Combine(d, "id", f)), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var v) ? v : 0;
-            list.Add(new EvdevNode(Path.Combine(_dev, ev), Text(Path.Combine(d, "name")) ?? "", Hex("vendor"), Hex("product"), keys, abs, rel, props, UsbProduct(d)));
+            list.Add(new EvdevNode(Path.Combine(_dev, ev), Text(Path.Combine(d, "name")) ?? "", Hex("vendor"), Hex("product"), keys, abs, rel, props, UsbProduct(d),
+                LinuxHidraw.FindHidraw(d, Path.GetDirectoryName(_dev.TrimEnd('/')) ?? "/dev")));
         }
         Prune(list.Select(n => n.Node));
         return list;
