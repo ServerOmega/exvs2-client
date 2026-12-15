@@ -47,6 +47,15 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
     private readonly ConcurrentDictionary<uint, DateTimeOffset> _lastPingReport = new();
     // [2026-12-09 relay fallback] each card's relay grant for its live room (never stored with the room snapshot)
     private readonly ConcurrentDictionary<long, RelayGrantInfo> _relay = new();
+    private readonly object _relayGate = new();
+    private readonly Dictionary<long, long> _relayEpoch = new();
+    private readonly Dictionary<long, (string Url, string Secret)?> _relaySource = new();
+    private sealed record PairCandidate(RelayGrantInfo Original, string SelfPk, string PartnerPk);
+    private sealed record PairLease(string Id, DateTimeOffset Until, DateTimeOffset HardUntil);
+    private readonly Dictionary<long, PairCandidate> _pairCandidates = new();
+    private readonly Dictionary<long, PairLease> _pairLeases = new();
+    internal static readonly TimeSpan PairLeaseDuration = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan PairLeaseMaximum = TimeSpan.FromSeconds(120);
     private readonly HookRelayFeed _relayFeed = new();
     /// <summary>Tests: the relay grant that comes with a FetchOverride answer (card id), or null.</summary>
     public Func<long, RelayGrantInfo?>? RelayOverride { get; set; }
@@ -255,10 +264,15 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
         var active = _p.Here.Active().Take(MaxCards).ToList();
         foreach (var id in active)
         {
-            try { await PollCardAsync(id, ctx, now, ct); }
+            try
+            {
+                await PollCardAsync(id, ctx, now, ct);
+                UpdateRelayGrants();
+            }
             catch (Exception ex) when (ex is not OperationCanceledException) { NoteWatchFailure("asking about a card's room", ex); }
         }
-        foreach (var k in _relay.Keys) if (!active.Contains(k)) _relay.TryRemove(k, out _);
+        lock (_relayGate)
+            foreach (var k in _relay.Keys) if (!active.Contains(k)) ForgetRelay(k);
         // [2026-12-11 room issues] remember what the hooks here say about each live room
         foreach (var kv in _cards)
         {
@@ -281,12 +295,23 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
     {
         var card = ctx?.Cards.FindById(id);
         if (card is null || card.PilotId == 0) return;
+        var source = _p.PresenceTarget(id);
+        long epoch;
+        lock (_relayGate)
+        {
+            if (_relaySource.TryGetValue(id, out var previous) && previous != source) ForgetRelay(id);
+            epoch = _relayEpoch.GetValueOrDefault(id);
+        }
         (RoomAnswer Answer, RoomSnap? Room) got;
         RelayGrantInfo? relay = null;
         if (FetchOverride is { } f) { got = await f(id, card.PilotId, ct); relay = RelayOverride?.Invoke(id); }
         else
         {
-            if (_p.PresenceTarget(id) is not { } t) return;
+            if (source is not { } t)
+            {
+                lock (_relayGate) ForgetRelay(id);
+                return;
+            }
             if (_unsupported.TryGetValue(t.Url, out var until) && until > now) return;
             var full = await Client.FetchWithRelayAsync(t.Url, t.Secret, card.PilotId, ct);
             got = (full.Answer, full.Room); relay = full.Relay;
@@ -294,10 +319,82 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
             if (got.Answer == RoomAnswer.Unsupported) _unsupported[t.Url] = now + UnsupportedBackoff;
             else if (got.Answer != RoomAnswer.Refused) _unsupported.TryRemove(t.Url, out _);
         }
-        Apply(id, got.Answer, got.Room, now);
-        // [2026-12-09 relay fallback] keep the grant while the card is in that live room; a failed fetch keeps the last one
-        if (got.Answer == RoomAnswer.InRoom && relay is not null && got.Room is { Ended: null } lr && lr.RoomId == relay.RoomId) _relay[id] = relay;
-        else if (got.Answer is RoomAnswer.InRoom or RoomAnswer.NotInRoom or RoomAnswer.Unsupported) _relay.TryRemove(id, out _);
+        lock (_relayGate)
+        {
+            if (_relayEpoch.GetValueOrDefault(id) != epoch) return;
+            if (_p.PresenceTarget(id) != source)
+            {
+                ForgetRelay(id);
+                return;
+            }
+            Apply(id, got.Answer, got.Room, now);
+            if (got.Answer == RoomAnswer.InRoom && relay is { PairTransport: null } && got.Room is { Ended: null } lr && lr.RoomId == relay.RoomId)
+            {
+                _relay[id] = relay;
+                _relaySource[id] = source;
+                _pairLeases.Remove(id);
+                _pairCandidates.Remove(id);
+                var self = lr.Seats.FirstOrDefault(s => s.Sk == relay.Sk);
+                var other = lr.Seats.Where(s => s.Sk != relay.Sk).ToList();
+                if (self is { Cpu: false, Pk: { } pk } && MatchShare.IsKey(pk) &&
+                    other is [{ Cpu: false, Pk: { } partner }] && MatchShare.IsKey(partner) && pk != partner &&
+                    self.Side == other[0].Side)
+                    _pairCandidates[id] = new(relay, pk, partner);
+            }
+            else if (got.Answer == RoomAnswer.NotInRoom && relay?.PairTransport is not null && KeepPairTransport(id, relay, Now()))
+                _relay[id] = relay;
+            else if (got.Answer is RoomAnswer.InRoom or RoomAnswer.NotInRoom or RoomAnswer.Unsupported or RoomAnswer.Refused)
+                ForgetRelay(id);
+        }
+    }
+
+    // Called with _relayGate held. Require a narrowed grant, not just an expiry the hook cannot see in metadata.
+    private bool KeepPairTransport(long id, RelayGrantInfo grant, DateTimeOffset now)
+    {
+        if (grant.PairTransport is not { } auth || !_relay.ContainsKey(id) || !_pairCandidates.TryGetValue(id, out var pair) ||
+            grant.RoomId != pair.Original.RoomId || grant.Sk != pair.Original.Sk ||
+            auth.SelfPk != pair.SelfPk || auth.PartnerPk != pair.PartnerPk ||
+            !GrantBinding(pair.Original.Grant, out var originalExpiry, out var originalBinding) ||
+            !GrantBinding(grant.Grant, out var expiry, out var binding) || binding != originalBinding || expiry > originalExpiry)
+            return false;
+        var prior = _pairLeases.GetValueOrDefault(id);
+        if (prior is not null && (prior.Id != auth.LeaseId || now >= prior.Until)) return false;
+        var hardUntil = prior?.HardUntil ?? now + PairLeaseMaximum;
+        var until = DateTimeOffset.FromUnixTimeSeconds(expiry);
+        if (until <= now || until > now + PairLeaseDuration || until > hardUntil || until.ToUnixTimeMilliseconds() > auth.ExpiresAtUnixMs)
+            return false;
+        _pairLeases[id] = new(auth.LeaseId, until, hardUntil);
+        return true;
+    }
+
+    private static bool GrantBinding(string text, out long expiry, out string binding)
+    {
+        expiry = 0;
+        binding = "";
+        var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var expires = lines.Where(l => l.StartsWith("expires=", StringComparison.Ordinal)).ToList();
+        if (expires.Count != 1 || !long.TryParse(expires[0].AsSpan(8), NumberStyles.None, CultureInfo.InvariantCulture, out expiry) ||
+            expiry is <= 0 or > 253402300799) return false;
+        binding = string.Join('\n', lines.Where(l => !l.StartsWith("expires=", StringComparison.Ordinal)));
+        return true;
+    }
+
+    private void ForgetRelay(long id)
+    {
+        _relay.TryRemove(id, out _);
+        _pairCandidates.Remove(id);
+        _pairLeases.Remove(id);
+        _relaySource.Remove(id);
+        _relayEpoch[id] = _relayEpoch.GetValueOrDefault(id) + 1;
+    }
+
+    internal void CabClosed(IReadOnlyCollection<long> ids)
+    {
+        lock (_relayGate)
+        {
+            foreach (var id in ids) ForgetRelay(id);
+            UpdateRelayGrants();
+        }
     }
 
     /// <summary>
@@ -307,6 +404,16 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
     /// </summary>
     /// <summary>[2026-12-09 relay fallback] Writes / clears each cab's relay grant (HookRelayFeed). Returns files changed.</summary>
     internal int UpdateRelayGrants()
+    {
+        lock (_relayGate)
+        {
+            var now = Now();
+            foreach (var id in _pairLeases.Where(p => now >= p.Value.Until).Select(p => p.Key).ToList()) ForgetRelay(id);
+            return WriteRelayGrants();
+        }
+    }
+
+    private int WriteRelayGrants()
     {
         // the grant goes to the cab the card is in (the Client's card-to-cab sessions), not to a cab found by a serial the hook only
         // reports once a battle has started
@@ -792,6 +899,11 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
     {
         _cts.Cancel();
         if (_loop is not null) try { await _loop; } catch (OperationCanceledException) { }
+        lock (_relayGate)
+        {
+            foreach (var id in _pairLeases.Keys.ToList()) ForgetRelay(id);
+            UpdateRelayGrants();
+        }
         _cts.Dispose();
     }
 }

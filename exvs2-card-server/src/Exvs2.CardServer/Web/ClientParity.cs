@@ -298,6 +298,9 @@ public sealed partial class ClientParity : IAsyncDisposable
         var ids = CardsInFolder(folder);
         try { CabSessions.EndForFolder(_rt, folder); } catch (Exception ex) when (ex is not OperationCanceledException) { _rt.Log.Warn("cards", "Couldn't end the closed cab's card session: " + ex.GetType().Name); }
         foreach (var id in ids) { Here.Drop(id); Activity.Forget(id); }
+        try { Room.CabClosed(ids); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException)
+        { _rt.Log.Warn("relay", "Couldn't clear the closed cab's transport grant: " + ex.GetType().Name); }
         if (ids.Count > 0 && _rt.Server?.Context is { } leaveCtx)
             _ = Task.Run(() => LeaveCardsAsync(ids, leaveCtx, _cts.Token));
         try
