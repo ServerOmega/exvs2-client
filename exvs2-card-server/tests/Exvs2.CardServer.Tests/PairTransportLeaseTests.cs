@@ -117,25 +117,83 @@ public sealed class PairTransportLeaseTests
     }
 
     [Fact]
-    public async Task Renewal_is_bounded_even_when_the_server_keeps_supplying_the_same_pair()
+    public async Task Renewal_has_no_fixed_ceiling_while_the_server_keeps_authorizing_the_same_pair()
     {
         await using var f = await Fixture.Start();
         f.Queue(); await f.Poll();
         var start = f.Now;
-        for (var i = 1; i <= 14; i++)
+        for (var i = 1; i <= 40; i++)                        // 320 s, well past the old 120-second cap
         {
             f.Now = start.AddSeconds(i * 8);
             f.Queue();
-            if (i == 14) f.Grant = f.Grant! with
-            {
-                Grant = Text(start.AddSeconds(120).ToUnixTimeSeconds()),
-                PairTransport = f.Grant.PairTransport! with { ExpiresAtUnixMs = start.AddSeconds(120).ToUnixTimeMilliseconds() },
-            };
             await f.Poll();
-            Assert.True(File.Exists(f.FilePath));
+            Assert.Equal(f.Grant!.Grant, File.ReadAllText(f.FilePath));
         }
-        f.Now = start.AddSeconds(116);
-        f.Queue(); await f.Poll();                           // fresh 9-second grant would exceed the original 120-second cap
+    }
+
+    [Fact]
+    public async Task A_missed_check_lets_the_short_lease_run_out_and_the_same_lease_comes_back()
+    {
+        await using var f = await Fixture.Start();
+        f.Queue(); await f.Poll();
+        f.Now = f.Now.AddSeconds(12);                        // the 9-second lease ran out during a failed check
+        f.Answer = RoomAnswer.Failed; f.Grant = null;
+        await f.Poll();
+        Assert.False(File.Exists(f.FilePath));
+        f.Now = f.Now.AddSeconds(3);
+        f.Queue(); await f.Poll();                           // the server still authorizes the same lease for the same pair
+        Assert.Equal(f.Grant!.Grant, File.ReadAllText(f.FilePath));
+        f.Now = f.Now.AddSeconds(5);
+        f.Queue(); await f.Poll();
+        Assert.True(File.Exists(f.FilePath));
+    }
+
+    [Theory]
+    [InlineData("lease")]
+    [InlineData("partner")]
+    [InlineData("legacy")]
+    public async Task After_the_short_lease_runs_out_only_the_same_authorized_pair_comes_back(string change)
+    {
+        await using var f = await Fixture.Start();
+        f.Queue(); await f.Poll();
+        f.Now = f.Now.AddSeconds(12);
+        f.Answer = RoomAnswer.Failed; f.Grant = null;
+        await f.Poll();
+        f.Now = f.Now.AddSeconds(3);
+        f.Queue();
+        switch (change)
+        {
+            case "lease": f.Grant = f.Grant! with { PairTransport = f.Grant.PairTransport! with { LeaseId = "different-lease-0001" } }; break;
+            case "partner": f.Grant = f.Grant! with { PairTransport = f.Grant.PairTransport! with { PartnerPk = "3333333333333333" } }; break;
+            case "legacy": f.Grant = null; break;
+        }
+        await f.Poll();
+        Assert.False(File.Exists(f.FilePath));
+        f.Now = f.Now.AddSeconds(5);
+        f.Queue(); await f.Poll();                           // the pair was forgotten: nothing comes back
+        Assert.False(File.Exists(f.FilePath));
+    }
+
+    [Fact]
+    public async Task A_lease_too_far_ahead_of_this_clock_is_refused_but_a_slightly_slow_clock_is_accepted()
+    {
+        await using var f = await Fixture.Start();
+        f.Queue();
+        f.Grant = f.Grant! with
+        {
+            Grant = Text(f.Now.AddSeconds(40).ToUnixTimeSeconds()),
+            PairTransport = f.Grant.PairTransport! with { ExpiresAtUnixMs = f.Now.AddSeconds(40).ToUnixTimeMilliseconds() },
+        };
+        await f.Poll();
+        Assert.True(File.Exists(f.FilePath));                // 30 s from the server, this PC's clock 10 s behind
+        f.Now = f.Now.AddSeconds(5);
+        f.Queue();
+        f.Grant = f.Grant! with
+        {
+            Grant = Text(f.Now.AddSeconds(50).ToUnixTimeSeconds()),
+            PairTransport = f.Grant.PairTransport! with { ExpiresAtUnixMs = f.Now.AddSeconds(50).ToUnixTimeMilliseconds() },
+        };
+        await f.Poll();
         Assert.False(File.Exists(f.FilePath));
     }
 

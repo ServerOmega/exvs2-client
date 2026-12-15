@@ -54,8 +54,10 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
     private sealed record PairLease(string Id, DateTimeOffset Until, DateTimeOffset HardUntil);
     private readonly Dictionary<long, PairCandidate> _pairCandidates = new();
     private readonly Dictionary<long, PairLease> _pairLeases = new();
-    internal static readonly TimeSpan PairLeaseDuration = TimeSpan.FromSeconds(10);
-    internal static readonly TimeSpan PairLeaseMaximum = TimeSpan.FromSeconds(120);
+    /// <summary>Longest single queued-pair renewal the server sends (it checks every ~5 s, so a few missed checks are survived).</summary>
+    internal static readonly TimeSpan PairLeaseDuration = TimeSpan.FromSeconds(30);
+    /// <summary>Allowance for this PC's clock running behind the matchmaker's when checking a renewal's expiry.</summary>
+    internal static readonly TimeSpan PairLeaseClockSlack = TimeSpan.FromSeconds(15);
     private readonly HookRelayFeed _relayFeed = new();
     /// <summary>Tests: the relay grant that comes with a FetchOverride answer (card id), or null.</summary>
     public Func<long, RelayGrantInfo?>? RelayOverride { get; set; }
@@ -351,17 +353,22 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
     // Called with _relayGate held. Require a narrowed grant, not just an expiry the hook cannot see in metadata.
     private bool KeepPairTransport(long id, RelayGrantInfo grant, DateTimeOffset now)
     {
-        if (grant.PairTransport is not { } auth || !_relay.ContainsKey(id) || !_pairCandidates.TryGetValue(id, out var pair) ||
+        if (grant.PairTransport is not { } auth || !_pairCandidates.TryGetValue(id, out var pair) ||
             grant.RoomId != pair.Original.RoomId || grant.Sk != pair.Original.Sk ||
             auth.SelfPk != pair.SelfPk || auth.PartnerPk != pair.PartnerPk ||
             !GrantBinding(pair.Original.Grant, out var originalExpiry, out var originalBinding) ||
             !GrantBinding(grant.Grant, out var expiry, out var binding) || binding != originalBinding || expiry > originalExpiry)
             return false;
         var prior = _pairLeases.GetValueOrDefault(id);
-        if (prior is not null && (prior.Id != auth.LeaseId || now >= prior.Until)) return false;
-        var hardUntil = prior?.HardUntil ?? now + PairLeaseMaximum;
+        // The first lease must follow the live room's own grant. After that, the same lease may be renewed even when its short
+        // expiry already ran out (a missed check or a slow reply), as long as the server still authorizes that lease for the
+        // same pair. A different lease id is never accepted. No fixed ceiling: the server ends the lease with the search, and
+        // it can never outlast the original room's grant.
+        if (prior is null ? !_relay.ContainsKey(id) : prior.Id != auth.LeaseId) return false;
+        var hardUntil = DateTimeOffset.FromUnixTimeSeconds(originalExpiry);
         var until = DateTimeOffset.FromUnixTimeSeconds(expiry);
-        if (until <= now || until > now + PairLeaseDuration || until > hardUntil || until.ToUnixTimeMilliseconds() > auth.ExpiresAtUnixMs)
+        if (now >= hardUntil || until <= now || until > now + PairLeaseDuration + PairLeaseClockSlack || until > hardUntil ||
+            until.ToUnixTimeMilliseconds() > auth.ExpiresAtUnixMs)
             return false;
         _pairLeases[id] = new(auth.LeaseId, until, hardUntil);
         return true;
@@ -408,7 +415,14 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
         lock (_relayGate)
         {
             var now = Now();
-            foreach (var id in _pairLeases.Where(p => now >= p.Value.Until).Select(p => p.Key).ToList()) ForgetRelay(id);
+            foreach (var (id, lease) in _pairLeases.ToList())
+            {
+                // past the original room's grant: the pair is over for good
+                if (now >= lease.HardUntil) ForgetRelay(id);
+                // a short lease ran out: stop writing it (the hook drops it too) but remember the pair, so the next reply that still
+                // authorizes the same lease puts it back instead of splitting the pair for good
+                else if (now >= lease.Until) _relay.TryRemove(id, out _);
+            }
             return WriteRelayGrants();
         }
     }

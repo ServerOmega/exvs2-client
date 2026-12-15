@@ -129,10 +129,14 @@ this PR and is not deployed**.
 The Client requires a live grant it already held for exactly those two humans
 on the same side. All original grant lines except `expires` must be unchanged.
 Only the **server** may supply a narrowed `expires`, no later than its original
-authorization, the metadata expiry and ten seconds from receipt. The Client
-does not edit the text or locally extend credentials. Repeated short renewals
-are capped at 120 seconds from the first accepted handoff, with the same lease
-ID and identities; the server must also cap them from the actual transition.
+authorization, the metadata expiry and 30 seconds from receipt (plus a small
+allowance for a PC clock running behind). The Client does not edit the text or
+locally extend credentials. There is no fixed ceiling on repeated renewals: the
+server ends the lease with the queued search, and no renewal can outlast the
+original room's grant. When one short renewal runs out (a missed check or a
+slow reply), the Client stops writing it but remembers the pair, so a later
+reply that still authorizes the same lease ID for the same two humans puts it
+back. A different lease ID is refused.
 The integer-second grant expiry must be rounded down, not beyond the lease.
 
 Missing/invalid authorization, an unsupported or refused response, identity or
