@@ -5072,5 +5072,7 @@
   "extra.hookopt_ltp": "输入时序日志",
   "extra.hookopt_ltp_note": "记录输入到达画面所需的时间，用于排查问题。不改变时序。默认关闭。",
   "extra.pl_filter_note": "由于筛选器，你无法连接到该玩家。",
-  "extra.pl_filter_note_tip": "该玩家开启了筛选器，而你的连接不符合要求，因此无法与其匹配。"
+  "extra.pl_filter_note_tip": "该玩家开启了筛选器，而你的连接不符合要求，因此无法与其匹配。",
+  "extra.hookopt_ptl": "练习后再搜索时保持配对连接",
+  "extra.hookopt_ptl_note": "练习后再搜索时，保持配对队伍的连接。默认开启。"
 }
