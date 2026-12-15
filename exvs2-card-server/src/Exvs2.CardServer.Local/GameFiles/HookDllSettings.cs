@@ -740,6 +740,47 @@ public sealed class HookDllSettings
             && !(ignoreExactMath && c.StartsWith(NetcodeFingerprint.ExactMathKey + " ", StringComparison.Ordinal))).ToList();
     }
 
+    /// <summary>[2026-12-15] One netcode setting of a cab that isn't the shipped template value: the ini key, the plain setting name a player
+    /// sees, the value the cab has (null = the line is missing) and the template value.</summary>
+    public sealed record NetcodeMismatch(string Key, string Setting, string? Current, string Template);
+
+    /// <summary>[2026-12-15] The plain name of a hook ini key (its label in the hook settings), or the key itself when it has none.</summary>
+    public static string SettingName(string key)
+    {
+        var extra = Extra.FirstOrDefault(k => string.Equals(k.Key, key, StringComparison.OrdinalIgnoreCase)).Label;
+        if (!string.IsNullOrWhiteSpace(extra)) return extra;
+        var known = Known.FirstOrDefault(k => string.Equals(k.Key, key, StringComparison.OrdinalIgnoreCase)).Label;
+        return string.IsNullOrWhiteSpace(known) ? key : known.Split(':')[0];
+    }
+
+    /// <summary>
+    /// [2026-12-15] Every netcode key of <paramref name="folder"/>'s xinput-hook.ini that is not exactly the shipped template value
+    /// (<see cref="NetcodeResetDefaults"/>), read only. Unlike <see cref="NetcodeDifferences"/> this ignores the operator unlock and counts a
+    /// missing line as a difference too: every Client start writes every netcode key, so a missing one means the reset didn't run.
+    /// The always-on keys (<see cref="HiddenAlwaysOnKeys"/>) are left out: the hook ignores any value for them. Empty when there is no ini
+    /// (no hook in that folder). Throws <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/> when the file can't be read.
+    /// </summary>
+    public static IReadOnlyList<NetcodeMismatch> NetcodeMismatches(string folder)
+    {
+        var path = Path.Combine(Path.GetFullPath(folder), IniName);
+        if (!File.Exists(path)) return Array.Empty<NetcodeMismatch>();
+        var bytes = CabFileIo.ReadShared(path) ?? throw new IOException("The hook ini can't be read.");
+        return NetcodeMismatches(IniText.Parse(bytes));
+    }
+
+    /// <summary>[2026-12-15] <see cref="NetcodeMismatches(string)"/> for an ini document already read.</summary>
+    public static IReadOnlyList<NetcodeMismatch> NetcodeMismatches(IniText doc)
+    {
+        var list = new List<NetcodeMismatch>();
+        foreach (var (key, value) in NetcodeResetDefaults)
+        {
+            var have = doc.Get(Section, key)?.Trim();
+            if (have is not null && string.Equals(have, value, StringComparison.OrdinalIgnoreCase)) continue;
+            list.Add(new NetcodeMismatch(key, SettingName(key), have, value));
+        }
+        return list;
+    }
+
     /// <summary>[2026-12-14] How the check before a cab starts ended: Ok (nothing differs), Reset (the settings differed and were put back) or
     /// CouldNotReset (they differ and the reset couldn't run; <see cref="NetcodeStartCheck.Message"/> says why in one plain line).</summary>
     public enum NetcodeStartState { Ok, Reset, CouldNotReset }
@@ -747,8 +788,8 @@ public sealed class HookDllSettings
     public sealed record NetcodeStartCheck(NetcodeStartState State, string Message, IReadOnlyList<string> Changes);
 
     /// <summary>One plain line for the player when the netcode settings differ and can't be put back (a running program, or a locked file).</summary>
-    public const string NetcodeBusyMessage = "Your netcode settings aren't the defaults and couldn't be reset because a program from the game folder is still running. Close it and start the cab again, or you may not find other players.";
-    public const string NetcodeLockedFileMessage = "Your netcode settings aren't the defaults and couldn't be reset because the settings file is locked or read-only. Close anything that uses it and start the cab again, or you may not find other players.";
+    public const string NetcodeBusyMessage = "Your netcode settings aren't the standard settings and couldn't be put back because a program from the game folder is still running, so this cab plays offline until they match. Close it and start the cab again.";
+    public const string NetcodeLockedFileMessage = "Your netcode settings aren't the standard settings and couldn't be put back because the settings file is locked or read-only, so this cab plays offline until they match. Close anything that uses it and start the cab again.";
 
     /// <summary>
     /// [2026-12-14] The check before a cab starts: compares the folder's hook ini netcode keys with the shipped defaults and, when any

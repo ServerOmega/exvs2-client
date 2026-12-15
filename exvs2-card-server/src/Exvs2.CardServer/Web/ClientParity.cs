@@ -84,12 +84,28 @@ public sealed partial class ClientParity : IAsyncDisposable
         var line = CardReaderCheck.RowLine(refusal, CardReaderCheck.Inspect(g.Path), tags.Any(t => CardWatch.NoCardSeen(t, running)));
         // [2026-12-06 integrity gate] a game exe, hook DLL or bngrw.dll that fails the check: online play is off for this cab, whether or not a server is picked
         if (IntegrityLine(g) is { } off) return off;
+        // [2026-12-15] offline cab mode: netcode settings that still aren't the standard ones
+        if (NetcodeLine(g) is { } netOff) return netOff;
         // [2026-12-13] a Client that is out of date plays offline until it is updated
         // (a cab still running from before keeps its online connection until it closes, so only closed or held cabs say it)
         if ((!running || _rt.Outdated.Holds(g.Path)) && _rt.Outdated.RowLine() is { } outdated) return outdated;
         // [2026-12-06 netcode active] a running cab whose netcode didn't turn on (or is still being checked) can't queue online
         if (refusal is null && running && NetLine(g) is { } net) return net;
         return line;
+    }
+
+    /// <summary>[2026-12-15] The cab row's red line when the cab plays offline because its netcode settings aren't the standard ones; else null. Read only.</summary>
+    public string? NetcodeLine(GameFolderEntry g)
+    {
+        try { return NetcodeGate.RowLine(g); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return null; }
+    }
+
+    /// <summary>[2026-12-15] The big red netcode banner: each cab whose netcode settings differ, with each setting, its value and the standard value.</summary>
+    public NetcodeBannerView NetcodeView()
+    {
+        try { return NetcodeGate.View(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return new NetcodeBannerView(Array.Empty<NetcodeBannerCab>()); }
     }
 
     /// <summary>[2026-12-06 integrity gate] The cab row's red line (and Play's) when its game exe, hook DLL or bngrw.dll fails; else null. Read only.</summary>
@@ -188,6 +204,8 @@ public sealed partial class ClientParity : IAsyncDisposable
     /// <summary>[2026-12-06 integrity gate] Per cab: game exe + hook DLL + bngrw.dll. A cab that fails gets no online matchmaker from this
     /// card server, whether or not a server is picked; the red banner, the cab row, Play and presence all read it.</summary>
     public CabIntegrityGate Integrity { get; }
+    /// <summary>[2026-12-15] Offline cab mode for a cab whose netcode settings aren't the standard ones.</summary>
+    public NetcodeCabGate NetcodeGate { get; }
     /// <summary>Logs a cab or game LM crash / unexpected exit as an error (Local/Parity/CabWatch.cs).</summary>
     public CabWatch Watch { get; }
     /// <summary>[2026-12-04] Ends a cab or official LM process whose window has closed but the process is still running.</summary>
@@ -279,6 +297,9 @@ public sealed partial class ClientParity : IAsyncDisposable
         Integrity = new CabIntegrityGate(() => rt.Games.List(), new CabIntegrity(Cabs.GameExes, Cabs.Hooks, Cabs.CardReaders),
             g => { try { return !string.IsNullOrWhiteSpace(rt.Games.State(g.Id).Running); } catch (GameFolderException) { return false; } },
             ip => Match.FolderOfIp(ip), id => rt.CabName(id), warn: m => rt.Log.Warn("cabs", m), info: m => rt.Log.Info("cabs", m));
+        NetcodeGate = new NetcodeCabGate(() => rt.Games.List(),
+            g => { try { return !string.IsNullOrWhiteSpace(rt.Games.State(g.Id).Running); } catch (GameFolderException) { return false; } },
+            id => rt.CabName(id), warn: m => rt.Log.Warn("cabs", m));
         Cabs.OnCabStart = g => Integrity.Reshow(g);   // Play / any launch of a cab is a fresh check for its dismissed banner lines
         Link.Changed += () =>
         {
@@ -427,11 +448,13 @@ public sealed partial class ClientParity : IAsyncDisposable
         ctx.Game.CabIntegrityBoot = (pcb, ip) =>
         {
             var passed = Integrity.AllowBoot(pcb, ip);
-            string? folder = null;
-            try { folder = Integrity.FolderFor(pcb, ip)?.Path; } catch (Exception) { }
-            return !_rt.Outdated.CutBoot(folder) && passed;
+            GameFolderEntry? entry = null;
+            try { entry = Integrity.FolderFor(pcb, ip); } catch (Exception) { }
+            // [2026-12-15] offline cab mode: a cab whose netcode settings still aren't the standard ones gets no matchmaker this boot
+            var netcodeOk = NetcodeGate.AllowBoot(entry);
+            return !_rt.Outdated.CutBoot(entry?.Path) && passed && netcodeOk;
         };
-        ctx.Game.CabIntegrityBlocked = pcb => Integrity.BlockedForPcb(pcb) || _rt.Outdated.Active;
+        ctx.Game.CabIntegrityBlocked = pcb => Integrity.BlockedForPcb(pcb) || _rt.Outdated.Active || NetcodeGate.Blocked(Integrity.FolderOfPcb(pcb));
         ctx.Game.CardEvent += (pcb, kind) => CardWatch.Note(pcb, kind);
         ctx.Game.CabinetRegistered += ip =>
         {
@@ -713,7 +736,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         try
         {
             foreach (var g in _rt.Games.List())
-                if ((Integrity.Check(g).Blocks || (_rt.Outdated.Holds(g.Path) && CabRunning(g.Path))) && CardsInFolder(g.Path).Contains(cardId)) return true;
+                if ((Integrity.Check(g).Blocks || NetcodeGate.Check(g).Blocks || (_rt.Outdated.Holds(g.Path) && CabRunning(g.Path))) && CardsInFolder(g.Path).Contains(cardId)) return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { }
         return false;

@@ -426,6 +426,13 @@ public sealed class CabLauncher
                     var nc = netInst.CheckNetcodeBeforeStart(g.Path);
                     if (nc.State == HookDllSettings.NetcodeStartState.CouldNotReset) netcodeWarn = nc.Message;
                 }
+                // [2026-12-15] the dev menu input latency goes back to the standard value too (backed up first); when it can't, the cab plays offline
+                try
+                {
+                    var (kdOk, kdLine) = _games.KeyDelayToDefault(g.Id);
+                    if (!kdOk && kdLine is { Length: > 0 } && netcodeWarn is null) netcodeWarn = kdLine + " This cab plays offline until it matches.";
+                }
+                catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException) { }
                 var requireOfficial = OfficialHookRequiredFor?.Invoke(g.Name) == true || OfficialHookRequiredFor?.Invoke(g.Id) == true;
                 // [2026-12-06 integrity gate] the game exe, hook DLL and bngrw.dll never stop a cab from starting: a cab that fails the check
                 // plays local matches only, because the card server gives it no online matchmaker (CabIntegrityGate). Play says so.

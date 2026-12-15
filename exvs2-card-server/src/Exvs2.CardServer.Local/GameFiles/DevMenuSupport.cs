@@ -24,6 +24,9 @@ public static class DevMenuSupport
     public const string WanGroupKey = ".TestModeParam.debugParam.wanMatchingGroupId";
     public const string LanGroupKey = ".TestModeParam.debugParam.lanMatchingGroupId";
     public const string KeyDelayKey = ".TestModeParam.debugParam.keyDelay";
+    /// <summary>[2026-12-15] The input latency (keyDelay) every Game folder and Cab is put back to each time the Client starts: 4 frames,
+    /// the value the game's own testmode_pcb.json has before anyone edits it (the game's stock setting).</summary>
+    public const int KeyDelayDefault = 4;
     public const string InitWinstreakKey = ".TestModeParam.debugParam.initWinstreakCount";
     public const string RouteBattleStageKey = ".TestModeParam.debugParam.routeBattleStageNum";
 
