@@ -723,6 +723,98 @@ public sealed class HookDllSettings
         return changes.Count > 0;
     }
 
+    /// <summary>[2026-12-14] Netcode keys of <paramref name="folder"/>'s xinput-hook.ini whose value is not the shipped default, read only
+    /// (nothing is written). A key missing from the ini is not a difference: the hook then runs its built-in default. Each entry reads
+    /// "MicroDupSendMs 0 -> auto". Empty when the ini is missing, or when an operator unlocked netcode (<see cref="LockNetcode"/> off,
+    /// then the values are theirs on purpose, unless <paramref name="includeUnlocked"/> asks for them anyway). <paramref name="ignoreExactMath"/> leaves ExactMath out, which a matchmaker ignores too.
+    /// Throws <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/> when the file can't be read.</summary>
+    public IReadOnlyList<string> NetcodeDifferences(string folder, bool ignoreExactMath = false, bool includeUnlocked = false)
+    {
+        if (!LockNetcode && !includeUnlocked) return Array.Empty<string>();
+        var path = Path.Combine(folder, IniName);
+        if (!File.Exists(path)) return Array.Empty<string>();
+        var bytes = CabFileIo.ReadShared(path) ?? throw new IOException("The hook ini can't be read.");
+        var doc = IniText.Parse(bytes);
+        ApplyNetcodeReset(doc, out var changes);
+        return changes.Where(c => c.Contains(" -> ", StringComparison.Ordinal)
+            && !(ignoreExactMath && c.StartsWith(NetcodeFingerprint.ExactMathKey + " ", StringComparison.Ordinal))).ToList();
+    }
+
+    /// <summary>[2026-12-15] One netcode setting of a cab that isn't the shipped template value: the ini key, the plain setting name a player
+    /// sees, the value the cab has (null = the line is missing) and the template value.</summary>
+    public sealed record NetcodeMismatch(string Key, string Setting, string? Current, string Template);
+
+    /// <summary>[2026-12-15] The plain name of a hook ini key (its label in the hook settings), or the key itself when it has none.</summary>
+    public static string SettingName(string key)
+    {
+        var extra = Extra.FirstOrDefault(k => string.Equals(k.Key, key, StringComparison.OrdinalIgnoreCase)).Label;
+        if (!string.IsNullOrWhiteSpace(extra)) return extra;
+        var known = Known.FirstOrDefault(k => string.Equals(k.Key, key, StringComparison.OrdinalIgnoreCase)).Label;
+        return string.IsNullOrWhiteSpace(known) ? key : known.Split(':')[0];
+    }
+
+    /// <summary>
+    /// [2026-12-15] Every netcode key of <paramref name="folder"/>'s xinput-hook.ini that is not exactly the shipped template value
+    /// (<see cref="NetcodeResetDefaults"/>), read only. Unlike <see cref="NetcodeDifferences"/> this ignores the operator unlock and counts a
+    /// missing line as a difference too: every Client start writes every netcode key, so a missing one means the reset didn't run.
+    /// The always-on keys (<see cref="HiddenAlwaysOnKeys"/>) are left out: the hook ignores any value for them. Empty when there is no ini
+    /// (no hook in that folder). Throws <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/> when the file can't be read.
+    /// </summary>
+    public static IReadOnlyList<NetcodeMismatch> NetcodeMismatches(string folder)
+    {
+        var path = Path.Combine(Path.GetFullPath(folder), IniName);
+        if (!File.Exists(path)) return Array.Empty<NetcodeMismatch>();
+        var bytes = CabFileIo.ReadShared(path) ?? throw new IOException("The hook ini can't be read.");
+        return NetcodeMismatches(IniText.Parse(bytes));
+    }
+
+    /// <summary>[2026-12-15] <see cref="NetcodeMismatches(string)"/> for an ini document already read.</summary>
+    public static IReadOnlyList<NetcodeMismatch> NetcodeMismatches(IniText doc)
+    {
+        var list = new List<NetcodeMismatch>();
+        foreach (var (key, value) in NetcodeResetDefaults)
+        {
+            var have = doc.Get(Section, key)?.Trim();
+            if (have is not null && string.Equals(have, value, StringComparison.OrdinalIgnoreCase)) continue;
+            list.Add(new NetcodeMismatch(key, SettingName(key), have, value));
+        }
+        return list;
+    }
+
+    /// <summary>[2026-12-14] How the check before a cab starts ended: Ok (nothing differs), Reset (the settings differed and were put back) or
+    /// CouldNotReset (they differ and the reset couldn't run; <see cref="NetcodeStartCheck.Message"/> says why in one plain line).</summary>
+    public enum NetcodeStartState { Ok, Reset, CouldNotReset }
+
+    public sealed record NetcodeStartCheck(NetcodeStartState State, string Message, IReadOnlyList<string> Changes);
+
+    /// <summary>One plain line for the player when the netcode settings differ and can't be put back (a running program, or a locked file).</summary>
+    public const string NetcodeBusyMessage = "Your netcode settings aren't the standard settings and couldn't be put back because a program from the game folder is still running, so this cab plays offline until they match. Close it and start the cab again.";
+    public const string NetcodeLockedFileMessage = "Your netcode settings aren't the standard settings and couldn't be put back because the settings file is locked or read-only, so this cab plays offline until they match. Close anything that uses it and start the cab again.";
+
+    /// <summary>
+    /// [2026-12-14] The check before a cab starts: compares the folder's hook ini netcode keys with the shipped defaults and, when any
+    /// differ, puts them back with the same reset every Client start uses (<see cref="EnsureIniKeys(string, bool)"/>). It never touches a
+    /// folder that has a program running from it, and never throws: when the reset can't run it says why in <see cref="NetcodeStartCheck.Message"/>.
+    /// </summary>
+    public NetcodeStartCheck CheckNetcodeBeforeStart(string folder)
+    {
+        folder = Path.GetFullPath(folder);
+        IReadOnlyList<string> diff;
+        try { diff = NetcodeDifferences(folder); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(NetcodeStartState.CouldNotReset, NetcodeLockedFileMessage, Array.Empty<string>()); }
+        if (diff.Count == 0) return new(NetcodeStartState.Ok, "", Array.Empty<string>());
+        if (Busy(folder) is not null) return new(NetcodeStartState.CouldNotReset, NetcodeBusyMessage, diff);
+        try
+        {
+            EnsureIniKeys(folder);
+            diff = NetcodeDifferences(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(NetcodeStartState.CouldNotReset, NetcodeLockedFileMessage, diff); }
+        return diff.Count == 0
+            ? new(NetcodeStartState.Reset, "", LastNetcodeReset)
+            : new(NetcodeStartState.CouldNotReset, NetcodeLockedFileMessage, diff);
+    }
+
     /// <summary>[2026-12-14] What the last <see cref="EnsureIniKeys(string, out IniKeysChange, bool)"/> reset ("MicroDupSendMs 0 -> auto"), for the log and the install note. Empty when nothing was reset.</summary>
     public IReadOnlyList<string> LastNetcodeReset { get; private set; } = Array.Empty<string>();
 

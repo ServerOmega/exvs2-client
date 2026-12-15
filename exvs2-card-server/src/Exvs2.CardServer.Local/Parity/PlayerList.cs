@@ -440,6 +440,8 @@ public sealed record ConnReply(bool Enabled, int ProbePort, string? ProbeSession
     public string? TeamUp { get; init; }
     /// <summary>[2026-12-10] Set when the matchmaker asks for an update: <see cref="TeamUpWire.ReasonRelayUnsupported"/> or "update".</summary>
     public string? UpdateNeeded { get; init; }
+    /// <summary>[2026-12-14] <see cref="TeamUpWire.KeptApartNetcode"/> when the matchmaker says it keeps this card apart from some players because their netcode settings differ (optional, no matchmaker sends it yet).</summary>
+    public string? KeptApart { get; init; }
     /// <summary>[2026-12-10 room outcome] The searching card's own queue count: compatible humans waiting, out of the humans a room needs
     /// (null = not searching, or the server doesn't say).</summary>
     public (int Humans, int Needed)? Queue { get; init; }
@@ -785,7 +787,7 @@ public sealed class PlayerListClient
         var r = ParseConnCore(o);
         if (r is null || o is null) return r;
         // [2026-12-10 team-up status] top-level words, read even when the server uses no connection filters
-        r = r with { TeamUp = TeamUpWire.ParseTeamUp(o[TeamUpWire.Field]), UpdateNeeded = TeamUpWire.ParseUpdateNeeded(o[TeamUpWire.UpdateField]) };
+        r = r with { TeamUp = TeamUpWire.ParseTeamUp(o[TeamUpWire.Field]), UpdateNeeded = TeamUpWire.ParseUpdateNeeded(o[TeamUpWire.UpdateField]), KeptApart = TeamUpWire.ParseKeptApart(o[TeamUpWire.KeptApartField]) };
         // [2026-12-10 room outcome] top-level, optional
         r = r with { Queue = RoomOutcomeWire.ParseQueue(o[RoomOutcomeWire.QueueField]), LastRoom = RoomOutcomeWire.ParseLastRoom(o[RoomOutcomeWire.LastRoomField]) };
         return o["hookCompat"] is JsonObject hc ? r with { HookCompat = ParseHookCompat(hc) } : r;

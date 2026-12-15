@@ -6,6 +6,11 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+### Changed
+
+- **Netcode settings are checked before a cab starts:** right before a cab starts, the Client compares its netcode settings with the defaults and puts back any that differ. If it can't (a program from the game folder is still running, or the settings file is locked), the cab still starts and the Start result says so in one plain line, so you know to close that program and start again.
+- **Searching tells you when different netcode settings keep you from finding players:** while a card is searching, if its cab's netcode settings aren't the defaults, a line at the top of the page says so and what to do ("Close the game and start it again from the Client to fix them."). Matchmakers that say they are keeping you apart from some players for this reason get a line too.
+
 ## [0.1.0-pre.14] - 2026-12-14
 
 ### Changed

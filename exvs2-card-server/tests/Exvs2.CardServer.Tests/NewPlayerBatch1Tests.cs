@@ -200,14 +200,13 @@ public class NewPlayerBatch1Tests
         var p = await c.Get("api/op/patches");
         Assert.True(p["netcodeLocked"]!.GetValue<bool>());
         Assert.Contains(p["netcodeProfile"]!.AsArray(), x => x!["key"]!.GetValue<string>() == "DynamicInputDelay" && x["value"]!.GetValue<string>() == "1");
+        // [2026-12-15] netcode can't be unlocked any more: the old switch is ignored
         await c.Post("api/op/settings", new { netcodeUnlocked = true });
-        Assert.False(c.Rt.Hooks.LockNetcode);
-        Assert.False((await c.Get("api/op/patches"))["netcodeLocked"]!.GetValue<bool>());
-        Assert.True((await c.Get("api/op/backups"))["netcodeUnlocked"]!.GetValue<bool>());
-        await c.Post("api/op/settings", new { netcodeUnlocked = false });
         Assert.True(c.Rt.Hooks.LockNetcode);
+        Assert.True((await c.Get("api/op/patches"))["netcodeLocked"]!.GetValue<bool>());
+        Assert.False((await c.Get("api/op/backups"))["netcodeUnlocked"]!.GetValue<bool>());
         var js = Asset("app.js");
-        Assert.Contains("Unlock netcode settings (testing only)", js);
+        Assert.DoesNotContain("Unlock netcode settings (testing only)", js);
         Assert.Contains("Same for every player", js);
         Assert.DoesNotContain("XBoost", js);
         Assert.DoesNotContain("XBoost", Asset("setup.html"));

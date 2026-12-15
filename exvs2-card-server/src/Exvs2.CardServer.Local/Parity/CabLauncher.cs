@@ -418,6 +418,21 @@ public sealed class CabLauncher
                     catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException)
                     { receipts.Add(new(g.Name, false, "Not started: " + ex.Message)); continue; }
                 }
+                // [2026-12-14] the check before a cab starts: netcode settings that differ from the defaults are put back; when that can't run
+                // (a program from the game folder is still running, or the file is locked) the player is told in one plain line
+                string? netcodeWarn = null;
+                if (Installer is { } netInst)
+                {
+                    var nc = netInst.CheckNetcodeBeforeStart(g.Path);
+                    if (nc.State == HookDllSettings.NetcodeStartState.CouldNotReset) netcodeWarn = nc.Message;
+                }
+                // [2026-12-15] the dev menu input latency goes back to the standard value too (backed up first); when it can't, the cab plays offline
+                try
+                {
+                    var (kdOk, kdLine) = _games.KeyDelayToDefault(g.Id);
+                    if (!kdOk && kdLine is { Length: > 0 } && netcodeWarn is null) netcodeWarn = kdLine + " This cab plays offline until it matches.";
+                }
+                catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException) { }
                 var requireOfficial = OfficialHookRequiredFor?.Invoke(g.Name) == true || OfficialHookRequiredFor?.Invoke(g.Id) == true;
                 // [2026-12-06 integrity gate] the game exe, hook DLL and bngrw.dll never stop a cab from starting: a cab that fails the check
                 // plays local matches only, because the card server gives it no online matchmaker (CabIntegrityGate). Play says so.
@@ -483,6 +498,7 @@ public sealed class CabLauncher
                     if (plan.Notes.Count > 0) msg += " " + string.Join(" ", plan.Notes);   // [2026-11-28] a GameMode / gamescope that isn't installed
                     if (displayNote is { Length: > 0 }) msg += " " + displayNote;
                     if (netNote is { Length: > 0 }) msg += " " + netNote;
+                    if (netcodeWarn is { Length: > 0 }) msg += " " + netcodeWarn;
                     receipts.Add(new(g.Name, true, msg));
                     first = false;
                 }

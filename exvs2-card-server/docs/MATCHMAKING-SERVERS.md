@@ -240,6 +240,14 @@ ini can be edited by hand. So the Client also reports what its cabs actually run
 - When two game folders on one Client report different fingerprints, Home shows a one-line notice ("Your cabs use different
   delay settings. ..."), because those cabs would stall against each other.
 - Code: `src/Exvs2.CardServer.Local/GameFiles/NetcodeFingerprint.cs`, `HookPolicy.NetcodeReport`.
+- Before every cab start the Client compares the cab's netcode keys with the shipped defaults and resets any that differ (the same reset as on
+  every Client start); when it can't (a program from the game folder is running, or the file is locked) the Start result says so in one plain line.
+- While a card is searching (or waiting for a partner) in a cab whose netcode keys aren't the defaults, the Client shows one plain line saying so
+  (`/api/op/teamup` state `own_netcode_differs`, or `own_netcode_unlocked` when an operator unlocked netcode). The Client works this out from its
+  own files, so it needs nothing from the matchmaker. ExactMath is left out of that comparison, like a matchmaker does.
+- OPTIONAL, ASSUMED name (no matchmaker sends it yet): a top-level word in the `POST /tag/presence` reply, `"keptApart": { "reason": "netcode_settings" }`,
+  sent while the card is searching and the matchmaker is keeping it apart from some players because their fingerprints differ. The Client then shows
+  "Some players can't be matched with you because their netcode settings differ from yours..." (never server text; no ids or fingerprints). Any other reason is ignored.
 
 ## Which servers cross-match (Servers tab)
 

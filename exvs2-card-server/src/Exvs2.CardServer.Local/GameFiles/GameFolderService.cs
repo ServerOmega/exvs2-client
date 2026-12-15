@@ -676,6 +676,44 @@ public sealed class GameFolderService
         return "Full dev menu on with #6 = 1 and #27 = 1 (files backed up first; Undo puts them back).";
     }
 
+    /// <summary>[2026-12-15] The input latency (keyDelay) in this folder's 29/testmode_pcb.json, read only. Null when the file or the entry
+    /// is missing or can't be parsed (the game then uses its own value). Throws <see cref="IOException"/> or
+    /// <see cref="UnauthorizedAccessException"/> when the file is there but can't be read.</summary>
+    public static int? ReadKeyDelay(string folder)
+    {
+        var path = TestModePath(folder);
+        if (!File.Exists(path)) return null;
+        var bytes = CabFileIo.ReadShared(path) ?? throw new IOException("testmode_pcb.json can't be read.");
+        if (!TestModeFile.TryParse(bytes, out var tm, out _) || tm is null) return null;
+        return tm.Ints.TryGetValue(DevMenuSupport.KeyDelayKey, out var v) ? (int)v.Value : null;
+    }
+
+    /// <summary>
+    /// [2026-12-15] Every Client start (and before Play starts a cab): put this folder's dev menu input latency (keyDelay in
+    /// 29/testmode_pcb.json) back to <see cref="DevMenuSupport.KeyDelayDefault"/>. Uses the same preview + save as the Dev menu
+    /// editor, so the file is backed up first, its SHA-1 is recalculated, and Undo puts it back. Never touches a folder whose cab is
+    /// running. Returns whether the value now matches (or there is nothing to match: no file or no entry) and one line for the log.
+    /// </summary>
+    public (bool Ok, string? Line) KeyDelayToDefault(string name)
+    {
+        var e = Find(name);
+        int? cur;
+        try { cur = ReadKeyDelay(e.Path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (false, "Input latency not checked: testmode_pcb.json can't be read."); }
+        if (cur is null || cur == DevMenuSupport.KeyDelayDefault) return (true, null);
+        if (_running.RunningIn(e.Path) is { } why) return (false, $"Input latency is {cur} frames, not the standard {DevMenuSupport.KeyDelayDefault}, and wasn't put back: {why}.");
+        try
+        {
+            var pv = Preview(name, new GameFolderEdit { KeyDelay = DevMenuSupport.KeyDelayDefault });
+            if (string.IsNullOrEmpty(pv.Id)) return (ReadKeyDelay(e.Path) is not int k || k == DevMenuSupport.KeyDelayDefault, null);
+            var r = Apply(pv.Id);
+            if (!r.Ok) return (false, "Input latency not put back: " + r.Message);
+        }
+        catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException) { return (false, "Input latency not put back: " + ex.Message); }
+        _log?.Info("gamefolders", $"'{e.Name}': input latency (keyDelay) {cur} -> {DevMenuSupport.KeyDelayDefault} frames, the standard value (backup made)");
+        return (true, $"Input latency put back from {cur} to the standard {DevMenuSupport.KeyDelayDefault} frames.");
+    }
+
     /// <summary>Turn on TEST menu Coin options → Free play (<see cref="TestMenuOptions.FreePlayKey"/>) in
     /// 29/testmode_pcb.json for a newly added folder. Uses the same preview + save as the page, so every file is
     /// backed up first and Undo puts it back. Skipped (with the reason) while the cab runs, when the file or the
