@@ -50,7 +50,7 @@ public class CurrentHookOnlyTests
     [Fact]
     public void Shipped_version_names_the_136_release_build()
     {
-        Assert.Equal("1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1-pr1-lli1-lag1-dsg1-sdup1-ncl1-fok1-pkpe1-rdg1-lease1", HookDllSettings.ShippedHookVersion);   // the version the DLL reports
+        Assert.Equal("1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1-pr1-lli1-lag1-dsg1-sdup1-ncl1-fok1-pkpe1-rdg1-lease1-ptl1", HookDllSettings.ShippedHookVersion);   // the version the DLL reports
         Assert.Equal("1.3.14 delay netcode", HookDllSettings.ShippedHookLabel);
         Assert.DoesNotContain("test", HookDllSettings.ShippedHookLabel, StringComparison.OrdinalIgnoreCase);
     }
@@ -59,7 +59,7 @@ public class CurrentHookOnlyTests
     public void The_130_hook_is_retired_and_135_is_the_shipped_hook()
     {
         const string v130 = "8da80c2b7f6f1ea63280ef354c80e93cb4aa340f9db76efc81d54fed5469b650";
-        Assert.Equal("cc1ff32c2c929e9719a3a6c24d88143363190a918e75facc2ddf2fb07733377b", ExeFingerprints.CurrentHookDllSha256);   // [0.1.0-pre.15] hook 1.3.14 (lease1)
+        Assert.Equal("5d02e9f23397f26cec6ebc0cc406508bfca35c0a4bbe6a40fa5c51f284391413", ExeFingerprints.CurrentHookDllSha256);   // [0.1.0-pre.15] hook 1.3.14 (lease1 + PairTransportLease switch, b49259b)
         Assert.Equal("47c4751708c084fac1c4d1d85f2d36260f6144ff1bcad6256a1e544542d09d09", ExeFingerprints.Hook1313Sha256);   // the 1.3.13 hook stays official
         Assert.Equal("3bb0b89e2ddd9e055bc870764a61019434ec912a4898c4676c06145d6282bb39", ExeFingerprints.Hook1312Sha256);   // the 1.3.12 hook stays official
         Assert.Equal("8f623093bb5b4a74b728b95800d23e40ad9536eaa6f45b924de4e53ca02cc3e8", ExeFingerprints.Hook1312PreFok1TestSha256);   // the 4d0e9d8 test hook stays official
