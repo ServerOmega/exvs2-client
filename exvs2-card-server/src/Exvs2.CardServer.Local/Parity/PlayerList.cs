@@ -947,6 +947,8 @@ public sealed class PlayerListClient
             PrivateRoom = PlayerRoom.CleanLocked(o["privateRoom"]),
             Waiting = row.State == "searching" && o["waiting"] is JsonValue wv && wv.TryGetValue<bool>(out var w) && w,
             Relayed = row.State == "in_match" && o["relayed"] is JsonValue rv && rv.TryGetValue<bool>(out var rl) && rl,
+            // [2026-12-15 player list filter note] the filters this player has on (newer matchmakers); only used inside the Client
+            Filters = PlayerFilters.Clean(o["filters"]),
         };
     }
 
@@ -1026,6 +1028,14 @@ public sealed partial record PlayerRow
     /// mode, class range, open; never the code, members or IPs). Null: none, or an older matchmaker.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PlayerRoom? PrivateRoom { get; init; }
+    /// <summary>[2026-12-15 player list filter note] The filters this player has on, as the matchmaker lists them. Never sent to the page
+    /// (it could show other players' settings): the Client turns them into <see cref="BlockedByFilter"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public PlayerFilters? Filters { get; init; }
+    /// <summary>[2026-12-15 player list filter note] True: this player has a filter on, and with it this Client's players can't connect to
+    /// them (their connection, bars or region is outside what the filter allows). Only the yes, never which filter.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BlockedByFilter { get; init; }
 }
 
 /// <summary>

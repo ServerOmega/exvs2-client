@@ -1024,6 +1024,27 @@ public sealed partial class ClientParity : IAsyncDisposable
         return rows.Select((r, i) => rtts[i] is int ms ? r with { RttMs = ms } : r).ToList();
     }
 
+    /// <summary>
+    /// [2026-12-15 player list filter note] Marks the rows of <paramref name="remote"/> (the player list of <paramref name="matchUrl"/>) that this
+    /// Client's players can't connect to because of the other player's filter. Uses the matchmaker's last answer for each of this Client's
+    /// active cards on that server; nothing is marked when there is none, when the server doesn't use filters, or when it lists no filters.
+    /// </summary>
+    internal RemotePlayers MarkFilterBlocks(RemotePlayers remote, string? matchUrl)
+    {
+        if (remote.State != "online" || remote.Players.Count == 0 || string.IsNullOrWhiteSpace(matchUrl) || !remote.Players.Any(r => r.Filters is not null)) return remote;
+        var ctx = _rt.Server?.Context;
+        var viewers = new List<ConnReply>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var id in Here.Active())
+        {
+            if (!_sentTo.TryGetValue(id, out var sent) || !SamePresenceBase(sent.Url, matchUrl)) continue;
+            if (!ConnStatus.TryGetValue(id, out var reply) || !reply.Enabled) continue;
+            viewers.Add(reply);
+            if (ctx is not null && PlayerListClient.CleanName(ctx.Cards.FindById(id)?.Name) is { } nm) names.Add(nm);
+        }
+        return remote with { Players = PlayerFilters.Mark(remote.Players, viewers, names) };
+    }
+
     /// <summary>[2026-11-22 ping] Whole ms to the matchmaker from its last probe round, or null when not measured.</summary>
     internal static int? RttOf(ConnReply? s) => s is { Bars: > 0 } && (s.Enabled || s.BarsMeasured) && double.IsFinite(s.RttMs) && s.RttMs > 0 ? (int)Math.Clamp(Math.Round(s.RttMs), 1, 5000) : null;
 
@@ -1552,7 +1573,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         app.MapGet("/api/players", async (HttpContext h) =>
         {
             if (!p.Settings.PlayerList) return Ok(new { enabled = false, here = Array.Empty<PlayerRow>(), server = (object?)null, labels = FlairLabels.Empty });
-            var remote = await p.Remote.FetchAsync(rt.Config.Config.Matchmaking.MatchUrl, h.RequestAborted);
+            var remote = p.MarkFilterBlocks(await p.Remote.FetchAsync(rt.Config.Config.Matchmaking.MatchUrl, h.RequestAborted), rt.Config.Config.Matchmaking.MatchUrl);
             // [2026-11-19] labels: the operator's own names for suit / badge numbers (data/playerlist-labels.json)
             // [2026-11-21 player region] each card's own pick or Auto-detected region; Via is the server when it differs
             var here = p.HereRows(remote.Region);
@@ -1571,6 +1592,7 @@ public sealed partial class ClientParity : IAsyncDisposable
             var e = rt.Servers.Get(id);
             // [2026-12-08, from #15] a row only listed automatically from the player's master is a public discovered read
             var remote = await p.Remote.FetchAsync(e.MatchUrl, privateRooms: true, publicRead: e.AutoListed && !activeOf(e.Id), h.RequestAborted);
+            if (activeOf(e.Id)) remote = p.MarkFilterBlocks(remote, e.MatchUrl);   // [2026-12-15] only the server this Client plays on has answers for its players
             return Ok(new { id = e.Id, label = e.Label, active = activeOf(e.Id), remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, remote.PrivateRooms, barsMeasured = BarsMeasuredOf(rt, e.MatchUrl, remote), labels = FlairLabels.Load(rt.Config.DataDir) });
         });
 

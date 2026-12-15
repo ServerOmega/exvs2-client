@@ -56,6 +56,14 @@ one window button).
     or loss looks wireless counts as unknown. The page shows this PC's result, the server's verdict and what others
     see. The protocol, thresholds and what can still be spoofed are in exvs2-lobbies ONLINE_MATCHMAKING.md, section
     "Connection filter".
+- **Filter note (2026-12-15):** a newer matchmaker may list the filters a player has in force on their `GET /players` row:
+  `"filters": {"wired": "only" | "no-wifi", "minBars": 3-5, "sameRegion": true}` (omitted = none; after search widening; words and
+  numbers only). The Client checks them against the matchmaker's last answer for each of its own cards on that server
+  (`Local/Parity/PlayerFilters.cs`): wired only needs the server's wired verdict, wired first turns away Wi-Fi, minimum bars and same
+  region count only when the server uses them and the numbers are known. When every card here is kept apart, the page row gets
+  `blockedByFilter: true` and says "You can't connect to this player because of a filter." The page never receives the filters
+  themselves. Rows in a match or a custom room, and the Client's own cards, are left alone. Older matchmakers send no `filters`, so
+  no note shows.
 - **Never shown or sent:** IPs, card ids, access codes, chip ids, serials, exact ping. Rows from the matchmaker are
   re-filtered to name/state/mode/connection/quality/classId; names are cut to 24 printable characters.
 - `GET /api/players` is readable on the LAN (like the Status page).

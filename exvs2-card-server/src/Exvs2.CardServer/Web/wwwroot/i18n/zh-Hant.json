@@ -5067,5 +5067,7 @@
   "extra.hookopt_psr": "在記錄中寫入卡頓報告",
   "extra.hookopt_psr_note": "每場對戰後，記錄每次卡頓等待的是哪位玩家。僅記錄，不改變時序。預設開啟。",
   "extra.hookopt_ltp": "輸入時序記錄",
-  "extra.hookopt_ltp_note": "記錄輸入到達畫面所需的時間，用於排查問題。不改變時序。預設關閉。"
+  "extra.hookopt_ltp_note": "記錄輸入到達畫面所需的時間，用於排查問題。不改變時序。預設關閉。",
+  "extra.pl_filter_note": "由於篩選器，你無法連線到該玩家。",
+  "extra.pl_filter_note_tip": "該玩家開啟了篩選器，而你的連線不符合，因此無法與其配對。"
 }

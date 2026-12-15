@@ -5067,5 +5067,7 @@
   "extra.hookopt_psr": "Lag report in the log",
   "extra.hookopt_psr_note": "After each battle, logs which player each lag pause waited on. Logging only; changes no timing. On by default.",
   "extra.hookopt_ltp": "Input timing log",
-  "extra.hookopt_ltp_note": "Logs how long your inputs take to reach the screen, for troubleshooting. Changes no timing. Off by default."
+  "extra.hookopt_ltp_note": "Logs how long your inputs take to reach the screen, for troubleshooting. Changes no timing. Off by default.",
+  "extra.pl_filter_note": "You can't connect to this player because of a filter.",
+  "extra.pl_filter_note_tip": "This player has a filter on, and your connection does not meet it, so you can't be matched with them."
 }
