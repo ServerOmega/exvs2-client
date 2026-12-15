@@ -42,6 +42,8 @@ public static class HookPlayerOptions
             "When a pair's search ends without a battle, the leader keeps searching instead of the PARTNER prompt.", "onoff", "1"),
         new("PairKeepContinuePair", "fixes", "Keep a continuing pair together",
             "When winners carry on as a pair, keep them together for the next search. Off by default.", "onoff", "0"),
+        new("PairTransportLease", "fixes", "Keep the pair connected after practice",
+            "Keeps a paired team's connection while they search again after practice. On by default.", "onoff", "1"),
         new("TeamUpPracticeHold", "fixes", "Team Up: hold practice",
             "If Team Up practice gets stuck loading, hold the partner-lost countdown so the pair keeps searching (gives up after 120 s). Off by default; set it on every cab.", "onoff", "0"),
         new("TeamUpLanRedirect", "fixes", "Team Up: same-router fix",
