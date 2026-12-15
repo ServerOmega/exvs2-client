@@ -141,7 +141,8 @@ public sealed class CurrentRoomClient
     }
 
     /// <summary>[2026-12-09 relay fallback] The room view plus the asking card's relay grant, when the matchmaker sent one
-    /// (field <c>relay</c>; older matchmakers send none). The grant is never kept with the room snapshot.</summary>
+    /// (field <c>relay</c>; older matchmakers send none). A NotInRoom reply may explicitly authorize an original queued pair
+    /// through <c>pairTransport</c>. Neither grant is kept with the room snapshot.</summary>
     public async Task<(RoomAnswer Answer, RoomSnap? Room, RelayGrantInfo? Relay)> FetchWithRelayAsync(string? matchUrl, string? secret, uint pilotId, CancellationToken ct)
     {
         var b = PlayerListClient.BaseUrl(matchUrl);
@@ -158,7 +159,8 @@ public sealed class CurrentRoomClient
             JsonObject? o;
             try { o = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)) as JsonObject; } catch (JsonException) { return (RoomAnswer.Failed, null, null); }
             var (answer, room) = Parse(o);
-            return (answer, room, answer == RoomAnswer.InRoom ? RelayGrantParse.Parse(o?["relay"]) : null);
+            return (answer, room, answer == RoomAnswer.InRoom ? RelayGrantParse.Parse(o?["relay"]) :
+                answer == RoomAnswer.NotInRoom ? RelayGrantParse.ParsePairTransport(o?["pairTransport"]) : null);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { return (RoomAnswer.Failed, null, null); }
     }

@@ -5,7 +5,14 @@ namespace Exvs2.CardServer.Local.Parity;
 
 /// <summary>[2026-12-09 relay fallback] A relay grant for one card's seat: the room, the seat's per-room serial key
 /// (which cab here) and the text for that cab's hook.</summary>
-public sealed record RelayGrantInfo(uint RoomId, string Sk, string Grant);
+public sealed record RelayGrantInfo(uint RoomId, string Sk, string Grant)
+{
+    /// <summary>Present only on explicit queued-pair authorization, never inferred from an ended room.</summary>
+    public PairTransportLease? PairTransport { get; init; }
+}
+
+/// <summary>Server authorization for the original human pair's transport while it is queued. Memory only.</summary>
+public sealed record PairTransportLease(string LeaseId, string SelfPk, string PartnerPk, long ExpiresAtUnixMs);
 
 /// <summary>
 /// [2026-12-09 relay fallback] The <c>relay</c> part of the matchmaker's room view (GET /tag/room/{pilotId}): the asking
@@ -13,6 +20,28 @@ public sealed record RelayGrantInfo(uint RoomId, string Sk, string Grant);
 /// </summary>
 public static class RelayGrantParse
 {
+    /// <summary>Optional v1 queued-pair authorization. Never inferred from NotInRoom or presence.</summary>
+    public static RelayGrantInfo? ParsePairTransport(JsonNode? node)
+    {
+        try
+        {
+            if (node is not JsonObject o || o["v"] is not JsonValue v || !v.TryGetValue<int>(out var version) || version != 1 ||
+                o["state"] is not JsonValue s || !s.TryGetValue<string>(out var state) || state != "queued" ||
+                Parse(o["relay"]) is not { } relay ||
+                o["roomId"] is not JsonValue r || RoomIdOf(r) != relay.RoomId) return null;
+            string? Key(string name) => o[name] is JsonValue value && value.TryGetValue<string>(out var key) &&
+                key.Length == 16 && key.All(Uri.IsHexDigit) ? key.ToLowerInvariant() : null;
+            var sk = Key("selfSk"); var self = Key("selfPk"); var partner = Key("partnerPk");
+            if (sk != relay.Sk || self is null || partner is null || self == partner ||
+                o["leaseId"] is not JsonValue l || !l.TryGetValue<string>(out var leaseId) ||
+                leaseId.Length is < 16 or > 64 || !leaseId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ||
+                o["expiresAtUnixMs"] is not JsonValue e || !e.TryGetValue<long>(out var expires) ||
+                expires is <= 0 or > 253402300799999) return null;
+            return relay with { PairTransport = new(leaseId, self, partner, expires) };
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or FormatException) { return null; }
+    }
+
     /// <summary>{ roomId, sk, grant } -> the grant; missing or malformed -> null.</summary>
     public static RelayGrantInfo? Parse(JsonNode? node)
     {
