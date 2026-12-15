@@ -947,8 +947,6 @@ public sealed class PlayerListClient
             PrivateRoom = PlayerRoom.CleanLocked(o["privateRoom"]),
             Waiting = row.State == "searching" && o["waiting"] is JsonValue wv && wv.TryGetValue<bool>(out var w) && w,
             Relayed = row.State == "in_match" && o["relayed"] is JsonValue rv && rv.TryGetValue<bool>(out var rl) && rl,
-            // [2026-12-15 player list filter note] the filters this player has on (newer matchmakers); only used inside the Client
-            Filters = PlayerFilters.Clean(o["filters"]),
         };
     }
 
@@ -998,6 +996,26 @@ public sealed class PlayerListClient
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { return null; }
     }
 
+    /// <summary>
+    /// [2026-12-15 player list filter note] POST {base}/tag/players/filtered (tag secret, like presence): the listed players this pilot can't be
+    /// matched with because of their filters. Null when the matchmaker has no such answer (older: 404; connection filter off; viewer unknown)
+    /// or can't be reached. The tag secret is never logged and the answer is re-checked (<see cref="FilterAnswer.FromReply"/>).
+    /// </summary>
+    public async Task<FilterAnswer?> FetchFilteredAsync(string? matchUrl, string? secret, uint pilotId, CancellationToken ct)
+    {
+        var b = BaseUrl(matchUrl);
+        if (b is null || pilotId == 0 || string.IsNullOrWhiteSpace(secret)) return null;
+        using var req = new HttpRequestMessage(HttpMethod.Post, b + "/tag/players/filtered") { Content = JsonContent.Create(new { pilotId }) };
+        req.Headers.Add("X-Tag-Secret", secret.Trim());
+        try
+        {
+            using var resp = await _http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            return FilterAnswer.FromReply(JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { return null; }
+    }
+
     /// <summary>A JSON integer, or 0.</summary>
     private static long Num(JsonNode? n) => n is JsonValue v && v.TryGetValue<long>(out var l) ? l : 0;
 }
@@ -1028,12 +1046,9 @@ public sealed partial record PlayerRow
     /// mode, class range, open; never the code, members or IPs). Null: none, or an older matchmaker.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PlayerRoom? PrivateRoom { get; init; }
-    /// <summary>[2026-12-15 player list filter note] The filters this player has on, as the matchmaker lists them. Never sent to the page
-    /// (it could show other players' settings): the Client turns them into <see cref="BlockedByFilter"/>.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public PlayerFilters? Filters { get; init; }
     /// <summary>[2026-12-15 player list filter note] True: this player has a filter on, and with it this Client's players can't connect to
-    /// them (their connection, bars or region is outside what the filter allows). Only the yes, never which filter.</summary>
+    /// them (their connection, bars or region is outside what the filter allows). Only the yes, never which filter. Set by the Client from the
+    /// matchmaker's per-viewer answer (<see cref="FilterAnswer"/>); the public player list never says anything about filters.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool BlockedByFilter { get; init; }
 }

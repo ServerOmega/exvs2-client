@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -6,120 +7,74 @@ using Exvs2.CardServer.Web;
 
 namespace Exvs2.CardServer.Tests;
 
-/// <summary>[2026-12-15] Players page: a player who has a filter on that this Client's players can't meet gets a plain "can't connect because of a
-/// filter" note. The matchmaker lists each player's filters in force; the Client works out the yes/no and the page only gets that.</summary>
+/// <summary>[2026-12-15] Players page: a player whose filter keeps this Client's players apart gets a plain "can't connect because of a filter"
+/// note. The matchmaker's public list says nothing about filters; the Client asks it per card with the tag secret (POST /tag/players/filtered)
+/// and the page only gets the yes/no.</summary>
 public sealed class PlayerFilterNoteTests
 {
-    private static ConnReply Viewer(string effective = "wired", int bars = 4, string region = "NA", bool barsFilter = true, bool regionFilter = true, bool enabled = true,
-        string reported = "wired", string probe = "stable") =>
-        new(enabled, 0, null, 0, reported, effective, "anyone", probe, 0, 0, 0, 10, 0) { Bars = bars, Region = region, BarsFilter = barsFilter, RegionFilter = regionFilter };
+    private const string KeyA = "0123456789abcdef0123456789abcdef", KeyB = "fedcba9876543210fedcba9876543210";
 
-    private static PlayerRow Row(string name, string state = "searching", string region = "", JsonNode? filters = null)
+    private static PlayerRow Row(string name, string state = "searching", string? key = null, JsonNode? room = null)
     {
-        var o = new JsonObject { ["name"] = name, ["state"] = state, ["mode"] = "mix-match", ["connection"] = "wifi", ["quality"] = "unknown", ["region"] = region };
-        if (filters is not null) o["filters"] = filters.DeepClone();
+        var o = new JsonObject { ["name"] = name, ["state"] = state, ["mode"] = "mix-match", ["connection"] = "wired", ["quality"] = "stable" };
+        if (key is not null) o["profileKey"] = key;
+        if (room is not null) o["room"] = room.DeepClone();
         return PlayerListClient.Clean(o);
     }
 
-    private static JsonNode F(string json) => JsonNode.Parse(json)!;
+    private static FilterAnswer Ans(params (string? Name, string? Key)[] e) => new(e.Select(x => new FilterAnswer.Entry(x.Name, x.Key)).ToList());
 
     [Fact]
-    public void The_matchmakers_filters_are_read_and_cleaned()
+    public void The_answer_is_read_and_cleaned_and_a_disabled_or_odd_reply_is_no_answer()
     {
-        Assert.Null(PlayerFilters.Clean(null));
-        Assert.Null(PlayerFilters.Clean(F("{}")));
-        Assert.Null(PlayerFilters.Clean(F("{\"wired\":\"anyone\",\"minBars\":2,\"sameRegion\":false}")));          // nothing that filters
-        Assert.Equal(new PlayerFilters("only", 0, false), PlayerFilters.Clean(F("{\"wired\":\"Only\"}")));
-        Assert.Equal(new PlayerFilters("no-wifi", 4, true), PlayerFilters.Clean(F("{\"wired\":\"no-wifi\",\"minBars\":4,\"sameRegion\":true,\"ip\":\"x\"}")));
-        Assert.Null(Row("A").Filters);
-        Assert.Equal(new PlayerFilters("only", 0, false), Row("B", filters: F("{\"wired\":\"only\"}")).Filters);
+        Assert.Null(FilterAnswer.FromReply(null));
+        Assert.Null(FilterAnswer.FromReply(JsonNode.Parse("{\"ok\":true,\"enabled\":false}")));
+        Assert.Null(FilterAnswer.FromReply(JsonNode.Parse("{\"ok\":true}")));
+        Assert.Null(FilterAnswer.FromReply(JsonNode.Parse("{\"enabled\":true}")));                  // no list
+        var a = FilterAnswer.FromReply(JsonNode.Parse("{\"ok\":true,\"enabled\":true,\"blocked\":[{\"name\":\"CHAR\",\"profileKey\":\"" + KeyA + "\",\"wired\":\"only\"},{\"name\":\"SAYLA\"},{\"profileKey\":\"nope\"},5]}"))!;
+        Assert.Equal(new[] { ("CHAR", KeyA), ("SAYLA", (string?)null) }, a.Blocked.Select(b => (b.Name!, b.ProfileKey)));
+        Assert.Empty(FilterAnswer.FromReply(JsonNode.Parse("{\"enabled\":true,\"blocked\":[]}"))!.Blocked);
     }
 
     [Fact]
-    public void A_wired_only_player_cant_be_met_from_wifi_or_unknown_but_can_from_wired()
+    public void Rows_are_marked_by_profile_key_or_a_name_that_is_on_one_row_only()
     {
-        var f = new PlayerFilters("only", 0, false);
-        Assert.True(f.Blocks(Viewer("wifi", reported: "wifi"), ""));
-        Assert.True(f.Blocks(Viewer("unknown", reported: "unknown", probe: "none"), ""));
-        Assert.False(f.Blocks(Viewer("wired"), ""));
-        Assert.False(f.Blocks(Viewer("unknown", reported: "wired", probe: "checking"), ""));   // server check not done yet: no verdict, no note
-        Assert.True(f.Blocks(Viewer("unknown", reported: "wired", probe: "wireless-like"), ""));
-    }
-
-    [Fact]
-    public void A_wired_first_player_only_turns_away_wifi()
-    {
-        var f = new PlayerFilters("no-wifi", 0, false);
-        Assert.True(f.Blocks(Viewer("wifi", reported: "wifi"), ""));
-        Assert.False(f.Blocks(Viewer("unknown", reported: "unknown", probe: "none"), ""));
-        Assert.False(f.Blocks(Viewer("wired"), ""));
-    }
-
-    [Fact]
-    public void Minimum_bars_and_same_region_count_only_when_the_server_uses_them_and_the_numbers_are_known()
-    {
-        var bars = new PlayerFilters("", 4, false);
-        Assert.True(bars.Blocks(Viewer(bars: 3), ""));
-        Assert.False(bars.Blocks(Viewer(bars: 4), ""));
-        Assert.False(bars.Blocks(Viewer(bars: 0), ""));                     // not measured yet
-        Assert.False(bars.Blocks(Viewer(bars: 1, barsFilter: false), ""));  // this server ignores minimum bars
-
-        var reg = new PlayerFilters("", 0, true);
-        Assert.True(reg.Blocks(Viewer(region: "NA"), "EU"));
-        Assert.False(reg.Blocks(Viewer(region: "NA"), "na"));
-        Assert.False(reg.Blocks(Viewer(region: "NA"), ""));                 // their region is None: counts as any
-        Assert.False(reg.Blocks(Viewer(region: ""), "EU"));                 // ours unknown
-        Assert.False(reg.Blocks(Viewer(region: "NA", regionFilter: false), "EU"));
-    }
-
-    [Fact]
-    public void A_server_without_filters_never_blocks()
-    {
-        Assert.False(new PlayerFilters("only", 5, true).Blocks(Viewer("wifi", 1, "NA", enabled: false), "EU"));
-        Assert.False(new PlayerFilters("only", 5, true).Blocks(ConnReply.NoFilters, "EU"));
-    }
-
-    [Fact]
-    public void Rows_are_marked_only_when_every_card_here_is_kept_apart_and_the_page_never_gets_the_filter()
-    {
-        var wiredOnly = F("{\"wired\":\"only\"}");
         var rows = new List<PlayerRow>
         {
-            Row("FILTERED", filters: wiredOnly),
-            Row("OPEN"),
-            Row("BUSY", state: "in_match", filters: wiredOnly),
-            Row("MINE", filters: wiredOnly),
-            Row("LOOSE", filters: F("{\"minBars\":3}")),
+            Row("CHAR", key: KeyA), Row("OPEN", key: KeyB), Row("SAYLA"), Row("TWIN"), Row("TWIN"),
         };
-        var wifi = Viewer("wifi", 4, reported: "wifi");
-        var wired = Viewer("wired", 4);
-        var own = new HashSet<string> { "MINE" };
-
-        var one = PlayerFilters.Mark(rows, new[] { wifi }, own);
-        Assert.Equal(new[] { "FILTERED" }, one.Where(r => r.BlockedByFilter).Select(r => r.Name));   // in a match, own card, and a filter this Client meets are left alone
-
-        // a second card on a wired cab can still meet them, so no note
-        Assert.DoesNotContain(PlayerFilters.Mark(rows, new[] { wifi, wired }, own), r => r.BlockedByFilter);
-        // nothing known about this Client's players: nothing marked
-        Assert.DoesNotContain(PlayerFilters.Mark(rows, Array.Empty<ConnReply>(), own), r => r.BlockedByFilter);
-
-        // JSON for the page: only the yes, and only on the marked row; never the filter itself
-        var json = JsonSerializer.Serialize(one, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        var arr = JsonNode.Parse(json)!.AsArray();
-        Assert.True(arr[0]!["blockedByFilter"]!.GetValue<bool>());
-        Assert.Null(arr[1]!["blockedByFilter"]);
-        Assert.DoesNotContain("filters", json, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("wired\":\"only", json);
+        var marked = FilterAnswer.Mark(rows, new FilterAnswer?[] { Ans(("CHAR", KeyA), ("SAYLA", null), ("TWIN", null)) }, new HashSet<string>());
+        Assert.Equal(new[] { "CHAR", "SAYLA" }, marked.Where(r => r.BlockedByFilter).Select(r => r.Name));   // TWIN is two rows: can't tell which, so neither
+        // a key that differs is a different player, even with the same name
+        var other = FilterAnswer.Mark(new[] { Row("CHAR", key: KeyB) }, new FilterAnswer?[] { Ans(("CHAR", KeyA)) }, new HashSet<string>());
+        Assert.DoesNotContain(other, r => r.BlockedByFilter);
     }
 
     [Fact]
-    public void A_row_in_a_custom_room_is_not_marked()
+    public void A_row_is_marked_only_when_every_card_here_is_kept_apart_and_a_card_without_an_answer_means_no_note()
     {
-        var o = new JsonObject { ["name"] = "ROOMIE", ["state"] = "searching", ["connection"] = "wifi", ["quality"] = "unknown",
-            ["filters"] = F("{\"wired\":\"only\"}"), ["room"] = F("{\"kind\":\"public\",\"id\":7,\"name\":\"Fun\"}") };
-        var row = PlayerListClient.Clean(o);
-        Assert.NotNull(row.Room);
-        Assert.DoesNotContain(PlayerFilters.Mark(new[] { row }, new[] { Viewer("wifi", reported: "wifi") }, new HashSet<string>()), r => r.BlockedByFilter);
+        var rows = new[] { Row("CHAR", key: KeyA), Row("BUSY", "in_match", key: KeyB), Row("MINE", key: "11111111111111111111111111111111"),
+            Row("ROOMIE", room: JsonNode.Parse("{\"kind\":\"public\",\"id\":7,\"name\":\"Fun\"}")) };
+        var all = Ans(("CHAR", KeyA), ("BUSY", KeyB), ("MINE", "11111111111111111111111111111111"), ("ROOMIE", null));
+        var own = new HashSet<string> { "MINE" };
+        Assert.Equal(new[] { "CHAR" }, FilterAnswer.Mark(rows, new FilterAnswer?[] { all }, own).Where(r => r.BlockedByFilter).Select(r => r.Name));   // not in a match, own card or room
+        Assert.Equal(new[] { "CHAR" }, FilterAnswer.Mark(rows, new FilterAnswer?[] { all, all }, own).Where(r => r.BlockedByFilter).Select(r => r.Name));
+        Assert.DoesNotContain(FilterAnswer.Mark(rows, new FilterAnswer?[] { all, Ans(("OTHER", null)) }, own), r => r.BlockedByFilter);   // a second card can still meet CHAR
+        Assert.DoesNotContain(FilterAnswer.Mark(rows, new FilterAnswer?[] { all, null }, own), r => r.BlockedByFilter);                      // no answer for a card
+        Assert.DoesNotContain(FilterAnswer.Mark(rows, Array.Empty<FilterAnswer?>(), own), r => r.BlockedByFilter);
+    }
+
+    [Fact]
+    public void The_public_list_never_carries_filters_and_a_row_has_no_field_for_them()
+    {
+        // an older (or this) matchmaker that sent a filters object on a public row would be ignored: rows are rebuilt from known fields only
+        var o = JsonNode.Parse("{\"name\":\"CHAR\",\"state\":\"searching\",\"connection\":\"wired\",\"quality\":\"stable\",\"filters\":{\"wired\":\"only\",\"minBars\":5}}")!.AsObject();
+        var json = JsonSerializer.Serialize(PlayerListClient.Clean(o), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.DoesNotContain("filters", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("minBars", json);
+        Assert.DoesNotContain("blockedByFilter", json);
+        Assert.Contains("\"blockedByFilter\":true", JsonSerializer.Serialize(PlayerListClient.Clean(o) with { BlockedByFilter = true }, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        Assert.Null(typeof(PlayerRow).GetProperty("Filters"));
     }
 
     [Fact]
@@ -137,41 +92,85 @@ public sealed class PlayerFilterNoteTests
         }
     }
 
-    private const string WifiReply = """
-        {"ok":true,"connFilter":{"enabled":true,"widenAfterSeconds":0,"bars":true,"regionFilter":true},
-         "connection":{"reported":"wifi","effective":"wifi","pref":"anyone","probe":"none","jitterMs":0,"spikeMs":0,"lossPercent":0,"samples":0}}
-        """;
+    /// <summary>Wraps the stub matchmaker: answers POST /tag/players/filtered with <see cref="Reply"/> and records who asked how.</summary>
+    private sealed class FilteredStub(StubMatchmaker inner) : DelegatingHandler(inner)
+    {
+        public HttpStatusCode Status = HttpStatusCode.OK;
+        public string Reply = "{\"ok\":true,\"enabled\":false}";
+        public List<(string? Secret, string Body)> Asked { get; } = new();
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        {
+            if (r.RequestUri!.AbsolutePath.EndsWith("/tag/players/filtered"))
+            {
+                var body = r.Content is null ? "" : await r.Content.ReadAsStringAsync(ct);
+                lock (Asked) Asked.Add((r.Headers.TryGetValues("X-Tag-Secret", out var v) ? v.Single() : null, body));
+                return new HttpResponseMessage(Status) { Content = new StringContent(Reply, Encoding.UTF8, "application/json") };
+            }
+            return await base.SendAsync(r, ct);
+        }
+    }
 
-    // two searching players: one has a wired-only filter on, one has none; both rows also carry extra fields a page must never get
     private const string Players = """
         {"players":[
-          {"name":"STRICT","state":"searching","mode":"mix-match","connection":"wired","quality":"stable","ip":"leak-check-address","filters":{"wired":"only","minBars":5}},
-          {"name":"EASY","state":"searching","mode":"mix-match","connection":"wired","quality":"stable"}]}
+          {"name":"STRICT","state":"searching","mode":"mix-match","connection":"wired","quality":"stable","profileKey":"0123456789abcdef0123456789abcdef"},
+          {"name":"EASY","state":"searching","mode":"mix-match","connection":"wired","quality":"stable","profileKey":"fedcba9876543210fedcba9876543210"}]}
         """;
 
+    private static async Task<JsonNode> Flagged(TestClient c, Func<JsonArray, bool> done)
+    {
+        JsonNode api = null!;
+        for (var i = 0; i < 60; i++)
+        {
+            api = await c.Get("api/players");
+            if (done(api["server"]!["players"]!.AsArray())) break;
+            await Task.Delay(50);
+        }
+        return api;
+    }
+
     [Fact]
-    public async Task The_players_api_marks_a_player_whose_filter_keeps_this_clients_card_apart_and_never_hands_out_the_filter()
+    public async Task The_players_api_asks_the_matchmaker_with_the_tag_secret_and_marks_only_the_player_it_names()
     {
         var (c, mm) = await ParityWebTests.Start(Players);
         await using var _ = c;
-        c.Rt.Parity.AnswerProbes = false;
-        mm.PresenceReply = WifiReply;
+        var stub = new FilteredStub(mm) { Reply = "{\"ok\":true,\"enabled\":true,\"blocked\":[{\"name\":\"STRICT\",\"profileKey\":\"" + KeyA + "\"}]}" };
+        c.Rt.Parity.Remote = new PlayerListClient(stub);
         await ParityWebTests.CardIn(c, FakeCard.Make(71));
-        await ParityWebTests.Until(() => c.Rt.Parity.ConnStatus.Values.Any(v => v.Enabled && v.Effective == "wifi"));
 
-        var api = await c.Get("api/players");
+        var api = await Flagged(c, rows => rows.Any(r => r!["blockedByFilter"] is not null));
         var rows = api["server"]!["players"]!.AsArray();
         Assert.True(rows.Single(r => r!["name"]!.GetValue<string>() == "STRICT")!["blockedByFilter"]!.GetValue<bool>());
         Assert.Null(rows.Single(r => r!["name"]!.GetValue<string>() == "EASY")!["blockedByFilter"]);
+        lock (stub.Asked)
+        {
+            Assert.NotEmpty(stub.Asked);
+            Assert.All(stub.Asked, a => { Assert.Equal("fake-tag-secret-for-tests", a.Secret); Assert.Matches("^\\{\"pilotId\":\\d+\\}$", a.Body); });
+        }
         var text = api.ToJsonString();
-        Assert.DoesNotContain("minBars", text);
+        Assert.DoesNotContain("fake-tag-secret-for-tests", text);
         Assert.DoesNotContain("filters", text, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("leak-check-address", text);
 
-        // once the matchmaker verifies this PC as wired, the same player can be met and the note goes away
-        mm.PresenceReply = WifiReply.Replace("\"reported\":\"wifi\",\"effective\":\"wifi\"", "\"reported\":\"wired\",\"effective\":\"wired\"").Replace("\"probe\":\"none\"", "\"probe\":\"stable\"");
-        await c.Rt.Parity.SendAsync(c.Rt.Parity.Here.Active(), CancellationToken.None);
-        rows = (await c.Get("api/players"))["server"]!["players"]!.AsArray();
-        Assert.Null(rows.Single(r => r!["name"]!.GetValue<string>() == "STRICT")!["blockedByFilter"]);   // wired now; bars: this card has none measured, so no claim
+        // a repeat refresh inside a few seconds reuses the answer
+        var before = stub.Asked.Count;
+        await c.Get("api/players");
+        Assert.Equal(before, stub.Asked.Count);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, "{}")]                                       // an older matchmaker
+    [InlineData(HttpStatusCode.OK, "{\"ok\":true,\"enabled\":false}")]               // a server without the connection filter, or that doesn't know the card
+    [InlineData(HttpStatusCode.InternalServerError, "oops")]
+    [InlineData(HttpStatusCode.OK, "not json")]
+    public async Task No_answer_means_no_note_and_the_list_still_works(HttpStatusCode status, string body)
+    {
+        var (c, mm) = await ParityWebTests.Start(Players);
+        await using var _ = c;
+        var stub = new FilteredStub(mm) { Status = status, Reply = body };
+        c.Rt.Parity.Remote = new PlayerListClient(stub);
+        await ParityWebTests.CardIn(c, FakeCard.Make(72));
+        await Flagged(c, _ => { lock (stub.Asked) return stub.Asked.Count > 0; });
+        var rows = (await c.Get("api/players"))["server"]!["players"]!.AsArray();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, r => Assert.Null(r!["blockedByFilter"]));
     }
 }

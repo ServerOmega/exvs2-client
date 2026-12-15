@@ -8,7 +8,7 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ### Added
 
-- **Players page: filter note:** when another player has a filter on and your connection does not meet it (for example they only match wired players and you are on Wi-Fi), their row now says "You can't connect to this player because of a filter." It only shows once the matchmaking server tells the Client about that player's filter; the filter itself is never shown.
+- **Players page: filter note:** when another player has a filter on and your connection does not meet it (for example they only match wired players and you are on Wi-Fi), their row now says "You can't connect to this player because of a filter." The Client asks the matchmaking server about your own players with your server key, so it only shows on servers that support this; the filter itself is never shown and is not on the public player list.
 
 ## [0.1.0-pre.14] - 2026-12-14
 
