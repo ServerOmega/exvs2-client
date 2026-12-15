@@ -60,6 +60,8 @@ public sealed class HookDllSettings
         ("Log", "Write xinput-hook.log", "Writes xinput-hook.log in the cab folder when the cab starts.", "1", "onoff"),
         ("Trace", "Trace log", "A more detailed hook log. Off by default.", "0", "onoff"),
         ("PairKeepContinuePair", "Keep a continuing pair together", "When winners carry on as a pair, keep them together for the next search. Off by default.", "0", "onoff"),
+        // [2026-12-15] Hook 1.3.14 ini switch (release/hook-140). The key name must match the hook. On by default; a missing key means on. Not a netcode key, so a player's off stays off.
+        ("PairTransportLease", "Keep the pair connected after practice", "Keeps a paired team's connection while they search again after practice. 1 = on (default); a missing key means on; 0 = off.", "1", "onoff"),
         ("DelayBattleOnly", "Delay changes in battle only", "Input-delay changes apply during battle, not in menus.", "1", "onoff"),
         ("FreePlayNoLimit", "Free play: no credit limit", "Free play is not ended by a credit or play-count limit.", "1", "onoff"),
         ("NameProbe", "Name probe", "Optional debug name probe. Leave blank unless you were asked to set it.", "", "text"),
@@ -671,7 +673,7 @@ public sealed class HookDllSettings
         "PingOverlayScale", "PingOverlayOpacity", "PingOverlayGoodMs", "PingOverlayWarnMs",
         "NoNightMixMatch", "DesyncFinder", "DesyncGuard", "DesyncGuardEndMatch", "DesyncGuardTest",
         "RawInputPump", "JvsFreshInput", "TapLatch", "FocusOnlyKeyboard",
-        "PostResultsRescueMs", "StuckResultsRescueMs", "RoomDiag", "PairKeepAfterPracticeError", "PeerStallReport",
+        "PostResultsRescueMs", "StuckResultsRescueMs", "RoomDiag", "PairKeepAfterPracticeError", "PairTransportLease", "PeerStallReport",
     };
 
     /// <summary>[2026-12-14] The reset table: each <see cref="NetcodeKeys"/> key with the value a new ini gets, which is the shipped template

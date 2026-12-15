@@ -5072,5 +5072,7 @@
   "extra.hookopt_ltp": "Input timing log",
   "extra.hookopt_ltp_note": "Logs how long your inputs take to reach the screen, for troubleshooting. Changes no timing. Off by default.",
   "extra.pl_filter_note": "You can't connect to this player because of a filter.",
-  "extra.pl_filter_note_tip": "This player has a filter on, and your connection does not meet it, so you can't be matched with them."
+  "extra.pl_filter_note_tip": "This player has a filter on, and your connection does not meet it, so you can't be matched with them.",
+  "extra.hookopt_ptl": "Keep the pair connected after practice",
+  "extra.hookopt_ptl_note": "Keeps a paired team's connection while they search again after practice. On by default."
 }

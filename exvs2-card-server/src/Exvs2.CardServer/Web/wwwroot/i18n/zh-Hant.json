@@ -5072,5 +5072,7 @@
   "extra.hookopt_ltp": "輸入時序記錄",
   "extra.hookopt_ltp_note": "記錄輸入到達畫面所需的時間，用於排查問題。不改變時序。預設關閉。",
   "extra.pl_filter_note": "由於篩選器，你無法連線到該玩家。",
-  "extra.pl_filter_note_tip": "該玩家開啟了篩選器，而你的連線不符合，因此無法與其配對。"
+  "extra.pl_filter_note_tip": "該玩家開啟了篩選器，而你的連線不符合，因此無法與其配對。",
+  "extra.hookopt_ptl": "練習後再搜尋時保持配對連線",
+  "extra.hookopt_ptl_note": "練習後再搜尋時，保持配對隊伍的連線。預設開啟。"
 }

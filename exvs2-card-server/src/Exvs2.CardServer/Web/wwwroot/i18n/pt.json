@@ -5072,5 +5072,7 @@
   "binds.pad_xbox_numbers_no_access": "O Linux não deixa o jogo abrir este controle diretamente, então aqui os botões dele usam a numeração do Xbox (Cross 1, Circle 2, Square 3). Permita o acesso ao dispositivo /dev/hidraw dele para usar a numeração normal.",
   "binds.pad_xbox_numbers_sdl": "Suas configurações do Proton enviam este controle pelo SDL, então aqui os botões dele usam a numeração do Xbox (Cross 1, Circle 2, Square 3).",
   "extra.pl_filter_note": "Você não pode se conectar a este jogador por causa de um filtro.",
-  "extra.pl_filter_note_tip": "Este jogador ativou um filtro e a sua conexão não atende a ele, então você não pode ser pareado com ele."
+  "extra.pl_filter_note_tip": "Este jogador ativou um filtro e a sua conexão não atende a ele, então você não pode ser pareado com ele.",
+  "extra.hookopt_ptl": "Manter a dupla conectada depois do treino",
+  "extra.hookopt_ptl_note": "Mantém a conexão da dupla enquanto buscam de novo depois do treino. Ativado por padrão."
 }
