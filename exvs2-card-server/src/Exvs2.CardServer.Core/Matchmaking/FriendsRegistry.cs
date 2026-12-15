@@ -17,9 +17,18 @@ public enum FriendResult
 /// <param name="ProfileKey">[2026-11-23] The player's opaque profile key when known (a card here, a remembered room, or a
 /// matchmaker that sends one); opens the right profile even with a duplicate or missing name. Never a card or chip id.</param>
 /// <param name="FavMsId">[2026-12-04] Optional favorite suit / class the matchmaker may send on the friends row.</param>
-public sealed record FriendEntry(uint PilotId, string Name, string Kind, DateTimeOffset? Added, DateTimeOffset? LastPlayed, bool HasTagTeam, string? ProfileKey = null, uint FavMsId = 0, string? FavName = null, uint ClassId = 0, uint Grade = 0);
+/// <param name="Home">[2026-12-14 cross-server friends] Name of the friend's friends server when it isn't this one. Optional.</param>
+/// <param name="Presence">[2026-12-14] Mutual friends only: online | offline | unknown. Optional.</param>
+/// <param name="Delivery">[2026-12-14] Cross-server progress: queued | sent | confirming | failed. Optional.</param>
+public sealed record FriendEntry(uint PilotId, string Name, string Kind, DateTimeOffset? Added, DateTimeOffset? LastPlayed, bool HasTagTeam, string? ProfileKey = null, uint FavMsId = 0, string? FavName = null, uint ClassId = 0, uint Grade = 0,
+    string? Home = null, string? Presence = null, string? Delivery = null);
 public sealed record FriendCounts(int Friends, int Incoming, int Outgoing, int Blocked);
-public sealed record FriendCapabilities(bool SharedAuthority, bool AutoCreateTagTeam, bool DeleteTagTeams, bool CardProofRequired);
+/// <param name="CrossServer">[2026-12-14] The matchmaker shares friends with other servers peer to peer (each player has one
+/// friends server, picked by their card). Older matchmakers leave the optional fields out.</param>
+public sealed record FriendCapabilities(bool SharedAuthority, bool AutoCreateTagTeam, bool DeleteTagTeams, bool CardProofRequired,
+    bool CrossServer = false, bool Presence = false, string? ServerId = null, string? ServerName = null);
+/// <summary>[2026-12-14] Result of "Move my friends list to this server".</summary>
+public sealed record FriendHomeResult(bool Ok, bool Moved, int Merged, string? ServerName, string Message);
 public sealed class FriendRegistryException(string code, string message, HttpStatusCode status) : HttpRequestException(message, null, status)
 {
     public string Code { get; } = code;
@@ -54,6 +63,8 @@ public interface IFriendsRegistry
     /// store both keep that name. Returns false when the registry did not answer or the name was empty.
     /// </summary>
     Task<bool> UpdateName(uint pilotId, string name, CancellationToken ct);
+    /// <summary>[2026-12-14] Make this matchmaker the player's friends server (card-signed POST /tag/friends/home). Null = not supported.</summary>
+    Task<FriendHomeResult?> SetHome(uint pilotId, string serverId, CancellationToken ct) => Task.FromResult<FriendHomeResult?>(null);
 }
 
 public static class FriendOps
@@ -92,7 +103,10 @@ public static class FriendOps
                     x["kind"] is JsonValue kv && kv.TryGetValue<string>(out var k) ? k : tab, D(x["addedUtc"]), D(x["lastPlayedUtc"]),
                     x["hasTagTeam"] is JsonValue tv && tv.TryGetValue<bool>(out var t) && t,
                     Stats.PlayerProfiles.CleanKey(x["profileKey"] is JsonValue pk && pk.TryGetValue<string>(out var pks) ? pks : null),
-                    Un(x["favMsId"]), St(x["favName"]), Un(x["classId"]), Un(x["grade"])));
+                    Un(x["favMsId"]), St(x["favName"]), Un(x["classId"]), Un(x["grade"]),
+                    Home: St(x["home"]) is { Length: <= 64 } h ? h : null,
+                    Presence: St(x["presence"]) is "online" or "offline" or "unknown" ? St(x["presence"]) : null,
+                    Delivery: St(x["delivery"]) is "queued" or "sent" or "confirming" or "failed" ? St(x["delivery"]) : null));
             }
         var c = o["counts"] as JsonObject;
         return new FriendPage(o["tab"] is JsonValue tb && tb.TryGetValue<string>(out var ts) ? ts : tab, I(o["page"], 1), I(o["pageSize"], 25), I(o["total"], items.Count),
@@ -121,7 +135,9 @@ public sealed partial class RoomRegistryClient : IFriendsRegistry
             _log.LogWarning("friend capabilities malformed or incomplete");
             return null;
         }
-        return new FriendCapabilities(s, a, d, p);
+        static bool Flag(JsonNode? n) => n is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+        static string? Text(JsonNode? n, int max) => n is JsonValue v && v.TryGetValue<string>(out var t) && !string.IsNullOrWhiteSpace(t) && t.Length <= max ? t.Trim() : null;
+        return new FriendCapabilities(s, a, d, p, Flag(o["crossServer"]), Flag(o["presence"]), Text(o["serverId"], 128), Text(o["serverName"], 64));
     }
 
     public async Task<FriendPage?> Friends(uint pilotId, string tab, string? q, int page, int pageSize, CancellationToken ct)
@@ -159,6 +175,19 @@ public sealed partial class RoomRegistryClient : IFriendsRegistry
         if (pilotId == 0 || string.IsNullOrWhiteSpace(name)) return false;
         var (node, fail) = await PostTag("/names", new { pilotId, name = name.Trim() }, "name", ct);
         return fail is null && node is not null;
+    }
+
+    public async Task<FriendHomeResult?> SetHome(uint pilotId, string serverId, CancellationToken ct)
+    {
+        if (pilotId == 0 || string.IsNullOrWhiteSpace(serverId)) return null;
+        var (node, fail) = await PostTag("/friends/home", new { pilotId, serverId }, "home", ct);
+        if (fail is not null || node is not JsonObject o) return null;
+        var moved = o["moved"] is JsonValue mv && mv.TryGetValue<bool>(out var m) && m;
+        var merged = o["merged"] is JsonValue gv && gv.TryGetValue<int>(out var g) ? g : 0;
+        var name = o["name"] is JsonValue nv && nv.TryGetValue<string>(out var n) ? n : null;
+        return new FriendHomeResult(true, moved, merged, name, moved
+            ? "Your friends list now lives on this server."
+            : "Your friends list already lives on this server.");
     }
 
     public async Task<IReadOnlyList<uint>?> BlockedIds(uint pilotId, int max, CancellationToken ct)
@@ -233,6 +262,15 @@ public sealed partial class RoomRegistryClient : IFriendsRegistry
                 "The friends service could not confirm the outcome. It may have changed. Refresh the list before sending another action.",
             "friends-forwarding-loop" =>
                 "The shared friends connection has a routing error. Ask the operator to check its authority configuration.",
+            // [2026-12-14] cross-server friends (one plain line each)
+            "friends-home-unreachable" =>
+                "Your friends server didn't answer, so nothing changed. Try again in a few minutes.",
+            "friends-home-refused" or "friends-home-moved" =>
+                "Your friends list couldn't be moved right now. Try again in a few minutes.",
+            "friends-card-mismatch" or "friends-proof" =>
+                "This card doesn't match that Friend ID, so nothing changed.",
+            "friends-cross-server-off" or "friends-home-other-server" or "friends-home-not-eligible" =>
+                "This server can't hold your friends list. Nothing changed.",
             "friends-authority-required" =>
                 "Shared friends are not set up on this server, so nothing was changed. Ask the operator to check its friends configuration.",
             _ => null,
