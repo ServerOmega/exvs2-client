@@ -1151,6 +1151,7 @@ public static class ClientCurrentRoom
             // [2026-12-13 room disconnect v2] one primary sentence per affected seat (or pair); router advice never goes in the banner
             var issueLines = new List<ClientRoomIssues.SeatIssue>();
             var pairSeen = new List<(string Pk, string? With, string Name, bool You)>();
+            var pairCause = new Dictionary<string, string>(StringComparer.Ordinal);   // a cab here's seat in a pair → its cause
             var ownPortIssue = false; var ownRelayed = false;
             var seats = snap.Seats.Select(s =>
             {
@@ -1191,7 +1192,9 @@ public static class ClientCurrentRoom
                     hadWords = si.Codes.Count > 0;
                     if (!own) codes.RemoveAll(RoomIssueWire.IsPort);   // an older matchmaker sends router words on every seat: not for others to see
                 }
-                var issue = codes.Count > 0 ? ClientRoomIssues.Describe(shownName, you, codes, deadKind) : null;
+                // [2026-12-15 room cause] your own seat: why other players couldn't reach it, when the Client has evidence (no IPv6, router words)
+                var ownCause = own ? ClientRoomIssues.OwnCause(codes, deadKind, ClientRoomIssues.ReachedDirectly(memos, s.Sk), v6, you) : null;
+                var issue = codes.Count > 0 ? ClientRoomIssues.Describe(shownName, you, codes, deadKind, ownCause, noIpv6: !own && s.Ipv6 == false) : null;
                 // [2026-12-13 ping limit] the game's own pre-battle ping check to this player was over its limit: that is why the match didn't start
                 if (issuesOn && !s.Cpu && !here && PreOf(overLimit, s) is var overMs && overMs != 0
                     && (issue is null || issue.Code == RoomIssueWire.Dead && deadKind != RoomIssueWire.DeadLeft))
@@ -1204,6 +1207,7 @@ public static class ClientCurrentRoom
                 else if (issuesOn && !s.Cpu && s.Pk is not null && !codes.Contains(RoomIssueWire.Pair) && localIssues.ContainsKey(s.Pk))
                     issueLines.Add(ClientRoomIssues.LocalLine(shownName));
                 if (issuesOn && codes.Contains(RoomIssueWire.Pair) && s.Pk is not null) pairSeen.Add((s.Pk, pairWith, shownName, you));
+                if (own && s.Pk is not null && ownCause is not null && codes.Contains(RoomIssueWire.Pair)) pairCause[s.Pk] = ownCause;
                 // [2026-12-13 room ipv6 tag] "No IPv6" for a seat that had trouble, when its PC has none: what its own Client said (everyone sees it); for
                 // your own seat also what this PC knows when the matchmaker is older. Never on a seat without trouble, and never for a seat nobody reported.
                 var troubled = issuesOn && !s.Cpu && s.Pk is not null && (hadWords || localIssues.ContainsKey(s.Pk));
@@ -1246,7 +1250,7 @@ public static class ClientCurrentRoom
             {
                 var other = pairSeen.FirstOrDefault(q => q.Pk == p.With);
                 if (other.Pk is null || pairSeen.IndexOf(other) < pairSeen.IndexOf(p)) continue;   // once, in seat order
-                issueLines.Add(ClientRoomIssues.PairLine(p.Name, p.You, other.Name, other.You));
+                issueLines.Add(ClientRoomIssues.PairLine(p.Name, p.You, other.Name, other.You, pairCause.TryGetValue(p.Pk, out var pc) ? pc : pairCause.TryGetValue(other.Pk, out var oc) ? oc : null));
             }
             // a failed room nobody can be named for (or a cab here heard a seat drop that can't be matched)
             if (issuesOn && issueLines.Count == 0 && (unmatchedLocal || !live && endReason == "failed")) issueLines.Add(ClientRoomIssues.Unnamed());

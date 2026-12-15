@@ -6,6 +6,10 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+### Changed
+
+- **Current room names the cause when a player couldn't connect:** when other players couldn't connect to you, the banner ("Trouble connecting" or "Match didn't start") and the "Why" line now say why when the Client is sure: "because this PC has no IPv6", "because your router didn't open the game port automatically", "because your router changed your game port", or a mix of these. For another player whose own Client reported no IPv6, it says their PC has no IPv6. If the Client can't tell, the general wording stays. The "Why" line no longer ends in a double period.
+
 ## [0.1.0-pre.14] - 2026-12-14
 
 ### Changed

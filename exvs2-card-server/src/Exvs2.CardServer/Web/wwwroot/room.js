@@ -254,7 +254,7 @@
       const first = (r.seats || []).find(s => s.firstDrop && !s.cpu);
       const firstName = first ? (first.hidden ? "Hidden player" : (first.name || "Player")) : null;
       box.append(el("p", { class: "banner bad", text: firstName ? `Match cancelled: ${firstName} disconnected.` : "Match cancelled: a player dropped out." }));
-      if (why.length) box.append(el("p", { class: "hint", "data-room-why": "", text: `Why: ${why.join("; ")}.` }));
+      if (why.length) box.append(el("p", { class: "hint", "data-room-why": "", text: `Why: ${why.map(x => x.replace(/\.$/, "")).join("; ")}.` }));
       if (!r.summary) box.append(el("p", { class: "hint", text: "The game saved no result for this match. If one arrives, its numbers show up here." }));
     }
     // [2026-12-06 desync warning] one plain line while a cab here says its match fell out of sync
