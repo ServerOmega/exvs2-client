@@ -66,6 +66,31 @@ public static class TeamUpWire
         }
     }
 
+    /// <summary>[2026-12-14] Words for "different netcode settings" lines. The first two are worked out by this Client from its own cab's
+    /// settings while a card is searching or waiting (no matchmaker word needed); <see cref="KeptApartNetcode"/> comes from the optional
+    /// <see cref="KeptApartField"/> a matchmaker may send when it keeps this card apart from other players because their settings differ.</summary>
+    public const string OwnNetcodeDiffers = "own_netcode_differs";
+    public const string OwnNetcodeUnlocked = "own_netcode_unlocked";
+    public const string KeptApartNetcode = "kept_apart_netcode";
+
+    /// <summary>[2026-12-14] OPTIONAL top-level word of the presence reply, ASSUMED name (no matchmaker sends it yet):
+    /// <c>"keptApart": { "reason": "netcode_settings" }</c> while this card is searching and the matchmaker is keeping it apart from some
+    /// players because their netcode settings differ. Any other reason is ignored.</summary>
+    public const string KeptApartField = "keptApart";
+    public const string ReasonNetcodeSettings = "netcode_settings";
+
+    /// <summary>Reads <see cref="KeptApartField"/>: <see cref="KeptApartNetcode"/> for the netcode reason, else null.</summary>
+    public static string? ParseKeptApart(JsonNode? n)
+    {
+        var r = n switch
+        {
+            JsonObject o => o["reason"] is JsonValue v && v.TryGetValue<string>(out var x) ? x : null,
+            JsonValue v when v.TryGetValue<string>(out var x) => x,
+            _ => null,
+        };
+        return r?.Trim().ToLowerInvariant().Replace('-', '_') == ReasonNetcodeSettings ? KeptApartNetcode : null;
+    }
+
     /// <summary>The state worth showing a player (a sorted list of what the cards report): the first present in this order.</summary>
-    public static int Rank(string state) => state switch { PartnerInTeamUp => 0, PartnerOtherMode => 1, PartnerNotSearching => 2, Paired => 3, _ => 9 };
+    public static int Rank(string state) => state switch { OwnNetcodeDiffers => -3, OwnNetcodeUnlocked => -2, KeptApartNetcode => -1, PartnerInTeamUp => 0, PartnerOtherMode => 1, PartnerNotSearching => 2, Paired => 3, _ => 9 };
 }

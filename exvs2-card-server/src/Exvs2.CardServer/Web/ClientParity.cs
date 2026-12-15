@@ -870,16 +870,46 @@ public sealed partial class ClientParity : IAsyncDisposable
         try
         {
             var ctx = _rt.Server?.Context;
+            HashSet<long>? differs = null;   // [2026-12-14] cards whose own cab runs netcode settings that aren't the defaults (worked out once, only while someone searches)
             foreach (var id in Here.Active())
             {
                 if (!ConnStatus.TryGetValue(id, out var r)) continue;
+                // [2026-12-14] a card that is searching (or waiting for a partner) in a cab whose netcode settings aren't the defaults
+                // would be kept apart from every other player: say so instead of leaving it waiting with no explanation. The Client
+                // sees this from its own files, so it works with every matchmaker. A matchmaker may also say it (KeptApart).
+                var name = ctx?.Cards.FindById(id)?.Name ?? "";
+                if (r.Search is not null || r.TeamUp is not null)
+                {
+                    differs ??= CardsWithDifferentNetcode();
+                    if (differs.Contains(id)) lines.Add(new TeamUpLine(name, _rt.Hooks.LockNetcode ? TeamUpWire.OwnNetcodeDiffers : TeamUpWire.OwnNetcodeUnlocked));
+                    else if (r.KeptApart is { } ka) lines.Add(new TeamUpLine(name, ka));
+                }
                 // client_outdated has its own banner at the top of the page (online play is off); this one is for the relay word
                 if (r.UpdateNeeded is { } u && u != TeamUpWire.ReasonClientOutdated && (update is null || u == TeamUpWire.ReasonRelayUnsupported)) update = u;
-                if (r.TeamUp is { } st) lines.Add(new TeamUpLine(ctx?.Cards.FindById(id)?.Name ?? "", st));
+                if (r.TeamUp is { } st) lines.Add(new TeamUpLine(name, st));
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException) { }
         return (lines.OrderBy(l => TeamUpWire.Rank(l.State)).ToList(), update);
+    }
+
+    /// <summary>[2026-12-14] Cards last seen at a cab whose hook ini has netcode settings that aren't the shipped defaults (ExactMath left out, like a
+    /// matchmaker does), for folders whose hook counts for matchmaking. Never throws.</summary>
+    internal HashSet<long> CardsWithDifferentNetcode()
+    {
+        var set = new HashSet<long>();
+        try
+        {
+            foreach (var g in _rt.Games.List())
+            {
+                if (Local.GameFiles.HookPolicy.NetcodeOfFolder(Cabs.Hooks, g.Path) is null) continue;
+                try { if (_rt.Hooks.NetcodeDifferences(g.Path, ignoreExactMath: true, includeUnlocked: true).Count == 0) continue; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+                foreach (var id in CardsInFolder(g.Path)) set.Add(id);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { }
+        return set;
     }
 
     /// <summary>Card id → netcode settings fingerprint of the game folder that card was last seen at (folders with an official or

@@ -1514,6 +1514,10 @@ const TEAMUP_TEXT = {
   partner_not_searching: ["extra.teamup_waiting_partner", "Waiting for your partner to start searching"],
   partner_other_mode: ["extra.teamup_other_mode", "Your partner is searching in a different mode. Pick the same mode to pair up."],
   paired: ["extra.teamup_paired", "Partner found. You're paired up."],
+  // [2026-12-14] shown while searching when the netcode settings differ from the defaults (own cab, from its files) or the matchmaker says some players are kept apart for it
+  own_netcode_differs: ["extra.netcode_search_differs", "Your netcode settings aren't the defaults, so you may not find other players. Close the game and start it again from the Client to fix them."],
+  own_netcode_unlocked: ["extra.netcode_search_unlocked", "Your netcode settings are unlocked and differ from the defaults, so you may not find other players. Lock them again under Advanced."],
+  kept_apart_netcode: ["extra.netcode_search_kept_apart", "Some players can't be matched with you because their netcode settings differ from yours. They need to restart their game from the Client."],
 };
 function teamUpLineText(state, card, many) {
   const row = TEAMUP_TEXT[state];
