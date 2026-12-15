@@ -4968,6 +4968,9 @@
   "extra.teamup_card_line": "{0}: {1}",
   "extra.teamup_update_needed": "Your setup is out of date and can't connect to some players. Please update the Client.",
   "extra.teamup_update_button": "Update",
+  "extra.netcode_search_differs": "Your netcode settings aren't the defaults, so you may not find other players. Close the game and start it again from the Client to fix them.",
+  "extra.netcode_search_unlocked": "Your netcode settings are unlocked and differ from the defaults, so you may not find other players. Lock them again under Advanced.",
+  "extra.netcode_search_kept_apart": "Some players can't be matched with you because their netcode settings differ from yours. They need to restart their game from the Client.",
   "room.match_didnt_start": "Match didn't start",
   "room.match_didnt_start_no_battle": "Match didn't start: no battle was played.",
   "room.earlier_room": "Earlier room",
@@ -5067,5 +5070,7 @@
   "extra.hookopt_psr": "Lag report in the log",
   "extra.hookopt_psr_note": "After each battle, logs which player each lag pause waited on. Logging only; changes no timing. On by default.",
   "extra.hookopt_ltp": "Input timing log",
-  "extra.hookopt_ltp_note": "Logs how long your inputs take to reach the screen, for troubleshooting. Changes no timing. Off by default."
+  "extra.hookopt_ltp_note": "Logs how long your inputs take to reach the screen, for troubleshooting. Changes no timing. Off by default.",
+  "extra.pl_filter_note": "You can't connect to this player because of a filter.",
+  "extra.pl_filter_note_tip": "This player has a filter on, and your connection does not meet it, so you can't be matched with them."
 }

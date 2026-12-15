@@ -4968,6 +4968,9 @@
   "extra.teamup_card_line": "{0}：{1}",
   "extra.teamup_update_needed": "你的環境已過時，無法連線到部分玩家。請更新用戶端。",
   "extra.teamup_update_button": "更新",
+  "extra.netcode_search_differs": "你的網路程式碼設定不是預設值，可能找不到其他玩家。請關閉遊戲，再從 Client 重新啟動即可修復。",
+  "extra.netcode_search_unlocked": "你的網路程式碼設定已解鎖且與預設值不同，可能找不到其他玩家。請在「進階」中重新鎖定。",
+  "extra.netcode_search_kept_apart": "部分玩家的網路程式碼設定與你不同，無法與你配對。對方需要從 Client 重新啟動遊戲。",
   "room.match_didnt_start": "對戰沒有開始",
   "room.match_didnt_start_no_battle": "對戰沒有開始，沒有進行戰鬥。",
   "room.earlier_room": "之前的房間",
@@ -5067,5 +5070,7 @@
   "extra.hookopt_psr": "在記錄中寫入卡頓報告",
   "extra.hookopt_psr_note": "每場對戰後，記錄每次卡頓等待的是哪位玩家。僅記錄，不改變時序。預設開啟。",
   "extra.hookopt_ltp": "輸入時序記錄",
-  "extra.hookopt_ltp_note": "記錄輸入到達畫面所需的時間，用於排查問題。不改變時序。預設關閉。"
+  "extra.hookopt_ltp_note": "記錄輸入到達畫面所需的時間，用於排查問題。不改變時序。預設關閉。",
+  "extra.pl_filter_note": "由於篩選器，你無法連線到該玩家。",
+  "extra.pl_filter_note_tip": "該玩家開啟了篩選器，而你的連線不符合，因此無法與其配對。"
 }

@@ -4968,6 +4968,9 @@
   "extra.teamup_card_line": "{0}: {1}",
   "extra.teamup_update_needed": "お使いの環境が古く、一部のプレイヤーに接続できません。クライアントを更新してください。",
   "extra.teamup_update_button": "更新",
+  "extra.netcode_search_differs": "ネットコード設定が初期設定と異なるため、ほかのプレイヤーが見つからないことがあります。ゲームを閉じて、Clientからもう一度起動すると直ります。",
+  "extra.netcode_search_unlocked": "ネットコード設定のロックが解除されていて初期設定と異なるため、ほかのプレイヤーが見つからないことがあります。詳細設定でもう一度ロックしてください。",
+  "extra.netcode_search_kept_apart": "ネットコード設定が異なるため、一部のプレイヤーとはマッチングできません。相手がClientからゲームを起動し直す必要があります。",
   "room.match_didnt_start": "対戦は始まりませんでした",
   "room.match_didnt_start_no_battle": "対戦は始まりませんでした。バトルは行われていません。",
   "room.earlier_room": "以前のルーム",
@@ -5067,5 +5070,7 @@
   "extra.hookopt_psr": "ログにラグレポートを書く",
   "extra.hookopt_psr_note": "対戦ごとに、ラグで止まったときにどのプレイヤーを待っていたかをログに書きます。記録のみでタイミングは変えません。初期設定でオン。",
   "extra.hookopt_ltp": "入力タイミングのログ",
-  "extra.hookopt_ltp_note": "入力が画面に反映されるまでの時間を、トラブル調査用にログに書きます。タイミングは変えません。初期設定でオフ。"
+  "extra.hookopt_ltp_note": "入力が画面に反映されるまでの時間を、トラブル調査用にログに書きます。タイミングは変えません。初期設定でオフ。",
+  "extra.pl_filter_note": "フィルターのため、このプレイヤーには接続できません。",
+  "extra.pl_filter_note_tip": "このプレイヤーはフィルターをオンにしていて、あなたの接続が条件を満たしていないため、マッチングできません。"
 }

@@ -321,6 +321,7 @@ public static class ClientWeb
                 hookTest = op ? rt.HookTestWarning : null,
                 // [2026-12-06 integrity gate] one red banner line per cab file that fails the check (empty = none)
                 integrity = op ? rt.Parity.IntegrityView() : null,
+                netcode = op ? rt.Parity.NetcodeView() : null,   // [2026-12-15] big red netcode banner
                 pilotClaim = op && rt.LastPilotClaim is { } pc ? new { at = pc.At, holder = pc.Holder, message = pc.Message } : null,
                 // Auto HTTPS stayed down: ask before using plain HTTP. No address, IP or location; a saved name is ok.
                 // one plain line while the active saved HTTPS server is not answering and the Client keeps retrying it
@@ -335,6 +336,7 @@ public static class ClientWeb
 
         // [2026-12-06 integrity gate] light poll for the red banner (every page asks every few seconds)
         app.MapGet("/api/op/integrity", (HttpContext h) => { Op(h); return Ok(rt.Parity.IntegrityView()); });
+        app.MapGet("/api/op/netcode", (HttpContext h) => { Op(h); return Ok(rt.Parity.NetcodeView()); });   // [2026-12-15] big red netcode banner
         // [2026-12-10 team-up status] light poll for the one-line "waiting for your partner" note and the "please update" note
         app.MapGet("/api/op/teamup", (HttpContext h) =>
         {

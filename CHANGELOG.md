@@ -6,6 +6,16 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+### Changed
+
+- **Netcode settings are checked before a cab starts:** right before a cab starts, the Client compares its netcode settings with the defaults and puts back any that differ. If it can't (a program from the game folder is still running, or the settings file is locked), the cab still starts and the Start result says so in one plain line, so you know to close that program and start again.
+- **Searching tells you when different netcode settings keep you from finding players:** while a card is searching, if its cab's netcode settings aren't the defaults, a line at the top of the page says so and what to do ("Close the game and start it again from the Client to fix them."). Matchmakers that say they are keeping you apart from some players for this reason get a line too.
+- **Current room names the cause when a player couldn't connect:** when other players couldn't connect to you, the banner ("Trouble connecting" or "Match didn't start") and the "Why" line now say why when the Client is sure: "because this PC has no IPv6", "because your router didn't open the game port automatically", "because your router changed your game port", or a mix of these. For another player whose own Client reported no IPv6, it says their PC has no IPv6. If the Client can't tell, the general wording stays. The "Why" line no longer ends in a double period.
+
+### Added
+
+- **Players page: filter note:** when another player has a filter on and your connection does not meet it (for example they only match wired players and you are on Wi-Fi), their row now says "You can't connect to this player because of a filter." The Client asks the matchmaking server about your own players with your server key, so it only shows on servers that support this; the filter itself is never shown and is not on the public player list.
+
 ## [0.1.0-pre.14] - 2026-12-14
 
 ### Changed

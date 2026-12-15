@@ -84,12 +84,28 @@ public sealed partial class ClientParity : IAsyncDisposable
         var line = CardReaderCheck.RowLine(refusal, CardReaderCheck.Inspect(g.Path), tags.Any(t => CardWatch.NoCardSeen(t, running)));
         // [2026-12-06 integrity gate] a game exe, hook DLL or bngrw.dll that fails the check: online play is off for this cab, whether or not a server is picked
         if (IntegrityLine(g) is { } off) return off;
+        // [2026-12-15] offline cab mode: netcode settings that still aren't the standard ones
+        if (NetcodeLine(g) is { } netOff) return netOff;
         // [2026-12-13] a Client that is out of date plays offline until it is updated
         // (a cab still running from before keeps its online connection until it closes, so only closed or held cabs say it)
         if ((!running || _rt.Outdated.Holds(g.Path)) && _rt.Outdated.RowLine() is { } outdated) return outdated;
         // [2026-12-06 netcode active] a running cab whose netcode didn't turn on (or is still being checked) can't queue online
         if (refusal is null && running && NetLine(g) is { } net) return net;
         return line;
+    }
+
+    /// <summary>[2026-12-15] The cab row's red line when the cab plays offline because its netcode settings aren't the standard ones; else null. Read only.</summary>
+    public string? NetcodeLine(GameFolderEntry g)
+    {
+        try { return NetcodeGate.RowLine(g); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return null; }
+    }
+
+    /// <summary>[2026-12-15] The big red netcode banner: each cab whose netcode settings differ, with each setting, its value and the standard value.</summary>
+    public NetcodeBannerView NetcodeView()
+    {
+        try { return NetcodeGate.View(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { return new NetcodeBannerView(Array.Empty<NetcodeBannerCab>()); }
     }
 
     /// <summary>[2026-12-06 integrity gate] The cab row's red line (and Play's) when its game exe, hook DLL or bngrw.dll fails; else null. Read only.</summary>
@@ -188,6 +204,8 @@ public sealed partial class ClientParity : IAsyncDisposable
     /// <summary>[2026-12-06 integrity gate] Per cab: game exe + hook DLL + bngrw.dll. A cab that fails gets no online matchmaker from this
     /// card server, whether or not a server is picked; the red banner, the cab row, Play and presence all read it.</summary>
     public CabIntegrityGate Integrity { get; }
+    /// <summary>[2026-12-15] Offline cab mode for a cab whose netcode settings aren't the standard ones.</summary>
+    public NetcodeCabGate NetcodeGate { get; }
     /// <summary>Logs a cab or game LM crash / unexpected exit as an error (Local/Parity/CabWatch.cs).</summary>
     public CabWatch Watch { get; }
     /// <summary>[2026-12-04] Ends a cab or official LM process whose window has closed but the process is still running.</summary>
@@ -279,6 +297,9 @@ public sealed partial class ClientParity : IAsyncDisposable
         Integrity = new CabIntegrityGate(() => rt.Games.List(), new CabIntegrity(Cabs.GameExes, Cabs.Hooks, Cabs.CardReaders),
             g => { try { return !string.IsNullOrWhiteSpace(rt.Games.State(g.Id).Running); } catch (GameFolderException) { return false; } },
             ip => Match.FolderOfIp(ip), id => rt.CabName(id), warn: m => rt.Log.Warn("cabs", m), info: m => rt.Log.Info("cabs", m));
+        NetcodeGate = new NetcodeCabGate(() => rt.Games.List(),
+            g => { try { return !string.IsNullOrWhiteSpace(rt.Games.State(g.Id).Running); } catch (GameFolderException) { return false; } },
+            id => rt.CabName(id), warn: m => rt.Log.Warn("cabs", m));
         Cabs.OnCabStart = g => Integrity.Reshow(g);   // Play / any launch of a cab is a fresh check for its dismissed banner lines
         Link.Changed += () =>
         {
@@ -430,11 +451,13 @@ public sealed partial class ClientParity : IAsyncDisposable
         ctx.Game.CabIntegrityBoot = (pcb, ip) =>
         {
             var passed = Integrity.AllowBoot(pcb, ip);
-            string? folder = null;
-            try { folder = Integrity.FolderFor(pcb, ip)?.Path; } catch (Exception) { }
-            return !_rt.Outdated.CutBoot(folder) && passed;
+            GameFolderEntry? entry = null;
+            try { entry = Integrity.FolderFor(pcb, ip); } catch (Exception) { }
+            // [2026-12-15] offline cab mode: a cab whose netcode settings still aren't the standard ones gets no matchmaker this boot
+            var netcodeOk = NetcodeGate.AllowBoot(entry);
+            return !_rt.Outdated.CutBoot(entry?.Path) && passed && netcodeOk;
         };
-        ctx.Game.CabIntegrityBlocked = pcb => Integrity.BlockedForPcb(pcb) || _rt.Outdated.Active;
+        ctx.Game.CabIntegrityBlocked = pcb => Integrity.BlockedForPcb(pcb) || _rt.Outdated.Active || NetcodeGate.Blocked(Integrity.FolderOfPcb(pcb));
         ctx.Game.CardEvent += (pcb, kind) => CardWatch.Note(pcb, kind);
         ctx.Game.CabinetRegistered += ip =>
         {
@@ -716,7 +739,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         try
         {
             foreach (var g in _rt.Games.List())
-                if ((Integrity.Check(g).Blocks || (_rt.Outdated.Holds(g.Path) && CabRunning(g.Path))) && CardsInFolder(g.Path).Contains(cardId)) return true;
+                if ((Integrity.Check(g).Blocks || NetcodeGate.Check(g).Blocks || (_rt.Outdated.Holds(g.Path) && CabRunning(g.Path))) && CardsInFolder(g.Path).Contains(cardId)) return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { }
         return false;
@@ -873,16 +896,46 @@ public sealed partial class ClientParity : IAsyncDisposable
         try
         {
             var ctx = _rt.Server?.Context;
+            HashSet<long>? differs = null;   // [2026-12-14] cards whose own cab runs netcode settings that aren't the defaults (worked out once, only while someone searches)
             foreach (var id in Here.Active())
             {
                 if (!ConnStatus.TryGetValue(id, out var r)) continue;
+                // [2026-12-14] a card that is searching (or waiting for a partner) in a cab whose netcode settings aren't the defaults
+                // would be kept apart from every other player: say so instead of leaving it waiting with no explanation. The Client
+                // sees this from its own files, so it works with every matchmaker. A matchmaker may also say it (KeptApart).
+                var name = ctx?.Cards.FindById(id)?.Name ?? "";
+                if (r.Search is not null || r.TeamUp is not null)
+                {
+                    differs ??= CardsWithDifferentNetcode();
+                    if (differs.Contains(id)) lines.Add(new TeamUpLine(name, _rt.Hooks.LockNetcode ? TeamUpWire.OwnNetcodeDiffers : TeamUpWire.OwnNetcodeUnlocked));
+                    else if (r.KeptApart is { } ka) lines.Add(new TeamUpLine(name, ka));
+                }
                 // client_outdated has its own banner at the top of the page (online play is off); this one is for the relay word
                 if (r.UpdateNeeded is { } u && u != TeamUpWire.ReasonClientOutdated && (update is null || u == TeamUpWire.ReasonRelayUnsupported)) update = u;
-                if (r.TeamUp is { } st) lines.Add(new TeamUpLine(ctx?.Cards.FindById(id)?.Name ?? "", st));
+                if (r.TeamUp is { } st) lines.Add(new TeamUpLine(name, st));
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException) { }
         return (lines.OrderBy(l => TeamUpWire.Rank(l.State)).ToList(), update);
+    }
+
+    /// <summary>[2026-12-14] Cards last seen at a cab whose hook ini has netcode settings that aren't the shipped defaults (ExactMath left out, like a
+    /// matchmaker does), for folders whose hook counts for matchmaking. Never throws.</summary>
+    internal HashSet<long> CardsWithDifferentNetcode()
+    {
+        var set = new HashSet<long>();
+        try
+        {
+            foreach (var g in _rt.Games.List())
+            {
+                if (Local.GameFiles.HookPolicy.NetcodeOfFolder(Cabs.Hooks, g.Path) is null) continue;
+                try { if (_rt.Hooks.NetcodeDifferences(g.Path, ignoreExactMath: true, includeUnlocked: true).Count == 0) continue; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+                foreach (var id in CardsInFolder(g.Path)) set.Add(id);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { }
+        return set;
     }
 
     /// <summary>Card id → netcode settings fingerprint of the game folder that card was last seen at (folders with an official or
@@ -1025,6 +1078,39 @@ public sealed partial class ClientParity : IAsyncDisposable
                 { ProfileKey = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null, Activity = Activity.Of(id).Word, Level = more.Level });
         }
         return rows.Select((r, i) => rtts[i] is int ms ? r with { RttMs = ms } : r).ToList();
+    }
+
+    /// <summary>[2026-12-15 player list filter note] The matchmaker's last per-viewer answer for a card, and when it was asked (null answer = none available).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, (DateTimeOffset At, string Url, FilterAnswer? Answer)> _filterAnswers = new();
+    private static readonly TimeSpan FilterAnswerFresh = TimeSpan.FromSeconds(5), FilterNoAnswerFresh = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// [2026-12-15 player list filter note] Marks the rows of <paramref name="remote"/> (the player list of <paramref name="matchUrl"/>) that this
+    /// Client's players can't connect to because of the other player's filter. Asks the matchmaker, per active card on that server, with that
+    /// card's tag secret (POST /tag/players/filtered): the public list never says who has a filter on. An older matchmaker, a server without the
+    /// connection filter or any error means no answer and no note; "no answer" is remembered for a minute so an older matchmaker isn't asked on every refresh.
+    /// </summary>
+    internal async Task<RemotePlayers> MarkFilterBlocks(RemotePlayers remote, string? matchUrl, CancellationToken ct)
+    {
+        if (remote.State != "online" || remote.Players.Count == 0 || string.IsNullOrWhiteSpace(matchUrl)) return remote;
+        var ctx = _rt.Server?.Context;
+        if (ctx is null) return remote;
+        var answers = new List<FilterAnswer?>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var id in Here.Active())
+        {
+            if (!_sentTo.TryGetValue(id, out var sent) || !SamePresenceBase(sent.Url, matchUrl)) continue;
+            var card = ctx.Cards.FindById(id);
+            if (card is null || card.PilotId == 0) continue;
+            if (PlayerListClient.CleanName(card.Name) is { } nm) names.Add(nm);
+            var now = DateTimeOffset.UtcNow;
+            if (_filterAnswers.TryGetValue(id, out var last) && SamePresenceBase(last.Url, sent.Url)
+                && now - last.At < (last.Answer is null ? FilterNoAnswerFresh : FilterAnswerFresh)) { answers.Add(last.Answer); continue; }
+            var fresh = await Remote.FetchFilteredAsync(sent.Url, sent.Secret, card.PilotId, ct);
+            _filterAnswers[id] = (now, sent.Url, fresh);
+            answers.Add(fresh);
+        }
+        return remote with { Players = FilterAnswer.Mark(remote.Players, answers, names) };
     }
 
     /// <summary>[2026-11-22 ping] Whole ms to the matchmaker from its last probe round, or null when not measured.</summary>
@@ -1555,7 +1641,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         app.MapGet("/api/players", async (HttpContext h) =>
         {
             if (!p.Settings.PlayerList) return Ok(new { enabled = false, here = Array.Empty<PlayerRow>(), server = (object?)null, labels = FlairLabels.Empty });
-            var remote = await p.Remote.FetchAsync(rt.Config.Config.Matchmaking.MatchUrl, h.RequestAborted);
+            var remote = await p.MarkFilterBlocks(await p.Remote.FetchAsync(rt.Config.Config.Matchmaking.MatchUrl, h.RequestAborted), rt.Config.Config.Matchmaking.MatchUrl, h.RequestAborted);
             // [2026-11-19] labels: the operator's own names for suit / badge numbers (data/playerlist-labels.json)
             // [2026-11-21 player region] each card's own pick or Auto-detected region; Via is the server when it differs
             var here = p.HereRows(remote.Region);
@@ -1574,6 +1660,7 @@ public sealed partial class ClientParity : IAsyncDisposable
             var e = rt.Servers.Get(id);
             // [2026-12-08, from #15] a row only listed automatically from the player's master is a public discovered read
             var remote = await p.Remote.FetchAsync(e.MatchUrl, privateRooms: true, publicRead: e.AutoListed && !activeOf(e.Id), h.RequestAborted);
+            if (activeOf(e.Id)) remote = await p.MarkFilterBlocks(remote, e.MatchUrl, h.RequestAborted);   // [2026-12-15] only the server this Client plays on has answers for its players
             return Ok(new { id = e.Id, label = e.Label, active = activeOf(e.Id), remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, remote.PrivateRooms, barsMeasured = BarsMeasuredOf(rt, e.MatchUrl, remote), labels = FlairLabels.Load(rt.Config.DataDir) });
         });
 

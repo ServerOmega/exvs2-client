@@ -1088,6 +1088,7 @@ async function loadStatus(fresh) {
   if (status.operatorAccess && status.hookTest) showHookTestWarning(status.hookTest);
   else document.getElementById("hook-test-warn")?.remove();
   showIntegrityBanner(status.operatorAccess ? status.integrity : null);
+  showNetcodeBanner(status.operatorAccess ? status.netcode : null);
   if (status.hookRequired && status.hookRequired.message) showHookRequiredWarning(status.hookRequired.message);
   else document.getElementById("hook-required-warn")?.remove();
   if (status.operatorAccess) showHttpsFallbackAsk(status.httpsFallbackAsk);
@@ -1496,6 +1497,32 @@ function showIntegrityBanner(view) {
   }
   box.replaceChildren(el("div", { class: "integrity-lines" }, ...nodes), dismiss);
 }
+// [2026-12-15] Offline cab mode for netcode: one big red banner at the very top (under the file-check banner) for each cab whose netcode
+// settings aren't the standard settings. It names each setting, the cab's value and the standard value, and says how to fix it in one line.
+// No Dismiss: it goes away by itself once the settings match (the Client puts them back when the cab starts or the Client restarts).
+function showNetcodeBanner(view) {
+  const cabs = (view && view.cabs) || [];
+  let box = document.getElementById("netcode-banner");
+  if (!cabs.length) { box?.remove(); return; }
+  const sig = JSON.stringify(cabs);
+  const red = document.getElementById("integrity-banner");
+  const want = red && red.parentNode === document.body ? red.nextSibling : document.body.firstChild;
+  if (!box) box = el("section", { id: "netcode-banner", class: "integrity-banner netcode-banner", role: "alert", "data-nodirty": "" });
+  if (box.parentNode !== document.body || (box !== want && box.previousSibling !== red)) document.body.insertBefore(box, want);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const nodes = [];
+  for (const c of cabs) {
+    nodes.push(el("p", { class: "netcode-heading", text: c.heading }));
+    const rows = (c.items || []).map(i => el("li", {},
+      el("b", { text: i.setting }), document.createTextNode(": yours is "), el("b", { class: "netcode-yours", text: i.current }),
+      document.createTextNode(", the standard is "), el("b", { text: i.standard }), document.createTextNode("."),
+      el("span", { class: "netcode-key", text: " (" + i.key + ")" })));
+    if (rows.length) nodes.push(el("ul", { class: "netcode-list" }, ...rows));
+    nodes.push(el("p", { class: "netcode-fix", text: c.fix }));
+  }
+  box.replaceChildren(el("div", { class: "integrity-lines" }, ...nodes));
+}
 let integrityTimer = 0;
 function integrityLoop() {
   if (integrityTimer || !status?.operatorAccess) return;
@@ -1503,6 +1530,7 @@ function integrityLoop() {
   window.pollVisible(async () => {
     if (!status?.operatorAccess) return;
     try { showIntegrityBanner(await api("/api/op/integrity")); } catch { }
+    try { showNetcodeBanner(await api("/api/op/netcode")); } catch { }
   }, 5000);
 }
 
@@ -1514,6 +1542,10 @@ const TEAMUP_TEXT = {
   partner_not_searching: ["extra.teamup_waiting_partner", "Waiting for your partner to start searching"],
   partner_other_mode: ["extra.teamup_other_mode", "Your partner is searching in a different mode. Pick the same mode to pair up."],
   paired: ["extra.teamup_paired", "Partner found. You're paired up."],
+  // [2026-12-14] shown while searching when the netcode settings differ from the defaults (own cab, from its files) or the matchmaker says some players are kept apart for it
+  own_netcode_differs: ["extra.netcode_search_differs", "Your netcode settings aren't the defaults, so you may not find other players. Close the game and start it again from the Client to fix them."],
+  own_netcode_unlocked: ["extra.netcode_search_unlocked", "Your netcode settings are unlocked and differ from the defaults, so you may not find other players. Lock them again under Advanced."],
+  kept_apart_netcode: ["extra.netcode_search_kept_apart", "Some players can't be matched with you because their netcode settings differ from yours. They need to restart their game from the Client."],
 };
 function teamUpLineText(state, card, many) {
   const row = TEAMUP_TEXT[state];
@@ -4837,19 +4869,14 @@ pages.games = async () => {
   try { lmLine(await api("/api/status")); } catch { }
 };
 
-// [2026-12-02 item 15] Hook settings › Advanced: one operator switch to unlock the shared netcode profile for testing.
+// [2026-12-02 item 15] Hook settings › Advanced: the shared netcode profile. [2026-12-15] Netcode is always locked: there is no unlock
+// switch any more, so every player keeps the same netcode settings. This only shows what they are.
 let patchesNetcode = { locked: true, profile: {} };
 function drawNetcodeUnlock(redraw) {
   const host = document.getElementById("netcodeunlock"); if (!host) return;
-  const box = el("input", { type: "checkbox", checked: !patchesNetcode.locked });
-  box.addEventListener("change", () => busy(box, async () => {
-    if (box.checked && !confirm("Unlock netcode settings on this Client? Matches will disagree if your cabs use different netcode from the other players. Only for testing.")) { box.checked = false; return; }
-    await api("/api/op/settings", { netcodeUnlocked: box.checked });
-    await redraw();
-  }));
-  host.replaceChildren(el("details", { class: "adv", open: !patchesNetcode.locked }, el("summary", { text: "Advanced: netcode" }),
-    el("label", { class: "check" }, box, "Unlock netcode settings (testing only)"), el("span", { class: "pill", text: "Same for every player" }),
-    el("p", { class: "hint", text: "Locked: every cab uses the shared netcode profile, the same for every player: " +
+  host.replaceChildren(el("details", { class: "adv" }, el("summary", { text: "Advanced: netcode" }),
+    el("span", { class: "pill", text: "Same for every player" }),
+    el("p", { class: "hint", text: "Every cab uses the same standard netcode settings as every other player. The Client puts them back each time it starts, and a cab whose settings are different plays offline until they match: " +
       Object.entries(patchesNetcode.profile).map(([k, v]) => k + "=" + v).join(", ") + "." })));
 }
 

@@ -872,6 +872,13 @@ html.embed .top-update-banner{display:none}
 .integrity-banner p.integrity-approved{font:600 14px/1.45 "M PLUS 1p",system-ui,sans-serif;opacity:.95;margin:0 0 8px}
 .integrity-banner .cab-hash{color:#fff;font-size:13px;user-select:all;background:rgba(0,0,0,.2);padding:0 3px;border-radius:3px}
 html.embed .integrity-banner{display:none}
+/* [2026-12-15] netcode offline cab mode: same big red banner, with a plain list of each setting, the cab's value and the standard value */
+.netcode-banner{display:block;top:auto;position:relative}
+.netcode-banner p.netcode-heading{font:800 19px/1.4 "M PLUS 1p",system-ui,sans-serif;margin:4px 0}
+.netcode-banner ul.netcode-list{margin:4px 0 6px 22px;padding:0;font:600 16px/1.5 "M PLUS 1p",system-ui,sans-serif}
+.netcode-banner .netcode-yours{background:rgba(0,0,0,.25);padding:0 4px;border-radius:3px}
+.netcode-banner .netcode-key{opacity:.8;font-weight:500;font-size:13px}
+.netcode-banner p.netcode-fix{font:600 15px/1.45 "M PLUS 1p",system-ui,sans-serif;margin:2px 0 8px}
 .cabcard.integrity-bad{color:#ff8a8a;font-weight:700}
 /* [2026-12-07] SHA-256 of a file that failed the check, under that cab's row on Home and Cabs. No shine or tilt. */
 .cab-hashes{margin-top:6px;font:400 12px/1.45 "M PLUS 1p",system-ui,sans-serif;color:var(--muted,#9ab4c4)}

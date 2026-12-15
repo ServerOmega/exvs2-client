@@ -274,7 +274,10 @@ public class RoomIssuesTests
             Assert.Equal("Couldn't connect", SeatOf(room, "ALPHA")["issue"]!["pill"]!.GetValue<string>());
             Assert.Equal("Port not opened", SeatOf(room, "ALPHA")["portIssue"]!["pill"]!.GetValue<string>());
             Assert.Contains("UPnP", room["selfHint"]!.GetValue<string>());
-            Assert.DoesNotContain("router", room["issueText"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);   // advice never goes in the banner
+            // [2026-12-15 room cause] the operator view (a cab here, not "you"): the banner names the cause, not the fix (UPnP / forwarding stay in the hint)
+            Assert.Equal("other players couldn't connect to ALPHA because this PC has no IPv6 and this PC's router didn't open the game port automatically.",
+                room["issueText"]!.GetValue<string>());
+            Assert.DoesNotContain("UPnP", room["issueText"]!.GetValue<string>());
         }
         finally { ClientRoomIssues.Ipv6Override = null; }
     }
@@ -454,5 +457,101 @@ public class RoomIssuesTests
         c.Rt.Parity.Room.Apply(a.Id, RoomAnswer.InRoom, Snap(seats) with { EndReason = "played" }, DateTimeOffset.UtcNow);
         var room = (await c.Get("api/room/current"))["rooms"]!.AsArray().Single()!;
         Assert.Empty(room["issueLines"]!.AsArray());
+    }
+
+    // ---- [2026-12-15 room cause] the banner and the Why line name the cause the Client is sure of ----
+
+    [Theory]
+    [InlineData("none", "port_closed", "Other players couldn't connect to you because this PC has no IPv6 and your router didn't open the game port automatically.")]
+    [InlineData("none", "port_remapped", "Other players couldn't connect to you because this PC has no IPv6 and your router changed your game port.")]
+    [InlineData("unknown", "port_closed", "Other players couldn't connect to you because your router didn't open the game port automatically.")]
+    [InlineData("none", null, "Other players couldn't connect to you because this PC has no IPv6.")]
+    [InlineData("active", "port_closed", "Other players couldn't connect to you.")]
+    [InlineData("unknown", null, "Other players couldn't connect to you.")]
+    public void Own_cause_follows_because_only_with_evidence(string v6, string? port, string line)
+    {
+        var codes = port is null ? new[] { "dead" } : new[] { "dead", port };
+        var cause = ClientRoomIssues.OwnCause(codes, "unreachable", reachedDirectly: false, v6);
+        Assert.Equal(line, ClientRoomIssues.Describe("ALPHA", true, codes, "unreachable", cause)!.Line);
+    }
+
+    [Fact]
+    public void No_cause_when_a_hook_here_reached_someone_directly_or_the_seat_was_heard_then_lost()
+    {
+        Assert.Null(ClientRoomIssues.OwnCause(new[] { "dead", "port_closed" }, "unreachable", reachedDirectly: true, "none"));
+        Assert.Null(ClientRoomIssues.OwnCause(new[] { "dead", "port_closed" }, "silent", reachedDirectly: false, "none"));
+        Assert.Null(ClientRoomIssues.OwnCause(new[] { "noshow_relay" }, null, reachedDirectly: false, "none"));
+        Assert.Null(ClientRoomIssues.OwnCause(new[] { "port_closed" }, null, reachedDirectly: false, "none"));
+        // a pair needs router evidence: no IPv6 alone is not enough
+        Assert.Null(ClientRoomIssues.OwnCause(new[] { "pair" }, null, reachedDirectly: false, "none"));
+        Assert.Equal("this PC has no IPv6 and your router changed your game port", ClientRoomIssues.OwnCause(new[] { "pair", "port_remapped" }, null, false, "none"));
+    }
+
+    [Fact]
+    public void In_the_operator_view_the_router_is_this_pcs_router()
+    {
+        var cause = ClientRoomIssues.OwnCause(new[] { "dead", "port_remapped" }, "unreachable", false, "unknown", you: false);
+        Assert.Equal("this PC's router changed the game port", cause);
+        Assert.Equal("Other players couldn't connect to ALPHA because this PC's router changed the game port.",
+            ClientRoomIssues.Describe("ALPHA", false, new[] { "dead", "port_remapped" }, "unreachable", cause)!.Line);
+    }
+
+    [Fact]
+    public void Another_players_seat_says_no_ipv6_only_when_their_own_client_said_so_and_never_names_a_router()
+    {
+        Assert.Equal("Other players couldn't connect to MATE, whose PC has no IPv6.",
+            ClientRoomIssues.Describe("MATE", false, new[] { "dead", "port_closed" }, "unreachable", null, noIpv6: true)!.Line);
+        Assert.Equal("Other players couldn't connect to MATE.", ClientRoomIssues.Describe("MATE", false, new[] { "dead" }, "unreachable")!.Line);
+        // a cause never replaces the other named causes
+        Assert.Equal("MATE never joined the room.", ClientRoomIssues.Describe("MATE", false, new[] { "noshow_fetch" }, null, "this PC has no IPv6", true)!.Line);
+    }
+
+    [Fact]
+    public void A_pair_line_names_the_cause_only_when_given_one()
+    {
+        Assert.Equal("You and PIERRE couldn't connect to each other because your router changed your game port.",
+            ClientRoomIssues.PairLine("PIERRE", false, "ALPHA", true, "your router changed your game port").Line);
+        Assert.Equal("MATE and PIERRE couldn't connect to each other because this PC's router changed the game port.",
+            ClientRoomIssues.PairLine("MATE", false, "PIERRE", false, "this PC's router changed the game port").Line);
+        Assert.Equal("MATE and PIERRE couldn't connect to each other.", ClientRoomIssues.PairLine("MATE", false, "PIERRE", false).Line);
+        Assert.Equal("You and PIERRE couldn't connect to each other.", ClientRoomIssues.PairLine("PIERRE", false, "ALPHA", true).Line);
+    }
+
+    [Fact]
+    public async Task A_pair_with_a_cab_here_and_router_evidence_says_why()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        ClientRoomIssues.Ipv6Override = () => false;
+        try
+        {
+            var a = await CurrentRoomTests.MakeCard(c, 576, "ALPHA");
+            c.Rt.Parity.Here.Seen(a.Id);
+            var alpha = SeatKeys.Pilot(Room, a.Pilot); var pierre = SeatKeys.Pilot(Room, 9001);
+            var snap = Snap(Seat(a.Pilot, "ALPHA", you: true) with { Issues = new[] { "pair", "port_closed" }, PairWith = pierre },
+                Seat(9001, "PIERRE") with { Issues = new[] { "pair" }, PairWith = alpha }) with { EndReason = "failed" };
+            var room = await RoomOf(c, a.Id, snap, finish: true);
+            Assert.Equal("ALPHA and PIERRE couldn't connect to each other because this PC has no IPv6 and this PC's router didn't open the game port automatically.",
+                room["issueLines"]!.AsArray().Single()!.GetValue<string>());
+        }
+        finally { ClientRoomIssues.Ipv6Override = null; }
+    }
+
+    [Fact]
+    public async Task Without_evidence_the_general_wording_stays()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        ClientRoomIssues.Ipv6Override = () => true;
+        try
+        {
+            var a = await CurrentRoomTests.MakeCard(c, 577, "ALPHA");
+            c.Rt.Parity.Here.Seen(a.Id);
+            var snap = Snap(Seat(a.Pilot, "ALPHA", you: true) with { Issues = new[] { "dead", "port_closed" }, DeadKind = "unreachable" },
+                Seat(9000, "MATE")) with { EndReason = "failed" };
+            var room = await RoomOf(c, a.Id, snap, finish: true);
+            Assert.Equal("other players couldn't connect to ALPHA.", room["issueText"]!.GetValue<string>());
+        }
+        finally { ClientRoomIssues.Ipv6Override = null; }
     }
 }

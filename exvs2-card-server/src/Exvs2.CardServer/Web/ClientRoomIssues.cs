@@ -43,7 +43,7 @@ public static class ClientRoomIssues
     /// <summary>The primary issue of a seat as pill + tooltip + one line, or null when it has none. Pair and router words are never the
     /// primary issue (a pair is one line for both seats, router words are only advice for the player's own seat).
     /// <paramref name="name"/> is the shown name ("Hidden player" for a hidden one).</summary>
-    public static SeatIssue? Describe(string name, bool you, IEnumerable<string> codes, string? deadKind)
+    public static SeatIssue? Describe(string name, bool you, IEnumerable<string> codes, string? deadKind, string? ownCause = null, bool noIpv6 = false)
     {
         var code = Sorted(codes).FirstOrDefault(c => !RoomIssueWire.IsPort(c) && c != RoomIssueWire.Pair);
         switch (code)
@@ -60,8 +60,12 @@ public static class ClientRoomIssues
                 return new(code, "Older hook", "This player's hook is older than the room needs.",
                     you ? "Your hook is out of date." : $"{name} is on an older hook.", you);
             case RoomIssueWire.Dead when deadKind == RoomIssueWire.DeadUnreachable:
+                // [2026-12-15 room cause] name the cause when the Client has evidence for it (your own seat: ownCause; another seat: its Client said it has no IPv6)
                 return new(code, "Couldn't connect", "Other players never got any data from this player.",
-                    you ? "Other players couldn't connect to you." : $"Other players couldn't connect to {name}.", true);
+                    ownCause is { Length: > 0 } ? $"Other players couldn't connect to {(you ? "you" : name)} because {ownCause}."
+                        : you ? "Other players couldn't connect to you."
+                        : noIpv6 ? $"Other players couldn't connect to {name}, whose PC has no IPv6."
+                        : $"Other players couldn't connect to {name}.", true);
             case RoomIssueWire.Dead when deadKind == RoomIssueWire.DeadLeft:
                 return new(code, "Left the room", "This player's game left the room before the match started.",
                     you ? "You left before the match started." : $"{name} left before the match started.", you);
@@ -72,11 +76,13 @@ public static class ClientRoomIssues
     }
 
     /// <summary>[2026-12-13] Two players who couldn't connect to each other (neither is blamed). One line for both seats.</summary>
-    public static SeatIssue PairLine(string nameA, bool youA, string nameB, bool youB)
+    public static SeatIssue PairLine(string nameA, bool youA, string nameB, bool youB, string? ownCause = null)
     {
         if (youB) (nameA, youA, nameB, youB) = (nameB, youB, nameA, youA);
+        // [2026-12-15 room cause] the cause on a cab here's side (only given for a pair that includes a cab here)
+        var because = ownCause is { Length: > 0 } ? $" because {ownCause}" : "";
         return new(RoomIssueWire.Pair, null, "These two players couldn't connect to each other.",
-            youA ? $"You and {nameB} couldn't connect to each other." : $"{nameA} and {nameB} couldn't connect to each other.", youA);
+            youA ? $"You and {nameB} couldn't connect to each other{because}." : $"{nameA} and {nameB} couldn't connect to each other{because}.", youA);
     }
 
     /// <summary>[2026-12-13] What only a cab here saw (one cab's report names nobody for the room): no pill on that player.</summary>
@@ -105,6 +111,26 @@ public static class ClientRoomIssues
         codes.Any(RoomIssueWire.IsPort)
         && (codes.Contains(RoomIssueWire.Dead) && deadKind == RoomIssueWire.DeadUnreachable || codes.Contains(RoomIssueWire.Pair))
         && !reachedDirectly && v6 != "active";
+
+    /// <summary>[2026-12-15 room cause] The plain-English cause for the player's own seat when other players couldn't reach it, to follow "because":
+    /// "this PC has no IPv6", "your router didn't open the game port automatically", "your router changed your game port" (in the operator view: "this PC's router ..."), or two of them
+    /// joined by "and". Only what is backed up: the router words need <see cref="PortEvidence"/>; "no IPv6" needs a PC with no IPv6, no player
+    /// reached directly by a hook here, and other players not hearing this seat (never heard, or a pair that needs router evidence).
+    /// Null when nothing is known, so the caller keeps its general wording. <paramref name="v6"/>: "none" | "active" | "unknown".</summary>
+    public static string? OwnCause(IReadOnlyCollection<string> codes, string? deadKind, bool reachedDirectly, string v6, bool you = true)
+    {
+        var portOk = PortEvidence(codes, deadKind, reachedDirectly, v6);
+        var unreachable = codes.Contains(RoomIssueWire.Dead) && deadKind == RoomIssueWire.DeadUnreachable;
+        var parts = new List<string>();
+        if (v6 == "none" && !reachedDirectly && (unreachable || portOk)) parts.Add("this PC has no IPv6");
+        if (portOk)
+        {
+            // in the operator view (a cab here, but not "you") the router is this PC's router
+            if (codes.Contains(RoomIssueWire.PortClosed)) parts.Add(you ? "your router didn't open the game port automatically" : "this PC's router didn't open the game port automatically");
+            else if (codes.Contains(RoomIssueWire.PortRemapped)) parts.Add(you ? "your router changed your game port" : "this PC's router changed the game port");
+        }
+        return parts.Count == 0 ? null : string.Join(" and ", parts);
+    }
 
     /// <summary>[2026-12-13] Did a hook here reach any other player directly (its relay state says "direct" for a seat)?</summary>
     public static bool ReachedDirectly(IEnumerable<HookRoomMemo> memos, string? ownSk) =>

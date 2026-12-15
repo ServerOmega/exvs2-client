@@ -440,6 +440,8 @@ public sealed record ConnReply(bool Enabled, int ProbePort, string? ProbeSession
     public string? TeamUp { get; init; }
     /// <summary>[2026-12-10] Set when the matchmaker asks for an update: <see cref="TeamUpWire.ReasonRelayUnsupported"/> or "update".</summary>
     public string? UpdateNeeded { get; init; }
+    /// <summary>[2026-12-14] <see cref="TeamUpWire.KeptApartNetcode"/> when the matchmaker says it keeps this card apart from some players because their netcode settings differ (optional, no matchmaker sends it yet).</summary>
+    public string? KeptApart { get; init; }
     /// <summary>[2026-12-10 room outcome] The searching card's own queue count: compatible humans waiting, out of the humans a room needs
     /// (null = not searching, or the server doesn't say).</summary>
     public (int Humans, int Needed)? Queue { get; init; }
@@ -785,7 +787,7 @@ public sealed class PlayerListClient
         var r = ParseConnCore(o);
         if (r is null || o is null) return r;
         // [2026-12-10 team-up status] top-level words, read even when the server uses no connection filters
-        r = r with { TeamUp = TeamUpWire.ParseTeamUp(o[TeamUpWire.Field]), UpdateNeeded = TeamUpWire.ParseUpdateNeeded(o[TeamUpWire.UpdateField]) };
+        r = r with { TeamUp = TeamUpWire.ParseTeamUp(o[TeamUpWire.Field]), UpdateNeeded = TeamUpWire.ParseUpdateNeeded(o[TeamUpWire.UpdateField]), KeptApart = TeamUpWire.ParseKeptApart(o[TeamUpWire.KeptApartField]) };
         // [2026-12-10 room outcome] top-level, optional
         r = r with { Queue = RoomOutcomeWire.ParseQueue(o[RoomOutcomeWire.QueueField]), LastRoom = RoomOutcomeWire.ParseLastRoom(o[RoomOutcomeWire.LastRoomField]) };
         return o["hookCompat"] is JsonObject hc ? r with { HookCompat = ParseHookCompat(hc) } : r;
@@ -996,6 +998,26 @@ public sealed class PlayerListClient
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { return null; }
     }
 
+    /// <summary>
+    /// [2026-12-15 player list filter note] POST {base}/tag/players/filtered (tag secret, like presence): the listed players this pilot can't be
+    /// matched with because of their filters. Null when the matchmaker has no such answer (older: 404; connection filter off; viewer unknown)
+    /// or can't be reached. The tag secret is never logged and the answer is re-checked (<see cref="FilterAnswer.FromReply"/>).
+    /// </summary>
+    public async Task<FilterAnswer?> FetchFilteredAsync(string? matchUrl, string? secret, uint pilotId, CancellationToken ct)
+    {
+        var b = BaseUrl(matchUrl);
+        if (b is null || pilotId == 0 || string.IsNullOrWhiteSpace(secret)) return null;
+        using var req = new HttpRequestMessage(HttpMethod.Post, b + "/tag/players/filtered") { Content = JsonContent.Create(new { pilotId }) };
+        req.Headers.Add("X-Tag-Secret", secret.Trim());
+        try
+        {
+            using var resp = await _http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            return FilterAnswer.FromReply(JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct)));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { return null; }
+    }
+
     /// <summary>A JSON integer, or 0.</summary>
     private static long Num(JsonNode? n) => n is JsonValue v && v.TryGetValue<long>(out var l) ? l : 0;
 }
@@ -1026,6 +1048,11 @@ public sealed partial record PlayerRow
     /// mode, class range, open; never the code, members or IPs). Null: none, or an older matchmaker.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PlayerRoom? PrivateRoom { get; init; }
+    /// <summary>[2026-12-15 player list filter note] True: this player has a filter on, and with it this Client's players can't connect to
+    /// them (their connection, bars or region is outside what the filter allows). Only the yes, never which filter. Set by the Client from the
+    /// matchmaker's per-viewer answer (<see cref="FilterAnswer"/>); the public player list never says anything about filters.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BlockedByFilter { get; init; }
 }
 
 /// <summary>

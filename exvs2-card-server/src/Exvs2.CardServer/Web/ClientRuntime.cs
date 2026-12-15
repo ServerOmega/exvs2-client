@@ -53,7 +53,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         {
             _hooks = value ?? new();
             if (Backups is not null) _hooks.Catalog ??= Backups;
-            if (Settings is not null) _hooks.LockNetcode = !Settings.NetcodeUnlocked;
+            _hooks.LockNetcode = true;   // [2026-12-15] netcode is always locked: no player or operator can change the netcode fingerprint
         }
     }
     /// <summary>Set at start (and after hook installs) when the Client is already on a matchmaking server but a folder lacks an official hook. The Client is not disconnected automatically.</summary>
@@ -773,7 +773,9 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         };
         Games.Catalog = Backups;
         Hooks.Catalog = Backups;
-        Hooks.LockNetcode = !Settings.NetcodeUnlocked;   // [2026-12-02 item 15]
+        // [2026-12-15] netcode is always locked (the old "Unlock netcode settings" switch is ignored), so every cab keeps the standard netcode
+        Settings.NetcodeUnlocked = false;
+        Hooks.LockNetcode = true;
         Lm.Folders = FolderLanHints;
         // [2026-11-20 card sign-in] the relay signs in with the chosen card's key (from this Client's card store only)
         Lm.CardKeyFor = uid => Server?.Context.Cards.FindByUid(uid)?.Key;
@@ -882,6 +884,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         // [2026-12-05] an in-app update keeps the old hook folder; bring it up to this build's hook before pushing it to cabs
         if (Exvs2.CardServer.Local.GameFiles.ShippedHookRefresh.Run(Hooks.ShippedDirectory, Config.DataDir) is { } hookNote) Log.Info("hook", hookNote);
         PrepareShippedHooks();
+        ResetNetcodeOnLaunch();
         // [2026-12-06] Put back display settings an earlier Client overwrote, when a backup of the old values is still there.
         try { Games.RestoreForcedDisplayAll(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1435,6 +1438,53 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     }
 
     /// <summary>Installs the bundled hook into folders that are not running, reports official hashes to the matchmaker, and warns if already online without an official hook.</summary>
+    /// <summary>
+    /// [2026-12-15] Every Client start: each Game folder / Cab that isn't running gets every netcode key of its xinput-hook.ini put back to
+    /// exactly the shipped template value (a missing key is written, never skipped) and its dev menu input latency (keyDelay) put back to
+    /// <see cref="Exvs2.CardServer.Local.GameFiles.DevMenuSupport.KeyDelayDefault"/>. Each file is backed up first. A cab that is running,
+    /// or whose file is locked, is left alone and plays offline until its settings match (<see cref="NetcodeCabGate"/>). Never throws.
+    /// </summary>
+    public void ResetNetcodeOnLaunch()
+    {
+        IReadOnlyList<Exvs2.CardServer.Local.GameFiles.GameFolderEntry> folders;
+        try { folders = Games.List(); } catch (Exception ex) when (ex is not OperationCanceledException) { return; }
+        foreach (var g in folders)
+        {
+            if (!Directory.Exists(g.Path)) continue;
+            var name = CabNameSafe(g);
+            try
+            {
+                var hasHook = File.Exists(Path.Combine(g.Path, Exvs2.CardServer.Local.GameFiles.HookDllSettings.IniName))
+                    || File.Exists(Path.Combine(g.Path, Exvs2.CardServer.Local.GameFiles.ExeFingerprints.HookDllName));
+                if (hasHook)
+                {
+                    if (Hooks.FolderIsRunning(g.Path))
+                    {
+                        if (Exvs2.CardServer.Local.GameFiles.HookDllSettings.NetcodeMismatches(g.Path).Count > 0)
+                            Log.Warn("hook", name + ": netcode settings aren't the standard settings and weren't put back because the cab is running. It plays offline until it is closed and started again.");
+                    }
+                    else
+                    {
+                        Hooks.EnsureIniKeys(g.Path, dropRetired: false);
+                        if (Hooks.LastNetcodeReset.Count > 0)
+                            Log.Info("hook", name + ": netcode settings put back to the standard settings (" + string.Join(", ", Hooks.LastNetcodeReset.Take(8)) + (Hooks.LastNetcodeReset.Count > 8 ? $", and {Hooks.LastNetcodeReset.Count - 8} more" : "") + ").");
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Exvs2.CardServer.Local.GameFiles.GameFolderException)
+            { Log.Warn("hook", name + ": netcode settings couldn't be put back (" + ex.GetType().Name + "). It plays offline until they match."); }
+            try
+            {
+                var (ok, line) = Games.KeyDelayToDefault(g.Id);
+                if (line is not null) (ok ? (Action<string, string>)Log.Info : Log.Warn)("gamefolders", name + ": " + line + (ok ? "" : " It plays offline until it matches."));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Exvs2.CardServer.Local.GameFiles.GameFolderException)
+            { Log.Warn("gamefolders", name + ": input latency couldn't be put back (" + ex.GetType().Name + "). It plays offline until it matches."); }
+        }
+    }
+
+    string CabNameSafe(Exvs2.CardServer.Local.GameFiles.GameFolderEntry g) { try { return CabName(g.Id); } catch (Exception) { return g.Name; } }
+
     public void PrepareShippedHooks()
     {
         Hooks.Catalog ??= Backups;
@@ -1790,7 +1840,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (edit.CloseToTray is bool ct) Settings.CloseToTray = ct;
         if (edit.HookPatches is { } hp) Settings.HookPatches = new HookPatchChoice { Install = hp.Install, PairKeepSearching = hp.PairKeepSearching, FreePlayNoEnd = hp.FreePlayNoEnd, DynamicInputDelay = hp.DynamicInputDelay };
         if (edit.BackupOtherHooks is bool boh) Settings.BackupOtherHooks = boh;
-        if (edit.NetcodeUnlocked is bool nu) { Settings.NetcodeUnlocked = nu; Hooks.LockNetcode = !nu; }
+        if (edit.NetcodeUnlocked is bool) { Settings.NetcodeUnlocked = false; Hooks.LockNetcode = true; }   // [2026-12-15] netcode can't be unlocked any more
         if (edit.BackupConfigs is bool bc) Settings.BackupConfigs = bc;
         if (edit.BackupKeep is int keep)
         {

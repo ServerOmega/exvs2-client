@@ -4965,6 +4965,9 @@
   "extra.teamup_card_line": "{0}: {1}",
   "extra.teamup_update_needed": "Tu configuración está desactualizada y no puede conectar con algunos jugadores. Actualiza el Client.",
   "extra.teamup_update_button": "Actualizar",
+  "extra.netcode_search_differs": "Tu configuración de netcode no es la predeterminada, así que quizá no encuentres a otros jugadores. Cierra el juego y vuelve a iniciarlo desde el Client para arreglarlo.",
+  "extra.netcode_search_unlocked": "Tu configuración de netcode está desbloqueada y es distinta de la predeterminada, así que quizá no encuentres a otros jugadores. Vuelve a bloquearla en Avanzado.",
+  "extra.netcode_search_kept_apart": "Algunos jugadores no pueden emparejarse contigo porque su configuración de netcode es distinta de la tuya. Deben reiniciar su juego desde el Client.",
   "room.match_didnt_start": "La partida no empezó",
   "room.match_didnt_start_no_battle": "La partida no empezó: no se jugó ninguna batalla.",
   "room.earlier_room": "Sala anterior",
@@ -5067,5 +5070,7 @@
   "extra.hookopt_ltp_note": "Registra cuánto tardan tus entradas en llegar a la pantalla, para diagnosticar problemas. No cambia los tiempos. Desactivado por defecto.",
   "server.linux_isn_t_letting_the": "Linux no deja que el Client lea un mando. Añade tu usuario al grupo \"input\" y luego cierra sesión y vuelve a entrar, o usa la prueba del navegador de abajo.",
   "binds.pad_xbox_numbers_no_access": "Linux no deja que el juego abra este mando directamente, así que aquí sus botones usan la numeración de Xbox (Cross 1, Circle 2, Square 3). Permite el acceso a su dispositivo /dev/hidraw para usar la numeración normal.",
-  "binds.pad_xbox_numbers_sdl": "Tu configuración de Proton envía este mando por SDL, así que aquí sus botones usan la numeración de Xbox (Cross 1, Circle 2, Square 3)."
+  "binds.pad_xbox_numbers_sdl": "Tu configuración de Proton envía este mando por SDL, así que aquí sus botones usan la numeración de Xbox (Cross 1, Circle 2, Square 3).",
+  "extra.pl_filter_note": "No puedes conectarte con este jugador por un filtro.",
+  "extra.pl_filter_note_tip": "Este jugador tiene un filtro activado y tu conexión no lo cumple, así que no puedes emparejarte con él."
 }
