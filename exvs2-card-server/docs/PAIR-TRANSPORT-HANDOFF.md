@@ -2,7 +2,8 @@
 
 ## Reproduction and evidence
 
-Two compatible pre.14 Clients with official hook 1.3.13 connect over IPv6, finish
+Two compatible pre.14 Clients with official hook 1.3.13 connect over IPv6 or
+a verified IPv4 hole-punched path, finish
 their two-human practice/pair room, and enter Mix matchmaking as an intact duo.
 The practice connection then fails and the games re-enter separately, sometimes
 with a CPU partner. No full online battle or FastRoomFail firing is needed.
@@ -23,6 +24,14 @@ one-human/CPU entry replaces the intact duo. Its CPU timeout is downstream of
 the split. An earlier reproduction also has a 5.011-second route-clear to
 game-error gap (07:04:53.676 to 07:04:58.687).
 
+**This is not IPv6-specific.** A later Tokyo test on the same date verified
+game data in both directions over punched IPv4 at **09:00:21.125**. The server
+queued the intact duo at **09:00:36.122**; the Client removed the grant at
+**09:00:38.626**, the hook reset routing at **09:00:39.053**, and the game called
+its session-error handler at **09:00:44.738**: **5.685 seconds after reset**.
+No FastRoomFail firing was involved. An ignored early cancel kept the duo queued;
+a later one-human/CPU entry replaced it.
+
 The partner's VPN was not up in the newer snapshot. Both games passed
 compatibility checks; the server recorded no ping-cap/netcode rejection.
 Some packet observers still reported recent traffic, so this is not evidence
@@ -41,6 +50,14 @@ The room view ends normally before the practice transport is finished:
 - Reviewed hook `relay_core.c:137-144`: this resets grant/peer state.
   IPv6 send and receive require the grant (`:1045` and `:1088`), so "direct"
   after removal does not mean the existing IPv6 path is preserved.
+- The reset also clears **IPv4 punch/translation state**, not just IPv6.
+  At the current `release/hook-140` source base
+  `869cb97ea59392f3e1cb93fa1c3acf7f7417e761`,
+  `relay_core.c:39-48` clears per-peer state; `rl_on_send_t` requires an active
+  grant (`:352-357`) before rewriting the game's original destination to the
+  learned punched endpoint (`:382-394`, `xlat_ip` / `xlat_port`). Grant removal
+  can therefore discard an already working IPv4 route as well. UPnP success
+  does not guarantee that this learned game path is no longer needed.
 
 The game callback is from its own practice-mediator session/member checks, not
 the hook's FastRoomFail override. This makes grant withdrawal a strong transport
