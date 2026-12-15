@@ -536,6 +536,9 @@ pages.players = async () => {
     const td = el("td", { "data-label": "Connection" }, badges(p));
     const ms = p2p(seat);
     if (ms != null) td.append(" ", el("small", { class: "plp2p " + (ms < 80 ? "ping-ok" : ms < 150 ? "ping-mid" : "ping-bad"), text: `${ms} ms cab to cab`, title: "Measured by the hook in your current match" }));
+    // [2026-12-15] this player has a filter on that your connection does not fit: say so, so a new player is not left wondering why they never match
+    if (p.blockedByFilter) td.append(el("div", { class: "plfilternote", text: "You can't connect to this player because of a filter.",
+      title: "This player has a filter on, and your connection does not meet it, so you can't be matched with them." }));
     return td;
   };
 
@@ -583,7 +586,7 @@ pages.players = async () => {
       [sigOf(p.state, p.activity, p.waiting, p.room, p.privateRoom, !!(p.relayed || seat?.relayed), serverId, notLinked, notLinked ? (listed.find(x => x.id === serverId)?.label || serverLabel) : null),
         () => { const td = statusCell(p, serverId, serverLabel); const rpill = relayPill(p, seat); if (rpill) td.append(" ", rpill); return td; }],
       [plModeText(p), () => el("td", { "data-label": "Mode", text: plModeText(p) })],
-      [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured, p2p(seat)), () => connCell(p, seat)],
+      [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured, p2p(seat), p.blockedByFilter), () => connCell(p, seat)],
       ...flairParts(p, labels),
       [p.clientVersion || "", () => ver(p.clientVersion, " plcli")], [p.gameVersion || "", () => ver(p.gameVersion, " plgame")],
       [sigOf(p.clientVersion, p.gameVersion), () => versCell(p)],

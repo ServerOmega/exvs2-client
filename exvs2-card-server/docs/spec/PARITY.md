@@ -56,6 +56,14 @@ one window button).
     or loss looks wireless counts as unknown. The page shows this PC's result, the server's verdict and what others
     see. The protocol, thresholds and what can still be spoofed are in exvs2-lobbies ONLINE_MATCHMAKING.md, section
     "Connection filter".
+- **Filter note (2026-12-15):** the public `GET /players` rows say nothing about filters. A newer matchmaker answers
+  `POST {base}/tag/players/filtered` (tag secret, body `{"pilotId": n}`, one call per active card of this Client on that server, cached
+  5 s here; no answer cached 60 s) with `{"enabled": true, "blocked": [{"name", "profileKey"}]}`: the listed players whose connection
+  filters (connection type, minimum bars, same region, after their search widening) keep that card from being matched with them.
+  `enabled: false`, a 404 (older matchmaker) or any error is no answer. A row is marked (`Local/Parity/PlayerFilters.cs`) when every card
+  here is kept apart from it; matching is by profile key, else by a name that is on one row only. The page row gets only
+  `blockedByFilter: true` and says "You can't connect to this player because of a filter." Rows in a match or a custom room, and the
+  Client's own cards, are left alone. The raw answer never reaches the page and is never logged.
 - **Never shown or sent:** IPs, card ids, access codes, chip ids, serials, exact ping. Rows from the matchmaker are
   re-filtered to name/state/mode/connection/quality/classId; names are cut to 24 printable characters.
 - `GET /api/players` is readable on the LAN (like the Status page).
