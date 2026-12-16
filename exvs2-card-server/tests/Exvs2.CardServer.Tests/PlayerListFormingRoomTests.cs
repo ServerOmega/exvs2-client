@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Exvs2.CardServer.Core.Play;
 using Exvs2.CardServer.Local.GameFiles;
 using Exvs2.CardServer.Web;
@@ -5,7 +6,8 @@ using Exvs2.CardServer.Web;
 namespace Exvs2.CardServer.Tests;
 
 /// <summary>[2026-12-08 player list] HookLiveStats.IsFormingRoom tells whether a cab here is on the versus screen (game phase 2
-/// or 3). The Players page no longer limits its highlight to that: it highlights the players of every live room, in the battle too.</summary>
+/// or 3). The Players page does not limit its highlight to that. [2026-12-16] It highlights the other players in a live room
+/// that includes the viewer (through the battle too) and does not highlight the viewer's own row.</summary>
 public sealed class PlayerListFormingRoomTests : IDisposable
 {
     private const uint Room = 77;
@@ -53,12 +55,14 @@ public sealed class PlayerListFormingRoomTests : IDisposable
     }
 
     [Fact]
-    public void The_players_page_highlights_the_seats_of_every_live_room_in_both_views()
+    public void The_players_page_highlights_other_players_in_a_live_room_that_includes_the_viewer()
     {
         var js = System.Text.Encoding.UTF8.GetString(ClientWeb.Asset("parity.js")!);
-        // [2026-12-08 highlight] the seats come from every live room (versus screen and battle), not only a forming room
-        Assert.Contains("const live = (r.rooms || []).filter(x => x.state === \"live\");", js);
-        Assert.Contains("roomSeats = live.flatMap(others);", js);
+        // [2026-12-16 highlight] seats come from plHighlightSeats: a live room that includes the viewer, not every live room,
+        // and not only a forming room. The viewer's own seat is left out.
+        Assert.Contains("roomSeats = plHighlightSeats(r.rooms);", js);
+        Assert.Contains("const plHighlightSeats = rooms => {", js);
+        Assert.DoesNotContain("roomSeats = live.flatMap(others);", js);
         Assert.DoesNotContain("formingSeats", js);
         Assert.DoesNotContain("x.forming === true", js);
         // server view (one server or All servers) and "At this Client" both highlight from those seats
@@ -66,8 +70,92 @@ public sealed class PlayerListFormingRoomTests : IDisposable
         Assert.Equal(2, js.Split("cls: rowHighlight(seat), title: rowTitle(seat)").Length - 1);
         Assert.Contains("const playerItem = (p, labels, serverLabel, serverId, showSrv = serverLabel != null) => {", js);
         Assert.Contains("const hereItem = (p, labels, seat = seatOf(p)) => {", js);
-        // ping and "your room first" use the same live seats
+        // ping and "your room first" use the same seats (the other players, not the viewer's own row)
         Assert.Contains("const ms = p2p(seat);", js);
         Assert.Contains("plRoomFirst(rows, p => !!seatOf(p))", js);
+        // one plain line on the row; a dropped player keeps the red-row words
+        Assert.Contains("seat.dropped ? \"Disconnected from your room\" : \"May be connecting to you\"", js);
+        Assert.Contains("seat.dropped ? \"pl-dropped-row\" : \"pl-matched-row\"", js);
+    }
+
+    [Fact]
+    public void Highlight_choice_skips_the_viewer_and_rooms_that_do_not_include_them()
+    {
+        var node = FindNode();
+        if (node is null) return;
+        var js = System.Text.Encoding.UTF8.GetString(ClientWeb.Asset("parity.js")!);
+        int a = js.IndexOf("// plHighlightSeats:begin", StringComparison.Ordinal), b = js.IndexOf("// plHighlightSeats:end", StringComparison.Ordinal);
+        Assert.True(a >= 0 && b > a);
+        var dir = Path.Combine(Path.GetTempPath(), "exvs2-highlight-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var f = Path.Combine(dir, "t.js");
+            File.WriteAllText(f, js[a..b] + """
+
+                const assert = require("node:assert/strict");
+                const seat = (name, extra = {}) => ({ name, ...extra });
+                const room = (state, seats) => ({ state, seats });
+                const names = rooms => plHighlightSeats(rooms).map(s => s.name).join(",");
+
+                // This PC, operator view: the local seat is here, not you. Highlight the other player only.
+                assert.equal(names([room("live", [
+                  seat("Me", { here: true, you: false, profileKey: "me" }),
+                  seat("Other", { profileKey: "o" }),
+                ])]), "Other");
+
+                // A dropped other player stays in the set, with dropped still set, so the red row still applies.
+                const dropped = plHighlightSeats([room("live", [seat("Me", { here: true }), seat("Gone", { dropped: true })])]);
+                assert.equal(dropped.length, 1);
+                assert.equal(dropped[0].name, "Gone");
+                assert.equal(dropped[0].dropped, true);
+
+                // Signed-in card: you is set, so here on another local card is not "the viewer".
+                // That other local player is highlighted. A second live room with no you seat is not.
+                assert.equal(names([
+                  room("live", [seat("Me", { you: true, here: true }), seat("Cab2", { here: true }), seat("Remote", {})]),
+                  room("live", [seat("Stranger", { here: true }), seat("Pal", {})]),
+                ]), "Cab2,Remote");
+
+                // Operator view again (no you anywhere): a live room with no here/you seat is not highlighted.
+                // Both local names in the viewer's room stay plain. The other room's players stay plain.
+                assert.equal(names([
+                  room("live", [seat("Me", { here: true }), seat("FriendOnThisPC", { here: true }), seat("Remote", {})]),
+                  room("live", [seat("Stranger", {}), seat("Pal", {})]),
+                ]), "Remote");
+
+                // A finished room does not highlight, even when it includes you.
+                assert.equal(names([room("finished", [seat("Me", { you: true }), seat("Old", {})])]), "");
+                // CPU, hidden, and nameless seats never highlight. A hidden viewer (here, no you anywhere) still counts as in the room.
+                assert.equal(names([room("live", [
+                  seat(null, { here: true, hidden: true }),
+                  seat("CPU", { cpu: true }),
+                  seat("Hidden", { hidden: true }),
+                  { name: "" },
+                  { name: "Other" },
+                ])]), "Other");
+
+                assert.equal(names(null), "");
+                assert.equal(names(undefined), "");
+                assert.equal(names([null, { state: "live" }]), "");
+                console.log("ok");
+                """);
+            var psi = new ProcessStartInfo(node) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            psi.ArgumentList.Add(f);
+            using var p = Process.Start(psi)!;
+            var o = p.StandardOutput.ReadToEnd(); var e = p.StandardError.ReadToEnd();
+            Assert.True(p.WaitForExit(20000));
+            Assert.True(p.ExitCode == 0, e + o);
+            Assert.Contains("ok", o);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    static string? FindNode()
+    {
+        foreach (var d in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries).Append("/usr/bin").Append("/usr/local/bin"))
+            foreach (var n in new[] { "node", "node.exe" })
+                if (File.Exists(Path.Combine(d, n))) return Path.Combine(d, n);
+        return null;
     }
 }

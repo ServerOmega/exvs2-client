@@ -1282,6 +1282,9 @@ public static class ClientCurrentRoom
             var seats = snap.Seats.Select(s =>
             {
                 var here = s.Pk is not null && localPk.ContainsKey(s.Pk);
+                // [2026-12-16 players highlight] you is only the signed-in card owner. The operator view (this PC) leaves it
+                // false and sets here on each local seat. The Players page treats you as the viewer, and here as the viewer
+                // when no seat is you, and does not highlight that row.
                 var you = onlyCard is not null && here && localPk[s.Pk!].CardId == onlyCard;
                 var pl = s.Pk is null ? null : sum?.Players.FirstOrDefault(x => x.Pk == s.Pk);
                 // a local card's own name: shown to the operator (this PC) and to the card's owner; hidden stays hidden otherwise
@@ -1407,7 +1410,8 @@ public static class ClientCurrentRoom
                 // [2026-12-06 desync warning] a cab here says its match fell out of sync (needs a hook that writes "sync")
                 desync = live && HookLiveStats.Desynced(hookNet.Values),
                 // [2026-12-08 player list] true only while a cab here is on the versus screen (game phase 2 or 3): the room is
-                // being formed. The Players page highlights the room's players for the whole live room, so it doesn't use this.
+                // being formed. The Players page highlights the other players of a live room that includes the viewer, for
+                // the whole live room (not only while it is forming), so it doesn't use this.
                 forming = live && FormingRoom(rt, snap, watch.Now()),
                 cards = cards.Select(x => PlayerListClient.CleanName(x.Card!.Name) ?? "Card"),
                 seats,

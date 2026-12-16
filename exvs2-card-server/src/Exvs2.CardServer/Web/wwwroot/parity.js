@@ -371,8 +371,9 @@ const plInMyRoom = (p, room) => { if (!room) return false; const ref = plRoomRef
 // plMyRoom:end
 
 const plModeText = p => PL_MODE[String(p.mode || "").toLowerCase()] || p.mode || "";
-// [2026-12-08] players in (or connecting to) your current room go to the top of both player lists. Stable: each group keeps
-// the order the server sent, so rows don't jump on refresh. inRoom(x) says whether a row is one of your room's seats.
+// [2026-12-08] the other players in (or connecting to) your current room go to the top of both player lists. Your own row
+// stays where the list put it. Stable: each group keeps the order the server sent, so rows don't jump on refresh.
+// inRoom(x) says whether a row is one of those other players.
 // plRoomFirst:begin
 const plRoomFirst = (rows, inRoom) => {
   const top = [], rest = [];
@@ -380,6 +381,30 @@ const plRoomFirst = (rows, inRoom) => {
   return top.concat(rest);
 };
 // plRoomFirst:end
+// [2026-12-16 highlight] Seats that light up a Players row: the other people in a live room that includes the viewer.
+// The viewer is a seat marked you (a signed-in card). On this PC the operator view of /api/room/current never sets you
+// and marks the local seat here instead, so here counts as the viewer when no seat is marked you. The viewer's own
+// seat is not highlighted. CPU, hidden, and nameless seats are not. A live room with no viewer seat contributes
+// nothing, so players in a room that does not include the viewer stay plain. Dropped stays on the seat: someone who
+// left the room still gets the red row.
+// plHighlightSeats:begin
+const plHighlightSeats = rooms => {
+  const list = Array.isArray(rooms) ? rooms : [];
+  const signedIn = list.some(r => (r?.seats || []).some(s => s && !s.cpu && s.you));
+  const viewer = s => !!(s && !s.cpu && (s.you || (!signedIn && s.here)));
+  const out = [];
+  for (const room of list) {
+    if (!room || room.state !== "live") continue;
+    const seats = room.seats || [];
+    if (!seats.some(viewer)) continue;
+    for (const s of seats) {
+      if (!s || viewer(s) || s.cpu || s.hidden || !s.name) continue;
+      out.push(s);
+    }
+  }
+  return out;
+};
+// plHighlightSeats:end
 const PL_ACTIVITY = { menu: "Main menu", offline: "Playing offline", practice: "Practice" };
 
 pages.players = async () => {
@@ -450,16 +475,14 @@ pages.players = async () => {
   if (status.operatorAccess) window.exvs2MountPlayerCounts($("#srvsum"), { onPick: pick });
   paintChips();
 
-  // your current room: who you're matched with (blue), who disconnected (red), and the hook's cab-to-cab ping
+  // other players who may be connecting to you (blue), who disconnected (red), and the hook's cab-to-cab ping
   let roomSeats = [], seatByKey = new Map(), seatByName = new Map();
   const loadRoom = async () => {
     try {
       const r = await api("/api/room/current");
-      const live = (r.rooms || []).filter(x => x.state === "live");
-      const others = x => (x.seats || []).filter(s => !s.you && !s.cpu && !s.hidden && s.name);
-      // [2026-12-08 highlight] every live room counts, from the versus screen through the battle: the Players page
-      // highlights the rows of your room's players for as long as the room is live.
-      roomSeats = live.flatMap(others);
+      // [2026-12-16 highlight] other players in a live room that includes the viewer, from the versus screen through
+      // the battle. The viewer's own row is not highlighted, and a room that does not include the viewer is skipped.
+      roomSeats = plHighlightSeats(r.rooms);
     } catch { roomSeats = []; }
     // [2026-12-13 perf] looked up by key or name instead of a scan of the seats for every row (the first seat wins, as before)
     seatByKey = new Map(); seatByName = new Map();
@@ -526,7 +549,7 @@ pages.players = async () => {
     const td = el("td", { "data-label": "Player" });
     const n = el("span", { class: "plname", text: p.name || "Unnamed player",
       "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null,
-      title: seat ? (seat.dropped ? "Disconnected from your room" : "In your room") : null });
+      title: seat ? (seat.dropped ? "Disconnected from your room" : "May be connecting to you") : null });
     td.append(n);
     return td;
   };
@@ -555,7 +578,7 @@ pages.players = async () => {
     else sel.value = "";
   };
   const rowHighlight = seat => seat ? (seat.dropped ? "pl-dropped-row" : "pl-matched-row") : "";
-  const rowTitle = seat => seat ? (seat.dropped ? "Disconnected from your room" : "In your room") : null;
+  const rowTitle = seat => seat ? (seat.dropped ? "Disconnected from your room" : "May be connecting to you") : null;
   // [2026-12-13 perf] Every row is described as { key, cls, title, cells: [[signature, build], ...] } and handed to a keyed table
   // (plKeyedTable): a refresh with nothing new changes nothing in the page, and a changed player only replaces the cells that changed.
   const remoteTable = plKeyedTable($("#remote")), hereTable = plKeyedTable($("#here"));
@@ -579,8 +602,8 @@ pages.players = async () => {
   const playerItem = (p, labels, serverLabel, serverId, showSrv = serverLabel != null) => {
     const seat = seatOf(p);
     const notLinked = plNotLinked(plCrossRel, serverId);
-    // [2026-12-08 highlight] the whole row is outlined and tinted while the room is live, in the battle too
-    // (blue = in your room, red = disconnected)
+    // [2026-12-16 highlight] the whole row is outlined and tinted while that other player may be connecting to you
+    // (blue = may be connecting to you, red = disconnected). Your own row is not in this set.
     const cells = [
       [sigOf(p.name, p.profileKey, seat ? (seat.dropped ? 1 : 2) : 0), () => nameCell(p, seat)],
       [sigOf(p.state, p.activity, p.waiting, p.room, p.privateRoom, !!(p.relayed || seat?.relayed), serverId, notLinked, notLinked ? (listed.find(x => x.id === serverId)?.label || serverLabel) : null),
