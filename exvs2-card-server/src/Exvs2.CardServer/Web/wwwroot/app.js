@@ -1087,6 +1087,7 @@ async function loadStatus(fresh) {
   else document.getElementById("tables-import")?.remove();
   if (status.operatorAccess && status.hookTest) showHookTestWarning(status.hookTest);
   else document.getElementById("hook-test-warn")?.remove();
+  showModerationBanner(status.moderation);
   showIntegrityBanner(status.operatorAccess ? status.integrity : null);
   showNetcodeBanner(status.operatorAccess ? status.netcode : null);
   if (status.hookRequired && status.hookRequired.message) showHookRequiredWarning(status.hookRequired.message);
@@ -1463,17 +1464,74 @@ function fillIntegrityHashes(box, hashes) {
   box.replaceChildren(heading, ...rows);
   box.hidden = false;
 }
+// [2026-12-16] A ban or timeout from the matchmaker, across the top of every page. The sentence names the reason, and a
+// timeout says when it ends in this browser's local time. It stays until the server says the block is gone. An older
+// server (no check, no headers) leaves this empty, so play is unchanged and no ban is shown.
+function moderationReason(raw) {
+  const s = String(raw || "").replace(/[^\x20-\x7e]/g, " ").replace(/ +/g, " ").trim();
+  if (!s) return "No reason was given.";
+  const last = s.charAt(s.length - 1);
+  return last === "." || last === "!" || last === "?" ? s : s + ".";
+}
+function moderationWhen(iso) {
+  const d = new Date(iso);
+  if (!iso || isNaN(d.getTime())) return "";
+  const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  let h = d.getHours();
+  const am = h < 12 ? "AM" : "PM";
+  h = h % 12;
+  if (h === 0) h = 12;
+  const min = String(d.getMinutes()).padStart(2, "0");
+  return months[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear() + ", " + h + ":" + min + " " + am;
+}
+function moderationLine(row) {
+  if (!row) return "";
+  const why = moderationReason(row.reason);
+  const error = String(row.error || "");
+  const kind = String(row.kind || "");
+  const master = row.scope === "master" || error.indexOf("master_") === 0;
+  const where = master ? " on the master server list" : "";
+  const timeout = kind === "card-timeout" || error.indexOf("card_timeout") >= 0;
+  const ip = kind === "ip-ban" || error.indexOf("ip_banned") >= 0;
+  const card = kind === "card-ban" || error.indexOf("card_banned") >= 0;
+  const tail = " Reason: " + why + " Offline play still works.";
+  if (timeout) {
+    const when = moderationWhen(row.until);
+    const held = when ? "you are timed out" + where + " until " + when : "you are timed out" + where;
+    return tx("extra.ban_timeout", "You can't play online: {0}.{1}", held, tail);
+  }
+  if (ip) return tx("extra.ban_ip", "You can't play online: this PC's connection is banned{0}.{1}", where, tail);
+  if (card) return tx("extra.ban_card", "You can't play online: this card is banned{0}.{1}", where, tail);
+  const text = String(row.text || "").trim();
+  return text;
+}
+function showModerationBanner(view) {
+  const rows = (view && view.blocked && view.lines) || [];
+  let box = document.getElementById("moderation-banner");
+  const page = document.body.dataset.page || "";
+  if (!rows.length || window.top !== window.self || page === "anim-preview") { box?.remove(); return; }
+  const lines = rows.map(moderationLine).filter(Boolean);
+  if (!lines.length) { box?.remove(); return; }
+  const sig = lines.join("\n");
+  if (!box) box = el("section", { id: "moderation-banner", class: "moderation-banner", role: "alert", "aria-live": "assertive", "data-nodirty": "" });
+  if (box.parentNode !== document.body || document.body.firstChild !== box) document.body.insertBefore(box, document.body.firstChild);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.replaceChildren(el("div", { class: "moderation-lines" }, ...lines.map(t => el("p", { text: t }))));
+}
+function placeUnderModeration(box) {
+  const mod = document.getElementById("moderation-banner");
+  const after = mod && mod.parentNode === document.body ? mod : null;
+  if (box.parentNode === document.body && box.previousSibling === after) return;
+  document.body.insertBefore(box, after ? after.nextSibling : document.body.firstChild);
+}
 function showIntegrityBanner(view) {
   const items = (view && view.items) || ((view && view.lines) || []).map(text => ({ key: "", text }));
   let box = document.getElementById("integrity-banner");
   if (!items.length) { box?.remove(); return; }
   const sig = items.map(i => i.key + "\t" + i.text + "\t" + (i.approvedLine || "")).join("\n");
-  if (!box) {
-    box = el("section", { id: "integrity-banner", class: "integrity-banner", role: "alert", "data-nodirty": "" });
-    document.body.insertBefore(box, document.body.firstChild);
-  } else if (box.parentNode !== document.body || document.body.firstChild !== box) {
-    document.body.insertBefore(box, document.body.firstChild);
-  }
+  if (!box) box = el("section", { id: "integrity-banner", class: "integrity-banner", role: "alert", "data-nodirty": "" });
+  placeUnderModeration(box);
   const want = items.length + items.filter(i => i.approvedLine).length;
   if (box.dataset.sig === sig && box.querySelectorAll("p").length === want) return;
   box.dataset.sig = sig;

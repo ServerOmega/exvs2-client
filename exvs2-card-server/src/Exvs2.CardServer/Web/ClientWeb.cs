@@ -80,6 +80,24 @@ public static class ClientWeb
         catch (JsonException) { throw new ApiException(400, "bad_json", "The request body is not valid JSON."); }
     }
 
+    /// <summary>[2026-12-16] The ban notice for /api/status, or null. A signed-in card is remembered so the next check includes it.</summary>
+    static object? ModerationBody(ClientRuntime rt, WebSecurity sec, HttpContext h)
+    {
+        try
+        {
+            if (sec.Owner(h) is long id && rt.Server?.Context.Cards.FindById(id) is { PilotId: > 0 } card)
+                rt.Moderation.NotePilot(card.PilotId);
+        }
+        catch (Exception) { }
+        var view = rt.Moderation.View();
+        if (view is not { Blocked: true }) return null;
+        return new
+        {
+            blocked = true,
+            lines = view.Lines.Select(l => new { text = l.Text, error = l.Error, reason = l.Reason, until = l.Until, scope = l.Scope, kind = l.Kind }),
+        };
+    }
+
     public static void Map(WebApplication app, ClientRuntime rt, ServerContext ctx)
     {
         var sec = rt.Security;
@@ -302,6 +320,9 @@ public static class ClientWeb
                     // [2026-11-25] one LM per cab: addresses for the operator only
                     perCab = lm.Instances?.Select(i => new { folder = i.Folder, cabIp = op ? i.CabIp : null, lmIp = op ? i.LmIp : null, state = i.State, message = op ? i.Message : Exvs2.CardServer.Local.Lm.LmModule.NoAddresses(i.Message), cabs = i.Cabs, hub = i.HubConnected }) },
                 matchmaking = new { label = ctx.Matchmaking.Label, state = mm.State, message = mm.Message, online = mm.Online, searching = mm.Searching, inMatch = mm.InMatch, version = mm.Version },
+                // [2026-12-16] ban or timeout from the matchmaker, for everyone who opens the web UI. Null when this PC is not blocked.
+                // The page rewrites a timeout's end into the browser's local time. No card code and no address.
+                moderation = ModerationBody(rt, sec, h),
                 update = ClientUpdateView.Update(rt, op),
                 // [2026-12-10 update banner] the big "new version" banner at the top, for everyone who opens the web UI. The operator's
                 // Dismiss is kept in the Client and only hides it for the operator; others can hide it for their own browser tab only.

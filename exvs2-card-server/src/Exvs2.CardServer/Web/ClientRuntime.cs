@@ -121,6 +121,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
 
     /// <summary>[2026-12-13] Online play is off while this Client is out of date (a newer release is out, or a matchmaker said so). See <see cref="Exvs2.CardServer.Local.Update.OutdatedClient"/>.</summary>
     public ClientOutdatedGate Outdated { get; }
+    /// <summary>[2026-12-16] Ban and timeout notices from the matchmaker. Null lines mean this PC is not blocked.</summary>
+    public ClientModeration Moderation { get; }
     /// <summary>[2026-12-02] Signed allowed-hooks list (update feed and matchmaker); consulted by <see cref="HookTrust.Official"/>.</summary>
     public Exvs2.CardServer.Local.Update.AllowedHooksStore AllowedHooks { get; private set; } = null!;
     /// <summary>[2026-12-02] Hook-only updates from the signed feed (null until the Client has a self-updating feed).</summary>
@@ -802,6 +804,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             catch (ApiException) { }
         DedupSavedServers();
         SyncLiveSecret(lc);
+        Moderation = new ClientModeration(this);
     }
 
     /// <summary>[2026-11-22] data/tag.secret must be the active main server's own saved secret: a copy left from another
@@ -881,6 +884,9 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         _monitor = MonitorAsync();
         if (!Headless) _ = Task.Run(() => MasterCounts.RunAsync(_cts.Token));
         Parity.Start();
+        // [2026-12-16] ask the matchmaker if this PC or a card here is banned or timed out, and show the reason. A server
+        // without that check (HTTP 404) is left alone.
+        _ = Task.Run(() => Moderation.RunAsync(_cts.Token));
         // [2026-12-05] an in-app update keeps the old hook folder; bring it up to this build's hook before pushing it to cabs
         if (Exvs2.CardServer.Local.GameFiles.ShippedHookRefresh.Run(Hooks.ShippedDirectory, Config.DataDir) is { } hookNote) Log.Info("hook", hookNote);
         PrepareShippedHooks();
