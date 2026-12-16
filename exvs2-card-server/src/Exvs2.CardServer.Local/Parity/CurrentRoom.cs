@@ -249,19 +249,25 @@ public sealed class CurrentRoomClient
     /// and, if it counts, <c>loadExitCount</c> for quit and killed only.
     /// </summary>
     public async Task<bool> ReportLoadExitAsync(string? matchUrl, string? secret, uint roomId, string reporterPk, string kind, CancellationToken ct)
+        => (await ReportLoadExitStatusAsync(matchUrl, secret, roomId, pk: reporterPk, kind, ct)).Ok;
+
+    /// <summary>[2026-12-16 log] Same POST as <see cref="ReportLoadExitAsync"/>, with the HTTP status (null when nothing was
+    /// sent or no answer came) and a short result word for the Client log.</summary>
+    public async Task<(bool Ok, int? Status, string Result)> ReportLoadExitStatusAsync(string? matchUrl, string? secret, uint roomId, string pk, string kind, CancellationToken ct)
     {
         var b = PlayerListClient.BaseUrl(matchUrl);
-        if (b is null || string.IsNullOrWhiteSpace(secret) || roomId == 0 || Key(reporterPk) is null || !LoadExit.IsKind(kind)) return false;
-        var body = JsonSerializer.Serialize(new { roomId, pk = reporterPk, kind });
+        if (b is null || string.IsNullOrWhiteSpace(secret) || roomId == 0 || Key(pk) is null || !LoadExit.IsKind(kind)) return (false, null, "not sent (missing server, key or room)");
+        var body = JsonSerializer.Serialize(new { roomId, pk, kind });
         using var req = new HttpRequestMessage(HttpMethod.Post, b + "/tag/room/load-exit") { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
         req.Headers.Add("X-Tag-Secret", secret.Trim());
         try
         {
             using var resp = await _http.SendAsync(req, ct);
-            if (resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed) return false;
-            return resp.IsSuccessStatusCode;
+            var status = (int)resp.StatusCode;
+            if (resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed) return (false, status, "server does not support load-exit reports");
+            return (resp.IsSuccessStatusCode, status, resp.IsSuccessStatusCode ? "accepted" : "refused");
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { return false; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { return (false, null, "no answer (" + ex.GetType().Name + ")"); }
     }
 
     /// <summary>Only the public fields; anything else is dropped. Bad values become "unknown" / null / 0.

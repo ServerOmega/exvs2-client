@@ -312,19 +312,44 @@ public sealed partial class ClientParity : IAsyncDisposable
     }
 
     /// <summary>[2026-12-16 load exit] The cab process is gone and its exit is known. A quit or a process end during
-    /// loading is recorded for the Current room. A crash, a hang, or a stop this Client asked for is not.</summary>
+    /// loading is recorded for the Current room, and so is a close while connecting to a formed live room whose battle has
+    /// not started (phase 0 or -1). A crash, a hang, or a stop this Client asked for is not. Every close is logged with its
+    /// phase, exit code, room state and resulting kind.</summary>
     private void OnCabStopped(CabWatch.CabStop stop)
     {
         try
         {
             var at = new DateTimeOffset(DateTime.SpecifyKind(stop.ExitedUtc, DateTimeKind.Utc));
             var phase = HookExitContext.ReadPhase(stop.Folder);
-            var kind = LoadExit.Kind(phase?.Phase, phase?.At, at, stop.ExitCode, stop.CrashCode, stop.ClosedByClient);
+            var cards = CardsInFolder(stop.Folder);
+            var room = Room.LocalLoadExitRoomState(cards, stop.Folder, DateTimeOffset.UtcNow, at);
+            var kind = LoadExit.Kind(phase?.Phase, phase?.At, at, stop.ExitCode, stop.CrashCode, stop.ClosedByClient)
+                       ?? LoadExit.ConnectingKind(phase?.Phase, phase?.At, at, stop.ExitCode, stop.CrashCode, stop.ClosedByClient, room.ConnectingInFormedRoom);
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var cab = LoadExitCabName(stop.Folder);
+            var exit = stop.ExitCode is int code ? CabWatch.Code(code) : "unknown";
+            var ph = phase is { } p ? HookExitContext.PhaseName(p.Phase) : "unknown";
+            var how = stop.ClosedByClient ? " (stopped by this Client)" : stop.CrashCode is uint cc ? $" (crash 0x{cc.ToString("X8", inv)})" : "";
+            _rt.Log.Info("room", $"Cab closed: {cab}; phase {ph}; exit code {exit}{how}; {room.Text}; " +
+                                $"quit-during-loading kind: {kind ?? "none"}.");
             if (kind is null) return;
-            Room.NoteLocalLoadExit(CardsInFolder(stop.Folder), kind, DateTimeOffset.UtcNow);
+            Room.NoteLocalLoadExit(cards, kind, DateTimeOffset.UtcNow);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         { _rt.Log.Warn("room", "Couldn't record the cab closing during loading: " + ex.GetType().Name); }
+    }
+
+    /// <summary>The cab's shown name for the log (as in the Client window), or the folder's own name; never its full path.</summary>
+    private string LoadExitCabName(string folder)
+    {
+        try
+        {
+            var g = _rt.Games.List().FirstOrDefault(x => string.Equals(Path.GetFullPath(x.Path).TrimEnd('\\', '/'), Path.GetFullPath(folder).TrimEnd('\\', '/'),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+            if (g is not null) return ClientCardSwitch.CabDisplayName(_rt, g.Id, g.Name);
+        }
+        catch (Exception) { }
+        try { return new DirectoryInfo(folder.TrimEnd('\\', '/')).Name; } catch (Exception) { return "a cab"; }
     }
 
     /// <summary>

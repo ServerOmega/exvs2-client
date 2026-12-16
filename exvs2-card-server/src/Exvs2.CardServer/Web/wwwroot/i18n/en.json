@@ -5100,5 +5100,11 @@
   "extra.pl_left": "Left the room",
   "extra.pl_left_tip": "This player's game left the room before the match started.",
   "extra.pl_ping": "Ping too high",
-  "extra.pl_ping_tip": "The game checks the ping to every player before the match. This player's ping was over the game's limit, so the match couldn't start."
+  "extra.pl_ping_tip": "The game checks the ping to every player before the match. This player's ping was over the game's limit, so the match couldn't start.",
+  "extra.pl_load_quit": "Quit loading",
+  "extra.pl_load_quit_tip": "Detected: the game closed normally while the match was loading (the versus screen, after matching and before the battle). This is not a connection problem.",
+  "extra.pl_load_killed": "Process ended",
+  "extra.pl_load_killed_tip": "Detected: the game process ended while the match was loading, and no crash was recorded. This is not a connection problem. It may mean the process was ended from outside the game. This Client did not see who ended it.",
+  "extra.pl_load_closed": "Stopped loading",
+  "extra.pl_load_closed_tip": "Detected: the game stopped while the match was loading. The exit code could not be read, so this does not say whether the game quit or the process was ended. This is not a connection problem."
 }

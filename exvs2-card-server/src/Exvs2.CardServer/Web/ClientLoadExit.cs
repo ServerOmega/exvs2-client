@@ -53,14 +53,112 @@ public sealed partial class CurrentRoomWatch
                 }
             }
             if (!_loadExitReported.TryAdd(roomId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + pk, 1)) continue;
-            if (LoadExitReportOverride is { } over) { _ = over(id, roomId, pk, kind); continue; }
-            if (_p.PresenceTarget(id) is not { } t) continue;
+            if (LoadExitReportOverride is { } over)
+            {
+                _ = LogOverrideAsync(over(id, roomId, pk, kind), roomId, kind);
+                continue;
+            }
+            if (_p.PresenceTarget(id) is not { } t)
+            {
+                _rt.Log.Info("room", $"Quit-during-loading report for room {roomId} ({kind}) not sent: no matchmaking server for this card.");
+                continue;
+            }
+            var server = LoadExitServerName(t.Url);
             _ = Task.Run(async () =>
             {
-                try { await Client.ReportLoadExitAsync(t.Url, t.Secret, roomId, pk, kind, _cts.Token); }
-                catch (Exception) { }
+                try
+                {
+                    var (_, status, result) = await Client.ReportLoadExitStatusAsync(t.Url, t.Secret, roomId, pk, kind, _cts.Token);
+                    _rt.Log.Info("room", $"Quit-during-loading report for room {roomId} ({kind}) to {server}: HTTP {(status is int c ? c.ToString(System.Globalization.CultureInfo.InvariantCulture) : "none")}, {result}.");
+                }
+                catch (Exception ex) { _rt.Log.Warn("room", $"Quit-during-loading report for room {roomId} ({kind}) to {server} failed: " + ex.GetType().Name); }
             });
         }
+    }
+
+    /// <summary>Tests: logs the test handler's answer to a load-exit report.</summary>
+    private async Task LogOverrideAsync(Task<bool> report, uint roomId, string kind)
+    {
+        try
+        {
+            var ok = await report;
+            _rt.Log.Info("room", $"Quit-during-loading report for room {roomId} ({kind}): test handler, {(ok ? "accepted" : "not accepted")}.");
+        }
+        catch (Exception ex) { _rt.Log.Warn("room", $"Quit-during-loading report for room {roomId} ({kind}): test handler failed: " + ex.GetType().Name); }
+    }
+
+    /// <summary>The server's name for the log (its label in the server list), never its address.</summary>
+    private string LoadExitServerName(string url)
+    {
+        try { return _rt.Servers.FindByUrl(url) is { } row && !string.IsNullOrWhiteSpace(row.Label) ? row.Label : "the matchmaking server"; }
+        catch (Exception) { return "the matchmaking server"; }
+    }
+
+    /// <summary>[2026-12-16] What the Client knows about the room of the cards in a cab that just closed, for the log and for
+    /// counting a close while connecting. Never throws.</summary>
+    internal readonly record struct LoadExitRoomState(bool InLiveRoom, bool BattleStarted, string Text)
+    {
+        /// <summary>In a formed live room whose battle has not started: a close while connecting counts as a quit during loading.</summary>
+        public bool ConnectingInFormedRoom => InLiveRoom && !BattleStarted;
+    }
+
+    /// <summary>The cab-close handler runs after the crash lookup, which can take a few seconds, and this Client's own leave
+    /// for the closed cab can end the room in that time. A room that ended no earlier than this long before the close still
+    /// counts as the room the cab was in.</summary>
+    internal static readonly TimeSpan LoadExitEndedGrace = TimeSpan.FromSeconds(3);
+
+    internal LoadExitRoomState LocalLoadExitRoomState(IReadOnlyCollection<long> cardIds, string folder, DateTimeOffset now, DateTimeOffset? exitedAt = null)
+    {
+        try
+        {
+            var exit = exitedAt ?? now;
+            RoomSnap? found = null;
+            bool live = false, inRoom = false;
+            DateTimeOffset? endedAt = null;
+            foreach (var id in cardIds.Distinct())
+            {
+                if (!_cards.TryGetValue(id, out var st)) continue;
+                lock (st)
+                {
+                    if (st.Room is not { } room) continue;
+                    var endedRecently = !st.Live && st.EndedAt is { } e && e >= exit - LoadExitEndedGrace;
+                    if (!st.Live && !endedRecently && now - st.LastSeen > TimeSpan.FromMinutes(2)) continue;
+                    found = room; live = st.Live; endedAt = st.EndedAt;
+                    inRoom = st.Live || endedRecently;
+                }
+                if (inRoom) break;
+            }
+            if (found is null) return new(false, false, "no room");
+            var started = BattleStarted(found, folder);
+            var state = live ? "live" : endedAt is { } ea && inRoom ? "ended just after the close" : "ended";
+            var text = $"room {found.RoomId} {state}{(found.EndReason is { Length: > 0 } er ? ", end reason " + er : "")}, battle {(started ? "started" : "not started")}";
+            return new(inRoom, started, text);
+        }
+        catch (Exception) { return new(false, false, "room state unknown"); }
+    }
+
+    /// <summary>The battle started when the room ended as played, or when a local cab in this room
+    /// reports phase 4 or later (battle or result screen). The closed cab's own file counts
+    /// too: a cab that reached the battle and then closed is not a quit while connecting.</summary>
+    private bool BattleStarted(RoomSnap room, string folder)
+    {
+        if (room.EndReason == "played") return true;
+        var keys = room.Seats.Select(x => x.Sk).Where(k => !string.IsNullOrEmpty(k)).ToHashSet(StringComparer.Ordinal);
+        var folders = new List<string> { folder };
+        try { folders.AddRange(_rt.Games.List().Select(g => g.Path)); } catch (Exception) { }
+        foreach (var f in folders.Where(f => !string.IsNullOrWhiteSpace(f)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var ph = HookExitContext.ReadPhase(f);
+                if (ph is not { } p || p.Phase < 4) continue;
+                var serial = Local.GameFiles.HookLiveStats.FolderFullSerial(f);
+                if (serial is null || !keys.Contains(SeatKeys.Serial(room.RoomId, serial))) continue;
+                return true;
+            }
+            catch (Exception) { }
+        }
+        return false;
     }
 
     /// <summary>The kind to show for this seat in this room. A local observation wins. A played match shows none.</summary>
