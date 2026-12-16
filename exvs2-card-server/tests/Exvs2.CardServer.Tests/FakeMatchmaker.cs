@@ -139,6 +139,12 @@ public sealed class FakeMatchmaker : HttpMessageHandler
                 if (CapabilitiesUnreachable) throw new HttpRequestException("synthetic capabilities outage");
                 return FriendsCapabilities is null ? new HttpResponseMessage(HttpStatusCode.NotFound) : Json(FriendsCapabilities.DeepClone());
             }
+            // [2026-12-14] cross-server friends: "Move my friends list to this server"
+            if (path == "/tag/friends/home" && req.Method == HttpMethod.Post)
+            {
+                Bodies.Add(req.Content is null ? "" : await req.Content.ReadAsStringAsync(ct));
+                return HomeReply is null ? new HttpResponseMessage(HttpStatusCode.NotFound) : Json(HomeReply.DeepClone());
+            }
             if (req.Method == HttpMethod.Get && parts.Length == 3 && BeforeFriendRead is { } before)
                 await before();
             if (FriendsErrorCode is { } error)
@@ -252,6 +258,8 @@ public sealed class FakeMatchmaker : HttpMessageHandler
     public List<string> Bodies { get; } = new();
     public bool FriendsApiMissing { get; set; }
     public JsonObject? FriendsCapabilities { get; set; }
+    /// <summary>[2026-12-14] Reply to POST /tag/friends/home (null = 404, an older matchmaker).</summary>
+    public JsonObject? HomeReply { get; set; }
     public bool CapabilitiesUnreachable { get; set; }
     public string? FriendsErrorCode { get; set; }
     public JsonObject? FriendsErrorBody { get; set; }

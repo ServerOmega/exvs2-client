@@ -38,11 +38,11 @@ public class RelayGrantTests
     }
 
     [Fact]
-    public void Enabled_DefaultsOn_AndRespectsRelayFallbackOff()
+    public void Enabled_DefaultsOn_AndIgnoresRelayFallbackOff()
     {
         Assert.True(HookRelayGrant.Enabled(Cab("A1")));
         Assert.True(HookRelayGrant.Enabled(Cab("A1", "[hook]\r\nEnabled=1\r\n")));
-        Assert.False(HookRelayGrant.Enabled(Cab("A1", "[hook]\r\nRelayFallback=0\r\n")));
+        Assert.True(HookRelayGrant.Enabled(Cab("A1", "[hook]\r\nRelayFallback=0\r\n")));   // [2026-12-16] always on, as in the hook
         Assert.False(HookRelayGrant.Enabled(Cab("A1", "[hook]\r\nEnabled=0\r\n")));
     }
 
@@ -52,7 +52,7 @@ public class RelayGrantTests
         // no xinput-hook-live.json in these folders: the hook has not seen a battle, so there is no full serial to match
         var mine = Cab("A");
         var other = Cab("B");
-        var off = Cab("C", "[hook]\r\nRelayFallback=0\r\n");
+        var off = Cab("C", "[hook]\r\nEnabled=0\r\n");   // [2026-12-16] RelayFallback=0 no longer stops grants; a hook that is off does
         var g1 = new CardGrant(101, new RelayGrantInfo(42, "0123456789abcdef", Grant));
         var g3 = new CardGrant(103, new RelayGrantInfo(42, "fedcba9876543210", Grant));
         Func<string, IReadOnlyCollection<long>> cardsIn = f => f == mine ? new long[] { 101 } : f == off ? new long[] { 103 } : Array.Empty<long>();
@@ -62,7 +62,7 @@ public class RelayGrantTests
         Assert.Equal(1, feed.Update(folders, new[] { g1, g3 }, cardsIn, log.Add));
         Assert.Equal(Grant, File.ReadAllText(Path.Combine(mine, HookRelayGrant.FileName), Encoding.ASCII));
         Assert.False(File.Exists(Path.Combine(other, HookRelayGrant.FileName)));
-        Assert.False(File.Exists(Path.Combine(off, HookRelayGrant.FileName)));   // RelayFallback=0: nothing written
+        Assert.False(File.Exists(Path.Combine(off, HookRelayGrant.FileName)));   // hook off: nothing written
         Assert.Contains(log, l => l == "Cab 1: relay grant fetched for room 42");
         Assert.Single(log, l => l.StartsWith("Cab 1: relay ready for room 42"));
         Assert.Contains(log, l => l.StartsWith("Relay grant fetched for room 42, but no cab"));

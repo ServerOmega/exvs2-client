@@ -421,6 +421,10 @@ public class CurrentRoomTests
         var seats = room["seats"]!.AsArray();
         Assert.Equal(4, seats.Count);
         Assert.True(seats[0]!["here"]!.GetValue<bool>());
+        // [2026-12-16] operator view (this PC): the local seat is here, not you. The Players page uses that so it does not highlight your own row.
+        Assert.False(seats[0]!["you"]!.GetValue<bool>());
+        Assert.False(seats[1]!["here"]!.GetValue<bool>());
+        Assert.False(seats[1]!["you"]!.GetValue<bool>());
         Assert.Equal("ALPHA", seats[0]!["name"]!.GetValue<string>());
         Assert.Equal("Server B", seats[2]!["server"]!.GetValue<string>());
         Assert.Equal(1, seats[2]!["bars"]!.GetValue<int>());
