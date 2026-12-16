@@ -1081,6 +1081,13 @@ public static class ClientCurrentRoom
         catch (Exception) { return false; }
     }
 
+    /// <summary>[2026-12-16 player list] See <see cref="HookLiveStats.IsEveryoneIn"/>. Never throws.</summary>
+    internal static bool EveryoneIn(ClientRuntime rt, RoomSnap snap, DateTimeOffset now)
+    {
+        try { return HookLiveStats.IsEveryoneIn(snap.RoomId, rt.Games.List(), snap.Seats.Select(x => x.Sk), now); }
+        catch (Exception) { return false; }
+    }
+
     /// <summary>[2026-12-09 relay indicator] The cabs here that are live in this room, with their hooks' relay state. Never throws.</summary>
     internal static List<(string OwnSk, HookRelayGrant.State? State)> RelayCabsFor(ClientRuntime rt, RoomSnap snap, DateTimeOffset now)
     {
@@ -1282,6 +1289,9 @@ public static class ClientCurrentRoom
             var seats = snap.Seats.Select(s =>
             {
                 var here = s.Pk is not null && localPk.ContainsKey(s.Pk);
+                // [2026-12-16 players highlight] you is only the signed-in card owner. The operator view (this PC) leaves it
+                // false and sets here on each local seat. The Players page treats you as the viewer, and here as the viewer
+                // when no seat is you, and does not highlight that row.
                 var you = onlyCard is not null && here && localPk[s.Pk!].CardId == onlyCard;
                 var pl = s.Pk is null ? null : sum?.Players.FirstOrDefault(x => x.Pk == s.Pk);
                 // a local card's own name: shown to the operator (this PC) and to the card's owner; hidden stays hidden otherwise
@@ -1406,9 +1416,12 @@ public static class ClientCurrentRoom
                 ageSeconds = Math.Round((watch.Now() - first).TotalSeconds),
                 // [2026-12-06 desync warning] a cab here says its match fell out of sync (needs a hook that writes "sync")
                 desync = live && HookLiveStats.Desynced(hookNet.Values),
-                // [2026-12-08 player list] true only while a cab here is on the versus screen (game phase 2 or 3): the room is
-                // being formed. The Players page highlights the room's players for the whole live room, so it doesn't use this.
+                // [2026-12-08 player list] true only while a cab here is on the versus screen (game phase 2 or 3).
                 forming = live && FormingRoom(rt, snap, watch.Now()),
+                // [2026-12-16 player list] true once every local cab in this room with a fresh hook file has reached the
+                // battle (phase 4) or the result screen, and at least one has. The Players page turns the other players'
+                // rows yellow until then (they may still be connecting) and blue once this is true (everyone is in the room).
+                everyoneIn = live && EveryoneIn(rt, snap, watch.Now()),
                 cards = cards.Select(x => PlayerListClient.CleanName(x.Card!.Name) ?? "Card"),
                 seats,
                 summary = sum is null ? null : SummaryJson(sum, labels),
