@@ -127,3 +127,11 @@ body[data-page=friends] .tabs.ft-tabs{gap:8px}
   .ft-partner{grid-template-columns:minmax(0,1fr)}
   .ft-faces{flex-wrap:wrap}
 }
+/* [2026-12-14] cross-server friends */
+.ft-chip.home{border-color:#1a5f73;color:#9fd8ea}
+.ft-chip.presence::before{content:"";width:7px;height:7px;border-radius:50%;background:#5b6b75}
+.ft-chip.presence.online{color:#7ee2a8;border-color:#2f8f5b}
+.ft-chip.presence.online::before{background:#3ddc84}
+.ft-chip.delivery.queued,.ft-chip.delivery.confirming{color:#f3d58a;border-color:#8a6d2b}
+.ft-chip.delivery.failed{color:#f0a0a0;border-color:#8a3b3b}
+.ft-home{display:flex;flex-wrap:wrap;align-items:center;gap:4px}

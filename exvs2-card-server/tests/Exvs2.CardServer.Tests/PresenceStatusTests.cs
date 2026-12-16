@@ -66,7 +66,12 @@ public sealed class PresenceStatusTests
         Assert.Equal("practice", h.Body!["activity"]!.GetValue<string>());
         Assert.Equal(3600, h.Body!["activityAgeSeconds"]!.GetValue<int>());   // the server's own limit
 
-        // only the three known words go out; anything else, or nothing, clears it
+        await pl.SendAsync("http://mm.example:28090/match", "fake-secret",
+            new PresenceReport(1000001, "ANN", false, "wired", "stable") { Activity = "training", ActivityAgeSeconds = 8 }, default);
+        Assert.Equal("training", h.Body!["activity"]!.GetValue<string>());
+        Assert.Equal(8, h.Body!["activityAgeSeconds"]!.GetValue<int>());
+
+        // only the known words go out; anything else, or nothing, clears it
         await pl.SendAsync("http://mm.example:28090/match", "fake-secret",
             new PresenceReport(1000001, "ANN", false, "wired", "stable") { Activity = "192.168.1.5", ActivityAgeSeconds = 5 }, default);
         Assert.Null(h.Body!["activity"]);

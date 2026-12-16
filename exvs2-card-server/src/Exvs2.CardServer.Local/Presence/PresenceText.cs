@@ -15,14 +15,19 @@ public sealed record PresenceSnapshot(
     string? Mode,
     string? Region,
     bool Online,
-    DateTimeOffset Since);
+    DateTimeOffset Since,
+    bool InCustomRoom = false);
 
 /// <summary>
 /// What the Client shows in Discord. Only a state line, cab counts, the mode, and the server region.
 /// </summary>
 public static class PresenceText
 {
-    public enum Phase { Idle, Running, AtCab, Searching, InMatch }
+    public enum Phase
+    {
+        Idle, Running, AtCab, Searching, InMatch,
+        Menu, Training, Practice, Cpu, Local, Stage, Tournament, Results,
+    }
 
     public const int MaxField = 40;
 
@@ -31,23 +36,16 @@ public static class PresenceText
     {
         var mode = CleanMode(s.Mode);
         var region = CleanPublic(s.Region);
-        var details = s.Phase switch
-        {
-            Phase.InMatch => "In a match",
-            Phase.Searching => "Searching for a match",
-            Phase.AtCab => "At the cab",
-            Phase.Running => CabCount(Math.Max(0, s.CabsRunning)) + " running",
-            _ => "Idle",
-        };
+        var details = Details(s);
         var parts = new List<string>();
-        if (mode is not null) parts.Add(mode);
-        if (s.CabsRunning > 1 && s.Phase is Phase.AtCab or Phase.Searching or Phase.InMatch)
+        // The first line already names the mode (Training, Practice, CPU match, …). Don't repeat it.
+        if (mode is not null && !details.Contains(mode, StringComparison.Ordinal)) parts.Add(mode);
+        if (s.CabsRunning > 1 && s.Phase is not (Phase.Idle or Phase.Running))
             parts.Add(CabCount(s.CabsRunning));
         if (s.Searching > 0 && s.InMatch > 0)
             parts.Add(QueueMatchParts(s.Searching, s.InMatch));
         if (region is not null) parts.Add(region);
-        else if (s.Phase is Phase.Idle or Phase.Running) parts.Add(s.Online ? "Online" : "Offline");
-        if (parts.Count == 0 && s.Phase is Phase.AtCab or Phase.Searching or Phase.InMatch)
+        else if (s.Phase is Phase.Idle or Phase.Running || parts.Count == 0)
             parts.Add(s.Online ? "Online" : "Offline");
         return new JsonObject
         {
@@ -61,6 +59,60 @@ public static class PresenceText
     /// <summary>Back-compat for simple Idle / At the cab / Searching / In a match lines.</summary>
     public static JsonObject Activity(Phase phase, string? mode, DateTimeOffset since, bool online) =>
         Activity(new PresenceSnapshot(phase, phase is Phase.Idle ? 0 : 1, phase is Phase.Searching ? 1 : 0, phase is Phase.InMatch ? 1 : 0, mode, null, online, since));
+
+    /// <summary>First Discord line. Only states this Client can actually tell apart.</summary>
+    public static string Details(PresenceSnapshot s) => s.Phase switch
+    {
+        Phase.InMatch => s.InCustomRoom ? "In a custom room match" : "In a match",
+        Phase.Searching => s.InCustomRoom ? "Searching in a custom room" : "Searching for a match",
+        Phase.Results => "Viewing results",
+        Phase.Menu => "Main menu",
+        Phase.Training => "Training",
+        Phase.Practice => "Practice",
+        Phase.Cpu => "CPU match",
+        Phase.Local => "Local versus",
+        Phase.Stage => "Stage",
+        Phase.Tournament => "Tournament",
+        Phase.AtCab => "At the cab",
+        Phase.Running => CabCount(Math.Max(0, s.CabsRunning)) + " running",
+        _ => "Idle",
+    };
+
+    /// <summary>World names the player list already treats as a custom room.</summary>
+    public static bool IsCustomRoomMode(string? mode)
+    {
+        var t = (mode ?? "").Trim().ToLowerInvariant();
+        return t is "tag-solo" or "tag-team" or "tag-mixed" or "tag-solo-def" or "tag-team-def" or "tag-mixed-def";
+    }
+
+    /// <summary>
+    /// A fresh hook phase (2–4 battle, 5–7 results) and a live custom-room mode, when this Client has them.
+    /// Idle (no cab running) is left alone. Anything else is unchanged.
+    /// </summary>
+    public static PresenceSnapshot ApplyLive(PresenceSnapshot s, bool inCustomRoom, int? hookPhase)
+    {
+        var phase = s.Phase;
+        if (phase is not Phase.Idle)
+        {
+            if (hookPhase is >= 5 and <= 7) phase = Phase.Results;
+            else if (hookPhase is >= 2 and <= 4) phase = Phase.InMatch;
+        }
+        var custom = inCustomRoom && phase is Phase.Searching or Phase.InMatch;
+        return phase == s.Phase && custom == s.InCustomRoom ? s : s with { Phase = phase, InCustomRoom = custom };
+    }
+
+    /// <summary>The Discord phase for a GameService activity kind, when that kind says what the cab is doing. Null = no change.</summary>
+    public static Phase? DoingOf(string? kind) => kind switch
+    {
+        "card_in" or "online_result" => Phase.Menu,
+        "training_result" => Phase.Training,
+        "practice_result" => Phase.Practice,
+        "cpu_result" => Phase.Cpu,
+        "local_result" => Phase.Local,
+        "stage_result" => Phase.Stage,
+        "tournament_result" => Phase.Tournament,
+        _ => null,
+    };
 
     public static string CabCount(int n) => n == 1 ? "1 cab" : $"{Math.Max(0, n)} cabs";
 
@@ -89,7 +141,7 @@ public static class PresenceText
             "tournament" or "tournament-result" => "Tournament",
             "stage" or "stage-result" => "Stage",
             "private" or "private-result" => "Private",
-            "local" or "local-result" => "Local",
+            "local" or "local-result" => "Local versus",
             _ => null,
         };
     }
@@ -142,6 +194,7 @@ public sealed class PresenceSession
     private bool _sawSearch;
     private DateTimeOffset? _matchSince;
     private string? _mode;
+    private PresenceText.Phase? _doing;
     private PresenceText.Phase _phase = PresenceText.Phase.Idle;
     private DateTimeOffset _phaseSince = DateTimeOffset.UnixEpoch;
 
@@ -155,6 +208,7 @@ public sealed class PresenceSession
     public void NoteActivity(string kind, DateTimeOffset at)
     {
         if (PresenceText.ModeFromActivity(kind) is { } m) _mode = m;
+        if (PresenceText.DoingOf(kind) is { } doing) _doing = doing;
         if (kind.EndsWith("_result", StringComparison.OrdinalIgnoreCase) && !kind.StartsWith("mode:", StringComparison.OrdinalIgnoreCase))
         {
             _sawSearch = false;
@@ -196,12 +250,13 @@ public sealed class PresenceSession
             phase = PresenceText.Phase.InMatch;
             inMatch = Math.Max(1, cardsIn);
         }
-        else if (cardsIn > 0) phase = PresenceText.Phase.AtCab;
+        else if (cardsIn > 0) phase = _doing ?? PresenceText.Phase.AtCab;
         else if (cabsRunning > 0) phase = PresenceText.Phase.Running;
         else
         {
             phase = PresenceText.Phase.Idle;
             _mode = null;
+            _doing = null;
         }
 
         if (phase != _phase || _phaseSince == DateTimeOffset.UnixEpoch)

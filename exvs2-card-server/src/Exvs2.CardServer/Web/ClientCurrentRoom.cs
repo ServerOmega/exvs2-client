@@ -17,7 +17,7 @@ namespace Exvs2.CardServer.Web;
 /// stays here as "finished" for <see cref="KeepFinished"/> after the matchmaker drops it, so the post-match numbers can
 /// be read on the Current room page.
 /// </summary>
-public sealed class CurrentRoomWatch : IAsyncDisposable
+public sealed partial class CurrentRoomWatch : IAsyncDisposable
 {
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan KeepFinished = TimeSpan.FromMinutes(30);
@@ -569,6 +569,8 @@ public sealed class CurrentRoomWatch : IAsyncDisposable
             var first = s.FirstDrop || was.FirstDrop;
             // [2026-12-11 room issues] words already known about the seat stay
             if (s.Issues is not { Count: > 0 } && was.Issues is { Count: > 0 }) s = s with { Issues = was.Issues, DeadKind = was.DeadKind, PairWith = was.PairWith };
+            if (s.LoadExit is null && was.LoadExit is not null) s = s with { LoadExit = was.LoadExit };
+            if (s.LoadExitCount is null && was.LoadExitCount is not null) s = s with { LoadExitCount = was.LoadExitCount };
             // [2026-12-13 room ipv6 tag] the PC's IPv6 flag stays once known
             if (s.Ipv6 is null && was.Ipv6 is not null) s = s with { Ipv6 = was.Ipv6 };
             return dropped || first ? s with { Dropped = dropped, FirstDrop = first } : s;
@@ -1081,6 +1083,13 @@ public static class ClientCurrentRoom
         catch (Exception) { return false; }
     }
 
+    /// <summary>[2026-12-16 player list] See <see cref="HookLiveStats.IsEveryoneIn"/>. Never throws.</summary>
+    internal static bool EveryoneIn(ClientRuntime rt, RoomSnap snap, DateTimeOffset now)
+    {
+        try { return HookLiveStats.IsEveryoneIn(snap.RoomId, rt.Games.List(), snap.Seats.Select(x => x.Sk), now); }
+        catch (Exception) { return false; }
+    }
+
     /// <summary>[2026-12-09 relay indicator] The cabs here that are live in this room, with their hooks' relay state. Never throws.</summary>
     internal static List<(string OwnSk, HookRelayGrant.State? State)> RelayCabsFor(ClientRuntime rt, RoomSnap snap, DateTimeOffset now)
     {
@@ -1271,6 +1280,9 @@ public static class ClientCurrentRoom
                     PairWith: x.Select(y => y.PairWith).FirstOrDefault(k => k is not null)));
             // a room that was played has nothing to explain (a dropped player is already shown)
             var issuesOn = !(endReason == "played" && ended != "drop");
+            // [2026-12-16 load exit] a saved result, or the server saying the match was played, is not "quit during loading"
+            var playedMatch = endReason == "played" || sum is not null;
+            var loadLines = new List<ClientRoomIssues.SeatIssue>();
             // [2026-12-14 prepare check] the newest connection-check result a cab here sent for this room (null = none)
             var prepareHp = PrepareCheckOf(ctx, localPilots, first, g.Max(x => x.Room.LastSeen));
             var lastRelayMarks = !live && memos.Count > 0 ? RelaySeatMarks.Marked(snap.Seats, memos.Select(m => (m.OwnSk, m.State)).ToList()) : new HashSet<string>(StringComparer.Ordinal);
@@ -1282,6 +1294,9 @@ public static class ClientCurrentRoom
             var seats = snap.Seats.Select(s =>
             {
                 var here = s.Pk is not null && localPk.ContainsKey(s.Pk);
+                // [2026-12-16 players highlight] you is only the signed-in card owner. The operator view (this PC) leaves it
+                // false and sets here on each local seat. The Players page treats you as the viewer, and here as the viewer
+                // when no seat is you, and does not highlight that row.
                 var you = onlyCard is not null && here && localPk[s.Pk!].CardId == onlyCard;
                 var pl = s.Pk is null ? null : sum?.Players.FirstOrDefault(x => x.Pk == s.Pk);
                 // a local card's own name: shown to the operator (this PC) and to the card's owner; hidden stays hidden otherwise
@@ -1308,6 +1323,9 @@ public static class ClientCurrentRoom
                 }
                 var relayedNow = live && !s.Cpu && (s.Relayed || (s.Sk is not null && relayMarks.Contains(s.Sk)));
                 var shownName = s.Hidden && name is null ? "Hidden player" : name ?? "A player";
+                // [2026-12-16 load exit] a quit or a process end during loading replaces a connection-failure label on this seat
+                var loadKind = !s.Cpu && s.Pk is not null ? watch.ShownLoadExit(snap.RoomId, s.Pk, s.LoadExit, playedMatch) : null;
+                var loadRepeat = !s.Cpu ? watch.ShownLoadRepeat(s.LoadExitCount, here ? localPk[s.Pk!].Card!.PilotId : null, watch.Now()) : null;
                 var codes = new List<string>(); string? deadKind = null; string? pairWith = null;
                 var hadWords = false;   // [2026-12-13 room ipv6 tag] the seat had trouble (any word from the matchmaker, or one cab here couldn't hear it)
                 // your own seat (or a cab at this PC in the operator view); never a remote player's
@@ -1320,24 +1338,26 @@ public static class ClientCurrentRoom
                 }
                 // [2026-12-15 room cause] your own seat: why other players couldn't reach it, when the Client has evidence (no IPv6, router words)
                 var ownCause = own ? ClientRoomIssues.OwnCause(codes, deadKind, ClientRoomIssues.ReachedDirectly(memos, s.Sk), v6, you) : null;
-                var issue = codes.Count > 0 ? ClientRoomIssues.Describe(shownName, you, codes, deadKind, ownCause, noIpv6: !own && s.Ipv6 == false) : null;
+                var issue = loadKind is null && codes.Count > 0 ? ClientRoomIssues.Describe(shownName, you, codes, deadKind, ownCause, noIpv6: !own && s.Ipv6 == false) : null;
                 // [2026-12-13 ping limit] the game's own pre-battle ping check to this player was over its limit: that is why the match didn't start
-                if (issuesOn && !s.Cpu && !here && PreOf(overLimit, s) is var overMs && overMs != 0
+                if (loadKind is null && issuesOn && !s.Cpu && !here && PreOf(overLimit, s) is var overMs && overMs != 0
                     && (issue is null || issue.Code == RoomIssueWire.Dead && deadKind != RoomIssueWire.DeadLeft))
                     issue = ClientRoomIssues.PingTooHigh(shownName, overMs);
                 // router advice: only the player's own seat, only when others couldn't reach it, this PC has no working IPv6 and no cab here reached anyone directly
-                var portIssue = own && ClientRoomIssues.PortEvidence(codes, deadKind, ClientRoomIssues.ReachedDirectly(memos, s.Sk), v6)
+                var portIssue = loadKind is null && own && ClientRoomIssues.PortEvidence(codes, deadKind, ClientRoomIssues.ReachedDirectly(memos, s.Sk), v6)
                     ? ClientRoomIssues.DescribePort(you, codes) : null;
-                if (issue is not null) issueLines.Add(issue);
+                var loadIssue = loadKind is null ? null : ClientRoomIssues.LoadExitIssue(shownName, you, loadKind);
+                if (loadIssue is not null) loadLines.Add(loadIssue);
+                else if (issue is not null) issueLines.Add(issue);
                 // one cab here couldn't hear this player: said as this PC's view, never as a word on the player for the whole room
                 else if (issuesOn && !s.Cpu && s.Pk is not null && !codes.Contains(RoomIssueWire.Pair) && localIssues.ContainsKey(s.Pk))
                     issueLines.Add(ClientRoomIssues.LocalLine(shownName));
-                if (issuesOn && codes.Contains(RoomIssueWire.Pair) && s.Pk is not null) pairSeen.Add((s.Pk, pairWith, shownName, you));
-                if (own && s.Pk is not null && ownCause is not null && codes.Contains(RoomIssueWire.Pair)) pairCause[s.Pk] = ownCause;
+                if (loadKind is null && issuesOn && codes.Contains(RoomIssueWire.Pair) && s.Pk is not null) pairSeen.Add((s.Pk, pairWith, shownName, you));
+                if (loadKind is null && own && s.Pk is not null && ownCause is not null && codes.Contains(RoomIssueWire.Pair)) pairCause[s.Pk] = ownCause;
                 // [2026-12-13 room ipv6 tag] "No IPv6" for a seat that had trouble, when its PC has none: what its own Client said (everyone sees it); for
                 // your own seat also what this PC knows when the matchmaker is older. Never on a seat without trouble, and never for a seat nobody reported.
                 var troubled = issuesOn && !s.Cpu && s.Pk is not null && (hadWords || localIssues.ContainsKey(s.Pk));
-                var noIpv6 = troubled && (s.Ipv6 == false || s.Ipv6 is null && own && v6 == "none");
+                var noIpv6 = loadKind is null && troubled && (s.Ipv6 == false || s.Ipv6 is null && own && v6 == "none");
                 if (portIssue is not null) ownPortIssue = true;
                 if (you && relayedNow) ownRelayed = true;
                 return new
@@ -1366,6 +1386,8 @@ public static class ClientCurrentRoom
                     relayedLast = !live && !s.Cpu && s.Sk is not null && lastRelayMarks.Contains(s.Sk),
                     issue = issue is null ? null : (object)new { code = issue.Code, pill = issue.Pill, tip = issue.Tip, line = issue.Line },
                     portIssue = portIssue is null ? null : (object)new { code = portIssue.Code, pill = portIssue.Pill, tip = portIssue.Tip, line = portIssue.Line },
+                    loadExit = loadIssue is null ? null : (object)new { kind = loadKind, pill = loadIssue.Pill, tip = loadIssue.Tip, line = loadIssue.Line },
+                    loadRepeat = loadRepeat is null ? null : (object)new { count = loadRepeat.Value.Count, pill = loadRepeat.Value.Pill, tip = loadRepeat.Value.Tip },
                     noIpv6,
                     dropped = !s.Cpu && (s.Dropped || (s.Pk is not null && droppedPks.Contains(s.Pk))),
                     firstDrop = !s.Cpu && (s.Pk is not null && s.Pk == firstPk) && (s.Dropped || droppedPks.Contains(s.Pk) || s.FirstDrop),
@@ -1380,12 +1402,18 @@ public static class ClientCurrentRoom
             }
             // a failed room nobody can be named for (or a cab here heard a seat drop that can't be matched)
             if (issuesOn && issueLines.Count == 0 && (unmatchedLocal || !live && endReason == "failed")) issueLines.Add(ClientRoomIssues.Unnamed());
-            // [2026-12-14 prepare check] nobody could be named, but the game's own check while preparing the match failed: say that
-            if (issuesOn && endReason != "played" && ended != "drop" && prepareHp is int hp && ClientRoomIssues.PrepareCheck(hp) is { } prep
-                && issueLines.All(l => l.Code == "unnamed"))
+            // [2026-12-14 prepare check] the game's own check while preparing the match failed.
+            // [2026-12-16] A drop before any battle is the same failed connection. When no line already names a cause, say the check
+            // (timed out, no packets, and the rest) instead of only "lost connection". A saved battle keeps its own result.
+            if (issuesOn && endReason != "played" && (ended != "drop" || sum is null) && prepareHp is int hp && ClientRoomIssues.PrepareCheck(hp) is { } prep
+                && !issueLines.Any(ClientRoomIssues.NamesCause))
             {
-                issueLines.Clear();
-                issueLines.Add(prep);
+                if (issueLines.All(l => l.Code == "unnamed"))
+                {
+                    issueLines.Clear();
+                    issueLines.Add(prep);
+                }
+                else issueLines.Add(prep);
             }
             // one line about the player's own connection: a port problem recommends IPv6 / UPnP / a forwarded port; relayed with no IPv6 gets a tip
             var selfHint = ownPortIssue ? ClientRoomIssues.SelfPortHint(v6) : live && ownRelayed && v6 == "none" ? ClientRoomIssues.SelfRelayHint() : null;
@@ -1395,6 +1423,8 @@ public static class ClientCurrentRoom
                 issueLines = issueLines.Select(l => l.Line).Distinct().ToList(),
                 // [2026-12-13] the banner body ("Match didn't start: " + this): every affected seat once, no router lines
                 issueText = ClientRoomIssues.Banner(issueLines),
+                // [2026-12-16 load exit] sentences for seats whose game quit or ended during loading (not lower-cased)
+                loadExitText = loadLines.Count == 0 ? null : string.Join(" ", loadLines.Select(l => l.Line).Distinct()),
                 selfHint,
                 state = live ? "live" : "finished",
                 mode = snap.Mode, crossServer = snap.CrossServer, hostServer = snap.HostServer,
@@ -1406,9 +1436,12 @@ public static class ClientCurrentRoom
                 ageSeconds = Math.Round((watch.Now() - first).TotalSeconds),
                 // [2026-12-06 desync warning] a cab here says its match fell out of sync (needs a hook that writes "sync")
                 desync = live && HookLiveStats.Desynced(hookNet.Values),
-                // [2026-12-08 player list] true only while a cab here is on the versus screen (game phase 2 or 3): the room is
-                // being formed. The Players page highlights the room's players for the whole live room, so it doesn't use this.
+                // [2026-12-08 player list] true only while a cab here is on the versus screen (game phase 2 or 3).
                 forming = live && FormingRoom(rt, snap, watch.Now()),
+                // [2026-12-16 player list] true once every local cab in this room with a fresh hook file has reached the
+                // battle (phase 4) or the result screen, and at least one has. The Players page turns the other players'
+                // rows yellow until then (they may still be connecting) and blue once this is true (everyone is in the room).
+                everyoneIn = live && EveryoneIn(rt, snap, watch.Now()),
                 cards = cards.Select(x => PlayerListClient.CleanName(x.Card!.Name) ?? "Card"),
                 seats,
                 summary = sum is null ? null : SummaryJson(sum, labels),

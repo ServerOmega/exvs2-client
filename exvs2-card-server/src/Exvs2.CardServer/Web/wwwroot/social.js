@@ -110,6 +110,20 @@
     el("span", { class: "ft-id-k", text: "Friend ID" }), el("code", { text: String(id), translate: "no" }),
     el("button", { type: "button", class: "oe-text", text: "Copy", "aria-label": "Copy " + (label || "Friend ID"), onclick: () => copy(String(id), "Friend ID") }));
 
+  const deliveryChip = d => {
+    const t = { queued: ["Waiting to send", "Their server isn't reachable right now. It will be sent automatically."],
+      sent: null,
+      confirming: ["Confirming", "Waiting for their server to confirm."],
+      failed: ["Not delivered", "Their server didn't take it. Try again later."] }[d];
+    return t ? el("span", { class: "ft-chip delivery " + d, title: t[1], text: t[0] }) : null;
+  };
+  const moveHome = btn => busy(btn, async () => {
+    if (!window.confirm("Move your friends list to this server? Your friends stay friends.")) return;
+    const r = await api("/api/card/friends/home", {});
+    banner(r.message || "Done.", r.ok ? undefined : "warn");
+    await loadFriends();
+  });
+
   const personCard = (x, kind, cached = false) => {
     const pub = x;
     const box = el("article", { class: "ft-card" + (selected.has(x.pilotId) ? " sel" : "") });
@@ -126,7 +140,11 @@
     const meta = el("div", { class: "ft-meta", title: dateTitle },
       classChip(pub, true), levelChip(pub, true), badgePic(pub),
       kind === "friends" ? (x.hasTagTeam ? el("span", { class: "ft-chip team", text: "Tag team" }) : null) : null,
-      kind === "requests" ? el("span", { class: "ft-chip", text: x.kind === "incoming" ? "Incoming" : "Outgoing" }) : null);
+      kind === "requests" ? el("span", { class: "ft-chip", text: x.kind === "incoming" ? "Incoming" : "Outgoing" }) : null,
+      // [2026-12-14] cross-server friends: their server, online status (mutual friends only) and delivery progress
+      x.presence === "online" || x.presence === "offline" ? el("span", { class: "ft-chip presence " + x.presence, text: x.presence === "online" ? "Online" : "Offline" }) : null,
+      x.home ? el("span", { class: "ft-chip home", title: "Their friends server", text: x.home }) : null,
+      deliveryChip(x.delivery));
     const body = el("div", { class: "ft-body" }, who, meta);
     const acts = cached ? null : el("div", { class: "ft-acts" }, ...rowActs(x, x.kind || kind));
     box.title = dateTitle;
@@ -232,6 +250,9 @@
         ? "Friend requests you send from the results screen (hold Start → Friend Request) show up here. When both players ask, or one accepts here, you become friends. Manage online tag teams separately in Teams. Players you block cannot send you requests and are kept out of your partner-recruit matches."
         : "Friend requests you send from the results screen (hold Start → Friend Request) show up here. When both players ask, or one accepts here, you become friends and an online tag team is made for you. Players you block cannot send you requests and are kept out of your partner-recruit matches." }),
       d.capabilities?.sharedAuthority === true ? el("p", { class: "oe-note", text: "Shared friends are enabled. Tag teams remain on each server." }) : null,
+      d.capabilities?.crossServer === true ? el("p", { class: "oe-note ft-home" },
+        el("span", { text: "Friends work across servers. " }),
+        el("button", { type: "button", class: "oe-text", text: "Move my friends list to this server", onclick: e => moveHome(e.currentTarget) })) : null,
       note ? el("div", { class: "banner warn oe-incab", text: note }) : null,
       d.me.inCab ? el("div", { class: "banner warn oe-incab", text: "Your card is in a cab. New friends and teams reach the game the next time you put your card in." }) : null,
       el("div", { class: "tabs ft-tabs", role: "tablist" }, ...tabs.map(([k, t]) => el("button", { type: "button", role: "tab", class: "tab" + (k === ftab ? " on" : ""), "aria-selected": String(k === ftab), text: t,
