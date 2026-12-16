@@ -106,4 +106,43 @@ public class RoomPrepareCheckTests
         var played = (await c.Get("api/room/current"))["rooms"]!.AsArray().Single()!;
         Assert.DoesNotContain(Lines(played), l => l.Contains("preparing"));
     }
+
+    [Fact]
+    public async Task A_cancelled_match_with_no_result_still_says_the_connection_check_failed()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        var a = await CurrentRoomTests.MakeCard(c, 575, "PILOT");
+        c.Rt.Parity.Here.Seen(a.Id);
+        var now = DateTimeOffset.UtcNow;
+        c.Rt.Server!.Context!.Game.PreBattle.Note(Pre(a.Pilot, 4, now));   // no packets, nobody named
+        var snap = Snap(Seat(a.Pilot, "PILOT", you: true), Seat(9000, "MATE")) with { Ended = "drop", EndReason = "drop" };
+        c.Rt.Parity.Room.Apply(a.Id, RoomAnswer.InRoom, snap, now);
+        var room = (await c.Get("api/room/current"))["rooms"]!.AsArray().Single()!;
+        Assert.Equal("drop", room["ended"]!.GetValue<string>());
+        Assert.Equal(new[] { "The game's connection check while preparing the match got no packets." }, Lines(room));
+        Assert.DoesNotContain("lost connection", room["issueText"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task A_named_cause_stays_when_the_connection_check_also_failed()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        ClientRoomIssues.Ipv6Override = () => false;
+        try
+        {
+            var a = await CurrentRoomTests.MakeCard(c, 576, "PILOT");
+            c.Rt.Parity.Here.Seen(a.Id);
+            var now = DateTimeOffset.UtcNow;
+            c.Rt.Server!.Context!.Game.PreBattle.Note(Pre(a.Pilot, 3, now));
+            var snap = Snap(Seat(a.Pilot, "PILOT", you: true) with { Issues = new[] { "dead" }, DeadKind = "silent" },
+                Seat(9000, "MATE")) with { Ended = "drop", EndReason = "drop" };
+            c.Rt.Parity.Room.Apply(a.Id, RoomAnswer.InRoom, snap, now);
+            var room = (await c.Get("api/room/current"))["rooms"]!.AsArray().Single()!;
+            Assert.Contains("lost connection during setup because this PC has no IPv6", room["issueText"]!.GetValue<string>());
+            Assert.DoesNotContain(Lines(room), l => l.Contains("preparing"));
+        }
+        finally { ClientRoomIssues.Ipv6Override = null; }
+    }
 }

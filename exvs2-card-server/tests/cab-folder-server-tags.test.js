@@ -94,7 +94,8 @@ test("the footer has a one-line legend, shown only while the Server column is", 
   assert.ok(!m[1].includes("\n"));
   assert.match(js, /const srvLegend = \$\("#plsrvlegend"\); if \(srvLegend && srvLegend\.hidden === showSrv\) srvLegend\.hidden = !showSrv;/);
   // the existing footer text is still there
-  assert.match(html, /Players in your room are listed first/);
+  assert.match(html, /Other players who may be connecting to you are listed first/);
+  assert.match(html, /Your own name is not highlighted/);
 });
 
 test("nothing new names a server or an address", () => {

@@ -72,6 +72,16 @@ public sealed partial record RoomSeat
     [JsonPropertyName("firstDrop"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool FirstDrop { get; init; }
 
+    /// <summary>[2026-12-16 load exit] "quit", "killed", or "closed" when a Client saw this player's game leave during
+    /// loading. Null when the matchmaker didn't say. Not inferred from a lost connection. See <see cref="LoadExit"/>.</summary>
+    [JsonPropertyName("loadExit"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LoadExit { get; init; }
+
+    /// <summary>[2026-12-16 load exit] How many quit or process-end-during-loading reports the server has for this player
+    /// lately (2–99). Null when it didn't say. Connection failures are not part of this count.</summary>
+    [JsonPropertyName("loadExitCount"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? LoadExitCount { get; init; }
+
     /// <summary>[2026-12-09 relay indicator] The matchmaker says this seat's game data goes through its relay right now. Only a
     /// matchmaker that carries the room's relay says so; older ones and rooms relayed elsewhere never send it (= direct or
     /// unknown, show nothing). A live fact, so snapshots drop it (<see cref="WithoutLive"/>).</summary>
@@ -231,6 +241,29 @@ public sealed class CurrentRoomClient
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { return false; }
     }
 
+    /// <summary>
+    /// [2026-12-16 load exit] POST {base}/tag/room/load-exit with X-Tag-Secret. This Client saw its own game quit
+    /// (<c>quit</c>), the process end without a crash (<c>killed</c>), or the game stop with no readable exit code
+    /// (<c>closed</c>) while the hook said the versus screen (loading). The body is the room id, this seat's per-room
+    /// key, and that kind. Older matchmakers answer 404 / 405 (false). The server echoes <c>loadExit</c> on the seat
+    /// and, if it counts, <c>loadExitCount</c> for quit and killed only.
+    /// </summary>
+    public async Task<bool> ReportLoadExitAsync(string? matchUrl, string? secret, uint roomId, string reporterPk, string kind, CancellationToken ct)
+    {
+        var b = PlayerListClient.BaseUrl(matchUrl);
+        if (b is null || string.IsNullOrWhiteSpace(secret) || roomId == 0 || Key(reporterPk) is null || !LoadExit.IsKind(kind)) return false;
+        var body = JsonSerializer.Serialize(new { roomId, pk = reporterPk, kind });
+        using var req = new HttpRequestMessage(HttpMethod.Post, b + "/tag/room/load-exit") { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+        req.Headers.Add("X-Tag-Secret", secret.Trim());
+        try
+        {
+            using var resp = await _http.SendAsync(req, ct);
+            if (resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed) return false;
+            return resp.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { return false; }
+    }
+
     /// <summary>Only the public fields; anything else is dropped. Bad values become "unknown" / null / 0.
     /// [2026-11-22 drops] Plus the seats' "dropped" flags and the room's "ended" ("drop" only).
     /// [2026-11-24 first drop] Plus "firstDrop" on the seat the matchmaker marked as first (older matchmakers omit it).</summary>
@@ -258,6 +291,9 @@ public sealed class CurrentRoomClient
                     PairWith = codes.Contains(RoomIssueWire.Pair) ? RoomIssueWire.ParsePairWith(raw[i]["pairWith"]) : null };
             // [2026-12-13 room ipv6 tag] true / false only; anything else (text, numbers, missing) is "not reported"
             if (raw[i]["ipv6"] is JsonValue iv && iv.TryGetValue<bool>(out var has)) s = s with { Ipv6 = has };
+            var exit = LoadExit.ParseKind(Str(raw[i]["loadExit"]));
+            var count = LoadExit.ParseCount(raw[i]["loadExitCount"]);
+            if (exit is not null || count is not null) s = s with { LoadExit = exit, LoadExitCount = count };
             return dropped ? s with { Dropped = true, FirstDrop = first } : s;
         }).ToList();
         if (!seats.Any(s => s.FirstDrop) && seats.Count(s => s.Dropped) == 1)
@@ -447,6 +483,8 @@ public sealed class RoomSnapshotStore
                 if (oldDrop is null) continue;
                 if (!merged[i].Dropped && oldDrop.Dropped) merged[i] = merged[i] with { Dropped = true };
                 if (!merged[i].FirstDrop && oldDrop.FirstDrop) merged[i] = merged[i] with { Dropped = true, FirstDrop = true };
+                if (merged[i].LoadExit is null && oldDrop.LoadExit is not null) merged[i] = merged[i] with { LoadExit = oldDrop.LoadExit };
+                if (merged[i].LoadExitCount is null && oldDrop.LoadExitCount is not null) merged[i] = merged[i] with { LoadExitCount = oldDrop.LoadExitCount };
             }
             // [2026-12-11 room issues] trouble words stay with the seat once known
             for (var i = 0; i < merged.Count; i++)

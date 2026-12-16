@@ -1056,6 +1056,10 @@ public sealed partial record PlayerRow
     /// matchmaker's per-viewer answer (<see cref="FilterAnswer"/>); the public player list never says anything about filters.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool BlockedByFilter { get; init; }
+    /// <summary>[2026-12-16] This Client's own card only: "older" (an older EXVS2 hook, or the matchmaker said relay_unsupported),
+    /// "different" (the DLL is not an EXVS2 hook), or "both". Null for everyone else. The public list never says this.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? HookNote { get; init; }
 }
 
 /// <summary>

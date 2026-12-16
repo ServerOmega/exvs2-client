@@ -421,6 +421,10 @@ public class CurrentRoomTests
         var seats = room["seats"]!.AsArray();
         Assert.Equal(4, seats.Count);
         Assert.True(seats[0]!["here"]!.GetValue<bool>());
+        // [2026-12-16] operator view (this PC): the local seat is here, not you. The Players page uses that so it does not highlight your own row.
+        Assert.False(seats[0]!["you"]!.GetValue<bool>());
+        Assert.False(seats[1]!["here"]!.GetValue<bool>());
+        Assert.False(seats[1]!["you"]!.GetValue<bool>());
         Assert.Equal("ALPHA", seats[0]!["name"]!.GetValue<string>());
         Assert.Equal("Server B", seats[2]!["server"]!.GetValue<string>());
         Assert.Equal(1, seats[2]!["bars"]!.GetValue<int>());
@@ -1002,7 +1006,7 @@ public class CurrentRoomTests
         // the same class wraps the warning and a seat the room already marked dropped (matchmaker or a failed-match report)
         Assert.Contains("class: \"banner bad room-sync-alert\"", js);
         Assert.Contains("s.dropped ? \"dropped room-sync-alert\"", js);
-        Assert.Contains("toggle(\"room-sync-alert\", !!s.dropped)", js);
+        Assert.Contains("toggle(\"room-sync-alert\", !!s.dropped || !!s.loadExit)", js);
         Assert.Contains("text: \"Disconnected\"", js);   // short label on the dropped row
         Assert.Contains("#roomlist .room-sync-alert", css);
         Assert.Contains("animation: room-sync-alert 1.8s ease-in-out infinite", css);

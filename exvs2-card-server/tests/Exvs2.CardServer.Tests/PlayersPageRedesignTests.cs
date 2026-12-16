@@ -210,10 +210,13 @@ public sealed class PlayersPageRedesignTests
     public void Matched_and_disconnected_players_highlight_the_whole_row_not_just_the_name()
     {
         var js = Encoding.UTF8.GetString(ClientWeb.Asset("parity.js")!);
-        Assert.Contains("seat.dropped ? \"pl-dropped-row\" : \"pl-matched-row\"", js);
+        Assert.Contains("cls: \"pl-dropped-row\"", js);
+        Assert.Contains("cls: \"pl-matched-row\"", js);
+        Assert.Contains("cls: \"pl-connecting-row\"", js);
         Assert.DoesNotContain("\" pl-matched\"", js);   // no name-only box any more
         var css = Encoding.UTF8.GetString(ClientWeb.Asset("parity.css")!);
-        Assert.Contains("#here tr.pl-matched-row, #here tr.pl-dropped-row { --pl-c: var(--accent); outline: 2px solid var(--pl-c)", css);
+        Assert.Contains("#here tr.pl-matched-row, #here tr.pl-connecting-row, #here tr.pl-dropped-row { --pl-c: var(--accent); outline: 2px solid var(--pl-c)", css);
+        Assert.Contains("#pltbl tr.pl-connecting-row, #here tr.pl-connecting-row { --pl-c: var(--warn); }", css);
         Assert.Contains("#pltbl tr.pl-dropped-row, #here tr.pl-dropped-row { --pl-c: var(--bad); }", css);
         Assert.Contains("prefers-reduced-motion", css);
         Assert.DoesNotContain(".plname.pl-matched", css);
