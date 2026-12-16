@@ -481,7 +481,9 @@ const plRowTone = seat => {
   return { cls: "pl-matched-row", title: "In your room" };
 };
 // plRowTone:end
-const PL_ACTIVITY = { menu: "Main menu", offline: "Playing offline", practice: "Practice" };
+const PL_ACTIVITY = { menu: "Main menu", offline: "Playing offline", practice: "Practice", training: "Training" };
+// Idle on the server list, and Card in on At this Client, both use the activity word when we have one.
+const plActivityWord = p => (p.state === "idle" || p.state === "card_in") && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : null;
 
 pages.players = async () => {
   // page tabs: only the Players tab for a non-operator (the Server tabs are the operator's)
@@ -560,8 +562,8 @@ pages.players = async () => {
       // [2026-12-16 highlight] other players in a live room that includes the viewer, from the versus screen through
       // the battle. everyoneIn on that room marks the battle or the result screen. The viewer's own row is not
       // highlighted, and a room that does not include the viewer is skipped.
+      roomSeats = plHighlightSeats(r.rooms);
       rooms = r.rooms || [];
-      roomSeats = plHighlightSeats(rooms);
     } catch { roomSeats = []; rooms = []; }
     // [2026-12-13 perf] looked up by key or name instead of a scan of the seats for every row (the first seat wins, as before)
     seatByKey = new Map(); seatByName = new Map();
@@ -588,7 +590,7 @@ pages.players = async () => {
     ? el("span", { class: "pill relay", title: "Connected through the server relay", text: "Relay" }) : null;
   const statusCell = (p, serverId, serverLabel = null) => {
     const td = el("td", { class: "plstate", "data-label": "Status" });
-    const base = p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state);
+    const base = ((p.state === "idle" || p.state === "card_in") && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : null) || STATE[p.state] || p.state;
     if (p.room) {
       const word = p.state === "in_match" ? "In a custom room match" : p.state === "searching" ? "Searching in a custom room" : "In a custom room";
       td.append(el("span", { text: word }));
@@ -768,7 +770,7 @@ pages.players = async () => {
       key: "here|" + (p.profileKey || "n:" + (p.name || "")), cls: rowHighlight(seat), title: rowTitle(seat),
       cells: [
         [sigOf(p.name, p.profileKey, nameNote(p)?.text || ""), () => { const td = el("td", { "data-label": "Player" }, el("span", { text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null })); appendNameNote(td, p); return td; }],
-        [sigOf(p.state, p.activity, relayed), () => el("td", { "data-label": "Status" }, p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state), relayPill(p, seat) ? " " : null, relayPill(p, seat))],
+        [sigOf(p.state, p.activity, relayed), () => el("td", { "data-label": "Status" }, plActivityWord(p) || STATE[p.state] || p.state, relayPill(p, seat) ? " " : null, relayPill(p, seat))],
         [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured), () => el("td", { "data-label": "Connection" }, badges(p))],
         ...flairParts(p, labels), [p.clientVersion || "", () => ver(p.clientVersion, " plcli")], [p.gameVersion || "", () => ver(p.gameVersion, " plgame")],
         [sigOf(p.clientVersion, p.gameVersion), () => versCell(p)],

@@ -891,7 +891,7 @@
   "app.x_s_hub_filled_in_5e60": "{0}'s hub filled in. This hub needs its relay token (ask its operator). Local LM stays selected. Pick Relay to a hub in the LM step to use it.",
   "app.x_save_it_anyway": "{0} Save it anyway?",
   "app.x_server_s_listed_x": "{0} server(s) listed.{1}",
-  "app.x_shown_idle_cabs_running": "{0} Shown: Idle, cabs running, searching, or in a match, plus the mode and server region. Never IPs, serials, card IDs, room codes or other players' names.",
+  "app.x_shown_idle_cabs_running": "{0} Shown: Idle, cabs running, main menu, searching, in a match, results, training, practice, CPU, local versus, stage, tournament, or a custom room, plus the mode and server region. Never IPs, serials, card IDs, room codes or other players' names.",
   "app.x_skipped_x": "{0} skipped{1}.",
   "app.x_the_hook_dll_was": "{0}: the hook DLL was approved. Press Play to start the cab.",
   "app.x_the_status_page_shows": "{0} The Status page shows whether the hub accepted it.",

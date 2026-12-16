@@ -891,7 +891,7 @@
   "app.x_s_hub_filled_in_5e60": "已填入 {0} 的中枢。此中枢需要中继令牌（请向其管理员索取）。仍保持本机 LM。若要使用此中枢，请在 LM 步骤选择“中继到中枢”。",
   "app.x_save_it_anyway": "{0} Save it anyway?",
   "app.x_server_s_listed_x": "列出 {0} 台服务器。{1}",
-  "app.x_shown_idle_cabs_running": "{0} 会显示：空闲、机台运行中、搜索中或对战中，以及模式与服务器地区。绝不显示 IP、序号、卡片 ID、房间代码或其他玩家名称。",
+  "app.x_shown_idle_cabs_running": "{0} 会显示：空闲、机台运行中、主菜单、搜索中、对战中、结算、训练、练习、CPU、本地对战、关卡、大赛或自定义房间，以及模式与服务器地区。绝不显示 IP、序号、卡片 ID、房间代码或其他玩家名称。",
   "app.x_skipped_x": "跳过 {0} 项{1}。",
   "app.x_the_hook_dll_was": "{0}：已批准该 hook DLL。请按 Play 启动机台。",
   "app.x_the_status_page_shows": "{0} 状态页会显示中枢是否接受。",

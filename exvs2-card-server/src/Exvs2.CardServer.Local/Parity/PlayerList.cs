@@ -338,8 +338,9 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     /// path. A matchmaker can refuse to queue a card where either is false; older matchmakers ignore both.</summary>
     public bool? HookOk { get; init; }
     public bool? ReaderOk { get; init; }
-    /// <summary>[2026-12-08 presence] What this card's cab is doing when it isn't searching or in a match: "menu", "offline" or
-    /// "practice" (null = not known). Older matchmakers ignore it; newer ones show it on the player list.</summary>
+    /// <summary>[2026-12-08 presence] What this card's cab is doing when it isn't searching or in a match: "menu", "offline",
+    /// "practice" or "training" (null = not known). Older matchmakers ignore it. A matchmaker that only keeps the first three
+    /// words drops "training"; this Client still shows Training for its own cards.</summary>
     public string? Activity { get; init; }
     /// <summary>[2026-12-08 presence] Seconds since <see cref="Activity"/> started.</summary>
     public int? ActivityAgeSeconds { get; init; }
@@ -348,12 +349,12 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
 /// <summary>
 /// [2026-12-08 presence] Per card, the last thing its cab did that the card server saw: a new credit ("card_in", the cab is at the
 /// mode select) or a saved result. Turned into one activity word for presence: "menu" after a new credit or an online match,
-/// "practice" after a practice round (the game's practice while it waits for an online match), "offline" after an offline mode
-/// (CPU, training, local versus, stage). In memory only; words, never ids.
+/// "practice" after a practice round (the game's practice while it waits for an online match), "training" after a training
+/// result, "offline" after another offline mode (CPU, local versus, stage, tournament). In memory only; words, never ids.
 /// </summary>
 public sealed class CardActivityLog
 {
-    public const string Menu = "menu", Offline = "offline", Practice = "practice";
+    public const string Menu = "menu", Offline = "offline", Practice = "practice", Training = "training";
     private readonly ConcurrentDictionary<long, (string Word, DateTimeOffset At)> _last = new();
     private readonly Func<DateTimeOffset> _now;
     public CardActivityLog(Func<DateTimeOffset>? now = null) { _now = now ?? (() => DateTimeOffset.UtcNow); }
@@ -363,7 +364,8 @@ public sealed class CardActivityLog
     {
         "card_in" or "vsm-on" => Menu,
         "practice" => Practice,
-        "vsm" or "vsc" or "vst" or "vsm-to" or "stage" => Offline,
+        "vst" => Training,
+        "vsm" or "vsc" or "vsm-to" or "stage" => Offline,
         _ => null,
     };
 
@@ -372,8 +374,8 @@ public sealed class CardActivityLog
         if (WordOf(kind) is { } w) _last[cardId] = (w, _now());
     }
 
-    /// <summary>Only the three known words go out on the wire; anything else is "not known" (null).</summary>
-    public static string? Clean(string? word) => word is Menu or Offline or Practice ? word : null;
+    /// <summary>Only the known words go out on the wire; anything else is "not known" (null).</summary>
+    public static string? Clean(string? word) => word is Menu or Offline or Practice or Training ? word : null;
 
     public void Forget(long cardId) => _last.TryRemove(cardId, out _);
 
@@ -938,8 +940,9 @@ public sealed class PlayerListClient
         // [2026-11-22 ping] the matchmaker's last probe round trip, only next to measured bars (older matchmakers: none)
         var rtt = Num(o["rttMs"]);
         if (row.Bars > 0 && rtt is > 0 and <= 5000) row = row with { RttMs = (int)rtt };
-        // [2026-12-08 presence] activity word (idle rows), custom room, waiting between two searches; older matchmakers send none
-        var act = Str(o["activity"]) is { } a && a is CardActivityLog.Menu or CardActivityLog.Offline or CardActivityLog.Practice && row.State is not ("searching" or "in_match") ? a : null;
+        // [2026-12-08 presence] activity word (idle rows), custom room, waiting between two searches; older matchmakers send none.
+        // [2026-12-16] "training" is a fourth word. A matchmaker that doesn't know it omits the field.
+        var act = row.State is "searching" or "in_match" ? null : CardActivityLog.Clean(Str(o["activity"]));
         return row with
         {
             // [2026-12-13] player level (older matchmakers send none)
@@ -1031,7 +1034,7 @@ public sealed partial record PlayerRow
     /// <summary>[2026-12-13] The player's level (0 = not known: an older matchmaker, or the player hides it).</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public uint Level { get; init; }
-    /// <summary>[2026-12-08 presence] Idle rows: "menu", "offline" or "practice" (null = not known / older matchmaker).</summary>
+    /// <summary>[2026-12-08 presence] Idle rows: "menu", "offline", "practice" or "training" (null = not known / older matchmaker).</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Activity { get; init; }
     /// <summary>[2026-12-08 presence] The custom room this player searches or plays in (null = none or not known).</summary>
@@ -1098,12 +1101,56 @@ public sealed class SearchHold
                     result.Add(r);
                 }
                 else if (string.Equals(r.State, "in_match", StringComparison.OrdinalIgnoreCase)) { mine.Remove(key); result.Add(r); }
-                // [2026-12-08 presence] a newer matchmaker that says the cab is back at the main menu wins over the hold
-                else if (r.State is "idle" or "online" or "card_in" && r.Activity != CardActivityLog.Menu && mine.TryGetValue(key, out var last) && (now - last.At).TotalSeconds <= GraceSeconds)
+                // [2026-12-08 presence] a newer matchmaker that says the cab is back at the main menu wins over the hold.
+                // [2026-12-16] training does too: that result is the training mode, not the short practice between two searches.
+                else if (r.State is "idle" or "online" or "card_in" && r.Activity is not (CardActivityLog.Menu or CardActivityLog.Training) && mine.TryGetValue(key, out var last) && (now - last.At).TotalSeconds <= GraceSeconds)
                     result.Add(r with { State = "searching", Mode = r.Mode ?? last.Mode, ClassId = r.ClassId > 0 ? r.ClassId : last.ClassId, Waiting = true });
                 else result.Add(r);
             }
         }
         return result;
     }
+}
+
+/// <summary>
+/// [2026-12-16] Shows Training for this Client's own cards when the matchmaker dropped the word (it only keeps menu, offline
+/// and practice today). Other players stay exactly as that server sent them. A card the matchmaker says is searching, or a
+/// row that is in a match, is left alone.
+/// </summary>
+public static class TrainingList
+{
+    /// <param name="ownHere">Rows for cards in at this Client (<see cref="PlayerRow.Activity"/> already filled).</param>
+    /// <param name="searchingKeys">Keys (<c>k:</c> profile key, else <c>n:</c> name) of own cards the matchmaker says are searching now.</param>
+    public static IReadOnlyList<PlayerRow> Apply(IReadOnlyList<PlayerRow> remote, IEnumerable<PlayerRow> ownHere, IReadOnlySet<string>? searchingKeys = null)
+    {
+        var own = new Dictionary<string, byte>(StringComparer.Ordinal);
+        foreach (var h in ownHere)
+        {
+            if (h.Activity != CardActivityLog.Training) continue;
+            var key = KeyOf(h);
+            if (key.Length > 0) own[key] = 1;
+        }
+        if (own.Count == 0 || remote.Count == 0) return remote;
+        searchingKeys ??= new HashSet<string>();
+        var changed = false;
+        var rows = new List<PlayerRow>(remote.Count);
+        foreach (var r in remote)
+        {
+            var key = KeyOf(r);
+            if (key.Length == 0 || !own.ContainsKey(key) || r.State == "in_match" || r.Activity == CardActivityLog.Training
+                || (r.State == "searching" && searchingKeys.Contains(key)))
+            {
+                rows.Add(r);
+                continue;
+            }
+            changed = true;
+            // A search hold with no live search is the gap after the queue, not training. Show the training word instead.
+            rows.Add(r.State == "searching"
+                ? r with { State = "idle", Mode = null, Activity = CardActivityLog.Training, Waiting = false }
+                : r with { Activity = CardActivityLog.Training });
+        }
+        return changed ? rows : remote;
+    }
+
+    static string KeyOf(PlayerRow r) => !string.IsNullOrEmpty(r.ProfileKey) ? "k:" + r.ProfileKey : !string.IsNullOrEmpty(r.Name) ? "n:" + r.Name : "";
 }

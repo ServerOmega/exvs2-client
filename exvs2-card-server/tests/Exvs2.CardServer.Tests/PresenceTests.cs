@@ -72,15 +72,94 @@ public class PresenceTests
         Assert.Equal(PresenceText.Phase.InMatch, match.Phase);
         Assert.Equal(2, match.InMatch);
 
-        s.NoteActivity("mode:class-solo", t0.AddMinutes(10));
         s.NoteActivity("online_result", t0.AddMinutes(10));
+        s.NoteActivity("mode:class-solo", t0.AddMinutes(10));
         var after = s.Build(2, 2, 0, "North America", true, t0.AddMinutes(10));
-        Assert.Equal(PresenceText.Phase.AtCab, after.Phase);
+        Assert.Equal(PresenceText.Phase.Menu, after.Phase);
         Assert.Equal("Class", after.Mode);
 
         var later = s.Build(0, 0, 0, "North America", true, t0.AddMinutes(11));
         Assert.Equal(PresenceText.Phase.Idle, later.Phase);
         Assert.Null(later.Mode);
+    }
+
+    [Fact]
+    public void Activity_NamesTheModesThisClientCanSee()
+    {
+        var at = DateTimeOffset.UnixEpoch;
+        PresenceSnapshot S(PresenceText.Phase phase, string? mode = null, bool custom = false) =>
+            new(phase, 1, phase == PresenceText.Phase.Searching ? 1 : 0, phase == PresenceText.Phase.InMatch ? 1 : 0, mode, "North America", true, at, custom);
+
+        Assert.Equal("Main menu", PresenceText.Activity(S(PresenceText.Phase.Menu, "Class"))["details"]!.GetValue<string>());
+        Assert.Equal("Class · North America", PresenceText.Activity(S(PresenceText.Phase.Menu, "Class"))["state"]!.GetValue<string>());
+        Assert.Equal("Training", PresenceText.Activity(S(PresenceText.Phase.Training, "Training"))["details"]!.GetValue<string>());
+        Assert.Equal("North America", PresenceText.Activity(S(PresenceText.Phase.Training, "Training"))["state"]!.GetValue<string>());
+        Assert.Equal("Practice", PresenceText.Activity(S(PresenceText.Phase.Practice, "Practice"))["details"]!.GetValue<string>());
+        Assert.Equal("CPU match", PresenceText.Activity(S(PresenceText.Phase.Cpu, "CPU"))["details"]!.GetValue<string>());
+        Assert.Equal("Local versus", PresenceText.Activity(S(PresenceText.Phase.Local, "Local versus"))["details"]!.GetValue<string>());
+        Assert.Equal("Stage", PresenceText.Activity(S(PresenceText.Phase.Stage, "Stage"))["details"]!.GetValue<string>());
+        Assert.Equal("Tournament", PresenceText.Activity(S(PresenceText.Phase.Tournament, "Tournament"))["details"]!.GetValue<string>());
+        Assert.Equal("Viewing results", PresenceText.Activity(S(PresenceText.Phase.Results, "Class"))["details"]!.GetValue<string>());
+        Assert.Equal("Class · North America", PresenceText.Activity(S(PresenceText.Phase.Results, "Class"))["state"]!.GetValue<string>());
+        Assert.Equal("Searching in a custom room", PresenceText.Activity(S(PresenceText.Phase.Searching, "Class", true))["details"]!.GetValue<string>());
+        Assert.Equal("In a custom room match", PresenceText.Activity(S(PresenceText.Phase.InMatch, "Free", true))["details"]!.GetValue<string>());
+        Assert.Equal("Offline", PresenceText.Activity(new PresenceSnapshot(PresenceText.Phase.Training, 1, 0, 0, null, null, false, at))["state"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void ApplyLive_UsesHookPhaseAndCustomRoomMode()
+    {
+        var at = DateTimeOffset.UnixEpoch;
+        var atCab = new PresenceSnapshot(PresenceText.Phase.AtCab, 1, 0, 0, null, null, true, at);
+        Assert.Equal(PresenceText.Phase.InMatch, PresenceText.ApplyLive(atCab, false, 4).Phase);
+        Assert.Equal(PresenceText.Phase.Results, PresenceText.ApplyLive(atCab, false, 6).Phase);
+        Assert.Equal(PresenceText.Phase.AtCab, PresenceText.ApplyLive(atCab, false, 1).Phase);
+        var idle = new PresenceSnapshot(PresenceText.Phase.Idle, 0, 0, 0, null, null, true, at);
+        Assert.Equal(PresenceText.Phase.Idle, PresenceText.ApplyLive(idle, true, 4).Phase);
+
+        var search = new PresenceSnapshot(PresenceText.Phase.Searching, 1, 1, 0, "Class", null, true, at);
+        var custom = PresenceText.ApplyLive(search, true, null);
+        Assert.True(custom.InCustomRoom);
+        Assert.Equal("Searching in a custom room", PresenceText.Details(custom));
+        Assert.False(PresenceText.ApplyLive(search, false, null).InCustomRoom);
+        Assert.True(PresenceText.IsCustomRoomMode("tag-team"));
+        Assert.True(PresenceText.IsCustomRoomMode("Tag-Solo-Def"));
+        Assert.False(PresenceText.IsCustomRoomMode("class-solo"));
+    }
+
+    [Fact]
+    public void Session_TrainingPracticeAndOfflineResults_SetTheirOwnPhase()
+    {
+        var s = new PresenceSession();
+        var t0 = DateTimeOffset.Parse("2026-11-20T12:00:00Z");
+        s.NoteActivity("card_in", t0);
+        Assert.Equal(PresenceText.Phase.Menu, s.Build(1, 1, 0, null, true, t0).Phase);
+
+        s.NoteActivity("training_result", t0.AddMinutes(1));
+        var training = s.Build(1, 1, 0, null, true, t0.AddMinutes(1));
+        Assert.Equal(PresenceText.Phase.Training, training.Phase);
+        Assert.Equal("Training", training.Mode);
+
+        s.NoteActivity("practice_result", t0.AddMinutes(2));
+        Assert.Equal(PresenceText.Phase.Practice, s.Build(1, 1, 0, null, true, t0.AddMinutes(2)).Phase);
+
+        s.NoteActivity("cpu_result", t0.AddMinutes(3));
+        Assert.Equal(PresenceText.Phase.Cpu, s.Build(1, 1, 0, null, true, t0.AddMinutes(3)).Phase);
+
+        s.NoteActivity("local_result", t0.AddMinutes(4));
+        var local = s.Build(1, 1, 0, null, true, t0.AddMinutes(4));
+        Assert.Equal(PresenceText.Phase.Local, local.Phase);
+        Assert.Equal("Local versus", local.Mode);
+
+        s.NoteActivity("stage_result", t0.AddMinutes(5));
+        Assert.Equal(PresenceText.Phase.Stage, s.Build(1, 1, 0, null, true, t0.AddMinutes(5)).Phase);
+
+        s.NoteActivity("tournament_result", t0.AddMinutes(6));
+        Assert.Equal(PresenceText.Phase.Tournament, s.Build(1, 1, 0, null, true, t0.AddMinutes(6)).Phase);
+
+        // a live search still wins over the last result
+        Assert.Equal(PresenceText.Phase.Searching, s.Build(1, 1, 1, null, true, t0.AddMinutes(7)).Phase);
+        Assert.Equal(PresenceText.Phase.Idle, s.Build(0, 0, 0, null, false, t0.AddMinutes(8)).Phase);
     }
 
     [Fact]

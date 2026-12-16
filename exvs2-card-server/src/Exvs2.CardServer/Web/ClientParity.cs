@@ -1098,6 +1098,34 @@ public sealed partial class ClientParity : IAsyncDisposable
     }
 
     /// <summary>
+    /// [2026-12-16] Training for this Client's own cards, including when the matchmaker dropped the activity word.
+    /// Other players are unchanged. A card that is actually searching, or a row in a match, stays as the server sent it.
+    /// </summary>
+    public IReadOnlyList<PlayerRow> ApplyOwnTraining(IReadOnlyList<PlayerRow> remote)
+    {
+        try
+        {
+            var searching = new HashSet<string>(StringComparer.Ordinal);
+            var ctx = _rt.Server?.Context;
+            if (ctx is not null)
+            {
+                foreach (var id in Here.Active())
+                {
+                    if (!ConnStatus.TryGetValue(id, out var cs) || cs.Search is null) continue;
+                    var c = ctx.Cards.FindById(id);
+                    if (c is null) continue;
+                    var key = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null;
+                    var name = PlayerListClient.CleanName(c.Name);
+                    if (!string.IsNullOrEmpty(key)) searching.Add("k:" + key);
+                    else if (!string.IsNullOrEmpty(name)) searching.Add("n:" + name);
+                }
+            }
+            return TrainingList.Apply(remote, HereRows(), searching);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return remote; }
+    }
+
+    /// <summary>
     /// [2026-12-16] "older", "different", "both", or null for a card in at this Client.
     /// Older: <see cref="SetupHookStep"/> state "old", or the matchmaker's <c>updateNeeded: relay_unsupported</c> on this card.
     /// Different: state "other" (the DLL is not an EXVS2 hook). No other check.
@@ -1727,6 +1755,7 @@ public sealed partial class ClientParity : IAsyncDisposable
             // [2026-11-19] labels: the operator's own names for suit / badge numbers (data/playerlist-labels.json)
             // [2026-11-21 player region] each card's own pick or Auto-detected region; Via is the server when it differs
             var here = p.HereRows(remote.Region);
+            remote = remote with { Players = p.ApplyOwnTraining(remote.Players) };
             // [2026-12-08 presence] id: which saved server this is (the page joins its public rooms through it); publicRooms: today's public rooms there
             var activeId = rt.Servers.FindByUrl(rt.Config.Config.Matchmaking.MatchUrl)?.Id;
             return Ok(new { enabled = true, here, server = new { id = activeId, label = rt.Config.Config.Matchmaking.Label, version = rt.Matchmaker.Last.Version, remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, remote.PrivateRooms, barsMeasured = BarsMeasuredOf(rt, rt.Config.Config.Matchmaking.MatchUrl, remote) },
@@ -1743,6 +1772,7 @@ public sealed partial class ClientParity : IAsyncDisposable
             // [2026-12-08, from #15] a row only listed automatically from the player's master is a public discovered read
             var remote = await p.Remote.FetchAsync(e.MatchUrl, privateRooms: true, publicRead: e.AutoListed && !activeOf(e.Id), h.RequestAborted);
             if (activeOf(e.Id)) remote = await p.MarkFilterBlocks(remote, e.MatchUrl, h.RequestAborted);   // [2026-12-15] only the server this Client plays on has answers for its players
+            remote = remote with { Players = p.ApplyOwnTraining(remote.Players) };
             remote = remote with { Players = p.WithHookNotes(remote.Players) };
             return Ok(new { id = e.Id, label = e.Label, active = activeOf(e.Id), remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, remote.PrivateRooms, barsMeasured = BarsMeasuredOf(rt, e.MatchUrl, remote), labels = FlairLabels.Load(rt.Config.DataDir) });
         });
