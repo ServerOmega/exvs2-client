@@ -371,6 +371,70 @@ const plInMyRoom = (p, room) => { if (!room) return false; const ref = plRoomRef
 // plMyRoom:end
 
 const plModeText = p => PL_MODE[String(p.mode || "").toLowerCase()] || p.mode || "";
+// [2026-12-16] One small line under a Players-page name. The words are the same short labels Current room already shows
+// (closed or changed game port, no IPv6, couldn't connect, older hook, and the rest). "Disconnected" is left off when a
+// more specific label is already there. Pair trouble has no label on one player, so it stays on Current room.
+// plNameNotes:begin
+const PL_IPV6 = "No IPv6", PL_IPV6_TIP = "This player's PC has no IPv6";
+const PL_DROP = "Disconnected", PL_DROP_TIP = "Disconnected or failed to load, so the match ended early.";
+const PL_OLDER = "Older hook", PL_OLDER_TIP = "This player's hook is older than the room needs.";
+const PL_DIFF = "Different hook", PL_DIFF_TIP = "A different XINPUT9_1_0.dll is here, so online play is blocked.";
+const plDisconnectParts = seat => {
+  if (!seat || seat.cpu || seat.hidden || !seat.name) return [];
+  const parts = [];
+  const add = (text, tip) => { if (text) parts.push({ text, tip: tip || "" }); };
+  if (seat.issue && seat.issue.pill) add(seat.issue.pill, seat.issue.tip);
+  if (seat.portIssue && seat.portIssue.pill) add(seat.portIssue.pill, seat.portIssue.tip);
+  if (seat.noIpv6) add(PL_IPV6, PL_IPV6_TIP);
+  if (seat.dropped && parts.length === 0) add(PL_DROP, PL_DROP_TIP);
+  return parts;
+};
+const plHookParts = (hookNote, already) => {
+  const parts = [];
+  const has = t => already.some(p => p.text === t) || parts.some(p => p.text === t);
+  if ((hookNote === "older" || hookNote === "both") && !has(PL_OLDER)) parts.push({ text: PL_OLDER, tip: PL_OLDER_TIP });
+  if ((hookNote === "different" || hookNote === "both") && !has(PL_DIFF)) parts.push({ text: PL_DIFF, tip: PL_DIFF_TIP });
+  return parts;
+};
+const plNameNote = (seat, hookNote) => {
+  const disc = plDisconnectParts(seat);
+  const parts = disc.concat(plHookParts(hookNote, disc));
+  if (!parts.length) return null;
+  const title = parts.map(p => p.tip).filter(Boolean).join(" ");
+  return { text: parts.map(p => p.text).join(" · "), title: title || null };
+};
+// plNameNotes:end
+// Live seats (including you) are the only disconnect line while that room is live. After it ends, the newest finished
+// room that still has a line is used. A live seat with nothing to say hides an older room's line. Hidden, CPU and unnamed seats are skipped.
+// plNoteSeat:begin
+const plNoteSeatIndex = rooms => {
+  const liveKey = new Map(), liveName = new Map(), pastKey = new Map(), pastName = new Map();
+  const put = (byKey, byName, s) => {
+    if (s.profileKey) { if (!byKey.has(s.profileKey)) byKey.set(s.profileKey, s); }
+    else if (s.name && !byName.has(s.name)) byName.set(s.name, s);
+  };
+  const find = (byKey, byName, s) => (s.profileKey && byKey.get(s.profileKey)) || (!s.profileKey && byName.get(s.name)) || null;
+  const usable = s => s && !s.cpu && !s.hidden && s.name;
+  for (const room of rooms || []) {
+    if (!room || room.state !== "live") continue;
+    for (const s of room.seats || []) if (usable(s)) put(liveKey, liveName, s);
+  }
+  for (const room of rooms || []) {
+    if (!room || room.state === "live") continue;
+    for (const s of room.seats || []) {
+      if (!usable(s) || find(liveKey, liveName, s) || !plDisconnectParts(s).length) continue;
+      put(pastKey, pastName, s);
+    }
+  }
+  return { liveKey, liveName, pastKey, pastName };
+};
+const plNoteSeat = (index, p) => {
+  if (!index || !p) return null;
+  const live = (p.profileKey && index.liveKey.get(p.profileKey)) || index.liveName.get(p.name);
+  if (live) return plDisconnectParts(live).length ? live : null;
+  return (p.profileKey && index.pastKey.get(p.profileKey)) || index.pastName.get(p.name) || null;
+};
+// plNoteSeat:end
 // [2026-12-08] the other players in (or connecting to) your current room go to the top of both player lists. Your own row
 // stays where the list put it. Stable: each group keeps the order the server sent, so rows don't jump on refresh.
 // inRoom(x) says whether a row is one of those other players.
@@ -488,21 +552,24 @@ pages.players = async () => {
   paintChips();
 
   // other players who may be connecting to you (yellow), who are in the room (blue), who disconnected (red), and the hook's cab-to-cab ping
-  let roomSeats = [], seatByKey = new Map(), seatByName = new Map();
+  let roomSeats = [], seatByKey = new Map(), seatByName = new Map(), noteIndex = plNoteSeatIndex([]);
   const loadRoom = async () => {
+    let rooms = [];
     try {
       const r = await api("/api/room/current");
       // [2026-12-16 highlight] other players in a live room that includes the viewer, from the versus screen through
       // the battle. everyoneIn on that room marks the battle or the result screen. The viewer's own row is not
       // highlighted, and a room that does not include the viewer is skipped.
-      roomSeats = plHighlightSeats(r.rooms);
-    } catch { roomSeats = []; }
+      rooms = r.rooms || [];
+      roomSeats = plHighlightSeats(rooms);
+    } catch { roomSeats = []; rooms = []; }
     // [2026-12-13 perf] looked up by key or name instead of a scan of the seats for every row (the first seat wins, as before)
     seatByKey = new Map(); seatByName = new Map();
     for (const s of roomSeats) {
       if (s.profileKey) { if (!seatByKey.has(s.profileKey)) seatByKey.set(s.profileKey, s); }
       else if (!seatByName.has(s.name)) seatByName.set(s.name, s);
     }
+    noteIndex = plNoteSeatIndex(rooms);
   };
   const seatOf = p => (p.profileKey && seatByKey.get(p.profileKey)) || seatByName.get(p.name);
     const p2p = s => s && s.pingMs > 0 && s.pingSource !== "server" ? s.pingMs : null;
@@ -558,12 +625,18 @@ pages.players = async () => {
     return td;
   };
   // [2026-12-13 players fit] data-label names the column, used as the label when a narrow panel stacks each row (parity.css)
+  const nameNote = p => plNameNote(plNoteSeat(noteIndex, p), p.hookNote);
+  const appendNameNote = (td, p) => {
+    const note = nameNote(p);
+    if (note) td.append(el("div", { class: "pldiscnote", text: note.text, title: note.title }));
+  };
   const nameCell = (p, seat) => {
     const td = el("td", { "data-label": "Player" });
     const n = el("span", { class: "plname", text: p.name || "Unnamed player",
       "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null,
       title: plRowTone(seat).title });
     td.append(n);
+    appendNameNote(td, p);
     return td;
   };
   // [2026-12-08] Connection column: the bars and wired/Wi-Fi icon (only here, not under the name), plus the hook's
@@ -618,7 +691,7 @@ pages.players = async () => {
     // [2026-12-16 highlight] the whole row is outlined and tinted. Yellow while that other player may still be
     // connecting, blue once everyone is in the room, red if they disconnected. Your own row is not in this set.
     const cells = [
-      [sigOf(p.name, p.profileKey, plRowTone(seat).cls), () => nameCell(p, seat)],
+      [sigOf(p.name, p.profileKey, plRowTone(seat).cls, nameNote(p)?.text || ""), () => nameCell(p, seat)],
       [sigOf(p.state, p.activity, p.waiting, p.room, p.privateRoom, !!(p.relayed || seat?.relayed), serverId, notLinked, notLinked ? (listed.find(x => x.id === serverId)?.label || serverLabel) : null),
         () => { const td = statusCell(p, serverId, serverLabel); const rpill = relayPill(p, seat); if (rpill) td.append(" ", rpill); return td; }],
       [plModeText(p), () => el("td", { "data-label": "Mode", text: plModeText(p) })],
@@ -694,7 +767,7 @@ pages.players = async () => {
     return {
       key: "here|" + (p.profileKey || "n:" + (p.name || "")), cls: rowHighlight(seat), title: rowTitle(seat),
       cells: [
-        [sigOf(p.name, p.profileKey), () => el("td", { "data-label": "Player", text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null })],
+        [sigOf(p.name, p.profileKey, nameNote(p)?.text || ""), () => { const td = el("td", { "data-label": "Player" }, el("span", { text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null })); appendNameNote(td, p); return td; }],
         [sigOf(p.state, p.activity, relayed), () => el("td", { "data-label": "Status" }, p.state === "idle" && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : (STATE[p.state] || p.state), relayPill(p, seat) ? " " : null, relayPill(p, seat))],
         [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured), () => el("td", { "data-label": "Connection" }, badges(p))],
         ...flairParts(p, labels), [p.clientVersion || "", () => ver(p.clientVersion, " plcli")], [p.gameVersion || "", () => ver(p.gameVersion, " plgame")],

@@ -292,6 +292,8 @@ button.srvsum-tile.pick.on { border-color: var(--accent); box-shadow: inset 0 0 
 .plp2p { font-variant-numeric: tabular-nums; }
 /* [2026-12-15] one plain line under the badges of a player you can't connect to because of their filter */
 .plfilternote { margin-top: 2px; font-size: .85em; color: var(--warn); }
+/* [2026-12-16] disconnect reason under the name: 11px, smaller than the 14px row and the filter note */
+.pldiscnote { display: block; margin-top: 1px; font-size: 11px; font-weight: 500; line-height: 1.2; color: var(--bad); }
 .plp2p.ping-ok { color: var(--ok); } .plp2p.ping-mid { color: var(--warn); } .plp2p.ping-bad { color: var(--bad); }
 
 /* [2026-12-08] the game's class plate (from this PC's own game files) with the grade number on it, like in the game */
