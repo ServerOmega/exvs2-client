@@ -109,6 +109,9 @@ public sealed class LiveMatchmaking : IRoomRegistry, IRoomManager, IFriendsRegis
     public Task<IReadOnlyList<uint>?> BlockedIds(uint pilotId, int max, CancellationToken ct) => FriendsReg?.BlockedIds(pilotId, max, ct) ?? Task.FromResult<IReadOnlyList<uint>?>(null);
     public Task<bool> UpdateName(uint pilotId, string name, CancellationToken ct) =>
         FriendsReg?.UpdateName(pilotId, name, ct) ?? Invites?.UpdateName(pilotId, name, ct) ?? Task.FromResult(false);
+    /// <summary>[2026-12-14] Cross-server friends: make the active matchmaker this player's friends server.</summary>
+    public Task<FriendHomeResult?> SetHome(uint pilotId, string serverId, CancellationToken ct) =>
+        FriendsReg?.SetHome(pilotId, serverId, ct) ?? Task.FromResult<FriendHomeResult?>(null);
 
     /// <summary>Tells the matchmaker which Client build is calling ("exvs2-client/0.0.1-proto+993b916").</summary>
     private static HttpClient WithUserAgent(HttpClient http)

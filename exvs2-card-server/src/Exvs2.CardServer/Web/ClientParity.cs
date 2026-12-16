@@ -1075,9 +1075,73 @@ public sealed partial class ClientParity : IAsyncDisposable
             var region = ShownRegion(id);
             rows.Add(new PlayerRow(PlayerListClient.CleanName(c.Name), "card_in", null, Shown(srv, conn), q, fl.ClassId, Core.BuildInfo.ClientVersion, game,
                 fl.Grade, fl.FavMsId, fl.BadgeId, srv?.Bars ?? 0, region, PlayerListClient.ViaOf(region, serverRegion))
-                { ProfileKey = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null, Activity = Activity.Of(id).Word, Level = more.Level });
+                { ProfileKey = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null, Activity = Activity.Of(id).Word, Level = more.Level, HookNote = HookWord(id) });
         }
         return rows.Select((r, i) => rtts[i] is int ms ? r with { RttMs = ms } : r).ToList();
+    }
+
+    /// <summary>
+    /// [2026-12-16] "older", "different", "both", or null for a card in at this Client.
+    /// Older: <see cref="SetupHookStep"/> state "old", or the matchmaker's <c>updateNeeded: relay_unsupported</c> on this card.
+    /// Different: state "other" (the DLL is not an EXVS2 hook). No other check.
+    /// </summary>
+    internal string? HookWord(long cardId)
+    {
+        var relay = false;
+        try { relay = ConnStatus.TryGetValue(cardId, out var cs) && cs.UpdateNeeded == Local.Parity.TeamUpWire.ReasonRelayUnsupported; }
+        catch (Exception) { }
+        string? state = null;
+        try
+        {
+            foreach (var g in _rt.Games.List())
+            {
+                if (!CardsInFolder(g.Path).Contains(cardId)) continue;
+                state = SetupHookStep.StateOf(_rt, g.Path);
+                break;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { }
+        return PlayerHookNote.Word(state, relay);
+    }
+
+    /// <summary>[2026-12-16] Copies <see cref="HookWord"/> onto rows that are this Client's own cards (profile key, else a name that belongs to one card here). Other players are left alone.</summary>
+    internal IReadOnlyList<PlayerRow> WithHookNotes(IReadOnlyList<PlayerRow> rows)
+    {
+        if (rows.Count == 0) return rows;
+        var ctx = _rt.Server?.Context;
+        if (ctx is null) return rows;
+        var byKey = new Dictionary<string, string>(StringComparer.Ordinal);
+        var byName = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var id in Here.Active())
+        {
+            var word = HookWord(id);
+            if (word is null) continue;
+            var card = ctx.Cards.FindById(id);
+            if (card is null) continue;
+            if (card.Key.Length == 32)
+            {
+                var key = Core.Security.CardKeys.FromKey(card.Key).ProfileKey;
+                if (!string.IsNullOrEmpty(key)) byKey[key] = word;
+            }
+            if (PlayerListClient.CleanName(card.Name) is { } name)
+            {
+                if (!byName.TryGetValue(name, out var list)) byName[name] = list = new();
+                list.Add(word);
+            }
+        }
+        if (byKey.Count == 0 && byName.Count == 0) return rows;
+        var changed = false;
+        var next = new List<PlayerRow>(rows.Count);
+        foreach (var r in rows)
+        {
+            string? word = null;
+            if (!string.IsNullOrEmpty(r.ProfileKey) && byKey.TryGetValue(r.ProfileKey, out var byK)) word = byK;
+            else if (string.IsNullOrEmpty(r.ProfileKey) && r.Name is { } nm && byName.TryGetValue(nm, out var names) && names.Count == 1) word = names[0];
+            if (word is null || word == r.HookNote) { next.Add(r); continue; }
+            changed = true;
+            next.Add(r with { HookNote = word });
+        }
+        return changed ? next : rows;
     }
 
     /// <summary>[2026-12-15 player list filter note] The matchmaker's last per-viewer answer for a card, and when it was asked (null answer = none available).</summary>
@@ -1642,6 +1706,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         {
             if (!p.Settings.PlayerList) return Ok(new { enabled = false, here = Array.Empty<PlayerRow>(), server = (object?)null, labels = FlairLabels.Empty });
             var remote = await p.MarkFilterBlocks(await p.Remote.FetchAsync(rt.Config.Config.Matchmaking.MatchUrl, h.RequestAborted), rt.Config.Config.Matchmaking.MatchUrl, h.RequestAborted);
+            remote = remote with { Players = p.WithHookNotes(remote.Players) };
             // [2026-11-19] labels: the operator's own names for suit / badge numbers (data/playerlist-labels.json)
             // [2026-11-21 player region] each card's own pick or Auto-detected region; Via is the server when it differs
             var here = p.HereRows(remote.Region);
@@ -1661,6 +1726,7 @@ public sealed partial class ClientParity : IAsyncDisposable
             // [2026-12-08, from #15] a row only listed automatically from the player's master is a public discovered read
             var remote = await p.Remote.FetchAsync(e.MatchUrl, privateRooms: true, publicRead: e.AutoListed && !activeOf(e.Id), h.RequestAborted);
             if (activeOf(e.Id)) remote = await p.MarkFilterBlocks(remote, e.MatchUrl, h.RequestAborted);   // [2026-12-15] only the server this Client plays on has answers for its players
+            remote = remote with { Players = p.WithHookNotes(remote.Players) };
             return Ok(new { id = e.Id, label = e.Label, active = activeOf(e.Id), remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, remote.PrivateRooms, barsMeasured = BarsMeasuredOf(rt, e.MatchUrl, remote), labels = FlairLabels.Load(rt.Config.DataDir) });
         });
 
