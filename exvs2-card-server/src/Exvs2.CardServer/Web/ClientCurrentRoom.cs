@@ -1390,12 +1390,18 @@ public static class ClientCurrentRoom
             }
             // a failed room nobody can be named for (or a cab here heard a seat drop that can't be matched)
             if (issuesOn && issueLines.Count == 0 && (unmatchedLocal || !live && endReason == "failed")) issueLines.Add(ClientRoomIssues.Unnamed());
-            // [2026-12-14 prepare check] nobody could be named, but the game's own check while preparing the match failed: say that
-            if (issuesOn && endReason != "played" && ended != "drop" && prepareHp is int hp && ClientRoomIssues.PrepareCheck(hp) is { } prep
-                && issueLines.All(l => l.Code == "unnamed"))
+            // [2026-12-14 prepare check] the game's own check while preparing the match failed.
+            // [2026-12-16] A drop before any battle is the same failed connection. When no line already names a cause, say the check
+            // (timed out, no packets, and the rest) instead of only "lost connection". A saved battle keeps its own result.
+            if (issuesOn && endReason != "played" && (ended != "drop" || sum is null) && prepareHp is int hp && ClientRoomIssues.PrepareCheck(hp) is { } prep
+                && !issueLines.Any(ClientRoomIssues.NamesCause))
             {
-                issueLines.Clear();
-                issueLines.Add(prep);
+                if (issueLines.All(l => l.Code == "unnamed"))
+                {
+                    issueLines.Clear();
+                    issueLines.Add(prep);
+                }
+                else issueLines.Add(prep);
             }
             // one line about the player's own connection: a port problem recommends IPv6 / UPnP / a forwarded port; relayed with no IPv6 gets a tip
             var selfHint = ownPortIssue ? ClientRoomIssues.SelfPortHint(v6) : live && ownRelayed && v6 == "none" ? ClientRoomIssues.SelfRelayHint() : null;

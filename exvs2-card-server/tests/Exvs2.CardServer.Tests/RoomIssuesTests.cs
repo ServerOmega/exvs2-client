@@ -199,7 +199,9 @@ public class RoomIssuesTests
         Assert.True(ClientRoomIssues.PortEvidence(unreachable, "unreachable", reachedDirectly: false, "none"));
         Assert.True(ClientRoomIssues.PortEvidence(new[] { "pair", "port_closed" }, null, false, "unknown"));
         Assert.False(ClientRoomIssues.PortEvidence(new[] { "port_closed" }, null, false, "none"));                // auto port opening failed, but people reached you
-        Assert.False(ClientRoomIssues.PortEvidence(new[] { "dead", "port_closed" }, "silent", false, "none"));   // heard, then lost: not a port problem
+        Assert.True(ClientRoomIssues.PortEvidence(new[] { "dead", "port_closed" }, "silent", false, "none"));    // heard, then lost during setup: still a closed port
+        Assert.True(ClientRoomIssues.PortEvidence(new[] { "dead", "port_closed" }, null, false, "none"));        // "dead" with no kind is the same lost-connection line
+        Assert.False(ClientRoomIssues.PortEvidence(new[] { "dead", "port_closed" }, "left", false, "none"));     // they left: not a port problem
         Assert.False(ClientRoomIssues.PortEvidence(unreachable, "unreachable", reachedDirectly: true, "none"));  // the hook here reached a player directly
         Assert.False(ClientRoomIssues.PortEvidence(unreachable, "unreachable", false, "active"));                // usable IPv6
         Assert.False(ClientRoomIssues.PortEvidence(new[] { "dead" }, "unreachable", false, "none"));
@@ -476,15 +478,48 @@ public class RoomIssuesTests
     }
 
     [Fact]
-    public void No_cause_when_a_hook_here_reached_someone_directly_or_the_seat_was_heard_then_lost()
+    public void No_cause_when_a_hook_here_reached_someone_directly_or_the_player_left()
     {
         Assert.Null(ClientRoomIssues.OwnCause(new[] { "dead", "port_closed" }, "unreachable", reachedDirectly: true, "none"));
-        Assert.Null(ClientRoomIssues.OwnCause(new[] { "dead", "port_closed" }, "silent", reachedDirectly: false, "none"));
+        Assert.Null(ClientRoomIssues.OwnCause(new[] { "dead", "port_closed" }, "silent", reachedDirectly: true, "none"));
+        Assert.Null(ClientRoomIssues.OwnCause(new[] { "dead", "port_closed" }, "left", reachedDirectly: false, "none"));
         Assert.Null(ClientRoomIssues.OwnCause(new[] { "noshow_relay" }, null, reachedDirectly: false, "none"));
         Assert.Null(ClientRoomIssues.OwnCause(new[] { "port_closed" }, null, reachedDirectly: false, "none"));
         // a pair needs router evidence: no IPv6 alone is not enough
         Assert.Null(ClientRoomIssues.OwnCause(new[] { "pair" }, null, reachedDirectly: false, "none"));
         Assert.Equal("this PC has no IPv6 and your router changed your game port", ClientRoomIssues.OwnCause(new[] { "pair", "port_remapped" }, null, false, "none"));
+        // heard then lost during setup still names what this PC can prove
+        Assert.Equal("this PC has no IPv6 and your router didn't open the game port automatically",
+            ClientRoomIssues.OwnCause(new[] { "dead", "port_closed" }, "silent", false, "none"));
+        Assert.Equal("this PC has no IPv6", ClientRoomIssues.OwnCause(new[] { "dead" }, "silent", false, "none"));
+        Assert.Equal("this PC has no IPv6", ClientRoomIssues.OwnCause(new[] { "dead" }, null, false, "none"));
+    }
+
+    [Fact]
+    public void A_lost_connection_during_setup_names_no_ipv6_and_a_closed_port_in_one_line()
+    {
+        var both = ClientRoomIssues.OwnCause(new[] { "dead", "port_closed" }, "silent", false, "none");
+        Assert.Equal("Your game lost connection during setup because this PC has no IPv6 and your router didn't open the game port automatically.",
+            ClientRoomIssues.Describe("ALPHA", true, new[] { "dead", "port_closed" }, "silent", both)!.Line);
+        Assert.Equal("ALPHA lost connection during setup because this PC's router changed the game port.",
+            ClientRoomIssues.Describe("ALPHA", false, new[] { "dead", "port_remapped" }, null,
+                ClientRoomIssues.OwnCause(new[] { "dead", "port_remapped" }, null, false, "unknown", you: false))!.Line);
+        Assert.Equal("MATE lost connection during setup because their PC has no IPv6.",
+            ClientRoomIssues.Describe("MATE", false, new[] { "dead" }, "silent", null, noIpv6: true)!.Line);
+        // a cause never replaces leaving, and a router word is never said about someone else
+        Assert.Equal("You left before the match started.",
+            ClientRoomIssues.Describe("ALPHA", true, new[] { "dead", "port_closed" }, "left", "this PC has no IPv6")!.Line);
+        Assert.Equal("MATE lost connection during setup.",
+            ClientRoomIssues.Describe("MATE", false, new[] { "dead", "port_closed" }, "silent")!.Line);
+        foreach (var line in new[]
+        {
+            ClientRoomIssues.Describe("ALPHA", true, new[] { "dead" }, "silent", "this PC has no IPv6")!.Line,
+            ClientRoomIssues.Describe("MATE", false, new[] { "dead" }, "silent", null, noIpv6: true)!.Line,
+        })
+        {
+            Assert.DoesNotContain("\n", line);
+            Assert.DoesNotContain("rollback", line, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     [Fact]
@@ -551,6 +586,35 @@ public class RoomIssuesTests
                 Seat(9000, "MATE")) with { EndReason = "failed" };
             var room = await RoomOf(c, a.Id, snap, finish: true);
             Assert.Equal("other players couldn't connect to ALPHA.", room["issueText"]!.GetValue<string>());
+        }
+        finally { ClientRoomIssues.Ipv6Override = null; }
+    }
+
+    [Fact]
+    public async Task A_lost_connection_after_the_match_names_no_ipv6_and_the_closed_port()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        ClientRoomIssues.Ipv6Override = () => false;
+        try
+        {
+            var a = await CurrentRoomTests.MakeCard(c, 578, "ALPHA");
+            c.Rt.Parity.Here.Seen(a.Id);
+            var snap = Snap(Seat(a.Pilot, "ALPHA", you: true) with { Issues = new[] { "dead", "port_closed" }, DeadKind = "silent" },
+                Seat(9000, "MATE") with { Ipv6 = false, Issues = new[] { "dead" }, DeadKind = "silent" }) with { Ended = "drop", EndReason = "drop" };
+            var room = await RoomOf(c, a.Id, snap, finish: true);
+            Assert.Equal("Lost connection", SeatOf(room, "ALPHA")["issue"]!["pill"]!.GetValue<string>());
+            Assert.Equal("Port not opened", SeatOf(room, "ALPHA")["portIssue"]!["pill"]!.GetValue<string>());
+            Assert.True(SeatOf(room, "MATE")["noIpv6"]!.GetValue<bool>());
+            Assert.Equal("ALPHA lost connection during setup because this PC has no IPv6 and this PC's router didn't open the game port automatically. MATE lost connection during setup because their PC has no IPv6.",
+                room["issueText"]!.GetValue<string>());
+            Assert.Contains("UPnP", room["selfHint"]!.GetValue<string>());
+            Assert.DoesNotContain("UPnP", room["issueText"]!.GetValue<string>());
+            Assert.DoesNotContain("rollback", room["issueText"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+            var js = System.Text.Encoding.UTF8.GetString(ClientWeb.Asset("room.js")!);
+            Assert.Contains("else if (!live && whyText)", js);
+            Assert.Contains("data-room-why", js);
+            Assert.Contains("leadIn(whyText)", js);
         }
         finally { ClientRoomIssues.Ipv6Override = null; }
     }
