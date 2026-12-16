@@ -67,6 +67,16 @@ not a claim of packet-level proof or of a completed gameplay validation.
 
 ## Proposed fix and authorization boundary
 
+This transport handoff is separate from **after-result pair recovery**.
+`PairKeepAfterPracticeError=1` is now the Client's default for a stale practice
+partner-error flag that survives a completed battle. Existing cab INIs are
+switched from `0` to `1` once, with a backup and
+`ClientPairKeepAfterPracticeErrorDefaultOn=1`; an explicit `0` saved afterwards
+is preserved. A running cab is left for the next closed-cab check. This key is
+not part of the every-launch netcode reset. The hook's recent-saved-result
+guard remains unchanged: an interrupted attempt without a saved result is
+not covered, nor are native process crashes.
+
 Keep the **server-authorized partner transport**, not the old room UI, alive
 while that same intact duo is queued. A battle grant supersedes it. Cancellation,
 solo/CPU entry, partner change, server revocation, game exit and a fixed bounded

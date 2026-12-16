@@ -240,7 +240,7 @@ public sealed class HookDllSettings
         ("SmartDelayLowerRttFloor", "Mid profile delay floor", "In the Mid ping profile SmartDelay / JitterAwareDelay never lower the input delay below ceil(worst peer RTT / 2 / 16.7) + 1 frames (116 ms -> 5); raises and each cab's own delay are not affected; 0 = off; 1 = default.", "1", "onoff"),
         // [2026-12-14] Hook 1.3.13 (pkpe1 / rdg1 from ahhlun; older hooks ignore these keys). Set by hand in the cab ini, not player switches.
         ("RoomDiag", "Room diagnostics", "Read-only room diagnostics for players with RelayFallback=0: FastRoomFail does not run then, but its log lines about the connection step, the practice / training wait and the end of a room (mediator shutdown flags, entry redo, commit to the battle) still go to xinput-hook.log; nothing acts, nothing is sent. 0 = off; 1 = default.", "1", "onoff"),
-        ("PairKeepAfterPracticeError", "Keep the pair after a practice-wait error", "After a battle that started despite a partner-lost error in the pre-battle practice wait, keep the pair together so both cabs re-enter as a duo instead of each with a CPU partner. 0 = off (default while it is tested); 1 = on.", "0", "onoff"),
+        ("PairKeepAfterPracticeError", "Keep the pair after a practice-wait error", "After a saved battle result, clear a stale pre-battle partner-lost error so the pair can re-enter together. 1 = on (default); 0 = off. Existing cabs are switched on once; a later off is kept. Does not prevent disconnects before a result is saved.", "1", "onoff"),
         ("PeerStallReport", "Lag-wait report", "Per battle, log which remote pad each stalled frame waited on (rescued or not) plus one REPORT-PEER line per peer (RTT p50 / p95 / max, jitter, loss); logging only, changes no timing; 0 = off; 1 = default.", "1", "onoff"),
     };
 
@@ -457,10 +457,11 @@ public sealed class HookDllSettings
         var movedLow = ApplyLowLatencyDefaults(doc, out var lowChanges);   // [2026-12-12] low latency defaults, its own marker
         var movedUl26 = ApplyUltraLow26(doc, out var ul26Changes);   // [2026-12-12] UltraLowDelayRttMs 20 -> 26 once, its own marker
         var moved1212 = ApplyDefaults20261212(doc, out var d1212Changes);   // [2026-12-12] shipped netcode/latency/recovery/display defaults once, its own marker
+        var movedPairKeep = ApplyPairKeepAfterPracticeErrorDefaultOn(doc, out var pairKeepChange);
         var movedLock = ApplyNetcodeLock(doc, out var lockChanges);   // [2026-12-13] netcode lock: every start, no marker
-        if (!movedEarlier && !movedDelay && !movedFrf && !movedHpV6 && !movedLow && !movedUl26 && !moved1212 && !movedLock) return null;
+        if (!movedEarlier && !movedDelay && !movedFrf && !movedHpV6 && !movedLow && !movedUl26 && !moved1212 && !movedPairKeep && !movedLock) return null;
         if (Busy(folder) is not null) return null;   // started while we read: leave it for the next chance
-        Catalog?.Snapshot(folder, path, force: false, move: false, note: movedEarlier || movedDelay ? "Before the 2026-12-08 hook defaults" : movedFrf ? "Before the 2026-12-10 FastRoomFail default" : movedHpV6 ? "Before the 2026-12-10 hole punch and IPv6 defaults" : movedLow ? "Before the 2026-12-12 low latency defaults" : movedUl26 ? "Before the 2026-12-12 ultra low delay 26 ms default" : moved1212 ? "Before the 2026-12-12 hook defaults" : "Before the delay netcode lock");
+        Catalog?.Snapshot(folder, path, force: false, move: false, note: movedEarlier || movedDelay ? "Before the 2026-12-08 hook defaults" : movedFrf ? "Before the 2026-12-10 FastRoomFail default" : movedHpV6 ? "Before the 2026-12-10 hole punch and IPv6 defaults" : movedLow ? "Before the 2026-12-12 low latency defaults" : movedUl26 ? "Before the 2026-12-12 ultra low delay 26 ms default" : moved1212 ? "Before the 2026-12-12 hook defaults" : movedPairKeep ? "Before the after-result pair recovery default" : "Before the delay netcode lock");
         File.Copy(path, BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
         var tmp = path + ".tmp-defaults";
         File.WriteAllBytes(tmp, CrlfNoBom(doc.ToBytes()));   // [2026-12-08] a saved hook ini is always CRLF without BOM
@@ -491,10 +492,32 @@ public sealed class HookDllSettings
             notes.Add($"{name}: raised the ultra low delay ping limit to the new default once ({string.Join(", ", ul26Changes)}).");
         if (moved1212 && d1212Changes.Count > 0)
             notes.Add($"{name}: switched netcode, latency and display settings to the new shared defaults once ({string.Join(", ", d1212Changes)}).");
+        if (movedPairKeep && pairKeepChange is not null)
+            notes.Add($"{name}: enabled after-result recovery from a stale practice partner error once ({pairKeepChange}); turning it off afterwards stays off.");
         if (movedLock)
             notes.Add($"{name}: improved delay netcode is always on; removed its setting from {IniName} ({string.Join(", ", lockChanges)}).");
         if (notes.Count == 0) return null;   // only the marker was added: nothing to tell the player
         return string.Join(" ", notes);
+    }
+
+    internal const string PairKeepAfterPracticeErrorDefaultMarker = "ClientPairKeepAfterPracticeErrorDefaultOn";
+    const string PairKeepAfterPracticeErrorDefaultMarkerNote = "Set by the EXVS2 Client after enabling after-result recovery from a stale practice partner error once. Turning PairKeepAfterPracticeError off afterwards stays off.";
+
+    static bool ApplyPairKeepAfterPracticeErrorDefaultOn(IniText doc, out string? change)
+    {
+        change = null;
+        if (doc.Get(Section, PairKeepAfterPracticeErrorDefaultMarker) is not null) return false;
+        const string key = "PairKeepAfterPracticeError";
+        var have = doc.Get(Section, key);
+        if (have is null)
+        {
+            doc.AddMissing(Section, key, "1", Extra.Single(k => k.Key == key).Note);
+            change = $"{key} added=1";
+        }
+        else if (have.Trim() == "0" && doc.Set(Section, key, "1"))
+            change = $"{key} 0 -> 1";
+        doc.AddMissing(Section, PairKeepAfterPracticeErrorDefaultMarker, "1", PairKeepAfterPracticeErrorDefaultMarkerNote);
+        return true;
     }
 
     /// <summary>[2026-12-08] Marker the Client writes into a cab's xinput-hook.ini once it has switched that cab to the input delay
@@ -1297,6 +1320,7 @@ public sealed class HookDllSettings
         ApplyLowLatencyDefaults(doc, out _);   // [2026-12-12] low latency defaults: same rule
         ApplyUltraLow26(doc, out _);   // [2026-12-12] UltraLowDelayRttMs 26: same rule
         ApplyDefaults20261212(doc, out _);   // [2026-12-12] shipped defaults: same rule
+        ApplyPairKeepAfterPracticeErrorDefaultOn(doc, out _);
         var firstTesterMove = before is not null && doc.Get(Section, TesterDefaultsMarker) is null;
         if (before is not null) ApplyTesterDefaults(doc);   // same rule for the spike hold: the player's own value written below wins
         doc.Set(Section, key, value);
@@ -1485,6 +1509,7 @@ public sealed class HookDllSettings
         updated |= ApplyLowLatencyDefaults(doc, out _);   // [2026-12-12] low latency defaults, one-time move
         updated |= ApplyUltraLow26(doc, out _);   // [2026-12-12] UltraLowDelayRttMs 20 -> 26, one-time move
         updated |= ApplyDefaults20261212(doc, out _);   // [2026-12-12] shipped netcode/latency/recovery/display defaults, one-time move
+        updated |= ApplyPairKeepAfterPracticeErrorDefaultOn(doc, out _);
         if (LockNetcode)
             foreach (var (k, v) in NetcodeProfile)
                 if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) updated |= doc.Set(Section, k, v);
@@ -1742,6 +1767,8 @@ public sealed class HookDllSettings
         sb.Append($"{UltraLow26Marker}=1\r\n");
         sb.Append($"; {Defaults20261212Marker}: {Defaults20261212MarkerNote}\r\n");
         sb.Append($"{Defaults20261212Marker}=1\r\n");
+        sb.Append($"; {PairKeepAfterPracticeErrorDefaultMarker}: {PairKeepAfterPracticeErrorDefaultMarkerNote}\r\n");
+        sb.Append($"{PairKeepAfterPracticeErrorDefaultMarker}=1\r\n");
         return sb.ToString();
     }
 }
