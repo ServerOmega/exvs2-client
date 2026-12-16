@@ -52,21 +52,35 @@ public static class SetupHookStep
         var list = new List<FolderHook>();
         foreach (var e in rt.Games.List())
         {
-            var exists = Directory.Exists(e.Path);
-            var dll = Path.Combine(e.Path, ExeFingerprints.HookDllName);
-            string? sha = null;
-            try { if (exists && File.Exists(dll)) sha = HookTrust.HashOf(dll); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            var (exists, sha, official, test, ours) = Facts(trust, e.Path);
             string? running = null;
             try { running = exists ? new CabRunningCheck().RunningIn(e.Path) : null; } catch { }
-            var official = sha is not null && (trust?.Official(sha) ?? ExeFingerprints.KnownHookDllSha256.Contains(sha, StringComparer.OrdinalIgnoreCase));
-            var test = sha is not null && trust?.DevOverride(sha) == true;
-            var ours = false;
-            if (sha is not null && !official && !test)
-                try { ours = ExeFingerprints.LooksLikeExvs2Hook(File.ReadAllBytes(dll)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             list.Add(Classify(e.Name, exists, sha, shippedSha, official, test, running, ours));
         }
         var ready = shipped && list.Count > 0 && list.All(f => f.State is "ready" or "test");
         return new View(shipped, ready, Summarize(shipped, list), list);
+    }
+
+    /// <summary>The same state <see cref="Read"/> shows for one folder (ready, test, old, other, missing, gone). The running-game wording is not part of the state.</summary>
+    public static string StateOf(ClientRuntime rt, string folder)
+    {
+        var shippedSha = rt.Hooks.HasShipped ? HookTrust.HashOf(rt.Hooks.ShippedDll) : null;
+        var (exists, sha, official, test, ours) = Facts(rt.Parity.Cabs.Hooks, folder);
+        return Classify("", exists, sha, shippedSha, official, test, null, ours).State;
+    }
+
+    static (bool Exists, string? Sha, bool Official, bool Test, bool Ours) Facts(HookTrust? trust, string folder)
+    {
+        var exists = Directory.Exists(folder);
+        var dll = Path.Combine(folder, ExeFingerprints.HookDllName);
+        string? sha = null;
+        try { if (exists && File.Exists(dll)) sha = HookTrust.HashOf(dll); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        var official = sha is not null && (trust?.Official(sha) ?? ExeFingerprints.KnownHookDllSha256.Contains(sha, StringComparer.OrdinalIgnoreCase));
+        var test = sha is not null && trust?.DevOverride(sha) == true;
+        var ours = false;
+        if (sha is not null && !official && !test)
+            try { ours = ExeFingerprints.LooksLikeExvs2Hook(File.ReadAllBytes(dll)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return (exists, sha, official, test, ours);
     }
 
     public static void Map(WebApplication app, ClientRuntime rt)
