@@ -55,8 +55,10 @@
       if (s.portIssue && s.portIssue.pill) nameCell.append(" ", el("span", { class: "pill bad", "data-room-issue": s.portIssue.code || "", title: s.portIssue.tip || "", text: s.portIssue.pill }));
       // [2026-12-13 room ipv6 tag] this player had trouble and their PC has no IPv6 (what their own Client said; never an address)
       if (s.noIpv6) nameCell.append(" ", el("span", { class: "pill warn", "data-room-ipv6": "none", title: "This player's PC has no IPv6", text: "No IPv6" }));
-      // [2026-11-22 drops] this player disconnected (or failed to load) and the match ended early
-      if (s.dropped) nameCell.append(" ", el("span", { class: "pill bad", title: "Disconnected or failed to load, so the match ended early.", text: "Disconnected" }));
+      // [2026-12-16 load exit] quit or process end during loading. A plain disconnect stays the other label.
+      if (s.loadExit && s.loadExit.pill) nameCell.append(" ", el("span", { class: "pill bad", "data-load-exit": s.loadExit.kind || "", title: s.loadExit.tip || "", text: s.loadExit.pill }));
+      else if (s.dropped) nameCell.append(" ", el("span", { class: "pill bad", title: "Disconnected or failed to load, so the match ended early.", text: "Disconnected" }));
+      if (s.loadRepeat && s.loadRepeat.pill) nameCell.append(" ", el("span", { class: "pill warn", "data-load-repeat": String(s.loadRepeat.count || ""), title: s.loadRepeat.tip || "", text: s.loadRepeat.pill }));
     }
     const conn = el("td", {}, s.cpu ? "—" : window.exvs2QIcon(s.bars, s.connection, s.serverRttMs));
     const suit = el("td", { class: "suitcell" });
@@ -73,7 +75,7 @@
     const n = s.net;
     const livePingBad = live && s.pingMs != null && s.pingMs >= 150;
     const bad = livePingBad || (s.worstMaxRtt ?? 0) >= 150 || (s.worstLossPercent ?? 0) > 0 || stallBad(n);
-    const tr = el("tr", { class: (s.you ? "me " : "") + (bad ? "laggy " : "") + (s.dropped ? "dropped room-sync-alert" : "") + (s.firstDrop ? " first-drop" : ""), title: s.firstDrop ? "Disconnected first" : null },
+    const tr = el("tr", { class: (s.you ? "me " : "") + (bad ? "laggy " : "") + (s.dropped ? "dropped room-sync-alert" : "") + (!s.dropped && s.loadExit ? " dropped room-sync-alert" : "") + (s.firstDrop ? " first-drop" : ""), title: s.firstDrop ? (s.loadExit && s.loadExit.tip ? s.loadExit.tip : "Disconnected first") : null },
       nameCell,
       el("td", { text: s.cpu ? "—" : (s.server || (s.home === "self" ? "This server" : "—")) }),
       conn, suit,
@@ -156,11 +158,11 @@
     const bad = livePingBad || (s.worstMaxRtt ?? 0) >= 150 || (s.worstLossPercent ?? 0) > 0 || stallBad(n);
     tr.classList.toggle("me", !!s.you);
     tr.classList.toggle("laggy", !!bad);
-    tr.classList.toggle("dropped", !!s.dropped);
+    tr.classList.toggle("dropped", !!s.dropped || !!s.loadExit);
     tr.classList.toggle("first-drop", !!s.firstDrop);
-    tr.classList.toggle("room-sync-alert", !!s.dropped);
-    if (s.firstDrop) tr.title = "Disconnected first";
-    else if (tr.title === "Disconnected first") tr.removeAttribute("title");
+    tr.classList.toggle("room-sync-alert", !!s.dropped || !!s.loadExit);
+    if (s.firstDrop) tr.title = s.loadExit && s.loadExit.tip ? s.loadExit.tip : "Disconnected first";
+    else if (tr.title === "Disconnected first" || (s.loadExit && tr.title === s.loadExit.tip)) tr.removeAttribute("title");
     const icon = tr.querySelector(".qicon");
     if (icon && !s.cpu && window.exvs2BarsText) {
       const text = window.exvs2BarsText(s.bars, s.connection, s.serverRttMs);
@@ -248,17 +250,21 @@
     // [2026-12-11 room issues] say who and why when the Client knows; otherwise the general line
     // [2026-12-13 room disconnect v2] one sentence per affected seat (issueText); without it the lines are joined
     const whyText = typeof r.issueText === "string" && r.issueText ? r.issueText : (why.length ? why.join(" ") : "");
-    if (notStarted) box.append(el("p", { class: "banner", "data-room-notstarted": "", text: whyText ? `Match didn't start: ${whyText}` : noShowLine(r) }));
+    const loadText = typeof r.loadExitText === "string" ? r.loadExitText : "";
+    if (notStarted && !loadText) box.append(el("p", { class: "banner", "data-room-notstarted": "", text: whyText ? `Match didn't start: ${whyText}` : noShowLine(r) }));
     else if (live && whyText) box.append(el("p", { class: "banner bad", "data-room-trouble": "", text: `Trouble connecting: ${whyText}` }));
     // [2026-12-16] After the match, the same specific reason (no IPv6, a closed port, a failed connection check) is its own line.
     // "Match didn't start" and the live trouble line already include it.
     else if (!live && whyText) box.append(el("p", { class: "banner", "data-room-why": "", text: leadIn(whyText) }));
     // [2026-12-11 room issues] the player's own connection: enable IPv6, UPnP or a forwarded UDP port (only sent for your own seat's router problem)
     if (r.selfHint) box.append(el("p", { class: "hint", "data-room-selfhint": "", text: r.selfHint }));
-    if (drop) {
+    if (loadText) box.append(el("p", { class: "banner bad", "data-room-load-exit": "", text: drop || notStarted ? `Match cancelled. ${loadText}` : loadText }));
+    else if (drop) {
       const first = (r.seats || []).find(s => s.firstDrop && !s.cpu);
       const firstName = first ? (first.hidden ? "Hidden player" : (first.name || "Player")) : null;
       box.append(el("p", { class: "banner bad", text: firstName ? `Match cancelled: ${firstName} disconnected.` : "Match cancelled: a player dropped out." }));
+    }
+    if (drop) {
       if (!r.summary) box.append(el("p", { class: "hint", text: "The game saved no result for this match. If one arrives, its numbers show up here." }));
     }
     // [2026-12-06 desync warning] one plain line while a cab here says its match fell out of sync

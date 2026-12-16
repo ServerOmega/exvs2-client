@@ -269,4 +269,41 @@ public static class ClientRoomIssues
     /// <summary>The line for a room that failed when nobody can be named.</summary>
     public const string UnnamedLine = "A player's game couldn't connect.";
     public static SeatIssue Unnamed() => new("unnamed", null, "", UnnamedLine, true);
+
+    /// <summary>[2026-12-16 load exit] What this Client, or a Client the server forwarded, saw for this match. Not a connection failure.</summary>
+    public static SeatIssue LoadExitIssue(string name, bool you, string kind) => kind switch
+    {
+        LoadExit.Quit => new("load_quit", "Quit loading",
+            "Detected: the game closed normally while the match was loading (the versus screen, after matching and before the battle). This is not a connection problem.",
+            you ? "You quit while the match was loading." : $"{name} quit while the match was loading.", you),
+        LoadExit.Killed => new("load_killed", "Process ended",
+            "Detected: the game process ended while the match was loading, and no crash was recorded. This is not a connection problem. It may mean the process was ended from outside the game. This Client did not see who ended it.",
+            you ? "Your game process ended while the match was loading." : $"{name}'s game process ended while the match was loading.", you),
+        _ => new("load_closed", "Stopped loading",
+            "Detected: the game stopped while the match was loading. The exit code could not be read, so this does not say whether the game quit or the process was ended. This is not a connection problem.",
+            you ? "Your game stopped while the match was loading." : $"{name}'s game stopped while the match was loading.", you),
+    };
+
+    /// <summary>[2026-12-16 load exit] A repeat this PC counted. Quit and process-end only. Null below 2.</summary>
+    public static SeatIssue? LocalRepeat(int quit, int killed)
+    {
+        var n = quit + killed;
+        if (n < 2) return null;
+        var pill = killed == 0 ? $"Quit loading {n} times" : quit == 0 ? $"Process ended {n} times" : $"Left loading {n} times";
+        var what = killed == 0 ? "close normally during loading"
+            : quit == 0 ? "end during loading without a crash record"
+            : "quit or end during loading";
+        return new("load_repeat", pill,
+            $"This PC saw this player's game {what} {n} times in the last 6 hours. Connection problems are not counted. This does not show that they meant to dodge a match.",
+            "", false);
+    }
+
+    /// <summary>[2026-12-16 load exit] A repeat count the server sent. The Client does not add its own guesses to it.</summary>
+    public static SeatIssue? ServerRepeat(int count)
+    {
+        if (count is < 2 or > 99) return null;
+        return new("load_repeat", $"Left loading {count} times",
+            $"The server counted {count} reports of this player's game closing during loading. Each report is from a Client that saw the game quit or the process end. Connection problems are not counted. This does not show that they meant to dodge a match.",
+            "", false);
+    }
 }

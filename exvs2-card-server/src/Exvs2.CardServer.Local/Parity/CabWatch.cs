@@ -48,6 +48,12 @@ public sealed class CabWatch : IAsyncDisposable
     /// <summary>[2026-11-20] A watched process ended: its game folder and whether it was the game LM (false = the cab).
     /// The Client frees that cab's LM seat at once instead of waiting for the idle timeout.</summary>
     public event Action<string, bool>? Exited;
+
+    /// <summary>[2026-12-16 load exit] A cab process ended, after the exit code and any crash record are known.
+    /// Raised for the cab only, not the LM. The Client uses it to tell a quit or a process end during loading
+    /// from a crash, a hang, or a stop this Client asked for.</summary>
+    public readonly record struct CabStop(string Folder, int? ExitCode, uint? CrashCode, bool ClosedByClient, DateTime ExitedUtc);
+    public event Action<CabStop>? Stopped;
     private readonly CancellationTokenSource _cts = new();
     private Task? _loop;
     public TimeSpan Interval { get; init; } = TimeSpan.FromSeconds(1);
@@ -128,9 +134,13 @@ public sealed class CabWatch : IAsyncDisposable
             // A force-end can race with the crash lookup after a close request. Prefer the later force-end mark.
             if (ClientEnded.Take(pid, _utcNow()) is { } later) mine = later;
             Report(info.Label, at, code, crash, mine);
+            var folder = Path.GetDirectoryName(info.Path) ?? "";
             // [2026-12-06] A cab that left with a non-zero code (or a crash or freeze): add what its hook log and live file said last.
             if (!isLm && mine is null && (crash is not null || code is { } nz && nz != 0))
-                foreach (var line in HookExitContext.Lines(Path.GetDirectoryName(info.Path) ?? "")) _log.Info("cabs", $"{info.Label}: {line}");
+                foreach (var line in HookExitContext.Lines(folder)) _log.Info("cabs", $"{info.Label}: {line}");
+            // [2026-12-16 load exit] after the crash lookup, so a crash is not labeled as the process being ended
+            if (!isLm)
+                try { Stopped?.Invoke(new CabStop(folder, code, crash, mine is not null, at)); } catch (Exception) { /* never break the watcher */ }
         }
     }
 
@@ -306,6 +316,32 @@ public static class HookExitContext
     {
         using var doc = System.Text.Json.JsonDocument.Parse(json);
         return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object && doc.RootElement.TryGetProperty("phase", out var p) && p.TryGetInt32(out var v) ? v : null;
+    }
+
+    /// <summary>[2026-12-16 load exit] Phase and the time the hook wrote it. Null when the file has no phase or no timestamp,
+    /// so a leftover file cannot be treated as the phase at the moment the process ended.</summary>
+    public readonly record struct PhaseAt(int Phase, DateTimeOffset At);
+
+    public static PhaseAt? ReadPhase(string folder)
+    {
+        try
+        {
+            var live = Path.Combine(folder, "xinput-hook-live.json");
+            if (!File.Exists(live)) return null;
+            return ParsePhase(File.ReadAllText(live));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return null; }
+    }
+
+    public static PhaseAt? ParsePhase(string json)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (root.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+        if (!root.TryGetProperty("v", out var ver) || !ver.TryGetInt32(out var v) || v != 1) return null;
+        if (!root.TryGetProperty("phase", out var phase) || !phase.TryGetInt32(out var n)) return null;
+        if (!root.TryGetProperty("ts", out var ts) || !ts.TryGetInt64(out var unix) || unix <= 0) return null;
+        return new PhaseAt(n, DateTimeOffset.FromUnixTimeMilliseconds(unix));
     }
 
     public static string PhaseName(int phase) => phase switch

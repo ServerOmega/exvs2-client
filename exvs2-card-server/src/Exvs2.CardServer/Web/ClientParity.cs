@@ -259,6 +259,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         Cabs.GamescopeTile = (id, starting) => Arrange.LaunchTileSize(id, starting);   // [2026-11-28 Linux tiler]
         Watch = new CabWatch(() => rt.Games.List(), rt.Log, display: g => ClientCardSwitch.CabDisplayName(rt, g.Id, g.Name));
         Watch.Exited += (folder, lm) => { if (!lm) CabClosed(folder); };
+        Watch.Stopped += OnCabStopped;
         Filters = new ConnFilterStore(rt.Config.DataDir);
         Regions = new PlayerRegionStore(rt.Config.DataDir);
         Share = new ProfileShareStore(rt.Config.DataDir);
@@ -308,6 +309,22 @@ public sealed partial class ClientParity : IAsyncDisposable
             var ids = Here.Active();
             if (Sending(ids)) _ = Task.Run(() => SendAsync(ids, _cts.Token));
         };
+    }
+
+    /// <summary>[2026-12-16 load exit] The cab process is gone and its exit is known. A quit or a process end during
+    /// loading is recorded for the Current room. A crash, a hang, or a stop this Client asked for is not.</summary>
+    private void OnCabStopped(CabWatch.CabStop stop)
+    {
+        try
+        {
+            var at = new DateTimeOffset(DateTime.SpecifyKind(stop.ExitedUtc, DateTimeKind.Utc));
+            var phase = HookExitContext.ReadPhase(stop.Folder);
+            var kind = LoadExit.Kind(phase?.Phase, phase?.At, at, stop.ExitCode, stop.CrashCode, stop.ClosedByClient);
+            if (kind is null) return;
+            Room.NoteLocalLoadExit(CardsInFolder(stop.Folder), kind, DateTimeOffset.UtcNow);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        { _rt.Log.Warn("room", "Couldn't record the cab closing during loading: " + ex.GetType().Name); }
     }
 
     /// <summary>

@@ -1006,7 +1006,7 @@ public class CurrentRoomTests
         // the same class wraps the warning and a seat the room already marked dropped (matchmaker or a failed-match report)
         Assert.Contains("class: \"banner bad room-sync-alert\"", js);
         Assert.Contains("s.dropped ? \"dropped room-sync-alert\"", js);
-        Assert.Contains("toggle(\"room-sync-alert\", !!s.dropped)", js);
+        Assert.Contains("toggle(\"room-sync-alert\", !!s.dropped || !!s.loadExit)", js);
         Assert.Contains("text: \"Disconnected\"", js);   // short label on the dropped row
         Assert.Contains("#roomlist .room-sync-alert", css);
         Assert.Contains("animation: room-sync-alert 1.8s ease-in-out infinite", css);
