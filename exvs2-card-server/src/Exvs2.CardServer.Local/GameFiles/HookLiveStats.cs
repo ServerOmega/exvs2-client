@@ -100,6 +100,35 @@ public static class HookLiveStats
         return false;
     }
 
+    /// <summary>
+    /// [2026-12-16 player list] True when at least one local cab in this room has a fresh hook file at phase 4 or later
+    /// (the battle, then the result screen) and no local cab in this room is still earlier than that. Phase 2 or 3 is
+    /// the versus screen, so players may still be connecting. A cab with no fresh hook file is ignored. None at all,
+    /// or a cab still before the battle, is false. Read-only; never throws.
+    /// </summary>
+    public static bool IsEveryoneIn(uint roomId, IEnumerable<GameFolderEntry> folders, IEnumerable<string?> seatSerialKeys, DateTimeOffset now)
+    {
+        if (roomId == 0) return false;
+        var keys = seatSerialKeys.Where(k => !string.IsNullOrEmpty(k)).ToHashSet(StringComparer.Ordinal);
+        if (keys.Count == 0) return false;
+        var saw = false;
+        foreach (var f in folders)
+        {
+            if (string.IsNullOrEmpty(f.Path)) continue;
+            try
+            {
+                var snap = Read(f.Path, now);
+                if (snap is null) continue;
+                var serial = OwnSerialOfFolder(f.Path, snap.Serial);
+                if (serial is null || !keys.Contains(SeatKeys.Serial(roomId, serial))) continue;
+                if (snap.Phase < 4) return false;
+                saw = true;
+            }
+            catch (Exception) { }
+        }
+        return saw;
+    }
+
     private static string? OwnSerialOfFolder(string folder, string? hookSerial)
     {
         try { return OwnSerial(hookSerial, FolderSerial(folder)); }

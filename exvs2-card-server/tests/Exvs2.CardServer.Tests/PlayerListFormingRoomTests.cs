@@ -7,7 +7,8 @@ namespace Exvs2.CardServer.Tests;
 
 /// <summary>[2026-12-08 player list] HookLiveStats.IsFormingRoom tells whether a cab here is on the versus screen (game phase 2
 /// or 3). The Players page does not limit its highlight to that. [2026-12-16] It highlights the other players in a live room
-/// that includes the viewer (through the battle too) and does not highlight the viewer's own row.</summary>
+/// that includes the viewer (through the battle too) and does not highlight the viewer's own row. Those rows are yellow
+/// until a cab here has reached the battle or the result screen, then blue.</summary>
 public sealed class PlayerListFormingRoomTests : IDisposable
 {
     private const uint Room = 77;
@@ -54,6 +55,40 @@ public sealed class PlayerListFormingRoomTests : IDisposable
         Assert.False(HookLiveStats.IsFormingRoom(0, new[] { CabWith(2, now) }, new[] { Key(Room, Cab) }, now));
     }
 
+    [Theory]
+    [InlineData(0, false)]    // menus or searching
+    [InlineData(1, false)]
+    [InlineData(2, false)]    // versus screen: still connecting
+    [InlineData(3, false)]
+    [InlineData(4, true)]     // in battle
+    [InlineData(5, true)]     // result screen
+    [InlineData(6, true)]
+    [InlineData(7, true)]
+    public void Battle_and_result_phases_mean_everyone_is_in_the_room(int phase, bool everyone)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var cab = CabWith(phase, now);
+        Assert.Equal(everyone, HookLiveStats.IsEveryoneIn(Room, new[] { cab }, new[] { Key(Room, Cab) }, now));
+    }
+
+    [Fact]
+    public void Everyone_is_in_only_when_no_local_cab_in_the_room_is_still_earlier()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var battle = CabWith(4, now, "TESTCAB0001");
+        var versus = CabWith(2, now, "TESTCAB0002");
+        var keys = new[] { Key(Room, "TESTCAB0001"), Key(Room, "TESTCAB0002") };
+        Assert.False(HookLiveStats.IsEveryoneIn(Room, new[] { battle, versus }, keys, now));
+        Assert.True(HookLiveStats.IsEveryoneIn(Room, new[] { battle }, keys, now));   // the other cab has no fresh hook file
+        Assert.False(HookLiveStats.IsEveryoneIn(Room, new[] { battle, CabWith(0, now, "TESTCAB0002") }, keys, now));
+        Assert.False(HookLiveStats.IsEveryoneIn(Room, new[] { CabWith(4, now.AddSeconds(-30)) }, new[] { Key(Room, Cab) }, now));
+        Assert.False(HookLiveStats.IsEveryoneIn(Room, new[] { CabWith(4, now) }, Array.Empty<string?>(), now));
+        Assert.False(HookLiveStats.IsEveryoneIn(0, new[] { CabWith(4, now) }, new[] { Key(Room, Cab) }, now));
+        // a cab that is not in this room does not count, and does not keep the room yellow
+        var other = CabWith(2, now, "TESTCABOTHER");
+        Assert.True(HookLiveStats.IsEveryoneIn(Room, new[] { battle, other }, new[] { Key(Room, "TESTCAB0001") }, now));
+    }
+
     [Fact]
     public void The_players_page_highlights_other_players_in_a_live_room_that_includes_the_viewer()
     {
@@ -73,9 +108,18 @@ public sealed class PlayerListFormingRoomTests : IDisposable
         // ping and "your room first" use the same seats (the other players, not the viewer's own row)
         Assert.Contains("const ms = p2p(seat);", js);
         Assert.Contains("plRoomFirst(rows, p => !!seatOf(p))", js);
-        // one plain line on the row; a dropped player keeps the red-row words
-        Assert.Contains("seat.dropped ? \"Disconnected from your room\" : \"May be connecting to you\"", js);
-        Assert.Contains("seat.dropped ? \"pl-dropped-row\" : \"pl-matched-row\"", js);
+        // yellow until everyoneIn, then blue, and red if they dropped. The name tooltip uses the same words.
+        Assert.Contains("const plRowTone = seat => {", js);
+        Assert.Contains("if (seat.connecting) return { cls: \"pl-connecting-row\", title: \"May be connecting to you\" };", js);
+        Assert.Contains("return { cls: \"pl-matched-row\", title: \"In your room\" };", js);
+        Assert.Contains("if (seat.dropped) return { cls: \"pl-dropped-row\", title: \"Disconnected from your room\" };", js);
+        Assert.Contains("title: plRowTone(seat).title", js);
+        Assert.Contains("const connecting = room.everyoneIn !== true;", js);
+        var css = System.Text.Encoding.UTF8.GetString(ClientWeb.Asset("parity.css")!);
+        Assert.Contains("#pltbl tr.pl-connecting-row, #here tr.pl-connecting-row { --pl-c: var(--warn); }", css);
+        Assert.Contains("#pltbl tr.pl-dropped-row, #here tr.pl-dropped-row { --pl-c: var(--bad); }", css);
+        var html = System.Text.Encoding.UTF8.GetString(ClientWeb.Asset("players.html")!);
+        Assert.Contains("yellow while they are connecting, blue once everyone is in the room", html);
     }
 
     [Fact]
@@ -85,17 +129,18 @@ public sealed class PlayerListFormingRoomTests : IDisposable
         if (node is null) return;
         var js = System.Text.Encoding.UTF8.GetString(ClientWeb.Asset("parity.js")!);
         int a = js.IndexOf("// plHighlightSeats:begin", StringComparison.Ordinal), b = js.IndexOf("// plHighlightSeats:end", StringComparison.Ordinal);
-        Assert.True(a >= 0 && b > a);
+        int c = js.IndexOf("// plRowTone:begin", StringComparison.Ordinal), d = js.IndexOf("// plRowTone:end", StringComparison.Ordinal);
+        Assert.True(a >= 0 && b > a && c > b && d > c);
         var dir = Path.Combine(Path.GetTempPath(), "exvs2-highlight-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
             var f = Path.Combine(dir, "t.js");
-            File.WriteAllText(f, js[a..b] + """
+            File.WriteAllText(f, js[a..b] + js[c..d] + """
 
                 const assert = require("node:assert/strict");
                 const seat = (name, extra = {}) => ({ name, ...extra });
-                const room = (state, seats) => ({ state, seats });
+                const room = (state, seats, everyoneIn) => ({ state, seats, everyoneIn });
                 const names = rooms => plHighlightSeats(rooms).map(s => s.name).join(",");
 
                 // This PC, operator view: the local seat is here, not you. Highlight the other player only.
@@ -138,6 +183,33 @@ public sealed class PlayerListFormingRoomTests : IDisposable
                 assert.equal(names(null), "");
                 assert.equal(names(undefined), "");
                 assert.equal(names([null, { state: "live" }]), "");
+
+                // Battle not reported (everyoneIn false, or omitted): yellow. The viewer's own row stays out. A dropped player stays red.
+                const connecting = plHighlightSeats([room("live", [
+                  seat("Me", { here: true }), seat("Other", {}), seat("Gone", { dropped: true }),
+                ], false)]);
+                assert.equal(connecting.map(s => s.name).join(","), "Other,Gone");
+                assert.equal(connecting.every(s => s.connecting === true), true);
+                assert.equal(plRowTone(connecting[0]).cls, "pl-connecting-row");
+                assert.equal(plRowTone(connecting[0]).title, "May be connecting to you");
+                assert.equal(plRowTone(connecting[1]).cls, "pl-dropped-row");
+                assert.equal(plRowTone(connecting[1]).title, "Disconnected from your room");
+                assert.equal(connecting[1].dropped, true);
+                const omitted = plHighlightSeats([room("live", [seat("Me", { you: true }), seat("Other", {})])]);
+                assert.equal(omitted[0].connecting, true);
+                assert.equal(plRowTone(omitted[0]).cls, "pl-connecting-row");
+
+                // everyoneIn (battle or result screen): blue. A dropped player in that room stays red.
+                const inRoom = plHighlightSeats([room("live", [
+                  seat("Me", { here: true }), seat("Other", {}), seat("Gone", { dropped: true }),
+                ], true)]);
+                assert.equal(inRoom.map(s => s.name).join(","), "Other,Gone");
+                assert.equal(inRoom.every(s => s.connecting === false), true);
+                assert.equal(plRowTone(inRoom[0]).cls, "pl-matched-row");
+                assert.equal(plRowTone(inRoom[0]).title, "In your room");
+                assert.equal(plRowTone(inRoom[1]).cls, "pl-dropped-row");
+                assert.equal(plRowTone(null).cls, "");
+                assert.equal(plRowTone(null).title, null);
                 console.log("ok");
                 """);
             var psi = new ProcessStartInfo(node) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
