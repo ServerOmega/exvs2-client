@@ -910,4 +910,61 @@ public class FriendsTeamsWebTests
         var en = JsonSerializer.Deserialize<Dictionary<string, string>>(Encoding.UTF8.GetString(Exvs2.CardServer.Web.ClientWeb.Asset("i18n.en.json")!))!;
         Assert.Contains(text, en.Values);
     }
+
+    // ---------------------------------------------------------------- [2026-12-14] cross-server friends (optional fields)
+
+    [Fact]
+    public void Cross_server_row_fields_are_optional_and_cleaned()
+    {
+        var page = FriendOps.Page(JsonNode.Parse(
+            """{"items":[{"pilotId":7,"name":"A","kind":"friend","home":"Server Two","presence":"online","delivery":"confirming"},{"pilotId":8,"name":"B","kind":"friend","presence":"<b>","delivery":"maybe"},{"pilotId":9,"name":"C","kind":"friend"}]}"""), "friends")!;
+        Assert.Equal("Server Two", page.Items[0].Home);
+        Assert.Equal("online", page.Items[0].Presence);
+        Assert.Equal("confirming", page.Items[0].Delivery);
+        Assert.Null(page.Items[1].Presence);
+        Assert.Null(page.Items[1].Delivery);
+        Assert.Null(page.Items[2].Home);
+        Assert.Null(page.Items[2].Presence);
+    }
+
+    [Fact]
+    public async Task Cross_server_capabilities_and_move_home_are_additive()
+    {
+        var mm = new FakeMatchmaker
+        {
+            FriendsCapabilities = new JsonObject
+            {
+                ["sharedAuthority"] = false, ["autoCreateTagTeam"] = true, ["deleteTagTeams"] = true, ["cardProofRequired"] = false,
+                ["crossServer"] = true, ["presence"] = true, ["serverId"] = "srv1-synthetic", ["serverName"] = "Synthetic",
+            },
+            HomeReply = new JsonObject { ["ok"] = true, ["home"] = "srv1-synthetic", ["name"] = "Synthetic", ["moved"] = true, ["merged"] = 2 },
+        };
+        var (s, a, _, pa, _) = await Two(mm);
+        await using var _ = s;
+        var f = new ClientFriends.Friends(s.Ctx.Cards, s.Ctx.Rooms, s.Ctx.Rooms as IFriendsRegistry);
+        var page = JsonSerializer.SerializeToElement(await f.List(Session(a), "friends", null, 1, default), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var caps = page.GetProperty("capabilities");
+        Assert.True(caps.GetProperty("crossServer").GetBoolean());
+        Assert.Equal("srv1-synthetic", caps.GetProperty("serverId").GetString());
+        var moved = J(await f.MoveHome(Session(a), default));
+        Assert.Contains("\"moved\":true", moved);
+        Assert.Contains("now lives on this server", moved);
+        Assert.Contains(mm.Bodies, b => b.Contains("\"pilotId\":" + pa) && b.Contains("\"serverId\":\"srv1-synthetic\""));
+
+        // an older matchmaker (no crossServer) gets a plain one-line refusal and no call
+        mm.FriendsCapabilities = new JsonObject { ["sharedAuthority"] = false, ["autoCreateTagTeam"] = true, ["deleteTagTeams"] = true, ["cardProofRequired"] = false };
+        var before = mm.Calls.Count(c => c == "POST /tag/friends/home");
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => f.MoveHome(Session(a), default));
+        Assert.Contains("doesn't share friends", ex.Message);
+        Assert.Equal(before, mm.Calls.Count(c => c == "POST /tag/friends/home"));
+    }
+
+    [Fact]
+    public void Friends_page_shows_cross_server_bits_only_when_offered()
+    {
+        var js = Encoding.UTF8.GetString(ClientWeb.Asset("social.js")!);
+        Assert.Contains("capabilities?.crossServer === true", js);
+        Assert.Contains("Move my friends list to this server", js);
+        Assert.Contains("/api/card/friends/home", js);
+    }
 }

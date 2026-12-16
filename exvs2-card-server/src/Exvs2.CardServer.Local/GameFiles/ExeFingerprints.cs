@@ -38,12 +38,20 @@ public static class ExeFingerprints
 
     /// <summary>[2026-11-19] Our XINPUT9_1_0.dll hook (in-memory patches; the exe on disk stays original). Hash only.</summary>
     public const string HookDllName = "XINPUT9_1_0.dll";
-    /// <summary>[0.1.0-pre.13] The hook this Client ships: 1.3.13 = 1.3.12 + pkpe1 (PairKeepAfterPracticeError, off by default) + rdg1 (RoomDiag, read-only room diagnostics).
+    /// <summary>[0.1.0-pre.16] The hook this Client ships: 1.3.15 = 1.3.14 + cf1 / cf2 (connection fixes on the relay, hole punch and IPv6 paths; connection keys always on) + pkpe2 (PairKeepAfterPracticeError on by default) + ro1 (a room that can't play ends instead of waiting out the practice) + v6c1 / v6h1 (IPv6 only after game data gets through both ways) (release/hook-1315-pre16 c00eb41).
+    /// [0.1.0-pre.15] Before that: 1.3.14 = 1.3.13 + lease1 (keeps a queued pair's direct connection through the room handoff; release/hook-140 b49259b, which adds the PairTransportLease ini switch, default on).
+    /// [0.1.0-pre.13] Before that: 1.3.13 = 1.3.12 + pkpe1 (PairKeepAfterPracticeError, off by default) + rdg1 (RoomDiag, read-only room diagnostics).
     /// [2026-12-13] Before that: 1.3.12 = 1.3.11 + pr1 (post-results rescue) + lli1 (lower input latency) + lag1 (lag-wait report)
     /// + dsg1 (desync guard) + sdup1 (slim duplicate sends, REPORT-TX) + ncl1 (delay netcode always on) + fok1 (keyboard ignored while the game window is not focused).
     /// [0.1.0-pre.12] Before that: 1.3.11 (1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1). It is 1.3.10 plus lower-latency frame timing and display, a short-wait input rescue, a fix for loading stalls over mixed local and internet addresses, and native resolution on by default.
     /// A newer one comes through the signed allowed-hooks list or a newer Client.</summary>
-    public const string CurrentHookDllSha256 = "47c4751708c084fac1c4d1d85f2d36260f6144ff1bcad6256a1e544542d09d09";
+    public const string CurrentHookDllSha256 = "0dd274446a638f015588e21406c3058208269c7602377076c06348ad5eeaafa3";
+    /// <summary>[0.1.0-pre.16] Hook 1.3.14 (release/hook-140 b49259b), shipped in 0.1.0-pre.15. Still official so a cab that has it can play online;
+    /// Play replaces it with the bundled hook when the cab is closed.</summary>
+    public const string Hook1314Sha256 = "5d02e9f23397f26cec6ebc0cc406508bfca35c0a4bbe6a40fa5c51f284391413";
+    /// <summary>[0.1.0-pre.15] Hook 1.3.13 (release/hook-140 869cb97), shipped in 0.1.0-pre.13 and 0.1.0-pre.14. Still official so a cab that has it can play online;
+    /// Play replaces it with the bundled hook when the cab is closed.</summary>
+    public const string Hook1313Sha256 = "47c4751708c084fac1c4d1d85f2d36260f6144ff1bcad6256a1e544542d09d09";
     /// <summary>[0.1.0-pre.13] Hook 1.3.12 (release/hook-140 f27158e), the hook of the last test builds. Still official so a cab that has it can play online;
     /// Play replaces it with the bundled hook when the cab is closed.</summary>
     public const string Hook1312Sha256 = "3bb0b89e2ddd9e055bc870764a61019434ec912a4898c4676c06145d6282bb39";
@@ -95,7 +103,7 @@ public static class ExeFingerprints
     /// <summary>[0.1.0-pre.4] Hook 1.3.1, shipped in 0.1.0-pre.3. Still official so a cab that still has it (for example one that was
     /// running when the Client updated) can play online. Play still replaces it with the bundled hook when the cab is closed.</summary>
     public const string Hook131Sha256 = "c4a4e0a47937a9251cce35cf0d0f852f4890711b3adf755c6392605317c1a641";
-    public static readonly IReadOnlyList<string> KnownHookDllSha256 = new[] { CurrentHookDllSha256, Hook1312Sha256, Hook1312PreFok1TestSha256, HookNcl1TestSha256, Hook1311Sha256, Hook1310Sha256, Hook139Sha256, Hook138Sha256, Hook137Sha256, Hook136Sha256, HookNnm1Sha256, HookAsd2TestSha256, Hook135Sha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
+    public static readonly IReadOnlyList<string> KnownHookDllSha256 = new[] { CurrentHookDllSha256, Hook1314Sha256, Hook1313Sha256, Hook1312Sha256, Hook1312PreFok1TestSha256, HookNcl1TestSha256, Hook1311Sha256, Hook1310Sha256, Hook139Sha256, Hook138Sha256, Hook137Sha256, Hook136Sha256, HookNnm1Sha256, HookAsd2TestSha256, Hook135Sha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
     /// <summary>[0.1.0-pre.7] Official hooks built before ExactMath existed: they always run the CPU's approximate reciprocal math, whatever
     /// their ini says, so their cabs count as ExactMath off in the netcode fingerprint and never share a match with a cab that has it on.</summary>
     public static readonly IReadOnlyList<string> HooksWithoutExactMath = new[] { Hook135Sha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };

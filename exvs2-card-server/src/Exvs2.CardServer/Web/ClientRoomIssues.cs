@@ -20,6 +20,8 @@ public sealed record HookRoomMemo(DateTimeOffset At, string OwnSk, string Folder
 /// [2026-12-13 room disconnect v2] Accurate words: "Lost connection" (heard, then lost), "Couldn't connect" (never heard), "Left the room",
 /// a neutral line for two players who couldn't connect to each other, "Your game couldn't connect to X" for what only a cab here saw, and
 /// router advice only on the player's own seat when other players really couldn't reach it. Never an address, port number or id.
+/// [2026-12-16] A connection lost during setup uses the same proven causes as "Couldn't connect" (no IPv6, the router didn't open the
+/// game port, the router changed the game port). "Left the room" does not. The Current room page shows that one line after the match too.
 /// </summary>
 public static class ClientRoomIssues
 {
@@ -69,9 +71,12 @@ public static class ClientRoomIssues
             case RoomIssueWire.Dead when deadKind == RoomIssueWire.DeadLeft:
                 return new(code, "Left the room", "This player's game left the room before the match started.",
                     you ? "You left before the match started." : $"{name} left before the match started.", you);
-            default:   // dead, heard then lost
+            default:   // dead, heard then lost, or no kind: the connection failed before the match
+                // [2026-12-16] name the cause the Client can prove, same words as "Couldn't connect". Another player's PC: only no IPv6, never their router.
+                var because = ownCause is { Length: > 0 } ? $" because {ownCause}"
+                    : noIpv6 && !you ? " because their PC has no IPv6" : "";
                 return new(code, "Lost connection", "Other players heard this player, then lost the connection before the match started.",
-                    you ? "Your game lost connection during setup." : $"{name} lost connection during setup.", you);
+                    (you ? "Your game lost connection during setup" : $"{name} lost connection during setup") + because + ".", you);
         }
     }
 
@@ -105,24 +110,30 @@ public static class ClientRoomIssues
         };
     }
 
-    /// <summary>[2026-12-13] Whether router advice is backed up: the seat has a router word AND other players couldn't reach it (never
-    /// heard, or a pair), AND the hook here didn't reach any player directly AND this PC has no working IPv6.</summary>
+    /// <summary>A seat the others could not keep a connection to before the match: never heard, heard then lost, or "dead" with no kind.
+    /// Leaving the room is not this.</summary>
+    public static bool LostDuringSetup(IReadOnlyCollection<string> codes, string? deadKind) =>
+        codes.Contains(RoomIssueWire.Dead) && deadKind != RoomIssueWire.DeadLeft;
+
+    /// <summary>[2026-12-13] Whether router advice is backed up: the seat has a router word AND the connection failed before the match
+    /// (never heard, heard then lost, or a pair), AND the hook here didn't reach any player directly AND this PC has no working IPv6.
+    /// [2026-12-16] "Heard then lost" counts: that is the line players were reading as only "lost connection".</summary>
     public static bool PortEvidence(IReadOnlyCollection<string> codes, string? deadKind, bool reachedDirectly, string v6) =>
         codes.Any(RoomIssueWire.IsPort)
-        && (codes.Contains(RoomIssueWire.Dead) && deadKind == RoomIssueWire.DeadUnreachable || codes.Contains(RoomIssueWire.Pair))
+        && (LostDuringSetup(codes, deadKind) || codes.Contains(RoomIssueWire.Pair))
         && !reachedDirectly && v6 != "active";
 
     /// <summary>[2026-12-15 room cause] The plain-English cause for the player's own seat when other players couldn't reach it, to follow "because":
     /// "this PC has no IPv6", "your router didn't open the game port automatically", "your router changed your game port" (in the operator view: "this PC's router ..."), or two of them
     /// joined by "and". Only what is backed up: the router words need <see cref="PortEvidence"/>; "no IPv6" needs a PC with no IPv6, no player
-    /// reached directly by a hook here, and other players not hearing this seat (never heard, or a pair that needs router evidence).
+    /// reached directly by a hook here, and a connection that failed before the match (never heard, heard then lost, or a pair that needs router evidence).
     /// Null when nothing is known, so the caller keeps its general wording. <paramref name="v6"/>: "none" | "active" | "unknown".</summary>
     public static string? OwnCause(IReadOnlyCollection<string> codes, string? deadKind, bool reachedDirectly, string v6, bool you = true)
     {
         var portOk = PortEvidence(codes, deadKind, reachedDirectly, v6);
-        var unreachable = codes.Contains(RoomIssueWire.Dead) && deadKind == RoomIssueWire.DeadUnreachable;
+        var lost = LostDuringSetup(codes, deadKind);
         var parts = new List<string>();
-        if (v6 == "none" && !reachedDirectly && (unreachable || portOk)) parts.Add("this PC has no IPv6");
+        if (v6 == "none" && !reachedDirectly && (lost || portOk)) parts.Add("this PC has no IPv6");
         if (portOk)
         {
             // in the operator view (a cab here, but not "you") the router is this PC's router
@@ -131,6 +142,10 @@ public static class ClientRoomIssues
         }
         return parts.Count == 0 ? null : string.Join(" and ", parts);
     }
+
+    /// <summary>True when this line already names a specific reason. A general "lost connection" or "a player's game couldn't connect" does not.</summary>
+    public static bool NamesCause(SeatIssue line) =>
+        line.Code != "unnamed" && (line.Code != RoomIssueWire.Dead || line.Line.Contains(" because ", StringComparison.Ordinal));
 
     /// <summary>[2026-12-13] Did a hook here reach any other player directly (its relay state says "direct" for a seat)?</summary>
     public static bool ReachedDirectly(IEnumerable<HookRoomMemo> memos, string? ownSk) =>

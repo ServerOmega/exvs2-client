@@ -230,6 +230,8 @@
   const neverStarted = r => r.state !== "live" && r.ended !== "drop" && !!r.neverStarted;
   // [2026-12-10 room outcome] the matchmaker's reason: a player never joined
   const noShowLine = r => r.endReason === "noshow" ? "Match didn't start: a player never joined." : "Match didn't start: no battle was played.";
+  // A reason line standing on its own starts with a capital. The "Match didn't start" banner lower-cases a generic first sentence itself.
+  const leadIn = s => { s = String(s || "").trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1) : ""; };
   function roomBlock(r) {
     const live = r.state === "live";
     const box = el("section", { class: "card room " + (live ? "live" : "done") });
@@ -251,6 +253,9 @@
     const loadText = typeof r.loadExitText === "string" ? r.loadExitText : "";
     if (notStarted && !loadText) box.append(el("p", { class: "banner", "data-room-notstarted": "", text: whyText ? `Match didn't start: ${whyText}` : noShowLine(r) }));
     else if (live && whyText) box.append(el("p", { class: "banner bad", "data-room-trouble": "", text: `Trouble connecting: ${whyText}` }));
+    // [2026-12-16] After the match, the same specific reason (no IPv6, a closed port, a failed connection check) is its own line.
+    // "Match didn't start" and the live trouble line already include it.
+    else if (!live && whyText) box.append(el("p", { class: "banner", "data-room-why": "", text: leadIn(whyText) }));
     // [2026-12-11 room issues] the player's own connection: enable IPv6, UPnP or a forwarded UDP port (only sent for your own seat's router problem)
     if (r.selfHint) box.append(el("p", { class: "hint", "data-room-selfhint": "", text: r.selfHint }));
     if (loadText) box.append(el("p", { class: "banner bad", "data-room-load-exit": "", text: drop || notStarted ? `Match cancelled. ${loadText}` : loadText }));
@@ -260,7 +265,6 @@
       box.append(el("p", { class: "banner bad", text: firstName ? `Match cancelled: ${firstName} disconnected.` : "Match cancelled: a player dropped out." }));
     }
     if (drop) {
-      if (why.length) box.append(el("p", { class: "hint", "data-room-why": "", text: `Why: ${why.map(x => x.replace(/\.$/, "")).join("; ")}.` }));
       if (!r.summary) box.append(el("p", { class: "hint", text: "The game saved no result for this match. If one arrives, its numbers show up here." }));
     }
     // [2026-12-06 desync warning] one plain line while a cab here says its match fell out of sync
