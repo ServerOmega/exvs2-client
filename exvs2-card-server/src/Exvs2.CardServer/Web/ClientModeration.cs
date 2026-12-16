@@ -1,0 +1,235 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using Exvs2.CardServer.Core;
+using Exvs2.CardServer.Core.Matchmaking;
+using Exvs2.CardServer.Local.GameFiles;
+
+namespace Exvs2.CardServer.Web;
+
+/// <summary>
+/// Asks the matchmaker whether this PC or a card on it is banned or timed out, and keeps the sentence the web UI shows.
+/// An older server (HTTP 404) or a call that fails leaves play alone and does not show a ban. Card codes are sent to the
+/// matchmaker the player chose and are never logged or put in the page.
+/// </summary>
+public sealed class ClientModeration
+{
+    public const int MaxUrls = 4;
+    public const int MaxCards = 8;
+    public const int MaxCalls = 12;
+
+    readonly ClientRuntime _rt;
+    readonly ConcurrentDictionary<uint, long> _pilots = new();
+    readonly object _gate = new();
+    HttpClient? _http;
+    string _targets = "";
+    ModerationView? _view;
+
+    /// <summary>Tests supply the handler. Production uses the usual matchmaker client (no redirects, signed when that is on).</summary>
+    public Func<HttpMessageHandler?>? Handler { get; set; }
+
+    /// <summary>Tests freeze the clock. Production uses UTC now.</summary>
+    public Func<DateTimeOffset>? Clock { get; set; }
+
+    /// <summary>Tests pin the zone used for the fallback sentence. The page still draws the end time in the browser's zone.</summary>
+    public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Local;
+
+    public ClientModeration(ClientRuntime rt) => _rt = rt;
+
+    /// <summary>The notice to show, or null when this PC is not blocked.</summary>
+    public ModerationView? View()
+    {
+        lock (_gate) return _view;
+    }
+
+    /// <summary>A card signed in on the web UI. Kept until the next checks, then dropped if it is not seen again.</summary>
+    public void NotePilot(uint pilotId)
+    {
+        if (pilotId == 0) return;
+        _pilots[pilotId] = Environment.TickCount64;
+    }
+
+    public async Task RunAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { await OnceAsync(ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { break; }
+            catch (Exception) { /* a bad check must not stop the Client */ }
+            try { await Task.Delay(TimeSpan.FromSeconds(15), ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+
+    public async Task OnceAsync(CancellationToken ct)
+    {
+        var urls = Urls();
+        var key = string.Join("\n", urls);
+        if (urls.Count == 0)
+        {
+            Publish(null, key);
+            return;
+        }
+        var subjects = Subjects();
+        var http = Client();
+        var hits = new List<ModerationHit>();
+        var any = false;
+        var calls = 0;
+        foreach (var url in urls)
+        {
+            if (calls >= MaxCalls) break;
+            ModerationRead first;
+            try { first = await ModerationCheck.PostAsync(http, url, null, 0, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception) { first = new(ModerationReadKind.Failed, null); }
+            calls++;
+            Note(first, hits, ref any);
+            if (first.Kind is ModerationReadKind.Unsupported or ModerationReadKind.Failed) continue;
+            foreach (var s in subjects)
+            {
+                if (calls >= MaxCalls) break;
+                ModerationRead next;
+                try { next = await ModerationCheck.PostAsync(http, url, s.Access, s.Pilot, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception) { next = new(ModerationReadKind.Failed, null); }
+                calls++;
+                Note(next, hits, ref any);
+                if (next.Kind == ModerationReadKind.Unsupported) break;
+            }
+        }
+        var now = Clock?.Invoke() ?? DateTimeOffset.UtcNow;
+        bool same;
+        ModerationView? previous;
+        lock (_gate) { same = _targets == key; previous = _view; }
+        var nextView = ModerationText.Decide(asked: true, any, hits, previous, same, now, Zone);
+        Publish(nextView, key);
+    }
+
+    void Note(ModerationRead read, List<ModerationHit> hits, ref bool any)
+    {
+        if (read.Kind is ModerationReadKind.Clear or ModerationReadKind.Unsupported or ModerationReadKind.Blocked)
+            any = true;
+        if (read.Kind == ModerationReadKind.Blocked && read.Hit is { } hit) hits.Add(hit);
+    }
+
+    void Publish(ModerationView? next, string targets)
+    {
+        bool changed;
+        bool was;
+        lock (_gate)
+        {
+            was = _view is { Blocked: true };
+            var before = _view is null ? "" : string.Join("\n", _view.Lines.Select(l => l.Text));
+            var after = next is null ? "" : string.Join("\n", next.Lines.Select(l => l.Text));
+            changed = before != after;
+            _view = next;
+            _targets = targets;
+        }
+        if (!changed) return;
+        try
+        {
+            if (next is { Blocked: true })
+            {
+                foreach (var line in next.Lines) _rt.Log.Info("moderation", line.Text);
+            }
+            else if (was) _rt.Log.Info("moderation", "This PC can play on the matchmaking server again.");
+        }
+        catch (Exception) { }
+        try { _rt.NotifyChanged(); } catch (Exception) { }
+    }
+
+    HttpClient Client()
+    {
+        if (_http is not null) return _http;
+        var handler = Handler?.Invoke();
+        _http = handler is null
+            ? MmHttp.Client(MmHttp.Signed(MmHttp.Handler()), TimeSpan.FromSeconds(4))
+            : MmHttp.Client(handler, TimeSpan.FromSeconds(4), disposeHandler: true);
+        _http.DefaultRequestHeaders.UserAgent.TryParseAdd(BuildInfo.UserAgent);
+        return _http;
+    }
+
+    List<string> Urls()
+    {
+        var list = new List<string>();
+        void Add(string? url)
+        {
+            if (list.Count >= MaxUrls) return;
+            if (ModerationCheck.BaseUrl(url) is null) return;
+            var u = url!.Trim();
+            if (list.Any(x => string.Equals(x, u, StringComparison.OrdinalIgnoreCase))) return;
+            list.Add(u);
+        }
+        try { Add(_rt.SelectedMatchUrl()); } catch (Exception) { }
+        try
+        {
+            foreach (var g in _rt.Games.List())
+            {
+                if (string.IsNullOrWhiteSpace(g.MatchServerId)) continue;
+                var row = _rt.Servers.List().FirstOrDefault(e => string.Equals(e.Id, g.MatchServerId, StringComparison.OrdinalIgnoreCase));
+                if (row is not null) Add(row.MatchUrl);
+            }
+        }
+        catch (Exception) { }
+        return list;
+    }
+
+    List<Subject> Subjects()
+    {
+        var list = new List<Subject>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Add(string? access, uint pilot)
+        {
+            if (list.Count >= MaxCards) return;
+            var code = CardCode(access);
+            if (code.Length == 0 && pilot == 0) return;
+            var key = code + "\n" + pilot.ToString(CultureInfo.InvariantCulture);
+            if (!seen.Add(key)) return;
+            list.Add(new Subject(code.Length == 0 ? null : code, pilot));
+        }
+        try
+        {
+            var cards = _rt.Server?.Context.Cards;
+            foreach (var g in _rt.Games.List())
+            {
+                string? code = null;
+                try
+                {
+                    var useClient = _rt.Games.CabCards.Get(g.Id) is { UseClientCard: true };
+                    if (useClient && _rt.Games.CabCards.Identity(g.Id) is { Valid: true } client) code = client.AccessCode;
+                    else if (CardIdentity.ReadFolder(g.Path) is { Valid: true } folder) code = folder.AccessCode;
+                }
+                catch (Exception) { continue; }
+                uint pilot = 0;
+                if (code is not null && cards is not null)
+                {
+                    try
+                    {
+                        var ids = cards.FindByAccessCode(code);
+                        if (ids.Count > 0 && cards.FindById(ids[0]) is { PilotId: > 0 } rec) pilot = rec.PilotId;
+                    }
+                    catch (Exception) { }
+                }
+                Add(code, pilot);
+            }
+        }
+        catch (Exception) { }
+        var now = Environment.TickCount64;
+        foreach (var (pilot, at) in _pilots.ToArray())
+        {
+            if (now - at > TimeSpan.FromMinutes(10).TotalMilliseconds) { _pilots.TryRemove(pilot, out _); continue; }
+            if (list.Any(s => s.Pilot == pilot && s.Access is not null)) continue;
+            Add(null, pilot);
+        }
+        return list;
+    }
+
+    /// <summary>A card access code the matchmaker accepts (4–32 letters or digits). Anything else is left out.</summary>
+    public static string CardCode(string? raw)
+    {
+        var s = new string((raw ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray()).ToUpperInvariant();
+        if (s.Length is < 4 or > 32 || s.Any(c => !char.IsAsciiLetterOrDigit(c))) return "";
+        return s;
+    }
+
+    public readonly record struct Subject(string? Access, uint Pilot);
+}

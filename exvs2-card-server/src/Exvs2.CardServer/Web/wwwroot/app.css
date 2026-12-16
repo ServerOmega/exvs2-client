@@ -863,6 +863,10 @@ label.hookopt{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:flex-
 .top-update-banner .top-update-dismiss{background:transparent;color:var(--brand-ink);border:1px solid rgba(255,255,255,.45);border-radius:6px;padding:4px 10px;font:600 13px/1.3 "M PLUS 1p",system-ui,sans-serif;cursor:pointer;opacity:.85}
 .top-update-banner .top-update-dismiss:hover{opacity:1}
 html.embed .top-update-banner{display:none}
+/* [2026-12-16] ban or timeout: one plain notice across the top of every page. It stays until the server clears it. */
+.moderation-banner{position:sticky;top:0;z-index:70;background:#7a1d12;color:#fff;border-bottom:3px solid #ffb199;padding:14px 28px}
+.moderation-banner p{margin:2px 0;font:700 18px/1.45 "M PLUS 1p",system-ui,sans-serif;overflow-wrap:anywhere;user-select:text}
+html.embed .moderation-banner{display:none}
 .integrity-banner{position:sticky;top:0;z-index:60;background:#b3202a;color:#fff;border-bottom:3px solid #ff8a8a;padding:12px 28px;display:flex;align-items:flex-start;gap:16px}
 .integrity-banner .integrity-lines{flex:1 1 auto;min-width:0}
 .integrity-banner .integrity-dismiss{flex:0 0 auto;background:#7d141b;color:#fff;border:2px solid #ff8a8a;border-radius:6px;padding:6px 16px;font:700 15px/1.3 "M PLUS 1p",system-ui,sans-serif;cursor:pointer}
