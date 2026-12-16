@@ -66,6 +66,12 @@ public static class ClientFriends
             Write(h); On(); var who = Owner(h);
             return Results.Json(await f.Request(who, (await Body<RequestBody>(h)).FriendId, h.RequestAborted), Json);
         });
+        // [2026-12-14] cross-server friends: "Move my friends list to this server"
+        app.MapPost("/api/card/friends/home", async Task<IResult> (HttpContext h) =>
+        {
+            Write(h); On(); var who = Owner(h);
+            return Results.Json(await f.MoveHome(who, h.RequestAborted), Json);
+        });
         app.MapPost("/api/card/friends/act", async Task<IResult> (HttpContext h) =>
         {
             Write(h); On(); var who = Owner(h);
@@ -189,6 +195,19 @@ public static class ClientFriends
             return new { ok = r.Ok, result = r.Result.ToString(), message = Say(r.Result) };
         }
 
+        /// <summary>[2026-12-14] Make the active matchmaker this card's friends server (its old server hands the list over).</summary>
+        public async Task<object> MoveHome(OwnerSession s, CancellationToken ct)
+        {
+            var c = Card(s);
+            var caps = await R.Capabilities(ct);
+            if (caps is not { CrossServer: true, ServerId: { } serverId })
+                throw new ApiException(400, "friends-cross-server-off", "This server doesn't share friends with other servers.");
+            var r = await FromRegistry(R.SetHome(c.PilotId, serverId, ct));
+            if (r is null) throw Down();
+            cards.Audit("owner", "friend.home", c.CardId, r.Moved ? "friends list moved" : "friends list already here");
+            return new { ok = r.Ok, moved = r.Moved, merged = r.Merged, server = r.ServerName ?? caps.ServerName, message = r.Message };
+        }
+
         public async Task<object> Act(OwnerSession s, string? op, List<uint>? ids, bool deleteTagTeams, CancellationToken ct)
         {
             var c = Card(s);
@@ -264,6 +283,7 @@ public static class ClientFriends
                 grade = s?.ClassId is > 0 ? s.Grade : e.Grade,
                 level = s?.Level, prestige = s?.Prestige, winRate = s?.WinRate, wins = s?.Wins, losses = s?.Losses,
                 matches = s?.Matches, badgeId = s?.BadgeId ?? 0, title = s?.Title, profileSource = s?.Source,
+                home = e.Home, presence = e.Presence, delivery = e.Delivery,
             };
         }
 
