@@ -891,7 +891,7 @@
   "app.x_s_hub_filled_in_5e60": "已填入 {0} 的中樞。此中樞需要中繼權杖（請向其管理者索取）。仍保持本機 LM。若要使用此中樞，請在 LM 步驟選擇「中繼到中樞」。",
   "app.x_save_it_anyway": "{0} Save it anyway?",
   "app.x_server_s_listed_x": "列出 {0} 台伺服器。{1}",
-  "app.x_shown_idle_cabs_running": "{0} 會顯示：閒置、機台執行中、搜尋中或對戰中，以及模式與伺服器地區。絕不顯示 IP、序號、卡片 ID、房間代碼或其他玩家名稱。",
+  "app.x_shown_idle_cabs_running": "{0} 會顯示：閒置、機台執行中、主選單、搜尋中、對戰中、結算、訓練、練習、CPU、本地對戰、關卡、大賽或自訂房間，以及模式與伺服器地區。絕不顯示 IP、序號、卡片 ID、房間代碼或其他玩家名稱。",
   "app.x_skipped_x": "略過 {0} 項{1}。",
   "app.x_the_hook_dll_was": "{0}：已核准該 hook DLL。請按 Play 啟動機台。",
   "app.x_the_status_page_shows": "{0} 狀態頁會顯示中樞是否接受。",

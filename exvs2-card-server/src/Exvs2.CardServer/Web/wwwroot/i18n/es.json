@@ -891,7 +891,7 @@
   "app.x_s_hub_filled_in_5e60": "Hub de {0} rellenado. Este hub necesita su token de relay (pídeselo a su operador). Se mantiene el LM local. Elige Relay a un hub en el paso del LM para usarlo.",
   "app.x_save_it_anyway": "{0} ¿Guardar de todos modos?",
   "app.x_server_s_listed_x": "{0} servidor(es) en la lista.{1}",
-  "app.x_shown_idle_cabs_running": "{0} Se muestra: Inactivo, cabinas en marcha, buscando o en partida, además del modo y la región del servidor. Nunca IPs, números de serie, ID de tarjeta, códigos de sala ni nombres de otros jugadores.",
+  "app.x_shown_idle_cabs_running": "{0} Se muestra: Inactivo, cabinas en marcha, menú principal, buscando, en partida, resultados, entrenamiento, práctica, CPU, versus local, escenario, torneo o sala personalizada, además del modo y la región del servidor. Nunca IPs, números de serie, ID de tarjeta, códigos de sala ni nombres de otros jugadores.",
   "app.x_skipped_x": "{0} omitido(s){1}.",
   "app.x_the_hook_dll_was": "{0}: se aprobó la DLL del hook. Pulsa Jugar para iniciar la cabina.",
   "app.x_the_status_page_shows": "{0} La página Estado muestra si el hub lo aceptó.",

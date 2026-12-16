@@ -1027,7 +1027,41 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
                 if (Parity.ConnStatus.TryGetValue(id, out var c) && c.Search is not null) searching++;
         }
         catch { }
-        return Presence.Build(cabs, cards, searching, PresenceRegion(), Matchmaker.Last.State == MatchState.Online, at);
+        var snap = Presence.Build(cabs, cards, searching, PresenceRegion(), Matchmaker.Last.State == MatchState.Online, at);
+        return PresenceText.ApplyLive(snap, InCustomRoom(), HookPhase(at));
+    }
+
+    /// <summary>True when one of this Client's cards is in a live room whose mode is a custom room.</summary>
+    bool InCustomRoom()
+    {
+        try
+        {
+            foreach (var (_, room) in Parity.Room.Cards())
+            {
+                if (!room.Live || room.Room is null) continue;
+                if (PresenceText.IsCustomRoomMode(room.Room.Mode)) return true;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { }
+        return false;
+    }
+
+    /// <summary>A fresh hook phase: 2–4 is the battle, 5–7 is the results screen. Null when no cab is reporting one.</summary>
+    int? HookPhase(DateTimeOffset at)
+    {
+        int? battle = null;
+        try
+        {
+            foreach (var g in Games.List())
+            {
+                var snap = HookLiveStats.Read(g.Path, at);
+                if (snap is null) continue;
+                if (snap.Phase is >= 5 and <= 7) return snap.Phase;
+                if (snap.Phase is >= 2 and <= 4) battle = snap.Phase;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { }
+        return battle;
     }
 
     /// <summary>The active server's region name or a public label (never a URL, IP, or secret).</summary>

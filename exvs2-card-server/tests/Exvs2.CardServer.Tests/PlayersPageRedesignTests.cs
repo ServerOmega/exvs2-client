@@ -26,7 +26,8 @@ public sealed class PlayersPageRedesignTests
           {"name":"CHARLIE","state":"in_match","mode":"tag-solo","connection":"wired","quality":"stable","activity":"menu",
            "room":{"kind":"public","id":42,"name":"Friday night","mode":"solo","members":3,"limit":8,"code":"ABCDEF","classMin":1,"classMax":4,"open":true}},
           {"name":"DELTA","state":"searching","mode":"tag-team","connection":"wired","quality":"stable","room":{"kind":"private","id":7,"name":"secret","code":"QWERTY"}},
-          {"name":"ECHO","state":"idle","connection":"wired","quality":"stable","activity":"hacking"}
+          {"name":"ECHO","state":"idle","connection":"wired","quality":"stable","activity":"hacking"},
+          {"name":"FOXTROT","state":"idle","connection":"wired","quality":"stable","activity":"training"}
         ],
         "publicRooms":[{"kind":"public","id":42,"name":"Friday night","mode":"solo","members":3,"limit":8,"code":"ABCDEF"},{"kind":"private","id":9},{"kind":"public","name":"no id"}],
         "inCustom":2,"atMenu":1}
@@ -40,6 +41,7 @@ public sealed class PlayersPageRedesignTests
         Assert.Equal(42, p["CHARLIE"].Room!.Id);
         Assert.Equal(new PlayerRoom("private"), p["DELTA"].Room);   // a private room is the kind only: no id, name or code
         Assert.Null(p["ECHO"].Activity);                     // unknown words are dropped
+        Assert.Equal("training", p["FOXTROT"].Activity);
         Assert.Single(r.PublicRooms);                        // private and id-less rooms are never joinable
         Assert.Equal(2, r.InCustom);
         Assert.Equal(1, r.AtMenu);
@@ -73,6 +75,48 @@ public sealed class PlayersPageRedesignTests
         Assert.True(mid.Waiting);
         var back = hold.Apply("s", new[] { P("idle") with { Activity = "menu" } }, now.AddSeconds(30)).Single();
         Assert.Equal("idle", back.State);
+        hold.Apply("s", new[] { P("searching", "mix-match") }, now.AddSeconds(40));
+        var trained = hold.Apply("s", new[] { P("idle") with { Activity = "training" } }, now.AddSeconds(50)).Single();
+        Assert.Equal("idle", trained.State);
+        Assert.Equal("training", trained.Activity);
+        Assert.False(trained.Waiting);
+    }
+
+    [Fact]
+    public void Own_training_replaces_a_dropped_activity_and_leaves_other_players_alone()
+    {
+        PlayerRow Row(string name, string state, string? activity = null, string? key = null) =>
+            new(name, state, state == "searching" ? "mix-match" : null, "wired", "stable") { Activity = activity, ProfileKey = key, Waiting = state == "searching" };
+        var own = new[] { Row("ANN", "card_in", "training", "abc") };
+        var remote = new[]
+        {
+            Row("ANN", "idle", null, "abc"),
+            Row("ANN", "searching", null, "abc"),
+            Row("BOB", "idle", "offline", "def"),
+            Row("CAL", "in_match", null, "ghi"),
+        };
+        var shown = TrainingList.Apply(remote, own, new HashSet<string>());
+        Assert.Equal("training", shown[0].Activity);
+        Assert.Equal("idle", shown[0].State);
+        Assert.Equal("idle", shown[1].State);
+        Assert.Equal("training", shown[1].Activity);
+        Assert.False(shown[1].Waiting);
+        Assert.Null(shown[1].Mode);
+        Assert.Equal("offline", shown[2].Activity);
+        Assert.Equal("in_match", shown[3].State);
+        Assert.Null(shown[3].Activity);
+
+        var stillSearching = TrainingList.Apply(remote, own, new HashSet<string> { "k:abc" });
+        Assert.Equal("searching", stillSearching[1].State);
+        Assert.True(stillSearching[1].Waiting);
+    }
+
+    [Fact]
+    public void Players_page_shows_training_on_the_server_list_and_at_this_client()
+    {
+        var js = Encoding.UTF8.GetString(ClientWeb.Asset("parity.js")!);
+        Assert.Contains("training: \"Training\"", js);
+        Assert.Contains("p.state === \"idle\" || p.state === \"card_in\"", js);
     }
 
     [Theory]
@@ -80,6 +124,8 @@ public sealed class PlayersPageRedesignTests
     [InlineData("vsm-on", "menu")]
     [InlineData("practice", "practice")]
     [InlineData("vsc", "offline")]
+    [InlineData("vst", "training")]
+    [InlineData("vsm", "offline")]
     [InlineData("stage", "offline")]
     [InlineData("other", null)]
     public void Card_activity_words(string kind, string? word) => Assert.Equal(word, CardActivityLog.WordOf(kind));
