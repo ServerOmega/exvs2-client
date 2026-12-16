@@ -13,7 +13,8 @@ public static class HookRelayGrant
     public const string FileName = "xinput-hook-relay.txt", StateFileName = "xinput-hook-relay-state.txt";
     public const int MaxBytes = 2048;
 
-    /// <summary>Whether this cab wants relay grants: the hook is on and RelayFallback isn't 0 (missing key = on, the default).</summary>
+    /// <summary>Whether this cab wants relay grants: the hook is on. [2026-12-16] RelayFallback is always on (the hook ignores 0
+    /// and the Client writes 1 on every cab start), so a RelayFallback=0 left in the ini no longer stops the grants.</summary>
     public static bool Enabled(string folder)
     {
         try
@@ -21,8 +22,7 @@ public static class HookRelayGrant
             var ini = Path.Combine(folder, HookDllSettings.IniName);
             if (!File.Exists(ini)) return true;
             var doc = IniText.Parse(File.ReadAllBytes(ini));
-            if (doc.Get(HookDllSettings.Section, "Enabled") is { } en && !HookDllSettings.Truthy(en)) return false;
-            return doc.Get(HookDllSettings.Section, "RelayFallback") is not { } v || HookDllSettings.Truthy(v);
+            return doc.Get(HookDllSettings.Section, "Enabled") is not { } en || HookDllSettings.Truthy(en);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { return true; }
     }
