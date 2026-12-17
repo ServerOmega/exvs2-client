@@ -56,10 +56,10 @@ public class ClassProgressionTests
     }
 
     [Fact]
-    public void Off_by_default_in_both_configs()
+    public void New_settings_files_have_it_on_and_the_server_runs_it_regardless()
     {
-        Assert.False(new Exvs2.CardServer.Core.Config.ServerConfig().Cards.ClassProgression);
-        Assert.False(new Exvs2.CardServer.Web.ClientSettings().ClassProgression);
+        // [2026-12-17] always on: new files say on, and the server ignores a saved off value (ClassPromotionAlwaysOnTests)
+        Assert.True(new Exvs2.CardServer.Web.ClientSettings().ClassProgression);
     }
 
     [Fact]

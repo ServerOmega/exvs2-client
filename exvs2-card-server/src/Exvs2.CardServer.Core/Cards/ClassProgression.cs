@@ -9,9 +9,9 @@ using ClassMatchResult = Exvs2.CardServer.Protocol.Game.Request.Types.SaveVsmOnR
 namespace Exvs2.CardServer.Core.Cards;
 
 /// <summary>
-/// [2026-11-25 class-rank, EXV-44] Optional server-side class promotion / demotion for Class Match G
-/// (<c>cards.classProgression</c> / the Client's "Class promotion and demotion" setting, OFF by default). When off, nothing
-/// here runs and a class result is stored exactly as before (<see cref="ResultApplier.ApplyOnline"/>).
+/// [2026-11-25 class-rank, EXV-44] Server-side class promotion / demotion for Class Match G. [2026-12-17] Always on
+/// (before that it was optional and off by default). A null context still keeps a class result exactly as the cab sent it
+/// (<see cref="ResultApplier.ApplyOnline"/>).
 ///
 /// Why: the cabs never change class themselves on this network (283 real class results: every one reported the class
 /// it loaded, grade 0), so without this every card stays in its starting class forever.

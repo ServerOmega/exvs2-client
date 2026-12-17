@@ -981,7 +981,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             Map = (app, ctx, _) => ClientWeb.Map(app, this, ctx),
         });
         Server.Context.Game.Uploads = new Exvs2.CardServer.Core.Game.CabUploads(Path.Combine(Config.DataDir, "uploads"), () => Settings.CabUploads);
-        Server.Context.Game.ClassProgressionOn = () => Settings.ClassProgression;   // [2026-11-25 class-rank] off by default
+        // [2026-12-17] Class promotion and demotion is always on; a saved ClassProgression=false in client.json is ignored.
         Server.Context.Game.Activity += kind =>
         {
             var at = DateTimeOffset.Now;
@@ -1925,7 +1925,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (edit.ReplayDownloadsForOwners is bool rd) Settings.ReplayDownloadsForOwners = rd;
         if (edit.CabUploads is bool cu) Settings.CabUploads = cu;
         if (edit.ContinueHookDiagnostics is bool cd) Settings.ContinueHookDiagnostics = cd;
-        if (edit.ClassProgression is bool cp && cp != Settings.ClassProgression) { Settings.ClassProgression = cp; Log.Info("settings", cp ? "Class promotion and demotion turned on." : "Class promotion and demotion turned off."); }
+        // [2026-12-17] edit.ClassProgression is ignored: class promotion and demotion is always on.
         if (edit.LanWebAccess is bool lan && lan != Settings.LanWebAccess) { Settings.LanWebAccess = lan; Settings.RestartNeeded = true; }
         if (edit.RouterPortMap is bool rpm && rpm != Settings.RouterPortMap)
         {

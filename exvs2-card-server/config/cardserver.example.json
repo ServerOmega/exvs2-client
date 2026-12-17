@@ -48,8 +48,8 @@
     "sessionMinutes": 30,
     "allowRegistration": true,
     // [2026-11-25] Class promotion and demotion judged by this server from class match results (docs/CLASS-PROGRESSION.md).
-    // Off by default: classes stay as the cabs report them. The Client's Settings switch overrides this.
-    "classProgression": false
+    // Always on since 2026-12-17. This line is kept so older files still load; its value is ignored.
+    "classProgression": true
   },
   "logging": { "level": "information", "dir": "logs", "retainDays": 14 }
 }

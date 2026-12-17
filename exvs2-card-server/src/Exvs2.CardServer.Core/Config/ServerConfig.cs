@@ -167,8 +167,8 @@ public sealed class CardConfig
     /// <summary>Let an unknown card register (new players). Off: only imported/existing cards can play.</summary>
     public bool AllowRegistration { get; set; } = true;
     /// <summary>[2026-11-25 class-rank] Class promotion and demotion from class match results, judged by this server
-    /// (Core/Cards/ClassProgression.cs). Off (default): classes stay as the cabs report them, as before. The Client's
-    /// own setting (Settings, "Class promotion and demotion") overrides this.</summary>
+    /// (Core/Cards/ClassProgression.cs). [2026-12-17] Always on: this value is kept so older cardserver.json files still
+    /// load, but it is ignored.</summary>
     public bool ClassProgression { get; set; }
 }
 
