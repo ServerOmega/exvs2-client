@@ -18,8 +18,8 @@ public class HookDelayStatsTests
         Assert.Equal("Adaptive (4–12f, avg 8)", HookDelayStats.Label(new HookDelay(4, 12, 8, 4, 12, 12, 12, null, null, 4, true)));
         Assert.Equal("Adaptive (6–11f, avg 8.3)", HookDelayStats.Label(new HookDelay(6, 11, 8.33, 6, 11, 12, 11, null, null, null, true)));
         Assert.Equal("Adaptive (4f, cap 12)", HookDelayStats.Label(new HookDelay(4, 4, 4, 4, 4, 12, 4, null, null, 4, true)));
-        // [2026-12-06 netcode active] adaptive in the ini but no hook samples at all: the hook wasn't running its netcode
-        Assert.Equal(MatchNet.HookOffLabel, HookDelayStats.Label(new HookDelay(null, null, null, null, null, 12, null, null, null, 4, true)));
+        // Missing observations are not evidence that the hook was disabled.
+        Assert.Equal("Not reported", HookDelayStats.Label(new HookDelay(null, null, null, null, null, 12, null, null, null, 4, true)));
         Assert.Equal("Fixed 4f (keyDelay)", HookDelayStats.Label(new HookDelay(null, null, null, null, null, null, null, null, null, 4, false)));
     }
 
@@ -118,6 +118,14 @@ public class HookDelayStatsTests
             var off = HookDelayStats.ForMatch(root, 4, 10, 20, null, keyDelay: 4);
             Assert.False(off.Adaptive);
             Assert.Equal("Fixed 4f (keyDelay)", off.Label);
+
+            File.WriteAllText(Path.Combine(root, HookDllSettings.IniName), "[hook]\r\nEnabled=1\r\nTrace=0\r\n");
+            var unsampled = HookDelayStats.ForMatch(root, 9, 121, 288, null, keyDelay: 4);
+            Assert.True(unsampled.Adaptive); // the locked netcode key is absent, not off
+            Assert.Equal("9f", unsampled.Label);
+            Assert.Equal("9f", HookDelayStats.Overlay(unsampled, netActive: true).Label);
+            Assert.Null(unsampled.Min);
+            Assert.Null(unsampled.Max);
         }
         finally { try { Directory.Delete(root, true); } catch { } }
     }
@@ -355,6 +363,6 @@ public class HookDelayStatsTests
         Assert.Null(actual.Net.DelayMin);
         Assert.Null(actual.Net.DelayMax);
         Assert.Null(actual.Net.DelayAvg);
-        Assert.Equal(MatchNet.HookOffLabel, actual.Net.DelayLabel);
+        Assert.Equal("7f", actual.Net.DelayLabel);
     }
 }

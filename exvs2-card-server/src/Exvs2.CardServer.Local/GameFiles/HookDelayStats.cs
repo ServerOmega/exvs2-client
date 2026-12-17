@@ -103,9 +103,8 @@ public static class HookDelayStats
             var range = min.ToString(CultureInfo.InvariantCulture) + "\u2013" + max.ToString(CultureInfo.InvariantCulture) + "f";
             return Wrap(d.Avg is double avg ? range + ", avg " + AvgWord(avg) : range);
         }
-        // [2026-12-06 netcode active] the hook should have adapted the delay but left no samples at all: it wasn't running its netcode
-        if (d.Adaptive) return MatchNet.HookOffLabel;
-        return d.KeyDelay is int k2 ? "Fixed " + k2.ToString(CultureInfo.InvariantCulture) + "f (keyDelay)" : "Fixed (keyDelay)";
+        if (!d.Adaptive && d.KeyDelay is int k2) return "Fixed " + k2.ToString(CultureInfo.InvariantCulture) + "f (keyDelay)";
+        return d.Reported is > 0 and <= 32 ? MatchNet.ReportedDelayLabel((uint)d.Reported.Value) : "Not reported";
     }
 
     public static string AvgWord(double avg)
@@ -185,7 +184,7 @@ public static class HookDelayStats
             if (File.Exists(path)) trace = ParseTrace(ReadTail(path), reportedDelay, stalls, stallFrames);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        var merged = Merge(trace, live, keyDelay, adaptive, cap);
+        var merged = Merge(trace, live, keyDelay, adaptive, cap) with { Reported = reportedDelay ?? trace?.Reported };
         try
         {
             var log = Path.Combine(folder, "xinput-hook.log");
@@ -290,13 +289,14 @@ public static class HookDelayStats
         return new HookDelay(min, max, avg, start, last, cap, reported, Num(pick.M, "st"), Num(pick.M, "sf"), null, true);
     }
 
-    /// <summary>The post-match overlay for one local cab. [2026-12-06 netcode active] "hook off" (never "fixed" or "adaptive") when the
-    /// cab has no hook stats while its hook should have adapted, or when the cab's hook reported its netcode off
-    /// (<paramref name="netActive"/> false).</summary>
+    /// <summary>The post-match overlay for one local cab. Without usable samples, or when <paramref name="netActive"/>
+    /// is false, prefer its saved game measurement without inferring the historical hook state.</summary>
     public static MatchNet.HookDelayOverlay Overlay(HookDelay d, bool? netActive = null)
     {
+        // A current hook-state snapshot cannot establish the state during a saved historical match.
         if (netActive == false || (d.Adaptive && d.Min is null && d.Max is null))
-            return new(null, null, null, MatchNet.HookOffLabel, MatchNet.HookOffSource, d.Reported);
+            return new(null, null, null, d.Reported is > 0 ? MatchNet.ReportedDelayLabel((uint)d.Reported.Value) : "Not reported",
+                "reported", d.Reported, d.WaitsRescued, d.WaitsUnrescued);
         return new(d.Min, d.Max, d.Avg, d.Label, d.Adaptive ? "adaptive" : "fixed", d.Reported ?? d.Max ?? d.Last ?? d.Min, d.WaitsRescued, d.WaitsUnrescued);
     }
 
