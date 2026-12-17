@@ -898,6 +898,9 @@ public sealed class GameService
             return true;
         });
         resp.LoadCard = card.LoadCard.Clone();
+        // [2026-12-17] sortie options go out only while the card has them switched on and the balance covers them.
+        // A card that has never set Route Battle is left as stored (the three slots stay absent).
+        RouteBattle.MaskReply(_cards.Database, card.CardId, resp.LoadCard);
         // the stored card may still hold teams made with tag_status 0, which the game hides (Online Tag greyed out)
         if (resp.LoadCard.MobileUserGroup is { } mu && TagTeamIds.MarkListed(mu.TagTeams) is > 0 and var listed)
             _log.LogDebug("tag teams listed for the cab: {Count}", listed);
@@ -1144,6 +1147,12 @@ public sealed class GameService
         CardAct(card.CardId, "stage");
         var outcome = _cards.RecordResult(card.CardId, card.Uid, "stage", Canonical(s), at, null, s.Result?.StageClearFlag, Mm.Label,
             c => ResultApplier.ApplyStage(c, s, at));
+        if (outcome == ResultOutcome.Applied)
+        {
+            try { RouteBattle.Settle(_cards, card.CardId, s); }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException)
+            { _log.LogWarning("route battle points not saved card={Card}: {Why}", card.Uid[..6], ex.GetType().Name); }
+        }
         resp.SaveStageResult = new();
         _log.LogInformation("result saved kind=stage card={Card} outcome={Outcome}", card.Uid[..6], outcome.ToString());
     }
@@ -1152,6 +1161,7 @@ public sealed class GameService
     public int ApplyPendingResults()
     {
         var vsc = new List<(long CardId, byte[] Payload)>();
+        var stages = new List<(long CardId, byte[] Payload)>();
         int n = _cards.ReplayUnapplied((card, kind, payload, at) =>
         {
             try
@@ -1167,7 +1177,12 @@ public sealed class GameService
                     "vst" => ApplyParsed(payload, Request.Types.SaveVstResult.Parser, (c, s) => ResultApplier.ApplyVst(c, s, at), card),
                     "vsm-to" => ApplyParsed(payload, Request.Types.SaveVsmToResult.Parser, (c, s) => ResultApplier.ApplyVsmTo(c, s, at), card),
                     "practice" => ApplyParsed(payload, Request.Types.SavePracticeResult.Parser, (c, s) => ResultApplier.ApplyPractice(c, s, at), card),
-                    "stage" => ApplyParsed(payload, Request.Types.SaveStageResult.Parser, (c, s) => ResultApplier.ApplyStage(c, s, at), card),
+                    "stage" => ApplyParsed(payload, Request.Types.SaveStageResult.Parser, (c, s) =>
+                    {
+                        var ok = ResultApplier.ApplyStage(c, s, at);
+                        if (ok) stages.Add((c.CardId, payload));
+                        return ok;
+                    }, card),
                     _ => false,
                 };
             }
@@ -1177,6 +1192,11 @@ public sealed class GameService
         {
             try { _play?.ApplyVsc(id, Request.Types.SaveVscResult.Parser.ParseFrom(payload)); }
             catch (Google.Protobuf.InvalidProtocolBufferException) { }
+        }
+        foreach (var (id, payload) in stages)
+        {
+            try { RouteBattle.Settle(_cards, id, Request.Types.SaveStageResult.Parser.ParseFrom(payload)); }
+            catch (Exception ex) when (ex is Google.Protobuf.InvalidProtocolBufferException or Microsoft.Data.Sqlite.SqliteException or IOException) { }
         }
         return n;
     }

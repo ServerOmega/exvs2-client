@@ -40,7 +40,8 @@ public static class CardExchange
         string Uid, string Key, uint PilotId, string Name, string Origin, long CreatedAt, long UpdatedAt, long? LastPlayedAt, long Revision,
         string Profile, string User, string LoadCard, uint? SelectedRoomId, long? SelectedRoomAt, List<ResultLine> Results,
         BoardKeyLine? BoardKey = null, PlayDataLine? PlayData = null, string? ClassProgress = null, LegacyLine? Legacy = null,
-        string? AccessHash = null, List<string>? LinkedAccessHashes = null, List<string>? BadgeReportKeys = null);
+        string? AccessHash = null, List<string>? LinkedAccessHashes = null, List<string>? BadgeReportKeys = null,
+        RouteBattleLine? RouteBattle = null);
 
     /// <summary>The card's kept leaderboard key (card_board_keys).</summary>
     public sealed record BoardKeyLine(string Key, string Source, long CreatedAt, int? Hidden);
@@ -48,6 +49,8 @@ public static class CardExchange
     public sealed record PlayDataLine(string Triad, long UpdatedAt);
     /// <summary>The old-server data an earlier import kept with the card (legacy_cards).</summary>
     public sealed record LegacyLine(long SourceServerId, long SourceCardId, long SourcePilotId, long ImportedAt, string Extra);
+    /// <summary>Route Battle sortie-option balance and on/off switch (card_route_battle). The option slots travel in LoadCard.</summary>
+    public sealed record RouteBattleLine(int Points, bool OptionsEnabled, long UpdatedAt);
 
     /// <param name="includeUid">[2026-12-05] Only cards whose uid this returns true for (a player's card backup); null = every card.</param>
     public static int Export(CardStore store, string sourceServer, TextWriter w, TimeProvider? time = null, Func<string, bool>? includeUid = null)
@@ -98,6 +101,8 @@ public static class CardExchange
                 AccessHash = One(c, "SELECT access_hash FROM card_access WHERE card_id=$c", id, x => x.GetString(0)),
                 LinkedAccessHashes = Many(c, "SELECT access_hash FROM card_access_linked WHERE card_id=$c ORDER BY access_hash", id),
                 BadgeReportKeys = Many(c, "SELECT idem_key FROM results WHERE card_id=$c AND kind = '" + CardStore.BadgeReportKind + "' ORDER BY result_id", id),
+                RouteBattle = One(c, "SELECT points, options_enabled, updated_at FROM card_route_battle WHERE card_id=$c", id,
+                    x => new RouteBattleLine(x.GetInt32(0), x.GetInt32(1) != 0, x.GetInt64(2))),
             };
             w.WriteLine(JsonSerializer.Serialize(line, Json));
             written++;
@@ -238,6 +243,8 @@ public static class CardExchange
             cmd.Parameters.AddWithValue("$i", brk);
             cmd.ExecuteNonQuery();
         }
+        if (cl.RouteBattle is { } rb)
+            Exvs2.CardServer.Core.Cards.RouteBattle.SaveMeta(c, tx, id, Math.Clamp(rb.Points, 0, Exvs2.CardServer.Core.Cards.RouteBattle.MaxPoints), rb.OptionsEnabled, rb.UpdatedAt);
         if (!sameAccessKey) return;
         if (IsAccessHash(cl.AccessHash)) CardStore.SetAccessHash(c, tx, id, cl.AccessHash!);
         foreach (var lh in cl.LinkedAccessHashes ?? new()) if (IsAccessHash(lh)) CardStore.AddLinkedAccessHash(c, tx, id, lh);
