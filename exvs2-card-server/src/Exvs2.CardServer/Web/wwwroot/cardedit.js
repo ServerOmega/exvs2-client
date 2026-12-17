@@ -526,7 +526,7 @@
     const advise = sw("Battle Advice", ed.navi?.advise);
     const notify = sw("Battle Alerts", ed.navi?.notify);
     const box = el("div", {}, uiBox, battleBox, advise.node, notify.node,
-      el("p", { class: "oe-note", text: "The UI Navigator talks in the menus. The In Battle Navigator talks during matches." }));
+      el("p", { class: "oe-note", text: "The top navigator talks in the menus. The bottom one talks during a match. After you save, close the game and start it again, then insert your card." }));
     const rows = naviRows().filter(r => (r.Costumes || []).length > 1);
     const changed = new Map();
     const g = grid({ rows, search: textSearch, pageSize: 5, columns: [
@@ -812,7 +812,7 @@
   const HELP = {
     "Titles": "The title shown under your name in matches and on your profile.",
     "Gauge": "The look of your health and boost gauges in battle.",
-    "Navi": "The navigator who talks to you during matches, and their costumes.",
+    "Navi": "Who talks in the menus, and who talks during a match.",
     "Pilot costumes": "Alternative costumes for the pilots of suits you've played.",
     "MS skins": "Alternative colors for mobile suits you've unlocked them for.",
     "Battle BGM": "The music played in your matches, and in what order.",

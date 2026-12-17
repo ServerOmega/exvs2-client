@@ -155,6 +155,29 @@ public sealed class CardStore
     public CardRecord? FindById(long id) { using var c = _db.Open(); return One(c, null, "card_id = $i", ("$i", id)); }
     public CardRecord? FindByPilot(uint pilot) { using var c = _db.Open(); return One(c, null, "pilot_id = $p", ("$p", (long)pilot)); }
 
+    /// <summary>
+    /// [2026-12-17] Navigator ids stored on cards (the ones the editor or a match added). The game only accepts a
+    /// navigator that is also in the boot unlock list. Callers add any id that list is missing.
+    /// </summary>
+    public IReadOnlyList<uint> GuestNavigatorIds()
+    {
+        var ids = new List<uint>();
+        var seen = new HashSet<uint>();
+        using var c = _db.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT user_data FROM cards";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            Response.Types.PreLoadCard.Types.MobileUserGroup user;
+            try { user = Response.Types.PreLoadCard.Types.MobileUserGroup.Parser.ParseFrom((byte[])r[0]); }
+            catch (InvalidProtocolBufferException) { continue; }
+            foreach (var n in user.GuestNavs)
+                if (n.GuestNavId != 0 && seen.Add(n.GuestNavId)) ids.Add(n.GuestNavId);
+        }
+        return ids;
+    }
+
     /// <summary>Creates a card for these keys (or returns the existing one: registering twice is harmless).</summary>
     /// <param name="playerName">The name to register the card with (already checked with <see cref="PlayerNames"/>); null = the
     /// server's default name. Ignored when the card already exists: a registered card's name is never replaced here.</param>
