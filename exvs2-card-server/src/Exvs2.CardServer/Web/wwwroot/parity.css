@@ -470,7 +470,10 @@ th.plsorted[aria-sort=descending]::after { content: " ▼"; font-size: 10px; }
 .plfit table.plmode-large td.plsuit { order: -1; padding: 0 0 6px; display: flex; flex-direction: column; align-items: center; }
 .plfit table.plmode-large td.plsuit::after { content: none; }
 .plfit table.plmode-large .plsuit-pic { width: 100%; height: 130px; margin: 0 0 4px; border-radius: 0; object-fit: contain; }
-.plfit table.plmode-large td.plsuit:not(:has(img)) { min-height: 130px; justify-content: flex-end; background: color-mix(in srgb, var(--accent) 8%, transparent) center 18px / auto 84px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg fill='%232db7e5' fill-opacity='.55'%3E%3Cpath d='M20 3l5 8-2 2h-6l-2-2z'/%3E%3Cpath d='M12 14h16l2 11H10z'/%3E%3Cpath d='M10 15l-5 8 2 2 5-6zM30 15l5 8-2 2-5-6z'/%3E%3Cpath d='M13 25h5v12h-5zM22 25h5v12h-5z'/%3E%3C/g%3E%3C/svg%3E"); }
+/* [2026-12-17] no placeholder art: without a real suit picture the tile starts at the name, with no empty art area */
+.plfit table.plmode-large td.plsuit:not(:has(img)) { min-height: 0; padding-top: 8px; background: none; }
+.plfit table.plmode-large td.plsuit.plsuit-none { display: none; }
+.plfit table.plmode-large > tbody > tr:has(> td.plsuit:not(:has(img))) { padding-top: 4px; }
 .plfit table.plmode-large td.plsuit > span { font-size: 12px; color: var(--muted); text-align: center; padding: 0 8px; }
 .plfit table.plmode-large .plname { font-size: 16px; font-weight: 700; }
 .plfit table.plmode-large :is(.plcli, .plgame, .plvers) { display: none; }

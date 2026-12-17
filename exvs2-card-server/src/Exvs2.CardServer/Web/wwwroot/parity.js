@@ -29,7 +29,7 @@ const CLASS = { 1: "Pilot", 2: "Valiant", 3: "Ace", 4: "Extreme" };
 // (the game's class art isn't in any image folder) and the name, e.g. "Extreme 2".
 const suitNameOf = (p, labels) => (labels?.suits || {})[String(p.favMsId)] || (window.exvs2SuitDisplay ? window.exvs2SuitDisplay(p.favMsId) : `MS #${p.favMsId}`);
 const suitCell = (p, labels) => {
-  if (!p.favMsId) return el("td", { class: "plsuit", "data-label": "Favorite suit", text: "—" });
+  if (!p.favMsId) return el("td", { class: "plsuit plsuit-none", "data-label": "Favorite suit", text: "—" });
   const name = suitNameOf(p, labels);
   const td = el("td", { class: "plsuit", "data-label": "Favorite suit" });
   const path = window.exvs2GamePicPath ? window.exvs2GamePicPath("suit", p.favMsId) : "";

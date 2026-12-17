@@ -63,3 +63,10 @@ test("in-match rows get data-inmatch and a translated tag; others clear it", () 
   assert.match(js, /const plRowData = p => plInMatch\(p\) \? \{ inmatch: "1", "inmatch-label": /);
   assert.equal((js.match(/data: plRowData\(p\)/g) || []).length, 2);
 });
+
+test("Large tiles have no placeholder suit art: no silhouette, and the dash cell is hidden", () => {
+  const css = fs.readFileSync(path.join(www, "parity.css"), "utf8");
+  assert.doesNotMatch(css, /plmode-large td\.plsuit:not\(:has\(img\)\) \{[^}]*svg/);
+  assert.match(css, /\.plfit table\.plmode-large td\.plsuit\.plsuit-none \{ display: none; \}/);
+  assert.match(js, /class: "plsuit plsuit-none"/);
+});
