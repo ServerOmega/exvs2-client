@@ -9,7 +9,8 @@ namespace Exvs2.CardServer.Local.Lm;
 public static class LmLiteConfig
 {
     public const string IniName = "lmnfig.ini";
-    public const string BackupTag = ".bak-lm-";
+    /// <summary>Single sidecar (<c>lmnfig.ini.bak</c>). Older builds used <c>.bak-lm-</c> plus a timestamp.</summary>
+    public const string BackupTag = ".bak";
 
     public static string IniPath(string exePath) =>
         Path.Combine(Path.GetDirectoryName(Path.GetFullPath(exePath.Trim())) ?? "", IniName);
@@ -32,18 +33,7 @@ public static class LmLiteConfig
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         byte[]? existing = File.Exists(path) ? File.ReadAllBytes(path) : null;
         var next = Write(existing, ip, subLmMode, cpuExclusion, deferShutdown);
-        if (existing is not null && !existing.AsSpan().SequenceEqual(next))
-        {
-            var bak = path + BackupTag + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");
-            for (var i = 2; File.Exists(bak); i++) bak = path + BackupTag + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + "-" + i;
-            File.Copy(path, bak);
-            var dir = Path.GetDirectoryName(path)!;
-            foreach (var old in Directory.GetFiles(dir, IniName + BackupTag + "*").OrderDescending().Skip(20))
-                try { File.Delete(old); } catch { }
-        }
-        var tmp = path + ".tmp";
-        File.WriteAllBytes(tmp, next);
-        File.Move(tmp, path, true);
+        SidecarBackup.WriteIfChanged(path, next);
         return path;
     }
 

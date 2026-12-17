@@ -141,7 +141,7 @@ public static class LmSettingsPreview
         var has = rows.Count > 0;
         var running = rt.LmIsBusy;
         var cabs = rt.CabsAreRunning;
-        var notes = new List<string> { StartOrder, "A backup of data/client.json is kept (data/client.json.bak-web-…). Token and join-code files are backed up only when they change, and their contents are never shown." };
+        var notes = new List<string> { StartOrder, "A backup of data/client.json is kept (data/client.json.bak) when that file changes. Token and join-code files are backed up only when they change, and their contents are never shown." };
         if (cabs) notes.Add("A cab is running. Close the cabs before you restart the LM.");
         string? message;
         bool can;

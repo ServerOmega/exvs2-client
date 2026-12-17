@@ -75,8 +75,8 @@ public sealed record BindsFolderState(string Name, string Path, bool Exists, str
 /// </summary>
 public sealed class InputBindsService
 {
-    public const string BackupTag = ".bak-binds-";
-    public const int KeepBackups = 20;
+    /// <summary>Single sidecar (<c>config.ini.bak</c>). Older builds used <c>.bak-binds-</c> plus a timestamp.</summary>
+    public const string BackupTag = ".bak";
 
     private readonly GameFolderService _games;
     private readonly ICabRunningCheck _running;
@@ -243,7 +243,7 @@ public sealed class InputBindsService
             }
             if (!changed) continue;
             var after = doc.ToBytes();
-            if (after.AsSpan().SequenceEqual(before)) continue;
+            if (SidecarBackup.Same(before, after)) continue;
             writes.Add(new FileWrite(cfg, before, after));
             extra.Add((other.Path, Fingerprint(other.Path)));
             var running = _running.RunningIn(other.Path);
@@ -468,7 +468,7 @@ public sealed class InputBindsService
 
         var writes = new List<FileWrite>();
         foreach (var f in docs.Keys)
-            if (docs[f] is { } d && before[f] is { } b) { var nb = d.ToBytes(); if (!nb.AsSpan().SequenceEqual(b)) writes.Add(new FileWrite(paths[f], b, nb)); }
+            if (docs[f] is { } d && before[f] is { } b) { var nb = d.ToBytes(); if (!SidecarBackup.Same(b, nb)) writes.Add(new FileWrite(paths[f], b, nb)); }
 
         var extra = TakePadFromOthers(e, edit, rows, notes, writes);
 
@@ -505,7 +505,6 @@ public sealed class InputBindsService
         if (string.IsNullOrEmpty(previewId) || !_pending.TryRemove(previewId, out var p)) return new(false, "That preview is gone (expired or already saved). Preview again.", Array.Empty<string>());
         lock (_gate)
         {
-            var stamp = _now().ToString("yyyyMMdd-HHmmss-fff");
             var done = new List<(string Path, string Backup)>();
             try
             {
@@ -514,17 +513,16 @@ public sealed class InputBindsService
                     if (Fingerprint(folder) != mark) return new(false, "Not saved: the files changed since the preview (stale). Preview again.", Array.Empty<string>());
                 foreach (var w in p.Writes)
                 {
+                    var current = CabFileIo.ReadShared(w.Path) ?? File.ReadAllBytes(w.Path);
+                    if (SidecarBackup.Same(current, w.After)) continue;
                     var owner = OwnerFolder(w.Path, p.Folder, p.Extra);
                     Catalog?.Snapshot(owner, w.Path, force: false, move: false, note: "Before binds save");
-                    var bak = BackupNames.Unique(w.Path + BackupTag + stamp);
-                    File.Copy(w.Path, bak, overwrite: false);
-                    done.Add((w.Path, bak));
-                    var tmp = w.Path + ".tmp-binds";
-                    File.WriteAllBytes(tmp, w.After);
-                    File.Move(tmp, w.Path, true);
+                    if (!SidecarBackup.WriteIfChanged(w.Path, w.After)) continue;
+                    done.Add((w.Path, SidecarBackup.PathOf(w.Path)));
                     var written = CabFileIo.ReadShared(w.Path) ?? File.ReadAllBytes(w.Path);
                     if (!written.AsSpan().SequenceEqual(w.After)) throw new IOException("read-back check failed for " + Path.GetFileName(w.Path));
                 }
+                if (done.Count == 0) return new(true, "Nothing to change: the files already have these binds.", Array.Empty<string>());
             }
             catch (Exception ex)
             {
@@ -564,12 +562,8 @@ public sealed class InputBindsService
                 var last = hist.LastOrDefault(h => CabRunningCheck.Norm(h.Folder) == CabRunningCheck.Norm(e.Path));
                 if (last is null) return new(false, "Nothing to undo for this folder.", Array.Empty<string>());
                 if (last.Files.Any(f => !File.Exists(f[1]))) return new(false, "A backup file is missing; nothing was changed.", Array.Empty<string>());
-                var stamp = _now().ToString("yyyyMMdd-HHmmss-fff");
                 foreach (var f in last.Files)
-                {
-                    if (File.Exists(f[0])) File.Copy(f[0], BackupNames.Unique(f[0] + ".bak-preundo-" + stamp), overwrite: false);
                     File.Copy(f[1], f[0], overwrite: true);
-                }
                 hist.Remove(last);
                 SaveHistory(hist);
                 var names = last.Files.Select(f => Path.GetRelativePath(e.Path, f[0])).ToList();
@@ -643,8 +637,7 @@ public sealed class InputBindsService
 
     private static void Prune(string path)
     {
-        var dir = Path.GetDirectoryName(path)!;
-        foreach (var b in Directory.GetFiles(dir, Path.GetFileName(path) + BackupTag + "*").OrderByDescending(f => f, StringComparer.Ordinal).Skip(KeepBackups))
-        { try { File.Delete(b); } catch { } }
+        var dir = Path.GetDirectoryName(path);
+        if (dir is not null) SidecarBackup.CollapseDirectory(dir);
     }
 }

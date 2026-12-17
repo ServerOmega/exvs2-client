@@ -118,7 +118,7 @@ public class LmMixedFoldersTests
         {
             var dir = c.Rt.Games.Find(n).Path;
             Assert.Contains($"IpAddress={local}", File.ReadAllText(Path.Combine(dir, "lmnfig.ini")));
-            Assert.Single(Directory.GetFiles(dir, "lmnfig.ini.bak-web-*"));
+            Assert.Single(Directory.GetFiles(dir, "lmnfig.ini.bak"));
         }
         Assert.False(System.Text.Json.Nodes.JsonNode.Parse(await c.Http.GetStringAsync("api/op/lm/ips"))!["disagree"]!.GetValue<bool>());
     }

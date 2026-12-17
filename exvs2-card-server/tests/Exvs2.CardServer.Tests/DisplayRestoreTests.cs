@@ -34,7 +34,7 @@ public class DisplayRestoreTests : IDisposable
         File.WriteAllBytes(Path.Combine(folder, GameFolderService.ConfigIni), Utf8(text, bom));
 
     static void WriteBak(string folder, string stamp, string text) =>
-        File.WriteAllBytes(Path.Combine(folder, GameFolderService.ConfigIni + GameFolderService.BackupTag + stamp), Utf8(text));
+        File.WriteAllBytes(Path.Combine(folder, GameFolderService.ConfigIni + GameFolderService.LegacyBackupTag + stamp), Utf8(text));
 
     string Marker() => Path.Combine(_root, "data", DisplayRestore.MarkerName);
 
@@ -97,6 +97,16 @@ public class DisplayRestoreTests : IDisposable
     }
 
     [Fact]
+    public void FindPrevious_uses_config_ini_bak_when_no_timestamped_copy_is_left()
+    {
+        var cab = Cab();
+        WriteCfg(cab, Forced);
+        File.WriteAllBytes(Path.Combine(cab, GameFolderService.ConfigIni + ".bak"), Utf8(Previous));
+        var found = DisplayRestore.FindPreviousConfigBackup(cab);
+        Assert.EndsWith(GameFolderService.ConfigIni + ".bak", found);
+    }
+
+    [Fact]
     public void TryRestore_writes_previous_values_backs_up_first_and_marks_done()
     {
         var cab = Cab();
@@ -111,7 +121,8 @@ public class DisplayRestoreTests : IDisposable
         Assert.Equal("True", keys.FramerateLimit);
         Assert.Contains("; keep me\r\n", Text(cab));
         Assert.False(HasBom(File.ReadAllBytes(Path.Combine(cab, GameFolderService.ConfigIni))));
-        var bak = Assert.Single(Directory.GetFiles(cab, GameFolderService.ConfigIni + DisplayRestore.BackupTag + "*"));
+        var bak = Path.Combine(cab, GameFolderService.ConfigIni + ".bak");
+        Assert.True(File.Exists(bak));
         Assert.Contains("Resolution=1080p", File.ReadAllText(bak));
         Assert.True(DisplayRestore.AlreadyDone(Marker(), "id-1", cab));
 
@@ -176,7 +187,7 @@ public class DisplayRestoreTests : IDisposable
         var snow = File.ReadAllText(Path.Combine(cab, DisplayRestore.SnowIni));
         Assert.Contains("\r\nFramerateLimit=False\r\n", snow);
         Assert.Contains("\r\nServer=127.0.0.1\r\n", snow);
-        Assert.Single(Directory.GetFiles(cab, DisplayRestore.SnowIni + DisplayRestore.BackupTag + "*"));
+        Assert.True(File.Exists(Path.Combine(cab, DisplayRestore.SnowIni + ".bak")));
     }
 
     [Fact]

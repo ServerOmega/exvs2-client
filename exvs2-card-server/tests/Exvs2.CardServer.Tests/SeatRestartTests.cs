@@ -131,7 +131,8 @@ public class SeatRestartTests
     {
         var (c, p, started, v29, _) = await Make();
         await using var _c = c;
-        Assert.True((await c.Rt.SeatChange.ChangeSeatAsync("V29", 5, "test")).Ok);
+        var changed = await c.Rt.SeatChange.ChangeSeatAsync("V29", 5, "test");
+        Assert.True(changed.Ok, changed.Message + " | " + string.Join(" / ", changed.Steps));
         p.Alive[33] = Path.Combine(v29, "vsac29_Release.exe");   // relaunched cab
         var u = await c.Rt.SeatChange.UndoAsync("V29", "test");
         Assert.True(u.Ok, u.Message + " | " + string.Join(" / ", u.Steps));
