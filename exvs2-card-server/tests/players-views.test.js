@@ -111,3 +111,10 @@ test("Medium cards: in-match cards slide as a whole, cells stay in place; narrow
   assert.match(css, /\.plfit table\.plmode-medium > tbody > tr\[data-inmatch="1"\] > td \{ transform: none; \}/);
   assert.match(css, /@container plfit \(max-width: 700px\) \{\s*\.plfit table\.plmode-medium > tbody \{ display: grid;/);
 });
+
+// [2026-12-17] Players in a match are only slightly dimmed and keep their colors (no gray).
+test("in-match player cards keep their color and are only slightly dimmed", () => {
+  const css = fs.readFileSync(path.join(www, "parity.css"), "utf8");
+  assert.match(css, /\.plfit table > tbody > tr\[data-inmatch="1"\] \{ opacity: \.82; \}/);
+  assert.doesNotMatch(css, /grayscale/);
+});
