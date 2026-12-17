@@ -1013,3 +1013,15 @@ dialog.pf.pfx .pf-notes{padding:0 22px}
 /* The inline profile sits in a narrower column than the popup, so stack its two columns when the panel itself is narrow. */
 .pf.pfx.pf-inline{container-type:inline-size}
 @container (max-width:760px){.pf.pf-inline .pfx-cols{grid-template-columns:1fr;padding:6px 14px 0}.pf.pf-inline .pfx-banner{padding:16px 14px 12px}.pf.pf-inline .pfx-banner .pf-name{font-size:24px}}
+
+/* [2026-12-17 network diagnostics] Settings › Network diagnostics */
+.netdiag { display: flex; flex-direction: column; }
+.netdiag-row { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid var(--line); }
+.netdiag-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; background: color-mix(in srgb, var(--muted) 40%, transparent); }
+.netdiag-row.ok .netdiag-dot { background: var(--ok); }
+.netdiag-row.warn .netdiag-dot { background: var(--warn); }
+.netdiag-row.info .netdiag-dot { background: var(--accent, #2db7e5); }
+.netdiag-text { flex: 1; min-width: 0; }
+.netdiag-text .muted { font-size: 13px; }
+:root[data-motion=full] .netdiag-row.ok, :root[data-motion=full] .netdiag-row.warn, :root[data-motion=full] .netdiag-row.info { animation: mo-fade .25s ease-out backwards; }
+

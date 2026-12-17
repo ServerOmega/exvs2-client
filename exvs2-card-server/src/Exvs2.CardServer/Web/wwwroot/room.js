@@ -224,6 +224,98 @@
     return box;
   }
 
+  // [2026-12-17 room overhaul] Scoreboard: one panel per team (two teams face each other across a VS), one line per player
+  // with the suit picture, the name, class and server, the connection bars and the ping in big numbers. The score and
+  // WIN / LOSE show once the game saved the result (the game doesn't tell the Client the score during a battle).
+  const NET_KEY = "exvs2.room.netStats";
+  const netShown = () => { try { return localStorage.getItem(NET_KEY) !== "0"; } catch { return true; } };
+  function seatKey(s) { return String(s.team) + ":" + (s.name || "") + (s.you ? ":you" : s.here ? ":here" : ""); }
+  // the number the scoreboard shows: live cab-to-cab or server ping, else the game's own numbers
+  function bigPing(s, live) {
+    if (s.cpu) return null;
+    if (live && s.pingMs != null && !(s.pingMs === 0 && s.pingSource !== "server")) return s.pingMs;
+    if (live && s.liveNet && s.liveNet.rttMs != null) return s.liveNet.rttMs;
+    if (s.worstRtt != null) return s.worstRtt;
+    if (s.preRttMs != null) return s.preRttMs;
+    return null;
+  }
+  function paintPing(node, s, live) {
+    const v = bigPing(s, live);
+    const text = v == null ? dash : v + " ms";
+    if (node.textContent !== text) node.textContent = text;
+    const cls = "rsb-ping " + (v == null ? "ping-na" : tone(v, 80, 150));
+    if (node.className !== cls) node.className = cls;
+    const tip = v == null ? (live ? "Not measured yet." : "Not reported.") : live && s.pingSource === "server" ? "This player's ping to their matchmaking server." : live ? "Ping between the cabs in this match." : "The game's ping for this match.";
+    if (node.title !== tip) node.title = tip;
+  }
+  function scoreSeat(s, live) {
+    const pics = window.exvs2SuitPics;
+    const art = el("div", { class: "rsb-art" });
+    const sid = s.suitId || s.favMsId;
+    const sname = s.suitId ? s.suitName : s.favName;
+    if (!s.cpu && sid && pics) art.append(pics(sid, sname || "", s.suitId ? undefined : { fav: true, title: "Their favorite suit. The suit they picked shows after the match." }));
+    else art.append(el("span", { class: "rsb-noart", "aria-hidden": "true" }));
+    const name = el("div", { class: "rsb-name" });
+    if (s.cpu) name.append(el("b", { class: "muted", text: "CPU" }));
+    else {
+      name.append(el("b", { class: s.hidden ? "muted" : s.you ? "me-name" : "", text: s.hidden ? "Hidden player" : (s.name || "Player"), "data-profile": !s.hidden && s.name ? s.name : null, "data-pkey": !s.hidden && s.profileKey ? s.profileKey : null }));
+      if (s.you) name.append(" ", el("span", { class: "pill", text: "you" }));
+      else if (s.here) name.append(" ", el("span", { class: "pill", title: "A cab at this Client", text: "here" }));
+      const rc = window.exvs2RegionChip ? window.exvs2RegionChip(s.region) : null; if (rc) name.append(" ", rc);
+      if (s.loadExit && s.loadExit.pill) name.append(" ", el("span", { class: "pill bad", text: s.loadExit.pill }));
+      else if (s.dropped) name.append(" ", el("span", { class: "pill bad", text: "Disconnected" }));
+    }
+    const cls = s.classId && window.exvs2ClassName ? window.exvs2ClassName(s.classId) + (s.grade ? " " + s.grade : "") : "";
+    const sub = [cls, s.cpu ? "" : (s.server || (s.home === "self" ? "This server" : ""))].filter(Boolean).join(" · ");
+    const who = el("div", { class: "rsb-who" }, name, sub ? el("div", { class: "rsb-sub muted", translate: "no", text: sub }) : null);
+    const ping = el("div", { class: "rsb-ping" }); paintPing(ping, s, live);
+    const right = el("div", { class: "rsb-net" }, s.cpu ? null : (window.exvs2QIcon ? window.exvs2QIcon(s.bars, s.connection, s.serverRttMs) : null), ping);
+    const score = s.battle && s.battle.score != null ? el("div", { class: "rsb-score", title: "Score" }, el("span", { class: "muted", text: "Score" }), el("b", { text: String(s.battle.score) })) : null;
+    const row = el("div", { class: "rsb-seat" + (s.you ? " me" : "") + (s.dropped ? " dropped" : "") }, art, who, score, right);
+    row.dataset.seat = seatKey(s);
+    return row;
+  }
+  function scoreboard(ordered, teams, live) {
+    const panels = teams.map(t => {
+      const seats = ordered.filter(s => s.team === t);
+      const mine = seats.some(s => s.you);
+      const wins = seats.map(s => s.battle && s.battle.win).filter(w => w === true || w === false);
+      const res = wins.length ? (wins[0] ? "win" : "lose") : "";
+      const anyScore = seats.some(s => s.battle && s.battle.score != null);
+      const total = seats.reduce((a, s) => a + (s.battle && s.battle.score != null ? s.battle.score : 0), 0);
+      const head = el("div", { class: "rsb-head" }, el("h3", { text: "Team " + t }), mine ? el("span", { class: "pill", text: "your team" }) : null,
+        res ? el("span", { class: "rsb-res " + res, text: res === "win" ? "WIN" : "LOSE" }) : null,
+        anyScore ? el("span", { class: "rsb-total", title: "Team score" }, el("b", { text: String(total) })) : null);
+      return el("div", { class: "rsb-team" + (mine ? " mine" : "") + (res ? " " + res : "") }, head, ...seats.map(s => scoreSeat(s, live)));
+    });
+    const two = panels.length === 2;
+    const board = el("div", { class: "rsb" + (two ? " two" : "") }, ...(two ? [panels[0], el("div", { class: "rsb-vs", "aria-hidden": "true", text: "VS" }), panels[1]] : panels));
+    const note = live && !ordered.some(s => s.battle && s.battle.score != null) ? el("p", { class: "hint rsb-note", text: "The score shows here when the match ends." }) : null;
+    return el("div", { class: "rsb-wrap" }, board, note);
+  }
+  function netSection(body) {
+    const on = netShown();
+    body.hidden = !on;
+    const box = el("input", { type: "checkbox", "data-room-nettoggle": "" });
+    box.checked = on;
+    box.addEventListener("change", () => {
+      try { localStorage.setItem(NET_KEY, box.checked ? "1" : "0"); } catch { }
+      for (const b of document.querySelectorAll("[data-room-netbody]")) b.hidden = !box.checked;
+      for (const c of document.querySelectorAll("[data-room-nettoggle]")) c.checked = box.checked;
+    });
+    return el("div", { class: "room-net" },
+      el("div", { class: "room-nethead" }, el("h3", { text: "Network stats" }), el("label", { class: "check room-netswitch" }, box, " Show network stats")),
+      body);
+  }
+  function patchScoreboard(box, seats, live) {
+    const rows = [...box.querySelectorAll(".rsb-seat")];
+    for (const s of seats) {
+      const row = rows.find(x => x.dataset.seat === seatKey(s));
+      const ping = row && row.querySelector(".rsb-ping");
+      if (ping) paintPing(ping, s, live);
+    }
+  }
+
   // [2026-12-10 room card clarity] a finished room with no saved battle result and no dropped player never started (the room
   // failed or a seat never showed up): say so instead of "Finished", which reads like a match that was played.
   let searchingNow = false;
@@ -275,17 +367,22 @@
     else if (r.picturesMissing) box.append(el("p", { class: "hint", "data-room-images-note": "", text: "Suit pictures need the game's image folder. Set it in Settings > Images." }));
     const ordered = seatsByTeam(r.seats);
     const teams = [...new Set(ordered.map(s => s.team))];
+    // [2026-12-17 room overhaul] the teams side by side like the game's VS screen, big names and pings; the detailed
+    // tables and the live netcode panel sit under "Network stats", which the player can hide (remembered in this browser)
+    box.append(scoreboard(ordered, teams, live));
+    const netBody = el("div", { class: "room-netbody", "data-room-netbody": "" });
     for (const t of teams) {
       const seats = ordered.filter(s => s.team === t);
       const mine = seats.some(s => s.you) ? " (your team)" : "";
-      box.append(el("h3", { text: `Team ${t}${mine}` }),
+      netBody.append(el("h3", { text: `Team ${t}${mine}` }),
         el("div", { class: "scrollx" },
           el("table", { class: "tbl roomtbl" },
             el("thead", {}, el("tr", {}, ["Player", "Server", "Connection", "Suit", "Class", "Delay", "Stalls", "Live ping", "Game ping", "Loss"].map(h => el("th", { text: h, "data-i18n": h === "Loss" ? "extra.packet_loss" : null })))),
             el("tbody", {}, seats.map(s => seatRow(s, live))))));
     }
     const np = live ? netPanel(r) : null;
-    if (np) box.append(np);
+    if (np) netBody.append(np);
+    box.append(netSection(netBody));
     if (r.summary) {
       box.append(el("h3", { text: "Post-match summary" }), window.exvs2NetSummary(r.summary));
     }
@@ -342,6 +439,7 @@
       const seatRows = [...box.querySelectorAll("table.roomtbl:not(.nettbl) tbody tr")];
       if (seatRows.length !== seats.length) return false;
       seats.forEach((s, j) => patchSeatRow(seatRows[j], s, live));
+      patchScoreboard(box, seats, live);
       const panel = box.querySelector(".netpanel");
       const netSeats = seats.filter(s => s.liveNet);
       if (live && netSeats.length) {

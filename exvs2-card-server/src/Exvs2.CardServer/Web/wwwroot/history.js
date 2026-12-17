@@ -11,6 +11,15 @@
   const filt = { from: "", to: "", mine: false, stage: "", mode: "", rematch: "" };
   const search = { you: { name: "", exact: false, suit: "" }, teammate: { name: "", exact: false, suit: "" }, opponent1: { name: "", exact: false, suit: "" }, opponent2: { name: "", exact: false, suit: "" } };
   let last = null, you = null, timer = 0;
+  // [2026-12-17 failed matches] "Only failed matches", remembered in this browser
+  const FAIL_KEY = "exvs2.history.onlyFailed";
+  const onlyFailed = () => { try { return localStorage.getItem(FAIL_KEY) === "1"; } catch { return false; } };
+  function failToggle() {
+    const box = el("input", { type: "checkbox", id: "histonlyfailed" });
+    box.checked = onlyFailed();
+    box.addEventListener("change", () => { try { localStorage.setItem(FAIL_KEY, box.checked ? "1" : "0"); } catch { } if (last) { last.onlyFailed = box.checked; render(); } });
+    return el("label", { class: "check hist-onlyfailed", title: "Matches that didn't start or were cancelled" }, box, " Only failed matches");
+  }
   const filtering = () => !!(filt.from || filt.to || filt.mine || filt.stage || filt.mode || filt.rematch || ["you", "teammate", "opponent1", "opponent2"].some(k => search[k].name || search[k].suit));
   function render() {
     const data = last, body = $("#histbody"); if (!data) return;
@@ -20,7 +29,7 @@
     const shown = (data.history || []).length;
     const total = data.historyTotal || shown;
     const matched = data.historyMatched ?? shown;
-    if (!total) return;
+    if (!total || data.onlyFailed) return;
     if (filtering()) {
       sum.textContent = shown < matched
         ? `Showing the newest ${shown} of ${matched} matching battle(s) (${total} in all).`
@@ -45,7 +54,7 @@
   }
   function filterUi(data) {
     if (!MF) return;
-    const box = $("#histfilter"); box.hidden = !((data.historyTotal || (data.history || []).length));
+    const box = $("#histfilter"); box.hidden = !((data.historyTotal || (data.history || []).length || (data.failed || []).length));
     applyLists(data);
     const redraw = (ev) => {
       if (ev && ev.clear) { filt.stage = ""; filt.mode = ""; filt.rematch = ""; filterUi(last || data); fetchNow(); return; }
@@ -60,7 +69,7 @@
     rsel.value = filt.rematch || "";
     rsel.onchange = () => { filt.rematch = rsel.value; fetchNow(); };
     const rbox = el("label", { class: "hist-rematch" }, "Rematches ", rsel);
-    $("#histsearch").replaceChildren(bar, rbox, MF.teamSearch(search, lists.you, lists.opponent1, redraw, {
+    $("#histsearch").replaceChildren(bar, rbox, failToggle(), MF.teamSearch(search, lists.you, lists.opponent1, redraw, {
       suggest: k => lists[k] || [],
       suits: k => suitLists[k] || [],
       hint: "Type a name (or a player number shown as Pilot #…), or open a box to see players who appear in matches with the other boxes' picks. Empty boxes are ignored. Both Team 1 boxes have to be on this card's team (in either seat), and both opponent boxes have to be on the other team (in either seat). The same player can't be in two boxes.",
@@ -93,7 +102,15 @@
     msg.hidden = true;
     if (!keep) body.replaceChildren(el("p", { class: "muted mo-loading", text: "Loading…" }));
     try {
+      // [2026-12-17 failed matches] failed rooms come from the Client's room memory; the player / suit / stage / mode / rematch
+      // filters don't apply to them, so they're left out while one of those is set (the date range still applies)
+      const fq = new URLSearchParams(); if (cardId) fq.set("cardId", cardId); if (filt.from) fq.set("from", filt.from); if (filt.to) fq.set("to", filt.to);
+      const wantFailed = onlyFailed() || !(filt.mine || filt.stage || filt.mode || filt.rematch || ["you", "teammate", "opponent1", "opponent2"].some(k => search[k].name || search[k].suit));
+      const failedP = wantFailed ? api("/api/card/history/failed?" + fq.toString()).catch(() => null) : Promise.resolve(null);
       const data = await api("/api/card/combat?" + params(cardId).toString());
+      const fr = await failedP;
+      data.failed = fr && Array.isArray(fr.failed) ? fr.failed : [];
+      data.onlyFailed = onlyFailed();
       if (sel && data.cardId && String(sel.value) !== String(data.cardId)) sel.value = String(data.cardId);
       if (!keep) body.replaceChildren();
       await Promise.all([window.exvs2LoadSuitNames?.(), window.exvs2LoadStageNames?.()]);

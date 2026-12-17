@@ -1509,6 +1509,8 @@ public static class ClientWeb
         ClientLeaderboards.Map(app, rt, ctx);
         ClientProfiles.Map(app, rt, ctx);   // [2026-11-22 profiles]
         ClientCardPlay.Map(app, rt, ctx);
+        ClientFailedMatches.Map(app, rt, ctx);
+        ClientNetDiag.Map(app, rt);
         ClientCurrentRoom.Map(app, rt, ctx);
         ClientUploads.Map(app, rt, ctx);
         EventWeb.Map(app, rt, ctx);

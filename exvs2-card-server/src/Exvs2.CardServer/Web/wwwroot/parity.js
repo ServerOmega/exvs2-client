@@ -104,6 +104,8 @@ const plKeyedTable = tbody => {
         const cls = it.cls || "", title = it.title == null ? null : it.title;
         if (r.cls !== cls) { r.tr.className = cls; r.cls = cls; }
         if (r.title !== title) { if (title == null) r.tr.removeAttribute("title"); else r.tr.setAttribute("title", title); r.title = title; }
+        // [2026-12-17 player views] optional data-* on the row (in a match, sort keys), set only when they change
+        if (it.data) for (const k in it.data) { const v = it.data[k] == null ? null : String(it.data[k]); if (r.tr.getAttribute("data-" + k) !== v) { if (v == null) r.tr.removeAttribute("data-" + k); else r.tr.setAttribute("data-" + k, v); } }
         it.cells.forEach((cell, i) => {
           const c = r.cells[i];
           if (c && c.sig === cell[0]) { kept++; return; }
@@ -371,6 +373,54 @@ const plInMyRoom = (p, room) => { if (!room) return false; const ref = plRoomRef
 // plMyRoom:end
 
 const plModeText = p => PL_MODE[String(p.mode || "").toLowerCase()] || p.mode || "";
+// [2026-12-17 player views] Large (tiles with the suit picture), Medium (bigger rows) and Compact (the list as it was), and a
+// file-browser sort: click a column header (again to reverse), or pick from "Sort by". Both remembered in this browser.
+// Players in a match are dimmed in every view (and slide right in the list views), from the row's data-inmatch.
+// plView:begin
+const PL_VIEWS = ["large", "medium", "compact"];
+const PL_SORTS = { "": "Usual order", name: "Player", status: "Status", mode: "Match type", bars: "Connection", cls: "Class/Grade", level: "Level", region: "Region", server: "Server" };
+const plLs = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { } return null; };
+const plView = {
+  get mode() { const m = plLs("exvs2.players.view"); return PL_VIEWS.includes(m) ? m : "compact"; },
+  set mode(m) { if (PL_VIEWS.includes(m)) plLs("exvs2.players.view", m); },
+  get sort() { const k = plLs("exvs2.players.sort") || ""; return Object.prototype.hasOwnProperty.call(PL_SORTS, k) ? k : ""; },
+  set sort(k) { plLs("exvs2.players.sort", k || ""); },
+  get dir() { return plLs("exvs2.players.sortDir") === "desc" ? -1 : 1; },
+  set dir(d) { plLs("exvs2.players.sortDir", d < 0 ? "desc" : "asc"); },
+};
+const PL_STATE_ORDER = { in_match: 0, searching: 1, online: 2, card_in: 3, idle: 4 };
+const plInMatch = p => p.state === "in_match";
+// the row's data-inmatch and the "In match" tag the Large tiles show (in the chosen language)
+const plRowData = p => plInMatch(p) ? { inmatch: "1", "inmatch-label": window.exvs2I18n ? window.exvs2I18n.tr("In match") : "In match" } : { inmatch: null, "inmatch-label": null };
+// the value a player sorts by; numbers sort as numbers, words without case, empty values last
+const plSortValue = (p, key, serverLabel) => {
+  switch (key) {
+    case "name": return String(p.name || "").toLowerCase();
+    case "status": return PL_STATE_ORDER[p.state] ?? 9;
+    case "mode": return plModeText(p).toLowerCase();
+    case "bars": return p.barsMeasured === false ? null : Number(p.bars) || 0;
+    case "cls": return CLASS[p.classId] ? p.classId * 100 + (p.grade >= 1 && p.grade <= 10 ? p.grade : 0) : null;
+    case "level": return Number(p.level) >= 1 ? Math.floor(Number(p.level)) : null;
+    case "region": return p.region ? String(p.region).toLowerCase() : null;
+    case "server": return serverLabel ? String(serverLabel).toLowerCase() : null;
+    default: return null;
+  }
+};
+const plSortRows = (rows, key, dir, getP = x => x.p, getSrv = x => x.serverLabel) => {
+  if (!key) return rows;
+  const vals = rows.map((x, i) => ({ x, i, v: plSortValue(getP(x), key, getSrv(x)) }));
+  vals.sort((a, b) => {
+    const an = a.v == null || a.v === "", bn = b.v == null || b.v === "";
+    if (an !== bn) return an ? 1 : -1;   // empty values stay last either way
+    if (!an) {
+      const c = typeof a.v === "number" && typeof b.v === "number" ? a.v - b.v : String(a.v).localeCompare(String(b.v));
+      if (c) return c * dir;
+    }
+    return a.i - b.i;
+  });
+  return vals.map(v => v.x);
+};
+// plView:end
 // [2026-12-16] One small line under a Players-page name. The words are the same short labels Current room already shows
 // (closed or changed game port, no IPv6, couldn't connect, older hook, and the rest). "Disconnected" is left off when a
 // more specific label is already there. Pair trouble has no label on one player, so it stays on Current room.
@@ -552,6 +602,50 @@ pages.players = async () => {
   };
   if (status.operatorAccess) window.exvs2MountPlayerCounts($("#srvsum"), { onPick: pick });
   paintChips();
+  // [2026-12-17 player views] view buttons, Sort by, and clickable column headers
+  const viewTables = () => [$("#pltbl"), $(".plheretbl")].filter(Boolean);
+  const SORT_OF_HEAD = { Player: "name", Status: "status", "Match type": "mode", Mode: "mode", Connection: "bars", "Class/Grade": "cls", Level: "level", Server: "server" };
+  const paintView = (animate) => {
+    const mode = plView.mode, key = plView.sort, dir = plView.dir;
+    for (const t of viewTables()) {
+      for (const m of PL_VIEWS) t.classList.toggle("plmode-" + m, m === mode);
+      if (animate) { t.classList.remove("plmode-in"); void t.offsetWidth; t.classList.add("plmode-in"); }
+      const heads = t.tHead?.rows[0]?.cells || [];
+      [...heads].forEach(th => {
+        const k = th.dataset.sort;
+        if (!k) return;
+        const sorted = k === key;
+        th.classList.toggle("plsorted", sorted);
+        th.setAttribute("aria-sort", sorted ? (dir < 0 ? "descending" : "ascending") : "none");
+      });
+    }
+    $$("#plview [data-plview]").forEach(b => { const onNow = b.dataset.plview === mode; b.classList.toggle("on", onNow); b.setAttribute("aria-pressed", String(onNow)); });
+    const sel = $("#plsort"); if (sel && sel.value !== key) sel.value = key;
+    const dirBtn = $("#plsortdir"); if (dirBtn) { dirBtn.hidden = !key; dirBtn.textContent = dir < 0 ? "▼" : "▲"; dirBtn.title = dir < 0 ? "Sorted high to low (Z to A). Click to reverse." : "Sorted low to high (A to Z). Click to reverse."; }
+  };
+  const resort = () => { paintView(false); repaintSoon.now(); if (lastHereR) paintHere(lastHereR); };
+  const setSort = (key, toggle) => {
+    if (toggle && plView.sort === key) plView.dir = -plView.dir;
+    else { plView.sort = key; plView.dir = key === "level" || key === "bars" || key === "cls" ? -1 : 1; }
+    resort();
+  };
+  for (const t of viewTables())
+    [...(t.tHead?.rows[0]?.cells || [])].forEach(th => {
+      const k = SORT_OF_HEAD[th.dataset.head || th.textContent.trim()];
+      if (!k || th.dataset.sort) return;
+      th.dataset.sort = k; th.tabIndex = 0; th.classList.add("plsortable");
+      th.title = "Click to sort. Click again to reverse.";
+      th.addEventListener("click", () => setSort(k, true));
+      th.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSort(k, true); } });
+    });
+  $$("#plview [data-plview]").forEach(b => b.addEventListener("click", () => { plView.mode = b.dataset.plview; paintView(true); }));
+  const sortSel = $("#plsort");
+  if (sortSel) {
+    sortSel.replaceChildren(...Object.entries(PL_SORTS).map(([k, label]) => el("option", { value: k, text: label })));
+    sortSel.addEventListener("change", () => setSort(sortSel.value, false));
+  }
+  $("#plsortdir")?.addEventListener("click", () => { plView.dir = -plView.dir; resort(); });
+  paintView(false);
 
   // other players who may be connecting to you (yellow), who are in the room (blue), who disconnected (red), and the hook's cab-to-cab ping
   let roomSeats = [], seatByKey = new Map(), seatByName = new Map(), noteIndex = plNoteSeatIndex([]);
@@ -706,7 +800,7 @@ pages.players = async () => {
       const tag = plServerTag(plCrossRel, serverId, listed.find(x => x.active)?.id);
       cells.push([sigOf(serverLabel, tag), () => plServerCell(serverLabel, tag)]);
     }
-    return { key: (serverId || "") + "|" + (p.profileKey || "n:" + (p.name || "")), cls: rowHighlight(seat), title: rowTitle(seat), cells };
+    return { key: (serverId || "") + "|" + (p.profileKey || "n:" + (p.name || "")), cls: rowHighlight(seat), title: rowTitle(seat), cells, data: plRowData(p) };
   };
   let legendDone = false;
   const ensureLegend = () => {
@@ -719,13 +813,16 @@ pages.players = async () => {
   const setText = (n, t) => { if (n && n.textContent !== t) n.textContent = t; };
   // rows: [{ p, labels, serverLabel, serverId }]; filtered here so a chip click repaints without asking the servers again
   const paintRemote = (title, msg, rows, showSrv, emptyText) => {
-    lastPaint = () => paintRemote(title, msg, rows, showSrv, emptyText);
+    const rows0 = rows;   // the server order, so "Usual order" can come back after a column sort
+    lastPaint = () => paintRemote(title, msg, rows0, showSrv, emptyText);
     const th = $("#plsrvth"); if (th && th.hidden === showSrv) th.hidden = !showSrv;
     const srvLegend = $("#plsrvlegend"); if (srvLegend && srvLegend.hidden === showSrv) srvLegend.hidden = !showSrv;
     setText($("#srvtitle"), title);
     setText($("#srvmsg"), msg);
     ensureLegend();
     const cols = showSrv ? 10 : 9;
+    // [2026-12-17 player views] the chosen column sort first; room players still stay on top (plRoomFirst is stable)
+    rows = plSortRows(rows, plView.sort, plView.dir);
     const shown = plRoomFirst(on.size ? rows.filter(x => [...on].some(f => f === "myroom" ? plInMyRoom(x.p, myRoom) : plMatches(x.p, f))) : rows, x => !!seatOf(x.p));
     remoteTable.update(shown.length ? shown.map(x => playerItem(x.p, x.labels, x.serverLabel, x.serverId, showSrv))
       : [emptyItem(cols, rows.length ? "Nobody matches this filter right now." : emptyText)]);
@@ -767,7 +864,7 @@ pages.players = async () => {
   const hereItem = (p, labels, seat = seatOf(p)) => {
     const relayed = !!(p.relayed || seat?.relayed);
     return {
-      key: "here|" + (p.profileKey || "n:" + (p.name || "")), cls: rowHighlight(seat), title: rowTitle(seat),
+      key: "here|" + (p.profileKey || "n:" + (p.name || "")), cls: rowHighlight(seat), title: rowTitle(seat), data: plRowData(p),
       cells: [
         [sigOf(p.name, p.profileKey, nameNote(p)?.text || ""), () => { const td = el("td", { "data-label": "Player" }, el("span", { text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null })); appendNameNote(td, p); return td; }],
         [sigOf(p.state, p.activity, relayed), () => el("td", { "data-label": "Status" }, plActivityWord(p) || STATE[p.state] || p.state, relayPill(p, seat) ? " " : null, relayPill(p, seat))],
@@ -786,8 +883,11 @@ pages.players = async () => {
   // the operator-only reads. A newer refresh (a filter, the server picker) makes an older one drop its answer instead of painting it.
   let drawSeq = 0, lastDraw = 0, lastHere = 0, lastServers = 0, lastCross = 0, firstDraw = true, listSig = "";
   const hereOpen = () => !$('[data-plpanel="here"]')?.hidden;
+  let lastHereR = null;
   const paintHere = r => {
-    const rows = (r.here || []).map(p => withBarsFlag(p, r.server));   // [2026-12-10 bars] dash when the server in use doesn't measure bars
+    let rows = (r.here || []).map(p => withBarsFlag(p, r.server));   // [2026-12-10 bars] dash when the server in use doesn't measure bars
+    lastHereR = r;
+    rows = plSortRows(rows, plView.sort, plView.dir, p => p, () => null);   // [2026-12-17 player views]
     hereTable.update(rows.length ? plRoomFirst(rows, p => !!seatOf(p)).map(p => hereItem(p, r.labels))
       : [emptyItem(8, r.enabled ? "No cards in right now." : "Off.")]);
     plFitLabels($("#here"));

@@ -396,3 +396,97 @@ dialog.privroomdlg .roomcode-in { flex: 1 1 160px; min-width: 0; text-transform:
 .pill.pl-srv-yours { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .pill.pl-srv-cross { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .pill.pl-srv-none { color: var(--muted); border-style: dashed; }
+
+/* [2026-12-17 room overhaul] Current room scoreboard: the teams face each other across a VS, one line per player with a
+   big name and a big ping. Static (no motion): the room refreshes every second and nothing here may replay. */
+.rsb-wrap { margin: 10px 0 6px; }
+.rsb { display: grid; gap: 12px; }
+.rsb.two { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; }
+.rsb-vs { align-self: center; font-weight: 700; font-style: italic; font-size: 30px; letter-spacing: .04em; color: var(--accent, #2db7e5); padding: 0 4px; }
+.rsb-team { background: color-mix(in srgb, var(--panel) 85%, #0e89cc); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.rsb-team.mine { border-color: var(--accent, #2db7e5); }
+.rsb-team.win { border-top: 4px solid var(--accent, #2db7e5); }
+.rsb-team.lose { border-top: 4px solid var(--bad); }
+.rsb-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.rsb-head h3 { margin: 0; font-size: 17px; }
+.rsb-res { font-weight: 700; letter-spacing: .1em; font-size: 13px; padding: 1px 10px; border-radius: 4px; color: #fff; background: var(--off); }
+.rsb-res.win { background: linear-gradient(90deg, #019ccc, #0e89cc); color: #f4fbff; }
+.rsb-res.lose { background: var(--bad); }
+.rsb-total { margin-left: auto; font-size: 20px; font-variant-numeric: tabular-nums; }
+.rsb-seat { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.rsb-head + .rsb-seat { border-top: 0; }
+.rsb-seat.dropped { outline: 2px solid var(--bad); outline-offset: -2px; border-radius: 6px; padding-left: 4px; padding-right: 4px; }
+.rsb-art { width: 64px; min-height: 48px; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 6px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.rsb-art img { max-width: 64px; max-height: 64px; object-fit: contain; }
+.rsb-art .msname, .rsb-art figcaption { display: none; }
+.rsb-noart { width: 34px; height: 34px; opacity: .45; background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg fill='%232db7e5'%3E%3Cpath d='M20 3l5 8-2 2h-6l-2-2z'/%3E%3Cpath d='M12 14h16l2 11H10z'/%3E%3Cpath d='M13 25h5v12h-5zM22 25h5v12h-5z'/%3E%3C/g%3E%3C/svg%3E"); }
+.rsb-name { font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+.rsb-sub { font-size: 13px; }
+.rsb-score { text-align: right; line-height: 1.15; }
+.rsb-score span { display: block; font-size: 11px; }
+.rsb-score b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.rsb-net { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.rsb-ping { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rsb-ping.ping-ok { color: var(--ok); } .rsb-ping.ping-mid { color: var(--warn); } .rsb-ping.ping-bad { color: var(--bad); } .rsb-ping.ping-na { color: var(--muted); font-weight: 400; }
+.rsb-note { margin: 6px 0 0; }
+.room-net { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
+.room-nethead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.room-nethead h3 { margin: 0; }
+.room-netswitch { margin: 0; }
+@media (max-width: 760px) {
+  .rsb.two { grid-template-columns: 1fr; }
+  .rsb-vs { justify-self: center; font-size: 22px; }
+  .rsb-seat { grid-template-columns: 48px minmax(0, 1fr) auto; }
+  .rsb-seat .rsb-score { grid-column: 2; text-align: left; }
+  .rsb-art { width: 48px; }
+}
+
+/* [2026-12-17 player views] Large / Medium / Compact. Compact is the table as it was. */
+.plview { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 4px 0 10px; }
+.plview-modes { display: inline-flex; gap: 6px; }
+.plview-modes .tab.on { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); box-shadow: inset 0 -2px 0 var(--accent, #2db7e5); }
+.plsortpick { margin: 0; }
+.plsortdir { min-width: 34px; padding: 4px 8px; }
+th.plsortable { cursor: pointer; user-select: none; }
+th.plsortable:hover, th.plsortable:focus-visible { color: var(--accent, #2db7e5); }
+th.plsorted { color: var(--accent, #2db7e5); }
+th.plsorted[aria-sort=ascending]::after { content: " ▲"; font-size: 10px; }
+th.plsorted[aria-sort=descending]::after { content: " ▼"; font-size: 10px; }
+/* Medium: the same list, bigger */
+.plfit table.plmode-medium { font-size: 15px; }
+.plfit table.plmode-medium > tbody > tr > td { padding-top: 12px; padding-bottom: 12px; }
+.plfit table.plmode-medium .plname { font-size: 16px; font-weight: 700; }
+.plfit table.plmode-medium .plsuit-pic { width: 56px; height: 56px; }
+.plfit table.plmode-medium .pllevel-pic { height: 34px; }
+/* Large: tiles, with the player's suit picture on top (a drawn outline when the picture isn't there) */
+.plfit table.plmode-large { display: block; }
+.plfit table.plmode-large > thead { display: none; }
+.plfit table.plmode-large > tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.plfit table.plmode-large > tbody > tr { display: flex; flex-direction: column; position: relative; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: color-mix(in srgb, var(--panel) 88%, #0e89cc); padding-bottom: 8px; }
+.plfit table.plmode-large > tbody > tr > td { display: block; border: 0; padding: 2px 12px; white-space: normal; }
+.plfit table.plmode-large > tbody > tr > td::before { content: none !important; }
+.plfit table.plmode-large > tbody > tr > td[colspan] { padding: 12px; }
+.plfit table.plmode-large > tbody > tr:has(> td[colspan]) { grid-column: 1 / -1; }
+.plfit table.plmode-large td.plsuit { order: -1; padding: 0 0 6px; display: flex; flex-direction: column; align-items: center; }
+.plfit table.plmode-large td.plsuit::after { content: none; }
+.plfit table.plmode-large .plsuit-pic { width: 100%; height: 130px; margin: 0 0 4px; border-radius: 0; object-fit: contain; }
+.plfit table.plmode-large td.plsuit:not(:has(img)) { min-height: 130px; justify-content: flex-end; background: color-mix(in srgb, var(--accent) 8%, transparent) center 18px / auto 84px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg fill='%232db7e5' fill-opacity='.55'%3E%3Cpath d='M20 3l5 8-2 2h-6l-2-2z'/%3E%3Cpath d='M12 14h16l2 11H10z'/%3E%3Cpath d='M10 15l-5 8 2 2 5-6zM30 15l5 8-2 2-5-6z'/%3E%3Cpath d='M13 25h5v12h-5zM22 25h5v12h-5z'/%3E%3C/g%3E%3C/svg%3E"); }
+.plfit table.plmode-large td.plsuit > span { font-size: 12px; color: var(--muted); text-align: center; padding: 0 8px; }
+.plfit table.plmode-large .plname { font-size: 16px; font-weight: 700; }
+.plfit table.plmode-large :is(.plcli, .plgame, .plvers) { display: none; }
+.plfit table.plmode-large > tbody > tr[data-inmatch="1"]::after { content: attr(data-inmatch-label); position: absolute; top: 8px; right: 8px; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--bg); border: 1px solid var(--line); color: var(--ink); }
+/* Players in a match: grey and dimmed in every view; in the list views they also sit a little to the right */
+.plfit table > tbody > tr[data-inmatch="1"] { opacity: .58; filter: grayscale(1); }
+.plfit table:is(.plmode-medium, .plmode-compact) > tbody > tr[data-inmatch="1"] > td { transform: translateX(22px); }
+:root[data-motion=full] .plfit table > tbody > tr { transition: opacity .35s var(--mo-ease, ease), filter .35s var(--mo-ease, ease); }
+:root[data-motion=full] .plfit table:is(.plmode-medium, .plmode-compact) > tbody > tr > td { transition: transform .38s var(--mo-ease, ease); }
+:root[data-motion=full] .plfit table.plmode-in { animation: mo-page .3s var(--mo-ease, ease) backwards; }
+:root[data-motion=reduced] .plfit table.plmode-in { animation: mo-fade .2s ease-out backwards; }
+:root[data-motion=reduced] .plfit table:is(.plmode-medium, .plmode-compact) > tbody > tr[data-inmatch="1"] > td,
+:root[data-motion=off] .plfit table:is(.plmode-medium, .plmode-compact) > tbody > tr[data-inmatch="1"] > td { transform: none; }
+:root[data-motion=reduced] .plfit table:is(.plmode-medium, .plmode-compact) > tbody > tr[data-inmatch="1"] > td:first-child,
+:root[data-motion=off] .plfit table:is(.plmode-medium, .plmode-compact) > tbody > tr[data-inmatch="1"] > td:first-child { padding-left: 30px; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion=full]) .plfit table > tbody > tr, :root:not([data-motion=full]) .plfit table > tbody > tr > td { transition: none; }
+}
+
