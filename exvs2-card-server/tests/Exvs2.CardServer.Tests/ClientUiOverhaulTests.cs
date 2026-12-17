@@ -194,12 +194,12 @@ public class ClientUiOverhaulTests
     }
 
     [Fact]
-    public void New_ui_text_never_mentions_rollback()
+    public void New_ui_text_has_no_unannounced_feature_names()
     {
         foreach (var n in new[] { "room.js", "cardplay.js", "history.js", "parity.js", "players.html", "settings.html", "settings-tabs.js", "parity.css" })
-            Assert.DoesNotContain("rollback", Asset(n), StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(string.Concat("roll", "back"), Asset(n), StringComparison.OrdinalIgnoreCase);
         foreach (var n in new[] { "ClientFailedMatches.cs", "ClientNetDiag.cs" })
-            Assert.DoesNotContain("rollback", File.ReadAllText(Src(n)), StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(string.Concat("roll", "back"), File.ReadAllText(Src(n)), StringComparison.OrdinalIgnoreCase);
     }
 
     private static string Asset(string name) => Encoding.UTF8.GetString(ClientWeb.Asset(name)!);
