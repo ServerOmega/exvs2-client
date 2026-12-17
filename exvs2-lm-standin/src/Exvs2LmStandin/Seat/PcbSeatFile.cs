@@ -19,7 +19,8 @@ public sealed record PcbSeatResult(PcbSeatStatus Status, int? Seat, int? Previou
 /// SHA-1(first 16 header bytes + body), then a JSON body, then trailing bytes that are not hashed.
 /// The body is <c>{"format_version":1,"storage":{".TestModeParam.game.networkId":{"value":N,"type":1},...}}</c>.</para>
 /// <para>Only the digits of that one value are replaced. Every other byte of the body and the trailing bytes stay
-/// as they were; the hash is recomputed. Before writing: a timestamped backup next to the file. After writing:
+/// as they were; the hash is recomputed. Before writing, when the seat number actually changes: the previous
+/// bytes replace <c>testmode_pcb.json.bak</c> (one file, overwritten on the next change). After writing:
 /// the file is read back and must parse, hash, and differ from the original in that one value only, or the
 /// original is put back.</para>
 /// </summary>
@@ -28,8 +29,7 @@ public static class PcbSeatFile
     public const string FileName = "testmode_pcb.json";
     public const string SeatKey = ".TestModeParam.game.networkId";
     public const int MinSeat = 1, MaxSeat = 16;
-    public const string BackupPrefix = ".bak-seat-";
-    public const int KeepBackups = 10;
+    public const string BackupPrefix = ".bak";
     private const int HeaderLength = 16, HashLength = 20, PrefixLength = HeaderLength + HashLength;
     private static readonly byte[] Magic = "svd1"u8.ToArray();
 
@@ -77,9 +77,8 @@ public static class PcbSeatFile
         if (!TryPatch(original, seat, out var patched, out var previous, out var why)) return new(PcbSeatStatus.BadFormat, null, previous, why!);
         if (previous == seat) return new(PcbSeatStatus.Unchanged, seat, previous, $"the cab is already set to seat {seat}");
 
-        var stamp = (now ?? DateTime.Now).ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-        var backup = file + BackupPrefix + stamp;
-        for (var i = 2; File.Exists(backup); i++) backup = file + BackupPrefix + stamp + "-" + i;
+        _ = now;
+        var backup = file + BackupPrefix;
         var tmp = file + ".seat-tmp";
         try
         {
@@ -246,8 +245,9 @@ public static class PcbSeatFile
         try
         {
             var dir = Path.GetDirectoryName(Path.GetFullPath(file))!;
-            var old = Directory.GetFiles(dir, Path.GetFileName(file) + BackupPrefix + "*").OrderByDescending(File.GetLastWriteTimeUtc).Skip(KeepBackups);
-            foreach (var f in old) File.Delete(f);
+            var name = Path.GetFileName(file);
+            foreach (var old in Directory.GetFiles(dir, name + ".bak-seat-*"))
+                File.Delete(old);
         }
         catch { }
     }

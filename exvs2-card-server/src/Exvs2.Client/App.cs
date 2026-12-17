@@ -44,7 +44,7 @@ public sealed class App : Application
                 var w = new Window { Title = "EXVS2 Client", Width = 460, SizeToContent = SizeToContent.Height, CanResize = false, Icon = Icon(),
                     WindowStartupLocation = WindowStartupLocation.CenterScreen,
                     Content = new StackPanel { Margin = new Thickness(20), Spacing = 16, Children = {
-                        new TextBlock { Text = Program.StartError ?? "The card server didn't start. See the log in the data folder.", TextWrapping = Avalonia.Media.TextWrapping.Wrap }, ok } } };
+                        new TextBlock { Text = Program.StartError ?? ClientI18n.Tr(Program.Language, "The card server didn't start. See the log in the data folder."), TextWrapping = Avalonia.Media.TextWrapping.Wrap }, ok } } };
                 ok.Click += (_, _) => w.Close();
                 desk.MainWindow = w;
                 w.Closed += (_, _) => desk.Shutdown(2);
@@ -69,10 +69,10 @@ public sealed class App : Application
             _tray = new TrayIcon { Icon = Icon(), ToolTipText = "EXVS2 Client", IsVisible = true };
             var menu = new NativeMenu();
             void Item(string t, Action a) { var i = new NativeMenuItem(t); i.Click += (_, _) => a(); menu.Add(i); }
-            Item("Open EXVS2 Client", Open);
-            Item("Open in browser", () => rt.OpenWebInBrowser(_web?.CurrentPath ?? ""));
+            Item(ClientI18n.Tr(rt.Settings.Language, "Open EXVS2 Client"), Open);
+            Item(ClientI18n.Tr(rt.Settings.Language, "Open in browser"), () => rt.OpenWebInBrowser(_web?.CurrentPath ?? ""));
             menu.Add(new NativeMenuItemSeparator());
-            Item("Quit EXVS2 Client", Quit);
+            Item(ClientI18n.Tr(rt.Settings.Language, "Quit EXVS2 Client"), Quit);
             _tray.Menu = menu;
             _tray.Clicked += (_, _) => Open();
             TrayIcon.SetIcons(this, new TrayIcons { _tray });
@@ -84,7 +84,7 @@ public sealed class App : Application
                 foreach (var sig in new[] { System.Runtime.InteropServices.PosixSignal.SIGTERM, System.Runtime.InteropServices.PosixSignal.SIGHUP })
                     _signals.Add(System.Runtime.InteropServices.PosixSignalRegistration.Create(sig, c => { c.Cancel = true; Dispatcher.UIThread.Post(Quit); }));
             }
-            rt.Notify += (title, body) => Dispatcher.UIThread.Post(() => Toast.Show(title, body));
+            rt.Notify += (title, body) => Dispatcher.UIThread.Post(() => Toast.Show(ClientI18n.Tr(rt.Settings.Language, title), ClientI18n.Tr(rt.Settings.Language, body)));
             if (!Program.NoBrowser) rt.OpenStartupBrowser(reopen: Program.ShowUi);
             else rt.Log.Info("client", "Started with --no-browser: the web UI opens from the tray icon (Open EXVS2 Client).");
         }

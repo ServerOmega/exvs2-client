@@ -95,8 +95,12 @@ RTT links for the authoritative local result.
 
 This recovers already captured observations; it does not enable logging or add
 background sampling. The saved copy must come from the same cab (the same player
-and cab keys). Matches without a matching saved range keep their existing fallback
-label; the "Hook off" label by itself does not prove the hook was disabled.
+and cab keys). Without a matching sampled range, the summary shows the game's
+reported input delay (for example **9f**) or **Not reported** if unavailable.
+A saved value is not a measured min/max or proof that the delay stayed fixed.
+The game's delay-source flag 0 and absent trace/live samples do not establish
+whether the hook ran. Legacy shared reports labelled "Hook off" are displayed
+using their reported delay instead; old false labels are not propagated.
 
 ## Trust model
 

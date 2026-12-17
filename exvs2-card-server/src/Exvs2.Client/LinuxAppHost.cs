@@ -128,7 +128,7 @@ internal sealed class LinuxAppHost
         }
         if (!_rt.Settings.CloseToTray) { try { _quit(); } catch (Exception) { } return; }
         if (Interlocked.Exchange(ref _toldTray, 1) == 1) return;
-        try { Toast.Show("EXVS2 Client is still running", "It keeps your card server and LM on. Use the tray icon to open it again or quit."); } catch (Exception) { }
+        try { Toast.Show(ClientI18n.Tr(_rt.Settings.Language, "EXVS2 Client is still running"), ClientI18n.Tr(_rt.Settings.Language, "It keeps your card server and LM on. Use the tray icon to open it again or quit.")); } catch (Exception) { }
     }
 
     async Task RaiseAsync(string path)

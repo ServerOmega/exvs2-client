@@ -172,8 +172,9 @@ public sealed record GameFolderState(
 public sealed class GameFolderService
 {
     public const string ConfigIni = "config.ini", LmIni = "lmnfig.ini";
-    public const string BackupTag = ".bak-web-";
-    public const int KeepBackups = 20;
+    /// <summary>Single sidecar (<c>config.ini.bak</c>). <see cref="LegacyBackupTag"/> is the timestamped name older builds left next to the file.</summary>
+    public const string BackupTag = ".bak";
+    public const string LegacyBackupTag = ".bak-web-";
     private const string Hidden = "(hidden)";
 
     private readonly string _listFile, _historyFile;
@@ -427,21 +428,13 @@ public sealed class GameFolderService
         File.Move(tmp, _listFile, true);
     }
 
-    /// <summary>Copy gamefolders.json next to itself before a replace or remove. Never overwrites an existing backup.</summary>
+    /// <summary>Copy gamefolders.json to gamefolders.json.bak before a replace or remove. A later change overwrites that one backup.</summary>
     private void BackupList()
     {
         if (!File.Exists(_listFile)) return;
-        var bak = BackupNames.Unique(_listFile + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff"));
-        File.Copy(_listFile, bak, overwrite: false);
-        try
-        {
-            var dir = System.IO.Path.GetDirectoryName(_listFile);
-            if (dir is null) return;
-            var prefix = System.IO.Path.GetFileName(_listFile) + BackupTag;
-            foreach (var old in Directory.GetFiles(dir, prefix + "*").OrderByDescending(f => f, StringComparer.Ordinal).Skip(KeepBackups))
-                File.Delete(old);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        SidecarBackup.Atomic(SidecarBackup.PathOf(_listFile), File.ReadAllBytes(_listFile));
+        var dir = System.IO.Path.GetDirectoryName(_listFile);
+        if (dir is not null) SidecarBackup.CollapseDirectory(dir);
     }
 
     /// <summary>true = write useGamePad 1, false = write 0, null = leave. <see cref="GameFolderEdit.UseGamePad"/> wins over the older on-only flag.</summary>
@@ -1105,7 +1098,7 @@ public sealed class GameFolderService
                     if (snow.Get("Game_Config", k) is { } oldNic && !string.Equals(oldNic.Trim(), nicName, StringComparison.Ordinal) && snow.Set("Game_Config", k, nicName))
                         rows.Add(new ChangeRow(SnowIni, "[Game_Config] " + k, oldNic.Length == 0 ? "(empty)" : oldNic, nicName));
             if (edit.ClearStaleInterfaces is { } nicsS) ClearInterfaces(snow, SnowIni, "Game_Config", nicsS, rows);
-            var nb = snow.ToBytes(); if (!nb.AsSpan().SequenceEqual(snowB)) writes.Add(new FileWrite(snowPath, snowB, nb));
+            var nb = snow.ToBytes(); if (!SidecarBackup.Same(snowB, nb)) writes.Add(new FileWrite(snowPath, snowB, nb));
         }
         if (edit.FullDevMenu is bool dm)
         {
@@ -1136,8 +1129,8 @@ public sealed class GameFolderService
             if (cfg is not null) ClearInterfaces(cfg, ConfigIni, "config", nics, rows);
             if (lm is not null) ClearInterfaces(lm, LmIni, "config", nics, rows);
         }
-        if (cfg is not null && cfgB is not null) { var nb = cfg.ToBytes(); if (!nb.AsSpan().SequenceEqual(cfgB)) writes.Add(new FileWrite(cfgPath, cfgB, nb)); }
-        if (lm is not null && lmB is not null) { var nb = lm.ToBytes(); if (!nb.AsSpan().SequenceEqual(lmB)) writes.Add(new FileWrite(lmPath, lmB, nb)); }
+        if (cfg is not null && cfgB is not null) { var nb = cfg.ToBytes(); if (!SidecarBackup.Same(cfgB, nb)) writes.Add(new FileWrite(cfgPath, cfgB, nb)); }
+        if (lm is not null && lmB is not null) { var nb = lm.ToBytes(); if (!SidecarBackup.Same(lmB, nb)) writes.Add(new FileWrite(lmPath, lmB, nb)); }
 
         // testmode_pcb.json: TERMINAL No., battleMode, and Dev menu options (keyDelay, debug flags, matching IDs).
         var tmSet = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -1261,23 +1254,22 @@ public sealed class GameFolderService
         if (string.IsNullOrEmpty(previewId) || !_pending.TryRemove(previewId, out var p)) return new(false, "That preview is gone (expired or already saved). Preview again.", Array.Empty<string>());
         lock (_gate)
         {
-            var stamp = _now().ToString("yyyyMMdd-HHmmss-fff");
             var done = new List<(string Path, string Backup)>();
             try
             {
                 if (Fingerprint(p.Folder) != p.Fingerprint) return new(false, "Not saved: the files changed since the preview (stale). Preview again.", Array.Empty<string>());
                 foreach (var w in p.Writes)
                 {
+                    var current = Read(w.Path) ?? File.ReadAllBytes(w.Path);
+                    if (SidecarBackup.Same(current, w.After)) continue;
                     Catalog?.Snapshot(p.Folder, w.Path, force: false, move: false, note: "Before game folder save");
-                    var bak = BackupNames.Unique(w.Path + BackupTag + stamp);
-                    File.Copy(w.Path, bak, overwrite: false);
+                    if (!SidecarBackup.WriteIfChanged(w.Path, w.After)) continue;
+                    var bak = SidecarBackup.PathOf(w.Path);
                     done.Add((w.Path, bak));
-                    var tmp = w.Path + ".tmp-web";
-                    File.WriteAllBytes(tmp, w.After);
-                    File.Move(tmp, w.Path, true);
                     var written = Read(w.Path) ?? File.ReadAllBytes(w.Path);
                     if (!written.AsSpan().SequenceEqual(w.After)) throw new IOException("read-back check failed for " + System.IO.Path.GetFileName(w.Path));
                 }
+                if (done.Count == 0) return new(true, "Nothing to change: the files already have these values.", Array.Empty<string>());
             }
             catch (Exception ex)
             {
@@ -1318,16 +1310,12 @@ public sealed class GameFolderService
             var hist = History();
             var last = hist.LastOrDefault(h => CabRunningCheck.Norm(h.Folder) == CabRunningCheck.Norm(e.Path));
             if (last is null) return new(false, "Nothing to undo for this folder.", Array.Empty<string>());
-            var stamp = _now().ToString("yyyyMMdd-HHmmss-fff");
             foreach (var f in last.Files)
             {
                 if (!File.Exists(f[1])) return new(false, "A backup file is missing; nothing was changed.", Array.Empty<string>());
             }
             foreach (var f in last.Files)
-            {
-                if (File.Exists(f[0])) File.Copy(f[0], BackupNames.Unique(f[0] + ".bak-preundo-" + stamp), overwrite: false);
                 File.Copy(f[1], f[0], overwrite: true);
-            }
             hist.Remove(last);
             SaveHistory(hist);
             var names = last.Files.Select(f => System.IO.Path.GetRelativePath(e.Path, f[0])).ToList();
@@ -1366,9 +1354,8 @@ public sealed class GameFolderService
 
     private static void Prune(string path)
     {
-        var dir = System.IO.Path.GetDirectoryName(path)!;
-        var baks = Directory.GetFiles(dir, System.IO.Path.GetFileName(path) + BackupTag + "*").OrderByDescending(f => f, StringComparer.Ordinal).Skip(KeepBackups);
-        foreach (var b in baks) { try { File.Delete(b); } catch { } }
+        var dir = System.IO.Path.GetDirectoryName(path);
+        if (dir is not null) SidecarBackup.CollapseDirectory(dir);
     }
 
     private static long? DevInt(TestModeFile.Parsed tm, string key) =>

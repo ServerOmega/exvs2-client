@@ -45,11 +45,12 @@ public class BackupNamesTests
             var name = svc.Add(game, "Cab 1").Name;
             Assert.True(svc.Apply(svc.Preview(name, new GameFolderEdit { Resolution = "1080p" }).Id).Ok);
             Assert.True(svc.Apply(svc.Preview(name, new GameFolderEdit { Resolution = "720p" }).Id).Ok);
-            var baks = Directory.GetFiles(game, "config.ini" + GameFolderService.BackupTag + "*").Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray();
-            Assert.Equal(new[] { "config.ini.bak-web-20261122-024500-123", "config.ini.bak-web-20261122-024500-123-2" }, baks);
-            Assert.Contains("Resolution=1080p", File.ReadAllText(Path.Combine(game, baks[1]!)));
+            var baks = Directory.GetFiles(game, "config.ini.bak").Select(Path.GetFileName).ToArray();
+            Assert.Equal(new[] { "config.ini.bak" }, baks);
+            Assert.Empty(Directory.GetFiles(game, "config.ini" + GameFolderService.LegacyBackupTag + "*"));
+            Assert.Contains("Resolution=1080p", File.ReadAllText(Path.Combine(game, "config.ini.bak")));
             Assert.Contains("Resolution=720p", File.ReadAllText(Path.Combine(game, "config.ini")));
-            // Undo restores the newest backup even when the names share a timestamp.
+            // Undo restores that one backup.
             Assert.True(svc.Undo(name).Ok);
             Assert.Contains("Resolution=1080p", File.ReadAllText(Path.Combine(game, "config.ini")));
         }

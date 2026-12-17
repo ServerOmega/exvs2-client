@@ -8,7 +8,7 @@ namespace Exvs2.CardServer.Local.Parity;
 /// <summary>
 /// [2026-12-08 profiles] The old per-card "Share my profile with other players" switch is retired: every profile is
 /// always shared. The old file (data/profile-share.json, the local card ids that turned sharing off) is backed up as
-/// profile-share.json.bak-web-… and removed on first load, so a card that had sharing off becomes shared.
+/// profile-share.json.bak and removed on first load, so a card that had sharing off becomes shared.
 /// <see cref="IsSharing"/> is always true; <see cref="Set"/> is ignored.
 /// </summary>
 public sealed class ProfileShareStore
@@ -37,8 +37,8 @@ public sealed class ProfileShareStore
         try
         {
             if (!File.Exists(_file)) return;
-            var bak = Exvs2.CardServer.Local.GameFiles.BackupNames.Unique(_file + ".bak-web-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
-            File.Copy(_file, bak);
+            var bak = _file + Exvs2.CardServer.Local.GameFiles.SidecarBackup.Suffix;
+            File.Copy(_file, bak, overwrite: true);
             File.Delete(_file);
             BackupPath = bak;
         }

@@ -95,10 +95,10 @@ public static class MatchShare
             net = new SharedNet
             {
                 InputDelay = delay?.InputDelay is int d && d >= 0 ? (uint)d : n.InputDelay, StartDelay = n.StartDelay, Stalls = n.Stalls, StallFrames = n.StallFrames,
-                // [2026-12-06 netcode active] no hook stats for this cab and the game's flag 0: "hook off", not "fixed"
                 DelayMin = delay?.Min, DelayMax = delay?.Max, DelayAvg = delay?.Avg,
-                DelaySource = delay?.Source ?? (n.DelaySource == 0 ? MatchNet.HookOffSource : MatchNet.DelaySourceName(n.DelaySource)),
-                DelayLabel = delay?.Label is { Length: > 0 } l ? l : delay is null && n.DelaySource == 0 ? MatchNet.HookOffLabel : null,
+                DelaySource = delay?.Source ?? (n.DelaySource == 0 ? "reported" : MatchNet.DelaySourceName(n.DelaySource)),
+                DelayLabel = delay is { Source: not "reported", Label.Length: > 0 } ? delay.Label
+                    : MatchNet.ReportedDelayLabel(delay?.InputDelay is > 0 ? (uint)delay.InputDelay.Value : n.InputDelay),
             };
         else if (delay is { } dl && (dl.Label is { Length: > 0 } || dl.Min is not null))
             net = new SharedNet { InputDelay = (uint?)(dl.InputDelay ?? dl.Max ?? dl.Min), DelayMin = dl.Min, DelayMax = dl.Max, DelayAvg = dl.Avg, DelaySource = dl.Source, DelayLabel = dl.Label };
@@ -169,10 +169,11 @@ public static class MatchShare
     {
         if (s.Net is not { } n) return null;
         var input = n.InputDelay ?? 0;
-        // [2026-12-06 netcode active] an older Client's bare "fixed" (no range, no label) meant no hook stats for that cab: show "Hook off"
-        if ((n.DelaySource is null or "fixed" or MatchNet.HookOffSource) && n.DelayMin is null && n.DelayMax is null && n.DelayLabel is null or MatchNet.HookOffLabel)
-            return new MatchNet.PlayerNet(input, n.StartDelay ?? 0, MatchNet.HookOffSource, n.Stalls ?? 0, n.StallFrames ?? 0,
-                null, null, null, MatchNet.HookOffLabel);
+        // Old Clients inferred "Hook off" from absent samples; retain their actual saved input delay instead.
+        if (n.DelayLabel == MatchNet.HookOffLabel || n.DelaySource == MatchNet.HookOffSource
+            || n.DelayMin is null && n.DelayMax is null && string.IsNullOrEmpty(n.DelayLabel))
+            return new MatchNet.PlayerNet(input, n.StartDelay ?? 0, "reported", n.Stalls ?? 0, n.StallFrames ?? 0,
+                null, null, null, MatchNet.ReportedDelayLabel(n.InputDelay));
         return new MatchNet.PlayerNet(input, n.StartDelay ?? 0, n.DelaySource ?? "fixed", n.Stalls ?? 0, n.StallFrames ?? 0,
             n.DelayMin, n.DelayMax, n.DelayAvg, n.DelayLabel ?? input.ToString(CultureInfo.InvariantCulture) + "f");
     }

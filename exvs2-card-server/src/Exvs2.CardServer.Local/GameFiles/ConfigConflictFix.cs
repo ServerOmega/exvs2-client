@@ -7,7 +7,9 @@ namespace Exvs2.CardServer.Local.GameFiles;
 /// </summary>
 public static class ConfigConflictFix
 {
-    public const string BackupTag = ".bak-netif-";
+    /// <summary>Single sidecar (<c>config.ini.bak</c>). Older builds used <c>.bak-netif-</c> plus a timestamp.</summary>
+    public const string BackupTag = ".bak";
+    public const string LegacyBackupTag = ".bak-netif-";
     public const string Notice = "A conflicting network setting was turned off so the game can start.";
     public const string LmNotice = "A conflicting network setting was turned off so the LM can start.";
     public const string WriteFailed = "Couldn't update the game's network settings, so it wasn't started.";
@@ -37,13 +39,9 @@ public static class ConfigConflictFix
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
         var bytes = File.ReadAllBytes(path);
         var next = Rewrite(bytes);
-        if (next is null) return null;
-        var stamp = (now ?? DateTime.Now).ToString("yyyyMMdd-HHmmss-fff");
-        var bak = BackupNames.Unique(path + BackupTag + stamp);
-        File.Copy(path, bak, overwrite: false);
-        var tmp = path + ".tmp-" + stamp;
-        File.WriteAllBytes(tmp, next);
-        File.Move(tmp, path, overwrite: true);
+        if (next is null || SidecarBackup.Same(bytes, next)) return null;
+        _ = now;
+        SidecarBackup.WriteIfChanged(path, next);
         return forLm ? LmNotice : Notice;
     }
 }

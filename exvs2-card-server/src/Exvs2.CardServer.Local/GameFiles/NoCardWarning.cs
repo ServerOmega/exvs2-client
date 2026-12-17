@@ -70,6 +70,6 @@ public static class NoCardWarning
         if (cabs.Count == 0) return null;
         var names = cabs.Count == 1 ? cabs[0].Name : string.Join(", ", cabs.Take(cabs.Count - 1).Select(c => c.Name)) + " and " + cabs[^1].Name;
         return $"{names} {(cabs.Count == 1 ? "is" : "are")} playing without a card, so Class and Mix Match are off. "
-             + "Touch the card at the attract screen. If online stays greyed out, restart that cab.";
+             + "Touch the card at the attract screen. If online stays grayed out, restart that cab.";
     }
 }

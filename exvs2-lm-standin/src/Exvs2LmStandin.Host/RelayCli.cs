@@ -62,7 +62,7 @@ public static class RelayCli
               --remote-clock         send clock sync to the hub too (default: answered here)
               --allow-seat-change    let the web UI (through the hub) change this cab's terminal number;
                                      off by default. Only the terminal number, only while the cab is closed,
-                                     backup first (testmode_pcb.json.bak-seat-*)
+                                     backup first (testmode_pcb.json.bak, one file)
               --no-seat-change       force it off (overrides the config file)
               --pcb-config PATH      the cab's 29\testmode_pcb.json, or its game folder
               --relay-config FILE    JSON {"allowSeatChange":true,"pcbConfigPath":"...","pairCodeFile":"..."}; flags win

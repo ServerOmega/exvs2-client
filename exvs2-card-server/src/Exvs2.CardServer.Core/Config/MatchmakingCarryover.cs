@@ -47,9 +47,11 @@ public static class MatchmakingCarryover
             return "Earlier build also has no matchmaking address; left cardserver.json as it is.";
 
         dest["matchmaking"] = CopyMatchmaking(srcMm!, destMm);
-        var bak = destPath + ".bak-copy-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
-        File.Copy(destPath, bak, overwrite: false);
         var json = dest.ToJsonString(new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+        var had = File.ReadAllText(destPath);
+        if (Norm(had) == Norm(json))
+            return "This build's cardserver.json already has those matchmaking settings; left it as it is.";
+        File.Copy(destPath, destPath + ".bak", overwrite: true);
         var tmp = destPath + ".tmp";
         File.WriteAllText(tmp, json);
         File.Move(tmp, destPath, overwrite: true);
@@ -93,6 +95,8 @@ public static class MatchmakingCarryover
             if (o[key] is JsonValue v && v.TryGetValue<string>(out var s)) return s ?? "";
         return "";
     }
+
+    static string Norm(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').TrimEnd('\n');
 
     static string LabelOf(JsonNode? mm)
     {

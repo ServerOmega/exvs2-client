@@ -123,7 +123,7 @@ public static class ClientWeb
             var n = rt.Lm.Status().Cabs;
             return n > 0 ? $"{action} {n} cab(s) are connected to the LM: they drop out of any lobby or match and must be restarted to join again." : null;
         }
-        void Op(HttpContext h) { if (!sec.Operator(h)) throw new ApiException(403, "operator_only", "Operator only: use this PC, or sign in with the operator password."); }
+        void Op(HttpContext h) { if (!rt.Security.Operator(h)) throw new ApiException(403, "operator_only", "Operator only: use this PC, or sign in with the operator password."); }
         void Write(HttpContext h) { if (!WebSecurity.SameOrigin(h)) throw new ApiException(403, "cross_site", "Blocked: the request didn't come from this web UI."); }
 
         // Security headers on every web response.
@@ -1150,10 +1150,7 @@ public static class ClientWeb
                 throw new ApiException(400, "file", "That file can't be used as gamedata-defaults.json: " + string.Join("; ", problems) + ".");
             var dest = Exvs2.CardServer.Core.Game.GameTables.ResolvePath(ctx.Config.Config.GameData.TablesPath);
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-            if (File.Exists(dest)) File.Copy(dest, dest + ".bak-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), overwrite: true);
-            var tmp = dest + ".tmp";
-            await File.WriteAllTextAsync(tmp, json, h.RequestAborted);
-            File.Move(tmp, dest, overwrite: true);
+            Exvs2.CardServer.Local.GameFiles.SidecarBackup.WriteIfChanged(dest, System.Text.Encoding.UTF8.GetBytes(json));
             Exvs2.CardServer.Core.Game.GameTables.ClearCache();
             rt.Log.Info("data", "gamedata-defaults.json was added from a file the operator picked.");
             return Ok(new { ok = true, message = "gamedata-defaults.json was added. Cabs pick it up the next time they start.", tablesMissing = !Exvs2.CardServer.Core.Game.GameTables.IsAvailable(ctx.Config.Config.GameData.TablesPath) });

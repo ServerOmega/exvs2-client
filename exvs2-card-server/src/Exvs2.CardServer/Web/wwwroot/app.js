@@ -5672,9 +5672,9 @@ function drawNoCard(cabs) {
   box.dataset.sig = sig;
   box.replaceChildren(
     el("h2", { text: "Playing without a card" }),
-    el("p", { text: "These cabs are in a match with no card loaded, so Class and Mix Match are greyed out:" }),
+    el("p", { text: "These cabs are in a match with no card loaded, so Class and Mix Match are grayed out:" }),
     el("ul", {}, cabs.map(c => el("li", { translate: "no", text: c.name }))),
-    el("p", { text: "Touch the card at the attract screen before pressing Start. If online stays greyed out after a test-menu reset, restart that cab, or turn on Clear rental on test reset in the hook settings." }));
+    el("p", { text: "Touch the card at the attract screen before pressing Start. If online stays grayed out after a test-menu reset, restart that cab, or turn on Clear rental on test reset in the hook settings." }));
 }
 async function noCardWatch() {
   const once = async () => {

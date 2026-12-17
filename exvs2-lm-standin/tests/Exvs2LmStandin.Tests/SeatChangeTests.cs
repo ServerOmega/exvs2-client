@@ -53,7 +53,7 @@ public class PcbSeatFileTests
         Assert.Equal(PcbSeatStatus.Ok, r.Status);
         Assert.Equal(from, r.Previous);
         Assert.Equal(to, PcbSeatFile.Read(f).Seat);
-        Assert.Equal(f + ".bak-seat-20261118-093000", r.Backup);
+        Assert.Equal(f + ".bak", r.Backup);
         Assert.Equal(original, File.ReadAllBytes(r.Backup!));
 
         // Exactly the file we'd expect: same body with only those digits changed, same trailing bytes, valid hash.
@@ -76,6 +76,7 @@ public class PcbSeatFileTests
         Assert.Equal(PcbSeatStatus.Unchanged, r.Status);
         Assert.True(r.Ok);
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(f)!, "*.bak-seat-*"));
+        Assert.False(File.Exists(f + ".bak"));
     }
 
     public static IEnumerable<object[]> BadFiles()
@@ -109,6 +110,7 @@ public class PcbSeatFileTests
         Assert.False(r.Ok);
         Assert.Equal(bytes, File.ReadAllBytes(f));
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(f)!, "*.bak-seat-*"));
+        Assert.False(File.Exists(f + ".bak"));
     }
 
     [Theory]
@@ -134,16 +136,23 @@ public class PcbSeatFileTests
     }
 
     [Fact]
-    public void Backups_KeepTheLastTen()
+    public void Backups_KeepOnlyTheLatest()
     {
         var f = FakePcb.Write(FakePcb.TempDir(), FakePcb.Bytes(1));
-        var t = new DateTime(2026, 11, 18, 9, 0, 0);
-        for (var i = 0; i < 14; i++)
+        File.WriteAllBytes(f + ".bak-seat-20261118-090000", new byte[] { 1 });
+        File.WriteAllBytes(f + ".bak-seat-20261118-090001", new byte[] { 2 });
+        byte[]? previous = null;
+        for (var i = 0; i < 6; i++)
         {
-            Assert.Equal(PcbSeatStatus.Ok, PcbSeatFile.Write(f, i % 2 == 0 ? 2 : 1, t.AddSeconds(i)).Status);
-            File.SetLastWriteTimeUtc(PcbSeatFile.Write(f, i % 2 == 0 ? 2 : 1).Backup ?? f, DateTime.UtcNow); // unchanged: no backup
+            previous = File.ReadAllBytes(f);
+            var seat = i % 2 == 0 ? 2 : 1;
+            var r = PcbSeatFile.Write(f, seat);
+            Assert.Equal(PcbSeatStatus.Ok, r.Status);
+            Assert.Equal(f + ".bak", r.Backup);
+            Assert.Equal(previous, File.ReadAllBytes(r.Backup!));
         }
-        Assert.Equal(PcbSeatFile.KeepBackups, Directory.GetFiles(Path.GetDirectoryName(f)!, "*.bak-seat-*").Length);
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(f)!, "*.bak-seat-*"));
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(f)!, "*.bak"));
     }
 }
 
@@ -432,7 +441,7 @@ public class SeatChangeEndToEndTests
         Assert.Equal(15, r.CabSeat);
         Assert.Equal(120, r.HoldSeconds);
         Assert.Equal(15, PcbSeatFile.Read(file).Seat);
-        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(file)!, "*.bak-seat-*"));
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(file)!, "*.bak"));
         Assert.True(rig.Logged("web seat change: terminal number 3 -> 15"), rig.All());
 
         var seat = Assert.Single(await rig.Seats("casual"));

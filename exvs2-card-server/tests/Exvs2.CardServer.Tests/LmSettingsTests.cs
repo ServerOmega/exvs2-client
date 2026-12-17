@@ -227,13 +227,13 @@ public class LmSettingsTests
             var path = LmLiteConfig.ApplyToExeFolder(exe, "192.168.1.8", false, false, true);
             Assert.Equal(Path.Combine(dir, "lmnfig.ini"), path);
             Assert.True(File.Exists(path));
-            Assert.Empty(Directory.GetFiles(dir, "lmnfig.ini.bak-lm-*"));
+            Assert.Empty(Directory.GetFiles(dir, "lmnfig.ini.bak"));
 
             LmLiteConfig.ApplyToExeFolder(exe, "192.168.1.8", false, false, true);
-            Assert.Empty(Directory.GetFiles(dir, "lmnfig.ini.bak-lm-*"));
+            Assert.Empty(Directory.GetFiles(dir, "lmnfig.ini.bak"));
 
             LmLiteConfig.ApplyToExeFolder(exe, "192.168.1.9", true, false, true);
-            var baks = Directory.GetFiles(dir, "lmnfig.ini.bak-lm-*");
+            var baks = Directory.GetFiles(dir, "lmnfig.ini.bak");
             Assert.Single(baks);
             var after = IniText.Parse(File.ReadAllBytes(path));
             Assert.Equal("192.168.1.9", after.Get("config", "IpAddress"));
@@ -637,7 +637,7 @@ public class LmSettingsTests
         var after = await c.Get("api/op/settings");
         Assert.Equal(6, after["lm"]!["seats"]!.GetValue<int>());
         Assert.Equal(8000, after["lm"]!["announceIntervalMs"]!.GetValue<int>());
-        var baks = Directory.GetFiles(c.Data, "client.json.bak-web-*");
+        var baks = Directory.GetFiles(c.Data, "client.json.bak");
         Assert.NotEmpty(baks);
         Assert.DoesNotContain("relayToken", File.ReadAllText(Path.Combine(c.Data, "client.json")));
         Assert.True(File.Exists(baks[0]));

@@ -181,8 +181,7 @@ public class CabIpRepairTests : IDisposable
         Assert.Equal(Encoding.UTF8.GetString(before[3]).Replace("IpAddress=192.168.1.69", "IpAddress=192.168.1.70"), text);
         Assert.DoesNotContain("\n", text.Replace("\r\n", ""));
         // a timestamped backup of the old file
-        var bak = Assert.Single(Directory.GetFiles(dirs[3], "config.ini" + GameFolderService.BackupTag + "*"));
-        Assert.Contains("20261204-110000", bak);
+        var bak = Assert.Single(Directory.GetFiles(dirs[3], "config.ini.bak"));
         Assert.Equal(before[3], File.ReadAllBytes(bak));
         Assert.Equal("[config]\r\nIpAddress=10.245.0.71\r\nServer=127.0.0.1:28080\r\n", File.ReadAllText(Path.Combine(dirs[3], "lmnfig.ini")));   // the LM file is untouched
 

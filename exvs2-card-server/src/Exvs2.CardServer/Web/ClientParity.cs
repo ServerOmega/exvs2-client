@@ -61,6 +61,7 @@ public sealed partial class ClientParity : IAsyncDisposable
     private Task? _loop;
     private readonly SemaphoreSlim _sendGate = new(1, 1);
     private (string Host, string Kind, DateTimeOffset At) _conn = ("", "unknown", DateTimeOffset.MinValue);
+    private string _connWhyLogged = "";
 
     public ParitySettings Settings { get; }
     public PlayerHideStore Hidden { get; }
@@ -568,8 +569,22 @@ public sealed partial class ClientParity : IAsyncDisposable
     /// [2026-11-20] wired / wifi / unknown for the adapters that carry the GAME's traffic: the route to the matchmaker,
     /// to the relay hub (relay mode) and the default route direct peer traffic takes; the worst one wins. Re-checked every
     /// 30 s and right after any adapter change. Only the word leaves this PC.
+    /// [2026-12-17] While a card is searching, the adapter is read again on that send (every few seconds), and an unknown
+    /// answer is never cached, so a network that comes up late does not stick.
     /// </summary>
     public string Connection() => Connection(null);
+
+    /// <summary>True while any card in at this Client was last reported as searching or waiting on a partner.</summary>
+    private bool AnySearching()
+    {
+        try
+        {
+            foreach (var id in Here.Active())
+                if (ConnStatus.TryGetValue(id, out var r) && (r.Search is not null || r.TeamUp is not null)) return true;
+        }
+        catch (Exception) { }
+        return false;
+    }
 
     /// <summary>[2026-11-22] The same for a given matchmaker (a cab routed to another server checks the route to THAT
     /// server); null = the Client's active server.</summary>
@@ -587,11 +602,24 @@ public sealed partial class ClientParity : IAsyncDisposable
         }
         try
         {
+            // a search re-reads even when a wired / Wi-Fi answer is still inside the 30 s cache
+            if (AnySearching()) Link.Invalidate();
             var k = Link.Detect(GameTargets(u), out var routes);
             _routes = routes;
+            NoteConnection(k);
             return Badges.Connection(k);
         }
         catch (Exception) { return "unknown"; }
+    }
+
+    /// <summary>Local log only, and only when the reason changes. The phrase has no adapter name, SSID or address.</summary>
+    private void NoteConnection(string kind)
+    {
+        if (kind is "wired" or "wifi") { _connWhyLogged = ""; return; }
+        var why = string.IsNullOrWhiteSpace(Link.Why) ? "could not tell wired from Wi-Fi" : Link.Why;
+        if (why == _connWhyLogged) return;
+        _connWhyLogged = why;
+        try { _rt.Log.Info("network", "Connection type is unknown: " + why + "."); } catch (Exception) { }
     }
 
     /// <summary>
