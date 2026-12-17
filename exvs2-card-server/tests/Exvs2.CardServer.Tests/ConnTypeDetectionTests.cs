@@ -164,6 +164,86 @@ public sealed class ConnTypeDetectionTests
     }
 
     [Fact]
+    public void LooseReadAcceptsOddIfTypeMediumAndAMissingHardwareFlag()
+    {
+        // ifType "other" (1) but the physical medium is 802.3
+        Assert.Equal("wired", GameLink.Classify(new NicFacts(NetworkInterfaceType.Unknown, "USB GbE", IfType: 1, Medium: 14, Hardware: true)));
+        // fast Ethernet ifType, medium left unspecified
+        Assert.Equal("wired", GameLink.Classify(Win("Intel Fast Ethernet", 62, 0, true)));
+        // physical medium "other" on a real Ethernet ifType
+        Assert.Equal("wired", GameLink.Classify(Win("Realtek USB GbE", 6, 19, true)));
+        // hardware flag unset, but the medium is explicitly 802.3 (not a WAN miniport)
+        Assert.Equal("wired", GameLink.Classify(new NicFacts(NetworkInterfaceType.Ethernet, "USB GbE Family Controller", IfType: 6, Medium: 14, Hardware: false)));
+        // NDIS media type native 802.11, physical medium left unspecified, ifType still says Ethernet
+        Assert.Equal("wifi", GameLink.Classify(new NicFacts(NetworkInterfaceType.Ethernet, "USB adapter", IfType: 6, Medium: 0, Hardware: true, Media: 16)));
+        // nothing to go on
+        Assert.Equal("unknown", GameLink.Classify(Win("Some NIC", 1, -1, true)));
+        Assert.Equal("could not tell wired from Wi-Fi", GameLink.ExplainUnknown(Win("Some NIC", 1, -1, true)));
+        Assert.Equal("mobile tethering", GameLink.ExplainUnknown(Win("Remote NDIS based Internet Sharing Device", 6, 14, true)));
+    }
+
+    [Fact]
+    public void HyperVNatSwitchUsesTheNicThatStillHasTheGateway()
+    {
+        // Default Switch / WSL: vEthernet has the route, the physical NIC keeps its own address and gateway
+        var vEth = new AdapterInfo("20", Win("vEthernet (Default Switch)", 6, 14, false), HasIp: true, HasGateway: true);
+        Assert.Equal("wired", GameLink.Follow(vEth, new[] { vEth, Realtek, Loop }));
+        Assert.Equal("wifi", GameLink.Follow(vEth, new[] { vEth, WifiCard }));
+        // external switch: the bound NIC is reported down and has no address
+        var boundDown = Realtek with { Up = false, HasIp = false, HasGateway = false };
+        Assert.Equal("wired", GameLink.Follow(vEth, new[] { vEth, boundDown }));
+    }
+
+    [Fact]
+    public void OnePhysicalAdapterIsUsedWhenTheVirtualRouteCannotNameIt()
+    {
+        var vpn = N2N with { HasIp = true, HasGateway = true };
+        var only = Realtek with { HasGateway = false };
+        Assert.Equal("wired", GameLink.Follow(vpn, new[] { vpn, only, Loop }));
+        // two physical adapters and no gateway on either: still unknown (could be either)
+        Assert.Equal("unknown", GameLink.Follow(vpn, new[] { vpn, only, WifiCard with { HasGateway = false } }));
+        Assert.Equal("virtual adapter with no physical adapter under it", GameLink.ExplainUnknown(vpn.Facts));
+    }
+
+    [Fact]
+    public void RouteIndexMissUsesTheOnlyPhysicalAdapterAndUnknownIsNotCached()
+    {
+        var now = DateTimeOffset.Parse("2026-12-17T04:00:00Z");
+        var targets = new (string, string?)[] { ("matchmaker", "198.51.100.10"), ("internet (players)", "192.0.2.1") };
+        using (var miss = new GameLink(resolve: _ => null, watch: false, routeFor: _ => "99", nics: () => new[] { Realtek, Loop }, now: () => now))
+            Assert.Equal("wired", miss.Detect(targets, out _));
+        string? route = "13";
+        AdapterInfo[] nics = { N2N, Loop };
+        using var link = new GameLink(resolve: _ => null, watch: false, routeFor: _ => route, nics: () => nics, now: () => now);
+        Assert.Equal("unknown", link.Detect(targets, out _));
+        Assert.Equal("virtual adapter with no physical adapter under it", link.Why);
+        // the network comes up on the next check: unknown was not cached, so no Invalidate is required
+        route = "4";
+        nics = new[] { Realtek, N2N, Loop };
+        Assert.Equal("wired", link.Detect(targets, out _));
+        Assert.Equal("", link.Why);
+    }
+
+    [Fact]
+    public void WineNameUsesLinuxSysfs()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "sysnet-" + Guid.NewGuid().ToString("n")[..8]);
+        try
+        {
+            // Proton reports Wi-Fi as Ethernet ifType 6, medium unspecified, description = the interface name
+            Directory.CreateDirectory(Path.Combine(root, "wlp3s0", "device"));
+            File.WriteAllText(Path.Combine(root, "wlp3s0", "uevent"), "DEVTYPE=wlan\n");
+            Directory.CreateDirectory(Path.Combine(root, "enp5s0", "device"));
+            var wifi = GameLink.WithLinuxName(Win("wlp3s0", 6, 0, true), root: root);
+            var wired = GameLink.WithLinuxName(Win("enp5s0", 6, 0, true), root: root);
+            Assert.Equal("wifi", GameLink.Classify(wifi));
+            Assert.Equal("wired", GameLink.Classify(wired));
+            Assert.Equal(Win("Realtek", 6, 14, true), GameLink.WithLinuxName(Win("Realtek", 6, 14, true), root: root));
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    [Fact]
     public void LocalPlayersRefreshKeepsACardActive()
     {
         var t = DateTimeOffset.Parse("2026-11-22T13:00:00Z");

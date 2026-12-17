@@ -11,9 +11,11 @@ namespace Exvs2.CardServer.Local.Net;
 /// [2026-11-22] <paramref name="IfType"/> is the IANA ifType (6 = Ethernet, 71 = 802.11, 0 = not known),
 /// <paramref name="Medium"/> the NDIS physical medium (14 = 802.3, 9 = native 802.11, -1 = not known) and
 /// <paramref name="Hardware"/> the OS's "this is a real NIC" flag (null = not known).
+/// <paramref name="Media"/> is the NDIS media type (0 = 802.3, 16 = native 802.11, -1 = not read). It is separate from
+/// <paramref name="Medium"/>: a 0 there means "unspecified", not "802.3".
 /// </summary>
 public sealed record NicFacts(NetworkInterfaceType Type, string Description, bool IsWlan = false, bool IsVirtual = false, bool IsTether = false,
-    int IfType = 0, int Medium = -1, bool? Hardware = null);
+    int IfType = 0, int Medium = -1, bool? Hardware = null, int Media = -1);
 
 /// <summary>
 /// [2026-11-22] One adapter on this PC, so a virtual adapter (Hyper-V switch, bridge, VPN / N2N / TAP tunnel) can be
@@ -35,6 +37,13 @@ public sealed record GameRoute(string Target, string Kind);
 /// NIC holding the default gateway. Tethering, mobile broadband and powerline stay unknown. A lookup that fails (adapter
 /// coming up, DNS hiccup) keeps the last real answer for <see cref="KeepLastGoodFor"/> instead of dropping to unknown.
 /// Results are cached for <see cref="CacheFor"/> and dropped on any address / availability change.
+/// [2026-12-17] The read is loose on purpose. Ethernet is still Ethernet when ifType is not 6, when the hardware flag
+/// is missing, or when the physical medium is only "802.3" or the NDIS media type. A virtual switch, bridge or tunnel
+/// is followed to the physical NIC under it, and if only one physical adapter is up it is used. Wi-Fi is the wireless
+/// medium, Native Wi-Fi, or on Linux <c>/sys/class/net/&lt;if&gt;/wireless</c> or <c>DEVTYPE=wlan</c> (also under Wine,
+/// where the interface name is the description). Unknown is only when nothing physical can be resolved (a VPN with no
+/// NIC under it, mobile tethering, mobile broadband, powerline). Unknown is not cached, so a late network-up is
+/// re-read on the next check. <see cref="Why"/> is a fixed local phrase for the log: no adapter name, SSID or address.
 /// </summary>
 public sealed class GameLink : IDisposable
 {
@@ -48,6 +57,10 @@ public sealed class GameLink : IDisposable
     private readonly object _gate = new();
     private (string Key, string Kind, IReadOnlyList<GameRoute> Routes, DateTimeOffset At)? _cache;
     private (string Kind, DateTimeOffset At)? _lastGood;
+
+    /// <summary>Why the last <see cref="Detect"/> was unknown, as a fixed phrase. Empty when the kind is wired or Wi-Fi.
+    /// Never an adapter name, SSID or address.</summary>
+    public string Why { get; private set; } = "";
     private readonly Func<IPAddress, IPAddress?> _localFor;
     private readonly Func<IPAddress, NicFacts?> _factsFor;
     private readonly Func<string, IPAddress?> _resolve;
@@ -103,59 +116,100 @@ public sealed class GameLink : IDisposable
         var key = string.Join("|", list.Select(t => t.Target + "=" + t.Host));
         var now = _now();
         lock (_gate)
-            if (_cache is { } c && c.Key == key && now - c.At < CacheFor) { routes = c.Routes; return c.Kind; }
+            // [2026-12-17] unknown is not cached: a NIC that comes up late must not stick
+            if (_cache is { } c && c.Key == key && c.Kind is "wired" or "wifi" && now - c.At < CacheFor) { routes = c.Routes; return c.Kind; }
         IReadOnlyList<AdapterInfo>? all = null;
         if (_nics is not null) try { all = _nics(); } catch (Exception) { all = null; }
-        var found = new List<GameRoute>();
+        var found = new List<(GameRoute Route, string Why)>();
         foreach (var (target, host) in list)
         {
-            string kind;
+            string kind, why = "";
             try
             {
                 var ip = IPAddress.TryParse(host.Trim('[', ']'), out var a) ? a : _resolve(host);
-                kind = ip is null ? "unresolved" : (KindFor(ip, all) ?? "no route");
+                if (ip is null) { kind = "unresolved"; why = "no route"; }
+                else
+                {
+                    var got = KindFor(ip, all, out why);
+                    kind = got ?? "no route";
+                    if (got is null && why.Length == 0) why = "no route";
+                }
             }
-            catch (Exception) { kind = "no route"; }
-            found.Add(new GameRoute(target, kind));
+            catch (Exception) { kind = "no route"; why = "no route"; }
+            found.Add((new GameRoute(target, kind), why));
         }
         // a route the OS couldn't answer for right now (DNS, adapter coming up) is skipped, not counted as unknown
-        var known = found.Where(r => r.Kind is not ("unresolved" or "no route")).Select(r => r.Kind).ToList();
+        var known = found.Where(r => r.Route.Kind is not ("unresolved" or "no route")).Select(r => r.Route.Kind).ToList();
         string worst;
         lock (_gate)
         {
             if (known.Count > 0)
             {
                 worst = Worst(known);
-                _lastGood = (worst, now);
+                // only a real wired / Wi-Fi answer is kept across a later lookup failure
+                if (worst is "wired" or "wifi") { _lastGood = (worst, now); Why = ""; }
+                else Why = FirstWhy(found, "could not tell wired from Wi-Fi");
             }
-            else worst = _lastGood is { } g && now - g.At < KeepLastGoodFor ? g.Kind : "unknown";
-            routes = found.Select(r => r.Kind == "no route" ? r with { Kind = "unknown" } : r).ToList();
-            _cache = (key, worst, routes, now);
+            else
+            {
+                worst = _lastGood is { } g && now - g.At < KeepLastGoodFor ? g.Kind : "unknown";
+                Why = worst == "unknown" ? FirstWhy(found, "no route") : "";
+            }
+            routes = found.Select(r => r.Route.Kind == "no route" ? r.Route with { Kind = "unknown" } : r.Route).ToList();
+            if (worst is "wired" or "wifi") _cache = (key, worst, routes, now);
+            else _cache = null;
         }
         return worst;
     }
 
-    /// <summary>The kind for one remote, or null when the OS lookup itself failed (no adapter found for the route).</summary>
-    private string? KindFor(IPAddress remote, IReadOnlyList<AdapterInfo>? all)
+    private static string FirstWhy(List<(GameRoute Route, string Why)> found, string fallback)
     {
+        foreach (var r in found)
+            if (r.Route.Kind == "unknown" && r.Why.Length > 0) return r.Why;
+        foreach (var r in found)
+            if (r.Why.Length > 0) return r.Why;
+        return fallback;
+    }
+
+    /// <summary>The kind for one remote, or null when the OS lookup itself failed (no adapter found for the route).
+    /// <paramref name="why"/> is a fixed phrase when the kind is unknown, else empty.</summary>
+    private string? KindFor(IPAddress remote, IReadOnlyList<AdapterInfo>? all, out string why)
+    {
+        why = "";
         if (_routeFor is not null && all is not null)
         {
-            var id = _routeFor(remote);
-            if (id is null) return null;
+            string? id;
+            try { id = _routeFor(remote); } catch (Exception) { why = "no route"; return null; }
+            if (id is null) { why = "no route"; return null; }
             var nic = all.FirstOrDefault(n => n.Id == id);
-            return nic is null ? null : Follow(nic, all);
+            if (nic is null)
+            {
+                // the route index is not in the adapter list (a filter, or Proton/Wine returning a bad index)
+                var live = all.Where(n => n.Up && !IsLayer(n.Facts) && Classify(n.Facts) is "wired" or "wifi").ToList();
+                if (live.Count == 1) return Classify(live[0].Facts);
+                why = "the route did not match an adapter";
+                return null;
+            }
+            var kind = Follow(nic, all);
+            if (kind == "unknown") why = ExplainUnknown(nic.Facts);
+            return kind;
         }
-        var local = _localFor(remote);
-        if (local is null) return null;
-        var f = _factsFor(local);
-        return f is null ? null : Classify(f);
+        IPAddress? local;
+        try { local = _localFor(remote); } catch (Exception) { why = "no route"; return null; }
+        if (local is null) { why = "no route"; return null; }
+        NicFacts? f;
+        try { f = _factsFor(local); } catch (Exception) { why = "could not tell wired from Wi-Fi"; return null; }
+        if (f is null) { why = "could not tell wired from Wi-Fi"; return null; }
+        var one = Classify(f);
+        if (one == "unknown") why = ExplainUnknown(f);
+        return one;
     }
 
     public string KindForRemote(IPAddress remote)
     {
         IReadOnlyList<AdapterInfo>? all = null;
         if (_nics is not null) try { all = _nics(); } catch (Exception) { }
-        return KindFor(remote, all) ?? "unknown";
+        return KindFor(remote, all, out _) ?? "unknown";
     }
 
     /// <summary>wifi &lt; unknown &lt; wired.</summary>
@@ -166,23 +220,33 @@ public sealed class GameLink : IDisposable
         return best switch { 2 => "wired", 0 => "wifi", _ => "unknown" };
     }
 
-    private static readonly string[] WifiWords = { "wi-fi", "wifi", "wireless", "wlan", "802.11", "airport" };
+    private static readonly string[] WifiWords = { "wi-fi", "wifi", "wireless", "wlan", "wlp", "wlx", "802.11", "airport" };
     private static readonly string[] VirtualWords =
     {
         "virtual", "vpn", "tap-", "tap ", "tap0", "wintun", "wireguard", "tailscale", "zerotier", "hamachi", "openvpn", "hyper-v",
         "vmware", "virtualbox", "vethernet", "npcap", "loopback", "teredo", "isatap", "6to4", "anyconnect", "fortinet", "globalprotect",
-        "nordlynx", "radmin", "softether", "parsec", "pangp", "cloudflare warp", "proton", "mullvad", "expressvpn", "n2n", "network bridge",
+        "nordlynx", "radmin", "softether", "parsec", "pangp", "cloudflare warp", "protonvpn", "proton vpn", "mullvad", "expressvpn", "n2n", "network bridge",
         "mac bridge", "multiplexor", "kernel debug",
     };
     private static readonly string[] BridgeWords = { "hyper-v virtual ethernet", "vethernet", "network bridge", "mac bridge", "virtual switch", "multiplexor" };
     private static readonly string[] TetherWords = { "remote ndis", "rndis", "apple mobile device ethernet", "iphone", "android", "mobile broadband", "wwan" };
     private static readonly string[] PowerlineWords = { "powerline", "homeplug" };
 
-    // IANA ifType values that are never a wired / Wi-Fi last hop
-    private static readonly int[] NonLinkIfTypes = { 1 /*other*/, 23 /*ppp*/, 24 /*loopback*/, 28 /*slip*/, 37 /*atm*/, 63 /*isdn*/, 131 /*tunnel*/, 243, 244 /*wwan*/ };
-    private const int IfEthernet = 6, IfGigabit = 117, IfWifi = 71, IfPropVirtual = 53;
+    // IANA ifType values that are never a wired / Wi-Fi last hop. ifType 1 (other) is NOT here: some Ethernet and
+    // Wi-Fi drivers report it, and the medium below still decides.
+    private static readonly int[] NonLinkIfTypes = { 23 /*ppp*/, 24 /*loopback*/, 28 /*slip*/, 37 /*atm*/, 63 /*isdn*/, 131 /*tunnel*/, 243, 244 /*wwan*/ };
+    private const int IfWifi = 71, IfPropVirtual = 53;
     // NDIS_PHYSICAL_MEDIUM
     private const int MedUnspecified = 0, MedWirelessLan = 1, MedPowerLine = 4, MedWirelessWan = 8, MedNative80211 = 9, MedBluetooth = 10, MedWiMax = 12, Med8023 = 14;
+    // NDIS_MEDIUM (not the physical medium). 0 is 802.3 only when this field was actually read.
+    private const int MediaNative80211 = 16, MediaWirelessWan = 9;
+
+    /// <summary>Ethernet-family ifTypes. 6 is the common one; 7/11/26/62/69/117 show up on older and multi-gig drivers,
+    /// and 161 is a link-aggregation team of Ethernet ports.</summary>
+    private static bool EthernetIf(int ifType) => ifType is 6 or 7 or 11 or 26 or 62 or 69 or 117 or 161;
+
+    private static bool EthernetType(NetworkInterfaceType t) => t is NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet
+        or NetworkInterfaceType.FastEthernetFx or NetworkInterfaceType.FastEthernetT or NetworkInterfaceType.Ethernet3Megabit;
 
     /// <summary>The classification rules for ONE adapter (pure; see the class summary). A virtual adapter is unknown
     /// here; <see cref="Follow"/> looks under it.</summary>
@@ -194,19 +258,37 @@ public sealed class GameLink : IDisposable
             return "unknown";
         if (NonLinkIfTypes.Contains(f.IfType)) return "unknown";
         var d = (f.Description ?? "").ToLowerInvariant();
-        if (f.IsWlan || f.Type == NetworkInterfaceType.Wireless80211 || f.IfType == IfWifi || f.Medium is MedWirelessLan or MedNative80211) return "wifi";
-        if (f.Medium is MedWirelessWan or MedBluetooth or MedWiMax or MedPowerLine) return "unknown";
+        // Wi-Fi from the OS, the wireless medium, or the NDIS media type, before any Ethernet guess
+        if (f.IsWlan || f.Type == NetworkInterfaceType.Wireless80211 || f.IfType == IfWifi || f.Medium is MedWirelessLan or MedNative80211 || f.Media == MediaNative80211)
+            return "wifi";
+        if (f.Medium is MedWirelessWan or MedBluetooth or MedWiMax or MedPowerLine || f.Media == MediaWirelessWan) return "unknown";
         if (f.IsTether || f.IsVirtual) return "unknown";
         if (WifiWords.Any(d.Contains)) return "wifi";
         if (VirtualWords.Any(d.Contains) || TetherWords.Any(d.Contains) || PowerlineWords.Any(d.Contains)) return "unknown";
-        if (f.Hardware == false || f.IfType == IfPropVirtual) return "unknown";
-        // Ethernet by ifType or medium; 2.5 / 5 / 10 GbE and USB NICs often leave the medium Unspecified
-        if ((f.IfType is IfEthernet or IfGigabit) && (f.Medium is Med8023 or MedUnspecified or < 0)) return "wired";
-        if (f.Medium == Med8023 && f.IfType == 0) return "wired";
-        if (f.IfType == 0 && f.Type is NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet or NetworkInterfaceType.FastEthernetFx
-            or NetworkInterfaceType.FastEthernetT or NetworkInterfaceType.Ethernet3Megabit)
-            return "wired";
+        if (f.IfType == IfPropVirtual) return "unknown";
+        // A clear 802.3 medium is wired even when ifType is "other" (1) or the hardware flag was left unset.
+        if (f.Medium == Med8023) return "wired";
+        // Ethernet ifType and not a known non-Ethernet medium (those returned above). An unspecified or "other"
+        // medium still counts. Hardware false with no 802.3 medium stays unknown (WAN Miniport).
+        if (EthernetIf(f.IfType) && f.Hardware != false) return "wired";
+        if (f.Hardware == false) return "unknown";
+        if ((f.IfType == 0 || f.IfType == 1) && EthernetType(f.Type)) return "wired";
+        // NDIS says 802.3 and nothing above called it a tunnel, tether or virtual adapter
+        if (f.Media == 0 && (f.Medium is MedUnspecified or < 0) && f.IfType is 0 or 1) return "wired";
         return "unknown";
+    }
+
+    /// <summary>A fixed phrase for an adapter that classified as unknown. No names, SSIDs or addresses.</summary>
+    public static string ExplainUnknown(NicFacts f)
+    {
+        var d = (f.Description ?? "").ToLowerInvariant();
+        if (f.IsTether || TetherWords.Any(d.Contains)) return "mobile tethering";
+        if (f.Type is NetworkInterfaceType.Wwanpp or NetworkInterfaceType.Wwanpp2 || f.IfType is 243 or 244
+            || f.Medium is MedWirelessWan or MedBluetooth or MedWiMax || f.Media == MediaWirelessWan)
+            return "mobile broadband";
+        if (f.Medium == MedPowerLine || PowerlineWords.Any(d.Contains)) return "powerline";
+        if (IsLayer(f)) return "virtual adapter with no physical adapter under it";
+        return "could not tell wired from Wi-Fi";
     }
 
     /// <summary>A virtual adapter worth looking under: a switch / bridge / VPN / TAP / tunnel, but not tethering, mobile
@@ -216,8 +298,9 @@ public sealed class GameLink : IDisposable
         var d = (f.Description ?? "").ToLowerInvariant();
         if (f.IsTether || TetherWords.Any(d.Contains) || PowerlineWords.Any(d.Contains)) return false;
         if (f.Type == NetworkInterfaceType.Loopback || f.IfType == 24 || d.Contains("loopback")) return false;
-        if (f.Type is NetworkInterfaceType.Wwanpp or NetworkInterfaceType.Wwanpp2 || f.IfType is 243 or 244 || f.Medium is MedWirelessWan or MedBluetooth or MedWiMax) return false;
-        if (Classify(f) == "wifi") return false;
+        if (f.Type is NetworkInterfaceType.Wwanpp or NetworkInterfaceType.Wwanpp2 || f.IfType is 243 or 244 || f.Medium is MedWirelessWan or MedBluetooth or MedWiMax || f.Media == MediaWirelessWan) return false;
+        // a real wired or Wi-Fi answer is the NIC itself, even when the hardware flag is missing
+        if (Classify(f) is "wired" or "wifi") return false;
         return f.IsVirtual || f.Hardware == false || f.IfType is IfPropVirtual or 131 or 23 || f.Type is NetworkInterfaceType.Tunnel or NetworkInterfaceType.Ppp
             || VirtualWords.Any(d.Contains);
     }
@@ -231,27 +314,62 @@ public sealed class GameLink : IDisposable
     /// followed to its ports (Linux members) or to the real NICs that are up with no address of their own (bound to the
     /// switch, Windows). A VPN / N2N / TAP / tunnel is followed to the real NIC(s) with a default gateway, which carry its
     /// packets. Several candidates: the worst. Nothing under it: unknown.
+    /// [2026-12-17] A Hyper-V NAT switch (Default Switch, WSL) keeps the physical NIC's address, so it is not the
+    /// "no address" case: the NIC that still has the gateway is used. A bound NIC the OS reports as down still counts.
+    /// If that finds nothing and only one physical adapter is up, that adapter is the answer.
     /// </summary>
     public static string Follow(AdapterInfo route, IReadOnlyList<AdapterInfo> all)
     {
         if (!IsLayer(route.Facts)) return Classify(route.Facts);
-        bool Real(AdapterInfo n) => n.Id != route.Id && n.Up && !IsLayer(n.Facts) && Classify(n.Facts) is "wired" or "wifi";
+        // a physical wired / Wi-Fi NIC. Up is not required: an external switch's bound NIC is often reported down.
+        bool Answer(AdapterInfo n) => n.Id != route.Id && !IsLayer(n.Facts) && Classify(n.Facts) is "wired" or "wifi";
         List<AdapterInfo> under;
-        if (IsBridge(route))
+        if (IsBridge(route) && route.Members is { Count: > 0 } m)
+            under = all.Where(n => m.Contains(n.Id) && Answer(n)).ToList();
+        else if (IsBridge(route))
         {
-            under = route.Members is { Count: > 0 } m
-                ? all.Where(n => m.Contains(n.Id)).Where(Real).ToList()
-                : all.Where(n => Real(n) && !n.HasIp).ToList();
+            under = all.Where(n => Answer(n) && !n.HasIp).ToList();
+            if (under.Count == 0) under = all.Where(n => Answer(n) && n.Up && n.HasGateway).ToList();
         }
         else
         {
-            under = all.Where(n => Real(n) && n.HasGateway).ToList();
+            under = all.Where(n => Answer(n) && n.Up && n.HasGateway).ToList();
             // a VPN that is itself bridged / switched: look for the switch with the gateway, then under it
             if (under.Count == 0)
                 foreach (var sw in all.Where(n => n.Id != route.Id && n.Up && n.HasGateway && IsBridge(n)))
-                    under.AddRange(all.Where(n => Real(n) && (sw.Members is { Count: > 0 } mm ? mm.Contains(n.Id) : !n.HasIp)));
+                    under.AddRange(all.Where(n => Answer(n) && (sw.Members is { Count: > 0 } mm ? mm.Contains(n.Id) : !n.HasIp)));
+        }
+        if (under.Count == 0)
+        {
+            var live = all.Where(n => Answer(n) && n.Up).ToList();
+            if (live.Count == 1) under = live;
         }
         return under.Count == 0 ? "unknown" : Worst(under.Select(n => Classify(n.Facts)).Distinct());
+    }
+
+    /// <summary>
+    /// [2026-12-17] Wine and Proton report the Linux interface name as the adapter description and leave the physical
+    /// medium unset, so Wi-Fi looks like Ethernet. When <paramref name="root"/> has that name, fold in sysfs
+    /// (wireless / <c>DEVTYPE=wlan</c>, bridge, tether). No-op when the name is not an interface directory.
+    /// The name is only used as a path on this PC.
+    /// </summary>
+    public static NicFacts WithLinuxName(NicFacts f, string? altName = null, string root = "/sys/class/net")
+    {
+        foreach (var name in new[] { f.Description, altName })
+        {
+            if (string.IsNullOrWhiteSpace(name)) continue;
+            var trimmed = name.Trim();
+            if (trimmed.IndexOfAny(new[] { '/', '\\', '\0', ' ' }) >= 0 || trimmed is "." or "..") continue;
+            try
+            {
+                if (!Directory.Exists(Path.Combine(root, trimmed))) continue;
+            }
+            catch (Exception) { continue; }
+            var l = LinuxSysfs.Read(trimmed, root);
+            if (!l.IsWlan && !l.IsVirtual && !l.IsTether) return f;
+            return f with { IsWlan = f.IsWlan || l.IsWlan, IsVirtual = f.IsVirtual || l.IsVirtual, IsTether = f.IsTether || l.IsTether };
+        }
+        return f;
     }
 
     // ------------------------------------------------------------------ OS lookups
@@ -295,18 +413,23 @@ public sealed class GameLink : IDisposable
 
     public static NicFacts FactsOf(NetworkInterface nic)
     {
+        NicFacts f;
         if (OperatingSystem.IsWindows())
         {
             var row = WindowsIfTable.ForGuid(nic.Id);
-            return new NicFacts(nic.NetworkInterfaceType, nic.Description ?? "", IsWlan: WindowsWlan.Has(nic.Id),
-                IfType: row?.IfType ?? 0, Medium: row?.Medium ?? -1, Hardware: row?.Hardware);
+            f = new NicFacts(nic.NetworkInterfaceType, nic.Description ?? "", IsWlan: WindowsWlan.Has(nic.Id),
+                IfType: row?.IfType ?? 0, Medium: row?.Medium ?? -1, Hardware: row?.Hardware, Media: row?.Media ?? -1);
         }
-        if (OperatingSystem.IsLinux())
+        else if (OperatingSystem.IsLinux())
         {
             var l = LinuxSysfs.Read(nic.Name);
-            return new NicFacts(nic.NetworkInterfaceType, "", l.IsWlan, l.IsVirtual, l.IsTether);
+            // ifType / medium from sysfs so a driver .NET calls "Unknown" still classifies
+            var ifType = l.IsWlan ? IfWifi : l.IsVirtual || l.IsTether ? 0 : 6;
+            var medium = l.IsWlan ? MedNative80211 : l.IsVirtual || l.IsTether ? -1 : Med8023;
+            f = new NicFacts(nic.NetworkInterfaceType, "", l.IsWlan, l.IsVirtual, l.IsTether, IfType: ifType, Medium: medium, Hardware: l.IsVirtual ? false : null);
         }
-        return new NicFacts(nic.NetworkInterfaceType, nic.Description ?? "");
+        else f = new NicFacts(nic.NetworkInterfaceType, nic.Description ?? "");
+        return WithLinuxName(f, nic.Name);
     }
 }
 
@@ -339,6 +462,20 @@ public static class OsNics
         return null;
     }
 
+    /// <summary>Bridge or bond ports when <paramref name="description"/> or <paramref name="alt"/> is a Linux interface name. Empty on Windows.</summary>
+    private static IReadOnlyList<string> LinuxMembers(string? description, string? alt)
+    {
+        foreach (var name in new[] { description, alt })
+        {
+            if (string.IsNullOrWhiteSpace(name)) continue;
+            var t = name.Trim();
+            if (t.IndexOfAny(new[] { '/', '\\', '\0', ' ' }) >= 0 || t is "." or "..") continue;
+            var m = LinuxSysfs.Members(t);
+            if (m.Count > 0) return m;
+        }
+        return Array.Empty<string>();
+    }
+
     private static bool Routable(IPAddress a) =>
         !IPAddress.IsLoopback(a) && !a.IsIPv6LinkLocal && !(a.AddressFamily == AddressFamily.InterNetwork && a.GetAddressBytes() is [169, 254, ..]);
 
@@ -356,25 +493,35 @@ public static class OsNics
         if (OperatingSystem.IsWindows())
         {
             // the NDIS table also has NICs bound only to a Hyper-V switch / bridge (no IP stack, not in the .NET list)
-            var byGuid = nics.Where(n => Guid.TryParse(n.Id.Trim('{', '}'), out _)).GroupBy(n => Guid.Parse(n.Id.Trim('{', '}'))).ToDictionary(g => g.Key, g => g.First());
-            foreach (var r in WindowsIfTable.Rows())
+            var rows = WindowsIfTable.Rows();
+            if (rows.Count > 0)
             {
-                if (r.Filter) continue;
-                byGuid.TryGetValue(r.Guid, out var nic);
-                var facts = new NicFacts(nic?.NetworkInterfaceType ?? NetworkInterfaceType.Unknown, r.Description, IsWlan: WindowsWlan.Has(r.Guid.ToString("D")),
-                    IfType: r.IfType, Medium: r.Medium, Hardware: r.Hardware);
-                bool hasIp = false;
-                try { hasIp = nic is not null && nic.GetIPProperties().UnicastAddresses.Any(u => Routable(u.Address)); } catch (Exception) { }
-                list.Add(new AdapterInfo(r.Index.ToString(System.Globalization.CultureInfo.InvariantCulture), facts, r.Up && r.Connected, hasIp, nic is not null && Gateway(nic)));
+                var byGuid = nics.Where(n => Guid.TryParse(n.Id.Trim('{', '}'), out _)).GroupBy(n => Guid.Parse(n.Id.Trim('{', '}'))).ToDictionary(g => g.Key, g => g.First());
+                foreach (var r in rows)
+                {
+                    if (r.Filter) continue;
+                    byGuid.TryGetValue(r.Guid, out var nic);
+                    var facts = GameLink.WithLinuxName(new NicFacts(nic?.NetworkInterfaceType ?? NetworkInterfaceType.Unknown, r.Description, IsWlan: WindowsWlan.Has(r.Guid.ToString("D")),
+                        IfType: r.IfType, Medium: r.Medium, Hardware: r.Hardware, Media: r.Media), nic?.Name);
+                    bool hasIp = false;
+                    try { hasIp = nic is not null && nic.GetIPProperties().UnicastAddresses.Any(u => Routable(u.Address)); } catch (Exception) { }
+                    // Wine/Proton: the description is the Linux name, and bridge ports are only in sysfs
+                    var members = LinuxMembers(r.Description, nic?.Name);
+                    list.Add(new AdapterInfo(r.Index.ToString(System.Globalization.CultureInfo.InvariantCulture), facts, r.Up && r.Connected, hasIp, nic is not null && Gateway(nic), members.Count > 0 ? members : null));
+                }
+                return list;
             }
-            return list;
+            // GetIfTable2 failed (older Proton / Wine). Fall through to the .NET list and sysfs.
         }
         foreach (var nic in nics)
         {
             bool hasIp = false;
             try { hasIp = nic.GetIPProperties().UnicastAddresses.Any(u => Routable(u.Address)); } catch (Exception) { }
-            var members = OperatingSystem.IsLinux() ? LinuxSysfs.Members(nic.Name) : Array.Empty<string>();
-            list.Add(new AdapterInfo(nic.Name, GameLink.FactsOf(nic), nic.OperationalStatus == OperationalStatus.Up, hasIp, Gateway(nic), members));
+            var members = OperatingSystem.IsLinux() || Directory.Exists("/sys/class/net") ? LinuxSysfs.Members(nic.Name) : Array.Empty<string>();
+            var id = OperatingSystem.IsWindows()
+                ? IndexOf(nic)?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? nic.Name
+                : nic.Name;
+            list.Add(new AdapterInfo(id, GameLink.FactsOf(nic), nic.OperationalStatus == OperationalStatus.Up, hasIp, Gateway(nic), members));
         }
         return list;
     }
@@ -386,10 +533,10 @@ public static class OsNics
 /// </summary>
 public static class WindowsIfTable
 {
-    public sealed record Row(int Index, Guid Guid, string Description, int IfType, int Medium, bool Hardware, bool Filter, bool Up, bool Connected);
+    public sealed record Row(int Index, Guid Guid, string Description, int IfType, int Medium, bool Hardware, bool Filter, bool Up, bool Connected, int Media = 0);
 
     private const int RowSize = 1352;
-    private const int OffIndex = 8, OffGuid = 12, OffDescription = 542, OffType = 1128, OffMedium = 1140, OffFlags = 1152, OffOper = 1156, OffMedia = 1164;
+    private const int OffIndex = 8, OffGuid = 12, OffDescription = 542, OffType = 1128, OffNdisMedium = 1136, OffMedium = 1140, OffFlags = 1152, OffOper = 1156, OffMedia = 1164;
 
     /// <summary>Parse one MIB_IF_ROW2 (pure; tests feed it bytes).</summary>
     public static Row Parse(ReadOnlySpan<byte> r)
@@ -399,7 +546,7 @@ public static class WindowsIfTable
         if (z >= 0) desc = desc[..z];
         var flags = r[OffFlags];
         return new Row(I(r, OffIndex), new Guid(r.Slice(OffGuid, 16)), desc, I(r, OffType), I(r, OffMedium),
-            Hardware: (flags & 0x01) != 0, Filter: (flags & 0x02) != 0, Up: I(r, OffOper) == 1, Connected: I(r, OffMedia) != 2);
+            Hardware: (flags & 0x01) != 0, Filter: (flags & 0x02) != 0, Up: I(r, OffOper) == 1, Connected: I(r, OffMedia) != 2, Media: I(r, OffNdisMedium));
     }
 
     private static int I(ReadOnlySpan<byte> r, int off) => System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(r.Slice(off, 4));
@@ -501,7 +648,8 @@ public static class LinuxSysfs
             }
             return new(wlan, isVirtual, tether);
         }
-        catch (Exception) { return new(false, true, false); }
+        // a failed read is "not known", not "virtual": calling it virtual made every adapter unknown
+        catch (Exception) { return new(false, false, false); }
     }
 }
 
