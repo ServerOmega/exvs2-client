@@ -307,22 +307,23 @@ public class NetcodeActiveTests
         Assert.False(asked);
     }
 
-    // ---------------------------------------------------------------- post-match "hook off"
+    // ---------------------------------------------------------------- post-match delay evidence
 
     [Fact]
-    public void Post_match_says_hook_off_not_fixed_when_a_cab_has_no_hook_stats()
+    public void Missing_samples_or_a_current_inactive_hook_do_not_assert_a_historical_hook_off()
     {
         // the ini says adaptive but there are no samples at all
         var none = HookDelayStats.Merge(null, null, null, adaptive: true, cap: 12);
-        Assert.Equal(MatchNet.HookOffLabel, none.Label);
+        Assert.Equal("Not reported", none.Label);
         var o = HookDelayStats.Overlay(none);
-        Assert.Equal(MatchNet.HookOffSource, o.Source);
-        Assert.Equal(MatchNet.HookOffLabel, o.Label);
+        Assert.Equal("reported", o.Source);
+        Assert.Equal("Not reported", o.Label);
         // keyDelay doesn't make it look adaptive either
-        Assert.Equal(MatchNet.HookOffLabel, HookDelayStats.Overlay(HookDelayStats.Merge(null, null, 4, true, 12)).Label);
-        // the cab's hook said its netcode was off: hook off even with numbers
+        Assert.Equal("Not reported", HookDelayStats.Overlay(HookDelayStats.Merge(null, null, 4, true, 12)).Label);
+        // A current inactive snapshot does not discard the saved game measurement.
         var off = HookDelayStats.Overlay(new HookDelay(4, 8, 6, 4, 8, 12, 8, null, null, null, true), netActive: false);
-        Assert.Equal(MatchNet.HookOffSource, off.Source);
+        Assert.Equal("reported", off.Source);
+        Assert.Equal("8f", off.Label);
         Assert.Null(off.Min);
         // a working hook keeps its label
         Assert.Equal("adaptive", HookDelayStats.Overlay(new HookDelay(4, 8, 6, 4, 8, 12, 8, null, null, null, true), netActive: true).Source);
@@ -331,22 +332,62 @@ public class NetcodeActiveTests
     }
 
     [Fact]
-    public void Shared_reports_say_hook_off_for_a_bare_game_flag_and_read_old_bare_fixed_as_hook_off()
+    public void Local_and_legacy_shared_game_measurements_do_not_infer_hook_state()
     {
         var rep = new MatchNet.Report(1, 2, 0, 0, false, 0, null, Array.Empty<MatchNet.Man>(),
             new MatchNet.Net(6, 6, 0, 0, 0, Array.Empty<MatchNet.Peer>()), 0, false);
         var shared = MatchShare.Build(rep, null, null, null);
-        Assert.Equal(MatchNet.HookOffSource, shared.Net!.DelaySource);
-        Assert.Equal(MatchNet.HookOffLabel, shared.Net.DelayLabel);
+        Assert.Equal("reported", shared.Net!.DelaySource);
+        Assert.Equal("6f", shared.Net.DelayLabel);
 
         var old = new SharedReport { Pk = "0123456789abcdef", Net = new SharedNet { InputDelay = 6, DelaySource = "fixed" } };
         var net = MatchShare.NetOf(old)!;
-        Assert.Equal(MatchNet.HookOffSource, net.DelaySource);
-        Assert.Equal(MatchNet.HookOffLabel, net.DelayLabel);
+        Assert.Equal("reported", net.DelaySource);
+        Assert.Equal("6f", net.DelayLabel);
         var keyed = new SharedReport { Pk = "0123456789abcdef", Net = new SharedNet { InputDelay = 4, DelaySource = "fixed", DelayLabel = "Fixed 4f (keyDelay)" } };
         Assert.Equal("Fixed 4f (keyDelay)", MatchShare.NetOf(keyed)!.DelayLabel);
         var adaptive = new SharedReport { Pk = "0123456789abcdef", Net = new SharedNet { InputDelay = 8, DelaySource = "adaptive", DelayMin = 4, DelayMax = 8 } };
         Assert.Equal("adaptive", MatchShare.NetOf(adaptive)!.DelaySource);
+    }
+
+    [Theory]
+    [InlineData(9u, "9f")]
+    [InlineData(0u, "Not reported")]
+    public void Legacy_hook_off_labels_are_repaired_without_losing_stalls_or_start_delay(uint delay, string label)
+    {
+        var old = new SharedReport
+        {
+            Pk = "0123456789abcdef",
+            Net = new SharedNet { InputDelay = delay, StartDelay = 9, Stalls = 122, StallFrames = 396,
+                DelaySource = MatchNet.HookOffSource, DelayLabel = MatchNet.HookOffLabel },
+        };
+        var result = MatchShare.NetOf(old)!;
+        Assert.Equal(label, result.DelayLabel);
+        Assert.Equal(9u, result.StartDelay);
+        Assert.Equal(122u, result.Stalls);
+        Assert.Equal(396u, result.StallFrames);
+        Assert.Null(result.DelayMin);
+        Assert.Null(result.DelayMax);
+        var absent = old with { Net = old.Net! with { InputDelay = null } };
+        Assert.Equal("Not reported", MatchShare.NetOf(absent)!.DelayLabel);
+    }
+
+    [Fact]
+    public void Saved_1on1_summary_uses_game_report_when_the_overlay_has_no_samples()
+    {
+        var report = new MatchNet.Report(1, 2, 0, 0, true, 106, null,
+            new[] { new MatchNet.Man(2, false, 111) }, new MatchNet.Net(9, 9, 0, 121, 288, Array.Empty<MatchNet.Peer>()),
+            4, true);
+        var summary = MatchNet.Summarize(report, Array.Empty<MatchNet.Report>(), _ => null, Array.Empty<MatchNet.SeatInfo>());
+        var own = Assert.Single(summary.Players, p => p.You);
+        Assert.Equal("9f", own.Net!.DelayLabel);
+        var overlay = HookDelayStats.Overlay(HookDelayStats.Merge(null, null, 4, true, 9), netActive: true);
+        var overlaid = MatchNet.WithHookDelay(summary, new Dictionary<string, MatchNet.HookDelayOverlay>
+            { [SeatKeys.Pilot(2, 1)] = overlay });
+        Assert.Equal("9f", Assert.Single(overlaid.Players, p => p.You).Net!.DelayLabel);
+        Assert.Equal(121u, Assert.Single(overlaid.Players, p => p.You).Net!.Stalls);
+        Assert.Null(Assert.Single(overlaid.Players, p => p.You).Net!.DelayMin);
+        Assert.Equal("9f", MatchShare.Build(report, null, null, overlay).Net!.DelayLabel);
     }
 
     // ---------------------------------------------------------------- presence
