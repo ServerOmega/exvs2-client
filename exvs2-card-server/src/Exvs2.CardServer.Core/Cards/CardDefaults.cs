@@ -58,9 +58,22 @@ public static class CardDefaults
         if (u is not null)
         {
             var navs = 0;
+            var costumes = 0;
             foreach (var n in u.GuestNavs)
+            {
                 if (!n.HasGuestNavRemains || n.GuestNavRemains == 0) { n.GuestNavRemains = NavigatorRemains; navs++; }
+                // [2026-12-17] A battle navigator's costume stays the default. The editor used to send costume 0
+                // as a set field. The battle loader treats that as "no costume", so the navigator is invisible
+                // and silent and the game uses the default one. Leaving the field out means the default look.
+                // The menu navigator is left as it was. Only the reply changes.
+                if (n.BattleNavSettingFlag && !n.GuestNavSettingFlag && n.HasGuestNavCostume && n.GuestNavCostume == 0)
+                {
+                    n.ClearGuestNavCostume();
+                    costumes++;
+                }
+            }
             if (navs > 0) filled.Add("navigator_remains");
+            if (costumes > 0) filled.Add("battle_navigator_costume");
         }
         if (lc is not null)
         {
@@ -93,6 +106,10 @@ public static class CardDefaults
                 filled.Add("sticker");
             }
             mu.Customize ??= new LcUser.Types.CustomizeGroup();
+            // [2026-12-17] Members-only navigators (Kano Clans and others) are ignored unless the card is marked
+            // paid. Cards created here already are. Cards imported from an older server were sent unpaid, so the
+            // game fell back to the default navigator in battle. Only the reply changes.
+            if (!mu.PaidFlag) { mu.PaidFlag = true; filled.Add("paid"); }
             ProtoRequired.Fill(lc);
         }
         if (p is not null) ProtoRequired.Fill(p);

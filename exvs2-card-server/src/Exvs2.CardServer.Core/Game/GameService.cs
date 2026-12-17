@@ -521,7 +521,17 @@ public sealed class GameService
     /// <summary>[2026-12-13 ping limit] The game's pre-battle ping limit in effect (gameData.blacklistThresholdRtt, else 300 ms).</summary>
     public uint PingLimitMs => PreBattleStore.PingLimit(Cfg.GameData.BlacklistThresholdRtt);
 
-    private Rsp.LoadGameData LoadGameData() => GameTables.GameData(Cfg, Now, Zone, _log);
+    private Rsp.LoadGameData LoadGameData()
+    {
+        var d = GameTables.GameData(Cfg, Now, Zone, _log);
+        // [2026-12-17] The game drops a battle navigator whose id is not in this boot list and uses the default
+        // one instead, so the player neither sees nor hears the navigator they picked. Add the ids their cards
+        // actually use. A list that already has the id is left as it is.
+        var have = new HashSet<uint>(d.ReleaseGuestNavId);
+        foreach (var id in _cards.GuestNavigatorIds())
+            if (id <= 999 && have.Add(id)) d.ReleaseGuestNavId.Add(id);
+        return d;
+    }
 
     private (string Id, TimeZoneInfo Tz)? _zone;
     private TimeZoneInfo Zone
