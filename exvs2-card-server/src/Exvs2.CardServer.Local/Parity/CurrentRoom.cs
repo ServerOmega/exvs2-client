@@ -448,6 +448,10 @@ public sealed class RoomSnapshotStore
         public bool CrossServer { get; set; }
         public string? HostServer { get; set; }
         public List<RoomSeat> Seats { get; set; } = new();
+        /// <summary>[2026-12-17 failed matches] "drop" once a view said a player dropped out (sticky). Null = not said.</summary>
+        public string? Ended { get; set; }
+        /// <summary>[2026-12-17 failed matches] The matchmaker's end reason (played / failed / noshow / drop), once a view said it.</summary>
+        public string? EndReason { get; set; }
     }
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -471,6 +475,9 @@ public sealed class RoomSnapshotStore
             var e = _list.FirstOrDefault(x => x.RoomId == room.RoomId && at - x.LastSeen < 6 * 3600);
             if (e is null) { e = new Entry { RoomId = room.RoomId, FirstSeen = at }; _list.Add(e); }
             e.LastSeen = at; e.Mode = room.Mode; e.CrossServer = room.CrossServer; e.HostServer = room.HostServer ?? e.HostServer;
+            // [2026-12-17 failed matches] how the room ended, for Match history (a later view without the words keeps them)
+            if (room.Ended is { Length: > 0 } ended) e.Ended = ended;
+            if (room.EndReason is { Length: > 0 } reason) e.EndReason = reason;
             var merged = new List<RoomSeat>();
             foreach (var s in room.Seats)
             {
@@ -521,6 +528,18 @@ public sealed class RoomSnapshotStore
     }
 
     public int Count { get { lock (_gate) return _list.Count; } }
+
+    /// <summary>[2026-12-17 failed matches] Copies of the remembered rooms this pilot sat in, newest first (at most <paramref name="max"/>).</summary>
+    public IReadOnlyList<Entry> ForPilot(uint pilot, int max = Keep)
+    {
+        if (pilot == 0) return Array.Empty<Entry>();
+        lock (_gate)
+            return _list.Where(x => { var pk = Core.Play.SeatKeys.Pilot(x.RoomId, pilot); return x.Seats.Any(s => s.Pk == pk); })
+                .OrderByDescending(x => x.FirstSeen).Take(Math.Max(0, max))
+                .Select(x => new Entry { RoomId = x.RoomId, FirstSeen = x.FirstSeen, LastSeen = x.LastSeen, Mode = x.Mode, CrossServer = x.CrossServer,
+                    HostServer = x.HostServer, Seats = x.Seats.ToList(), Ended = x.Ended, EndReason = x.EndReason })
+                .ToList();
+    }
 
     /// <summary>[2026-11-22 profiles] The profile key last seen with this player name in a remembered room (null = none,
     /// or two different keys share the name). Lets a name on Match history / Replays open a shared profile.</summary>
