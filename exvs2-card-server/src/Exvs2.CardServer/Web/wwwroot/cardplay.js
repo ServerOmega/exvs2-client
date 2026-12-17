@@ -108,7 +108,13 @@ window.exvs2FillMatchHistory = (host, data) => {
     <p class="muted" id="history-sum"></p>
     <div class="hm-list" id="history-rows"></div>`);
   const hist = (data && data.history) || [];
-  $in("#history-sum").textContent = data && data.historyTotal ? `Showing ${hist.length} of ${data.historyTotal}.` : "No battles recorded yet.";
+  // [2026-12-17 failed matches] rooms that never became a match (data.failed, from /api/card/history/failed) are listed in
+  // time order with the played ones; data.onlyFailed shows only those
+  const failed = (data && data.failed) || [];
+  const onlyFailed = !!(data && data.onlyFailed);
+  $in("#history-sum").textContent = onlyFailed
+    ? (failed.length ? `${failed.length} failed match(es).` : "No failed matches.")
+    : (data && data.historyTotal ? `Showing ${hist.length} of ${data.historyTotal}.` : "No battles recorded yet.") + (failed.length && !onlyFailed ? ` Plus ${failed.length} failed match(es).` : "");
   const card = (r) => {
     const res = r.win == null ? "none" : (r.win ? "win" : "lose");
     const self = { ...(r.self || {}), name: (data && data.cardName) || (r.self && r.self.name) || "", suitId: r.suitId, suitName: r.suitName };
@@ -151,7 +157,25 @@ window.exvs2FillMatchHistory = (host, data) => {
         // [2026-12-06 room data] the replay a cab saved for this match (best guess by time and suit)
         r.replay ? el("a", { class: "small hm-replay", href: `/api/replays/download?folder=${encodeURIComponent(r.replay.folder)}&file=${encodeURIComponent(r.replay.file)}`, title: "Download the replay a cab saved for this match", text: "Replay" }) : null));
   };
-  $in("#history-rows").replaceChildren(...(hist.length ? hist.map(card) : [el("p", { class: "muted", text: "No battle history yet." })]));
+  const failCard = (f) => {
+    const notStarted = f.kind === "notstarted";
+    const names = (list, fallback) => list && list.length ? el("ul", { class: "plain" }, ...list.map((n, i) => el("li", { class: "hm-p" + (i === 0 && fallback === "Team" ? " self" : "") }, el("span", { class: "hm-nopic", "aria-hidden": "true" }), el("span", { class: "hm-pwho" }, el("b", { class: "hm-pname", "data-no-i18n": "", text: n }))))) : el("p", { class: "muted hm-nofoes", text: "Not recorded" });
+    return el("article", { class: "hm fail " + (notStarted ? "notstarted" : "cancelled") },
+      el("header", { class: "hm-head" },
+        el("span", { class: "hm-res", text: notStarted ? "DIDN'T START" : "CANCELLED" }),
+        el("span", { class: "hm-mode", text: f.mode || "Online" }),
+        f.server ? el("span", { class: "muted", translate: "no", text: f.server }) : null,
+        el("time", { class: "hm-when", datetime: f.playedAt || null, text: histWhen(f.playedAt) })),
+      el("p", { class: "banner " + (notStarted ? "warn" : "bad") + " hm-failwhy", text: f.reason || (notStarted ? "Match didn't start." : "Match cancelled.") }),
+      el("div", { class: "hm-vs" },
+        el("div", { class: "hm-team mine", "aria-label": "Team" }, el("h4", { text: "Team" }), names(f.team, "Team")),
+        el("div", { class: "hm-vsmark", "aria-hidden": "true", text: "VS" }),
+        el("div", { class: "hm-team theirs", "aria-label": "Opponents" }, el("h4", { text: "Opponents" }), names(f.opponents, "Opponents"))));
+  };
+  const when = x => { const t = Date.parse(x || ""); return Number.isFinite(t) ? t : 0; };
+  const items = [...(onlyFailed ? [] : hist.map(r => ({ at: when(r.playedAt), make: () => card(r) }))), ...failed.map(f => ({ at: when(f.playedAt), make: () => failCard(f) }))];
+  if (failed.length) items.sort((a, b) => b.at - a.at);
+  $in("#history-rows").replaceChildren(...(items.length ? items.map(x => x.make()) : [el("p", { class: "muted", text: onlyFailed ? "No failed matches." : "No battle history yet." })]));
 };
 
 window.exvs2CardPlay = async () => {

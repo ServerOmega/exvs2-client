@@ -428,6 +428,22 @@ public sealed class MatchNetStore(Database db)
         return list;
     }
 
+    /// <summary>[2026-12-17 failed matches] The room ids of a card's online results received since <paramref name="sinceUnix"/>
+    /// (a room with a saved result was played, so Match history doesn't list it as failed).</summary>
+    public HashSet<uint> RoomIds(long cardId, long sinceUnix)
+    {
+        var set = new HashSet<uint>();
+        using var c = db.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT payload FROM results WHERE card_id = $c AND kind = 'vsm-on' AND received_at >= $s";
+        cmd.Parameters.AddWithValue("$c", cardId);
+        cmd.Parameters.AddWithValue("$s", sinceUnix);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            if (MatchNet.Decode((byte[])r[0]) is { } rep) set.Add(rep.RoomId);
+        return set;
+    }
+
     /// <summary>The newest online row of a card (for the room view once the match is over).</summary>
     public Row? Latest(long cardId, long sinceUnix)
     {

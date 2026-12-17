@@ -64,3 +64,12 @@
 /* [2026-11-22] .oe-play's margin reset dropped main's "margin:0 auto", so these pages hugged the sidebar. Center them. */
 main.oe-play{margin-left:auto;margin-right:auto}
 body[data-page=leaderboards] main{max-width:min(1240px,100%)}
+
+/* [2026-12-17 failed matches] rooms that never became a match: DIDN'T START (amber) and CANCELLED (red) */
+.hm.fail{border-left-color:var(--warn)}
+.hm.fail.cancelled{border-left-color:var(--bad)}
+.hm.fail .hm-res{background:var(--warn);color:#1a1a00}
+.hm.fail.cancelled .hm-res{background:var(--bad);color:#fff}
+.hm-failwhy{margin:6px 0 0}
+.hist-onlyfailed{margin:0 0 0 6px}
+

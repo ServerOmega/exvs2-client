@@ -33,6 +33,10 @@
 <section class="card" data-stab="room" data-nodirty id="roomautosec"><h2>Current room</h2>
 <label class="check"><input type="checkbox" id="roomauto" checked> Open Current room when a match starts</label>
 <p class="hint">On by default. When a cab on this PC joins a match, the Current room page opens once. If you're in the middle of an unsaved edit, a small notice with Open is shown instead.</p></section>
+<section class="card" data-stab="netdiag" id="netdiagsec" data-nodirty><div class="row spread"><h2>Network diagnostics</h2><button type="button" id="netdiagrun">Run checks</button></div>
+<p class="muted">Checks your connection for online play. Nothing is changed on your PC or router.</p>
+<div id="netdiaglist" class="netdiag" role="list" aria-live="polite"></div>
+<p class="hint" id="netdiagsum"></p></section>
 <section class="card" data-stab="lm" id="lmsec"><h2>LM</h2>
 <p class="hint" id="lmorder">Start in this order: card servers → LM → cabs. Changing stand-in, Official, Lite or Custom LM settings needs a preview and confirm. If the LM is running and no cab is open, confirm stops it, saves, then starts the new mode. A backup of data/client.json is kept.</p>
 <p class="hint" id="lmstatus">Checking LM status…</p>

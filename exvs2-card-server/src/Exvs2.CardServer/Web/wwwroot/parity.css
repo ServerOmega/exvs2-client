@@ -396,3 +396,175 @@ dialog.privroomdlg .roomcode-in { flex: 1 1 160px; min-width: 0; text-transform:
 .pill.pl-srv-yours { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .pill.pl-srv-cross { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .pill.pl-srv-none { color: var(--muted); border-style: dashed; }
+
+/* [2026-12-17 room overhaul] Current room scoreboard: the teams face each other across a VS, one line per player with a
+   big name and a big ping. Static (no motion): the room refreshes every second and nothing here may replay. */
+.rsb-wrap { margin: 10px 0 6px; }
+.rsb { display: grid; gap: 12px; }
+.rsb.two { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; }
+.rsb-vs { align-self: center; font-weight: 700; font-style: italic; font-size: 30px; letter-spacing: .04em; color: var(--accent, #2db7e5); padding: 0 4px; }
+.rsb-team { background: color-mix(in srgb, var(--panel) 85%, #0e89cc); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.rsb-team.mine { border-color: var(--accent, #2db7e5); }
+.rsb-team.win { border-top: 4px solid var(--accent, #2db7e5); }
+.rsb-team.lose { border-top: 4px solid var(--bad); }
+.rsb-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.rsb-head h3 { margin: 0; font-size: 17px; }
+.rsb-res { font-weight: 700; letter-spacing: .1em; font-size: 13px; padding: 1px 10px; border-radius: 4px; color: #fff; background: var(--off); }
+.rsb-res.win { background: linear-gradient(90deg, #019ccc, #0e89cc); color: #f4fbff; }
+.rsb-res.lose { background: var(--bad); }
+.rsb-total { margin-left: auto; font-size: 20px; font-variant-numeric: tabular-nums; }
+.rsb-seat { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.rsb-head + .rsb-seat { border-top: 0; }
+.rsb-seat.dropped { outline: 2px solid var(--bad); outline-offset: -2px; border-radius: 6px; padding-left: 4px; padding-right: 4px; }
+.rsb-art { width: 64px; min-height: 48px; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 6px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.rsb-art img { max-width: 64px; max-height: 64px; object-fit: contain; }
+.rsb-art .msname, .rsb-art figcaption { display: none; }
+.rsb-noart { width: 34px; height: 34px; opacity: .45; background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg fill='%232db7e5'%3E%3Cpath d='M20 3l5 8-2 2h-6l-2-2z'/%3E%3Cpath d='M12 14h16l2 11H10z'/%3E%3Cpath d='M13 25h5v12h-5zM22 25h5v12h-5z'/%3E%3C/g%3E%3C/svg%3E"); }
+.rsb-name { font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+.rsb-sub { font-size: 13px; }
+.rsb-score { text-align: right; line-height: 1.15; }
+.rsb-score span { display: block; font-size: 11px; }
+.rsb-score b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.rsb-net { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.rsb-ping { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rsb-ping.ping-ok { color: var(--ok); } .rsb-ping.ping-mid { color: var(--warn); } .rsb-ping.ping-bad { color: var(--bad); } .rsb-ping.ping-na { color: var(--muted); font-weight: 400; }
+.rsb-note { margin: 6px 0 0; }
+.room-net { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
+.room-nethead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.room-nethead h3 { margin: 0; }
+.room-netswitch { margin: 0; }
+@media (max-width: 760px) {
+  .rsb.two { grid-template-columns: 1fr; }
+  .rsb-vs { justify-self: center; font-size: 22px; }
+  .rsb-seat { grid-template-columns: 48px minmax(0, 1fr) auto; }
+  .rsb-seat .rsb-score { grid-column: 2; text-align: left; }
+  .rsb-art { width: 48px; }
+}
+
+/* [2026-12-17 player views] Large / Medium / Compact. Compact is the table as it was. */
+.plview { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 4px 0 10px; }
+.plview-modes { display: inline-flex; gap: 6px; }
+.plview-modes .tab.on { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); box-shadow: inset 0 -2px 0 var(--accent, #2db7e5); }
+.plsortpick { margin: 0; }
+.plsortdir { min-width: 34px; padding: 4px 8px; }
+th.plsortable { cursor: pointer; user-select: none; }
+th.plsortable:hover, th.plsortable:focus-visible { color: var(--accent, #2db7e5); }
+th.plsorted { color: var(--accent, #2db7e5); }
+th.plsorted[aria-sort=ascending]::after { content: " ▲"; font-size: 10px; }
+th.plsorted[aria-sort=descending]::after { content: " ▼"; font-size: 10px; }
+/* Medium: the same list, bigger */
+.plfit table.plmode-medium { font-size: 15px; }
+.plfit table.plmode-medium > tbody > tr > td { padding-top: 12px; padding-bottom: 12px; }
+.plfit table.plmode-medium .plname { font-size: 16px; font-weight: 700; }
+.plfit table.plmode-medium .plsuit-pic { width: 56px; height: 56px; }
+.plfit table.plmode-medium .pllevel-pic { height: 34px; }
+/* Large: tiles, with the player's suit picture on top (a drawn outline when the picture isn't there) */
+.plfit table.plmode-large { display: block; }
+.plfit table.plmode-large > thead { display: none; }
+.plfit table.plmode-large > tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.plfit table.plmode-large > tbody > tr { display: flex; flex-direction: column; position: relative; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: color-mix(in srgb, var(--panel) 88%, #0e89cc); padding-bottom: 8px; }
+.plfit table.plmode-large > tbody > tr > td { display: block; border: 0; padding: 2px 12px; white-space: normal; }
+.plfit table.plmode-large > tbody > tr > td::before { content: none !important; }
+.plfit table.plmode-large > tbody > tr > td[colspan] { padding: 12px; }
+.plfit table.plmode-large > tbody > tr:has(> td[colspan]) { grid-column: 1 / -1; }
+.plfit table.plmode-large td.plsuit { order: -1; padding: 0 0 6px; display: flex; flex-direction: column; align-items: center; }
+.plfit table.plmode-large td.plsuit::after { content: none; }
+.plfit table.plmode-large .plsuit-pic { width: 100%; height: 130px; margin: 0 0 4px; border-radius: 0; object-fit: contain; }
+/* [2026-12-17] no placeholder art: without a real suit picture the tile starts at the name, with no empty art area */
+.plfit table.plmode-large td.plsuit:not(:has(img)) { min-height: 0; padding-top: 8px; background: none; }
+.plfit table.plmode-large td.plsuit.plsuit-none { display: none; }
+.plfit table.plmode-large > tbody > tr:has(> td.plsuit:not(:has(img))) { padding-top: 4px; }
+.plfit table.plmode-large td.plsuit > span { font-size: 12px; color: var(--muted); text-align: center; padding: 0 8px; }
+.plfit table.plmode-large .plname { font-size: 16px; font-weight: 700; }
+.plfit table.plmode-large :is(.plcli, .plgame, .plvers) { display: none; }
+.plfit table.plmode-large > tbody > tr[data-inmatch="1"]::after { content: attr(data-inmatch-label); position: absolute; top: 8px; right: 8px; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--bg); border: 1px solid var(--line); color: var(--ink); }
+/* Players in a match: dimmed in every view but keep their colors (no gray); in the list views they also sit a little to the right */
+.plfit table > tbody > tr[data-inmatch="1"] { opacity: .45; }
+.plfit table:is(.plmode-medium, .plmode-compact) > tbody > tr[data-inmatch="1"] > td { transform: translateX(22px); }
+:root[data-motion=full] .plfit table > tbody > tr { transition: opacity .35s var(--mo-ease, ease), filter .35s var(--mo-ease, ease); }
+:root[data-motion=full] .plfit table:is(.plmode-medium, .plmode-compact) > tbody > tr > td { transition: transform .38s var(--mo-ease, ease); }
+:root[data-motion=full] .plfit table.plmode-in { animation: mo-page .3s var(--mo-ease, ease) backwards; }
+:root[data-motion=reduced] .plfit table.plmode-in { animation: mo-fade .2s ease-out backwards; }
+:root[data-motion=reduced] .plfit table:is(.plmode-medium, .plmode-compact) > tbody > tr[data-inmatch="1"] > td,
+:root[data-motion=off] .plfit table:is(.plmode-medium, .plmode-compact) > tbody > tr[data-inmatch="1"] > td { transform: none; }
+:root[data-motion=reduced] .plfit table:is(.plmode-medium, .plmode-compact) > tbody > tr[data-inmatch="1"] > td:first-child,
+:root[data-motion=off] .plfit table:is(.plmode-medium, .plmode-compact) > tbody > tr[data-inmatch="1"] > td:first-child { padding-left: 30px; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion=full]) .plfit table > tbody > tr, :root:not([data-motion=full]) .plfit table > tbody > tr > td { transition: none; }
+}
+
+/* [2026-12-17 medium cards] Medium view: compact two-panel player cards, like the arcade player cards. Left panel: a dark
+   name bar on top, then the status pill, the connection bars and the class/grade plate, with a small line for the match
+   type, level and server. Right panel: the favorite suit picture with its name. Real player data only. */
+.plfit table.plmode-medium { display: block; font-size: 13px; }
+.plfit table.plmode-medium > thead { display: none; }
+.plfit table.plmode-medium > tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; padding: 2px; }
+.plfit table.plmode-medium > tbody > tr {
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr) 118px; grid-template-rows: auto minmax(30px, auto) minmax(20px, auto);
+  align-content: stretch; position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 6px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 82%, #0e89cc), color-mix(in srgb, var(--panel) 94%, #1a5f73));
+}
+.plfit table.plmode-medium > tbody > tr > td { display: block; border: 0; padding: 0; white-space: normal; min-width: 0; }
+.plfit table.plmode-medium > tbody > tr > td::before { content: none !important; }
+.plfit table.plmode-medium > tbody > tr > td[colspan] { grid-column: 1 / -1; padding: 12px; }
+.plfit table.plmode-medium > tbody > tr:has(> td[colspan]) { grid-column: 1 / -1; grid-template-rows: auto; background: none; border-style: dashed; }
+/* name bar */
+.plfit table.plmode-medium td[data-label="Player"] { grid-column: 1 / 4; grid-row: 1; padding: 4px 10px 5px; background: #01080d; border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, #000); }
+.plfit table.plmode-medium td[data-label="Player"] > span:first-child { display: inline-block; max-width: 100%; font-size: 15px; font-weight: 700; line-height: 1.25; letter-spacing: .01em; color: #f4fbff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.plfit table.plmode-medium td[data-label="Player"] .pldiscnote { color: #9ab0b6; font-size: 11px; font-weight: 400; }
+/* info row: status pill, connection bars, class plate */
+.plfit table.plmode-medium td[data-label="Status"] { grid-column: 1; grid-row: 2; align-self: center; padding: 6px 6px 4px 8px; font-size: 12px; ; max-width: 12.5rem; overflow-wrap: anywhere; }
+.plfit table.plmode-medium td[data-label="Status"] > span:first-child {
+  display: inline-block; padding: 1px 9px 2px; border-radius: 3px; font-size: 11px; font-weight: 800; line-height: 1.35; letter-spacing: .03em;
+  text-transform: uppercase; white-space: nowrap; color: #eaf6fb; background: #0e3a4a; border: 1px solid #2a6f86;
+}
+.plfit table.plmode-medium tr[data-state="in_match"] td[data-label="Status"] > span:first-child { color: #fff; background: #b8322f; border-color: #e0605c; }
+.plfit table.plmode-medium tr[data-state="searching"] td[data-label="Status"] > span:first-child { color: #02141b; background: #2db7e5; border-color: #7fd6f2; }
+.plfit table.plmode-medium tr:is([data-state="online"], [data-state="card_in"]) td[data-label="Status"] > span:first-child { color: #e8fff1; background: #1d6b45; border-color: #3aa06c; }
+.plfit table.plmode-medium tr:is([data-state="idle"], [data-state="menu"], [data-state="offline"]) td[data-label="Status"] > span:first-child { color: #d5e2e7; background: #23343c; border-color: #4a6570; }
+.plfit table.plmode-medium tr:is([data-state="practice"], [data-state="training"]) td[data-label="Status"] > span:first-child { color: #1d1a02; background: #d0c860; border-color: #e6df8c; }
+.plfit table.plmode-medium td[data-label="Status"] .pill, .plfit table.plmode-medium td[data-label="Status"] .linkbtn { font-size: 11px; }
+.plfit table.plmode-medium td[data-label="Connection"] { grid-column: 2; grid-row: 2; align-self: center; padding: 6px 4px 4px; }
+.plfit table.plmode-medium td.plclass { grid-column: 3; grid-row: 2; align-self: center; justify-self: end; text-align: right; padding: 4px 8px 2px 4px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.plfit table.plmode-medium td.plclass .plplate, .plfit table.plmode-medium td.plclass .clschip { vertical-align: middle; }
+.plfit table.plmode-medium td.plclass .clschip { height: 22px; }
+.plfit table.plmode-medium td.plclass .plplate { height: 26px; }
+/* small line: match type, level, server */
+.plfit table.plmode-medium td[data-label="Mode"] { grid-column: 1; grid-row: 3; align-self: start; padding: 0 6px 6px 9px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.plfit table.plmode-medium td.pllevel { grid-column: 2; grid-row: 3; align-self: start; padding: 0 4px 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.plfit table.plmode-medium td[data-label="Server"] { grid-column: 3; grid-row: 3; align-self: start; justify-self: end; text-align: right; padding: 0 8px 6px 4px; font-size: 11px; color: var(--muted); }
+.plfit table.plmode-medium .pllevel-pic { height: 15px; margin-right: 3px; vertical-align: middle; }
+.plfit table.plmode-medium :is(td.plcli, td.plgame, td.plvers) { display: none; }
+/* "At this Client" has no match type column: the level moves to the left */
+.plfit table.plmode-medium.plheretbl td.pllevel { grid-column: 1; padding-left: 9px; }
+/* suit panel on the right, the full height of the card */
+.plfit table.plmode-medium td.plsuit { grid-column: 4; grid-row: 1 / span 3; position: relative; padding: 0; margin: 0; border-left: 1px solid var(--line); background: #020c12; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.plfit table.plmode-medium td.plsuit .plsuit-pic { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border-radius: 0; object-fit: cover; object-position: center 30%; background: none; }
+.plfit table.plmode-medium td.plsuit > span { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 10px 6px 3px; font-size: 11px; font-weight: 700; line-height: 1.2; color: #f4fbff; text-align: left; background: linear-gradient(180deg, transparent, #000d 65%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a suit with no picture on this PC: just its name, centered on the dark panel */
+.plfit table.plmode-medium td.plsuit:not(:has(img)) > span { position: static; padding: 4px 6px; text-align: center; white-space: normal; background: none; color: #cfe3ea; }
+/* no favorite suit: no right panel at all, the left panel takes the full card */
+.plfit table.plmode-medium td.plsuit.plsuit-none { display: none; }
+.plfit table.plmode-medium > tbody > tr:has(> td.plsuit-none) { grid-template-columns: auto auto minmax(0, 1fr); }
+.plfit table.plmode-medium > tbody > tr:has(> td.plsuit-none) td[data-label="Player"] { grid-column: 1 / 4; }
+/* players in a match stay dimmed with their colors; inside a card the cells don't slide, the whole card does */
+.plfit table.plmode-medium > tbody > tr[data-inmatch="1"] > td { transform: none; }
+.plfit table.plmode-medium > tbody > tr[data-inmatch="1"] { transform: translateX(10px); }
+:root[data-motion=full] .plfit table.plmode-medium > tbody > tr { transition: transform .38s var(--mo-ease, ease), opacity .35s var(--mo-ease, ease), filter .35s var(--mo-ease, ease); }
+:root:is([data-motion=reduced], [data-motion=off]) .plfit table.plmode-medium > tbody > tr[data-inmatch="1"] { transform: none; }
+:root:is([data-motion=reduced], [data-motion=off]) .plfit table.plmode-medium > tbody > tr[data-inmatch="1"] > td:first-child { padding-left: 10px; }
+/* [2026-12-17 players fit] The right shift of in-match rows is paint only, but it still counted as sideways overflow, so the
+   list showed a horizontal scrollbar even on a maximized window. Keep room for the shift on the right: the Compact table is
+   22px narrower, and the Medium card grid keeps 12px (10px shift + 2px grid padding) on its right. Only while a row is in a
+   match and the shift is on (full motion). */
+:root:not([data-motion=reduced]):not([data-motion=off]) .plfit > table.plmode-compact:has(> tbody > tr[data-inmatch="1"]) { width: calc(100% - 22px); max-width: calc(100% - 22px); }
+:root:not([data-motion=reduced]):not([data-motion=off]) .plfit > table.plmode-medium:has(> tbody > tr[data-inmatch="1"]) > tbody { padding-right: 12px; }
+/* narrow panels: one card per line; the cells keep the card layout instead of the stacked labeled lines */
+@container plfit (max-width: 700px) {
+  .plfit table.plmode-medium > tbody { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .plfit table.plmode-medium > tbody > tr { display: grid; margin: 0; padding: 0; }
+  .plfit table.plmode-medium > tbody > tr > td { display: block; }
+  .plfit table.plmode-medium > tbody > tr > td.plsuit { display: flex; }
+  .plfit table.plmode-medium > tbody > tr > td.plsuit.plsuit-none { display: none; }
+  .plfit table.plmode-medium :is(td.plcli, td.plgame, td.plvers) { display: none; }
+}
