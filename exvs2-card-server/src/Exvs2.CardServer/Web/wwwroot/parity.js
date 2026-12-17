@@ -390,8 +390,10 @@ const plView = {
 };
 const PL_STATE_ORDER = { in_match: 0, searching: 1, online: 2, card_in: 3, idle: 4 };
 const plInMatch = p => p.state === "in_match";
+// [2026-12-17 medium cards] the row also says its state (or activity), so the Medium cards can color the status pill
+const plStateKey = p => String(((p.state === "idle" || p.state === "card_in") && PL_ACTIVITY[p.activity] ? p.activity : p.state) || "").toLowerCase().replace(/[^a-z_]/g, "") || null;
 // the row's data-inmatch and the "In match" tag the Large tiles show (in the chosen language)
-const plRowData = p => plInMatch(p) ? { inmatch: "1", "inmatch-label": window.exvs2I18n ? window.exvs2I18n.tr("In match") : "In match" } : { inmatch: null, "inmatch-label": null };
+const plRowData = p => ({ ...(plInMatch(p) ? { inmatch: "1", "inmatch-label": window.exvs2I18n ? window.exvs2I18n.tr("In match") : "In match" } : { inmatch: null, "inmatch-label": null }), state: plStateKey(p) });
 // the value a player sorts by; numbers sort as numbers, words without case, empty values last
 const plSortValue = (p, key, serverLabel) => {
   switch (key) {
@@ -867,7 +869,7 @@ pages.players = async () => {
       key: "here|" + (p.profileKey || "n:" + (p.name || "")), cls: rowHighlight(seat), title: rowTitle(seat), data: plRowData(p),
       cells: [
         [sigOf(p.name, p.profileKey, nameNote(p)?.text || ""), () => { const td = el("td", { "data-label": "Player" }, el("span", { text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null })); appendNameNote(td, p); return td; }],
-        [sigOf(p.state, p.activity, relayed), () => el("td", { "data-label": "Status" }, plActivityWord(p) || STATE[p.state] || p.state, relayPill(p, seat) ? " " : null, relayPill(p, seat))],
+        [sigOf(p.state, p.activity, relayed), () => el("td", { "data-label": "Status" }, el("span", { text: plActivityWord(p) || STATE[p.state] || p.state }), relayPill(p, seat) ? " " : null, relayPill(p, seat))],
         [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured), () => el("td", { "data-label": "Connection" }, badges(p))],
         ...flairParts(p, labels), [p.clientVersion || "", () => ver(p.clientVersion, " plcli")], [p.gameVersion || "", () => ver(p.gameVersion, " plgame")],
         [sigOf(p.clientVersion, p.gameVersion), () => versCell(p)],

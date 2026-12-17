@@ -60,7 +60,7 @@ test("view and sort are remembered, bad values fall back", () => {
 test("in-match rows get data-inmatch and a translated tag; others clear it", () => {
   const src = region(js, "plKeyedTable");
   assert.match(src, /if \(it\.data\) for \(const k in it\.data\)/);
-  assert.match(js, /const plRowData = p => plInMatch\(p\) \? \{ inmatch: "1", "inmatch-label": /);
+  assert.match(js, /plInMatch\(p\) \? \{ inmatch: "1", "inmatch-label": /);
   assert.equal((js.match(/data: plRowData\(p\)/g) || []).length, 2);
 });
 
@@ -69,4 +69,45 @@ test("Large tiles have no placeholder suit art: no silhouette, and the dash cell
   assert.doesNotMatch(css, /plmode-large td\.plsuit:not\(:has\(img\)\) \{[^}]*svg/);
   assert.match(css, /\.plfit table\.plmode-large td\.plsuit\.plsuit-none \{ display: none; \}/);
   assert.match(js, /class: "plsuit plsuit-none"/);
+});
+
+// [2026-12-17 medium cards] Medium view: two-panel cards (dark name bar, status pill, connection and class on the left;
+// favorite suit picture on the right). Large and Compact keep their own rules.
+test("Medium cards: two-panel layout with the name bar and the suit panel on the right", () => {
+  const css = fs.readFileSync(path.join(www, "parity.css"), "utf8");
+  assert.match(css, /\.plfit table\.plmode-medium > tbody \{ display: grid; grid-template-columns: repeat\(auto-fill/);
+  assert.match(css, /\.plfit table\.plmode-medium td\[data-label="Player"\] \{ grid-column: 1 \/ 4; grid-row: 1;[^}]*background: #01080d/);
+  assert.match(css, /\.plfit table\.plmode-medium td\.plsuit \{ grid-column: 4; grid-row: 1 \/ span 3;/);
+  assert.match(css, /\.plfit table\.plmode-medium td\[data-label="Mode"\] \{ grid-column: 1; grid-row: 3;/);
+  assert.doesNotMatch(css, /plmode-medium td\[data-label="Match type"\]/);
+});
+
+test("Medium cards: no favorite suit means no right panel and no placeholder", () => {
+  const css = fs.readFileSync(path.join(www, "parity.css"), "utf8");
+  assert.match(css, /\.plfit table\.plmode-medium td\.plsuit\.plsuit-none \{ display: none; \}/);
+  assert.match(css, /\.plfit table\.plmode-medium > tbody > tr:has\(> td\.plsuit-none\) \{ grid-template-columns: auto auto minmax\(0, 1fr\); \}/);
+  const block = css.slice(css.indexOf("[2026-12-17 medium cards]"));
+  assert.doesNotMatch(block, /svg|silhouette|placeholder/i);
+});
+
+test("Medium cards: rows say their state so the status pill can be colored; At this Client status is a span too", () => {
+  const PL_ACTIVITY = { menu: "Main menu", practice: "Practice" };
+  global.window = {};
+  const f = new Function("PL_ACTIVITY", js.slice(js.indexOf("const plInMatch = "), js.indexOf("// the value a player sorts by")) + "\nreturn { plStateKey, plRowData };")(PL_ACTIVITY);
+  assert.equal(f.plStateKey({ state: "in_match" }), "in_match");
+  assert.equal(f.plStateKey({ state: "idle", activity: "menu" }), "menu");
+  assert.equal(f.plStateKey({ state: "searching", activity: "menu" }), "searching");
+  assert.equal(f.plStateKey({ state: "idle", activity: "weird stuff!" }), "idle");
+  assert.equal(f.plStateKey({ state: "Weird State!" }), "weirdstate");
+  assert.deepEqual(f.plRowData({ state: "in_match" }), { inmatch: "1", "inmatch-label": "In match", state: "in_match" });
+  assert.deepEqual(f.plRowData({ state: "searching" }), { inmatch: null, "inmatch-label": null, state: "searching" });
+  assert.match(js, /el\("td", \{ "data-label": "Status" \}, el\("span", \{ text: plActivityWord\(p\)/);
+  const css = fs.readFileSync(path.join(www, "parity.css"), "utf8");
+  assert.match(css, /tr\[data-state="in_match"\] td\[data-label="Status"\] > span:first-child/);
+});
+
+test("Medium cards: in-match cards slide as a whole, cells stay in place; narrow panels keep the card layout", () => {
+  const css = fs.readFileSync(path.join(www, "parity.css"), "utf8");
+  assert.match(css, /\.plfit table\.plmode-medium > tbody > tr\[data-inmatch="1"\] > td \{ transform: none; \}/);
+  assert.match(css, /@container plfit \(max-width: 700px\) \{\s*\.plfit table\.plmode-medium > tbody \{ display: grid;/);
 });
