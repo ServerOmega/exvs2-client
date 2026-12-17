@@ -115,6 +115,6 @@ test("Medium cards: in-match cards slide as a whole, cells stay in place; narrow
 // [2026-12-17] Players in a match are dimmed but keep their colors (no gray).
 test("in-match player cards keep their color and are only slightly dimmed", () => {
   const css = fs.readFileSync(path.join(www, "parity.css"), "utf8");
-  assert.match(css, /\.plfit table > tbody > tr\[data-inmatch="1"\] \{ opacity: \.58; \}/);
+  assert.match(css, /\.plfit table > tbody > tr\[data-inmatch="1"\] \{ opacity: \.45; \}/);
   assert.doesNotMatch(css, /grayscale/);
 });

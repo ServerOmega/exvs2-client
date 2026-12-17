@@ -479,7 +479,7 @@ th.plsorted[aria-sort=descending]::after { content: " ▼"; font-size: 10px; }
 .plfit table.plmode-large :is(.plcli, .plgame, .plvers) { display: none; }
 .plfit table.plmode-large > tbody > tr[data-inmatch="1"]::after { content: attr(data-inmatch-label); position: absolute; top: 8px; right: 8px; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--bg); border: 1px solid var(--line); color: var(--ink); }
 /* Players in a match: dimmed in every view but keep their colors (no gray); in the list views they also sit a little to the right */
-.plfit table > tbody > tr[data-inmatch="1"] { opacity: .58; }
+.plfit table > tbody > tr[data-inmatch="1"] { opacity: .45; }
 .plfit table:is(.plmode-medium, .plmode-compact) > tbody > tr[data-inmatch="1"] > td { transform: translateX(22px); }
 :root[data-motion=full] .plfit table > tbody > tr { transition: opacity .35s var(--mo-ease, ease), filter .35s var(--mo-ease, ease); }
 :root[data-motion=full] .plfit table:is(.plmode-medium, .plmode-compact) > tbody > tr > td { transition: transform .38s var(--mo-ease, ease); }
