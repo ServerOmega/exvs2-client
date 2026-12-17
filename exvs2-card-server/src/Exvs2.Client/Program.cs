@@ -12,6 +12,8 @@ public static class Program
 {
     public static ClientRuntime? Runtime;
     public static string? StartError;
+    /// <summary>Saved UI language, when the data folder could be read. Empty follows English until the web UI picks one.</summary>
+    public static string Language { get; private set; } = "";
     public static bool NoBrowser;
     /// <summary>[2026-12-04] <c>--show-ui</c>: the Client was restarted for an update while its UI was open; open the UI again.</summary>
     public static bool ShowUi;
@@ -56,13 +58,14 @@ public static class Program
 
         LoadedConfig lc;
         try { lc = config is null ? ConfigLoader.LoadOrCreateDefault() : ConfigLoader.LoadOrCreate(config); }
-        catch (Exception ex) { return Fail(headless, "The settings file couldn't be read: " + ex.Message); }
+        catch (Exception ex) { return Fail(headless, ClientI18n.Format(Language, "The settings file couldn't be read: {0}", ex.Message)); }
 
         // One Client per data folder. (The LM has its own per-LAN-IP lock shared with the standalone stand-in/relay,
         // and the port check catches the old card server.)
         // [2026-11-19] Item 25: an OS-held lock (freed when the process ends), a short wait while a copy that was just
         // exited finishes closing, and a second launch brings the running copy's window up instead of only a message.
         Exvs2.CardServer.Core.Security.LinuxHardening.TightenDataDir(lc.DataDir, lc.Path);
+        try { Language = ClientSettings.Load(lc.DataDir).Language ?? ""; } catch (Exception) { Language = ""; }
         Instance = SingleInstance.TryAcquire(lc.DataDir, out _);
         if (Instance is null)
         {
@@ -172,6 +175,7 @@ public static class Program
 
     private static int Fail(bool headless, string message)
     {
+        message = ClientI18n.Tr(Language, message);
         if (headless) { Console.Error.WriteLine(message); return 2; }
         StartError = message; Runtime = null;
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(Array.Empty<string>());

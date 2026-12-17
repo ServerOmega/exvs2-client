@@ -417,7 +417,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
 
     private void Tell(string text)
     {
-        if (Settings.Update.Notify) Notify?.Invoke("EXVS2 Client update", text);
+        if (Settings.Update.Notify) Notify?.Invoke(ClientI18n.Tr(Settings.Language, "EXVS2 Client update"), text);
     }
 
     public async Task CheckForUpdateNowAsync(CancellationToken ct = default)
@@ -432,13 +432,15 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         {
             _toldUpdate = true;
             Tell(Settings.Update.Mode == Exvs2.CardServer.Local.Update.UpdateMode.Auto
-                ? $"Version {st.Available} is ready. It installs when no cab is running." : $"Version {st.Available} is ready. Install it from the window or the web UI.");
+                ? ClientI18n.Format(Settings.Language, "Version {0} is ready. It installs when no cab is running.", st.Available)
+                : ClientI18n.Format(Settings.Language, "Version {0} is ready. Install it from the window or the web UI.", st.Available));
         }
         if (HookUpdate is { Status.State: Exvs2.CardServer.Local.Update.HookUpdateState.Ready } hk && !_toldHook)
         {
             _toldHook = true;
             Tell(Settings.Update.Mode == Exvs2.CardServer.Local.Update.UpdateMode.Auto
-                ? $"Hook {hk.Status.Available} is ready. It installs when no cab or LM is running." : $"Hook {hk.Status.Available} is ready. Install it from the web UI.");
+                ? ClientI18n.Format(Settings.Language, "Hook {0} is ready. It installs when no cab or LM is running.", hk.Status.Available)
+                : ClientI18n.Format(Settings.Language, "Hook {0} is ready. Install it from the web UI.", hk.Status.Available));
         }
     }
 
@@ -985,7 +987,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             Presence.NoteActivity(kind, at);
             if (kind is "online_result" or "local_result") { _lastResult = at; _ = Task.Run(TryApplyPendingSwitch); }
             if (kind == "card_in") { if (at - _lastCard > TimeSpan.FromMinutes(10)) _since = at; _lastCard = at; }
-            else if (kind == "online_result" && Settings.Notifications) Notify?.Invoke("EXVS2", "Online match result saved.");
+            else if (kind == "online_result" && Settings.Notifications) Notify?.Invoke("EXVS2", ClientI18n.Tr(Settings.Language, "Online match result saved."));
             if (kind is "card_in" || kind.EndsWith("_result", StringComparison.Ordinal) || kind.StartsWith("mode:", StringComparison.Ordinal))
                 _ = Task.Run(() => PresenceTickAsync());
         };
@@ -1088,8 +1090,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     {
         var mm = Matchmaker.Last;
         if (mm.State != Exvs2.CardServer.Local.Net.MatchState.Online) { _lastSearching = _lastInMatch = null; return; }
-        if (Settings.Notifications && _lastSearching is int ps && (mm.Searching ?? 0) > ps) Notify?.Invoke("EXVS2", "Someone is searching on your matchmaking server.");
-        if (Settings.Notifications && _lastInMatch is int pm && (mm.InMatch ?? 0) > pm) Notify?.Invoke("EXVS2", "A match was found on your matchmaking server.");
+        if (Settings.Notifications && _lastSearching is int ps && (mm.Searching ?? 0) > ps) Notify?.Invoke("EXVS2", ClientI18n.Tr(Settings.Language, "Someone is searching on your matchmaking server."));
+        if (Settings.Notifications && _lastInMatch is int pm && (mm.InMatch ?? 0) > pm) Notify?.Invoke("EXVS2", ClientI18n.Tr(Settings.Language, "A match was found on your matchmaking server."));
         _lastSearching = mm.Searching ?? 0; _lastInMatch = mm.InMatch ?? 0;
     }
 
