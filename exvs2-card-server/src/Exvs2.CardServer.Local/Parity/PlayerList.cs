@@ -18,7 +18,7 @@ public static class Badges
 
 /// <summary>
 /// The old per-card player-list hide file (data/playerlist-hidden.json) is retired: everyone shows on the list.
-/// A leftover file is backed up as playerlist-hidden.json.bak-web-… and removed on first load, so a previously
+/// A leftover file is backed up as playerlist-hidden.json.bak and removed on first load, so a previously
 /// hidden player becomes visible. <see cref="IsHidden"/> is always false; <see cref="Set"/> is ignored.
 /// </summary>
 public sealed class PlayerHideStore
@@ -46,8 +46,8 @@ public sealed class PlayerHideStore
         try
         {
             if (!File.Exists(_file)) return;
-            var bak = Exvs2.CardServer.Local.GameFiles.BackupNames.Unique(_file + ".bak-web-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
-            File.Copy(_file, bak);
+            var bak = _file + Exvs2.CardServer.Local.GameFiles.SidecarBackup.Suffix;
+            File.Copy(_file, bak, overwrite: true);
             File.Delete(_file);
             BackupPath = bak;
         }

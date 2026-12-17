@@ -21,7 +21,8 @@ public sealed record HookDllOptions(bool DllPresent, bool IniPresent, bool Enabl
 /// </summary>
 public sealed class HookDllSettings
 {
-    public const string IniName = "xinput-hook.ini", Section = "hook", BackupTag = ".bak-web-", FrametimingIniName = "exvs2-frametiming.ini";
+    /// <summary>Single sidecar backup (<c>xinput-hook.ini.bak</c>). Older builds used a new <c>.bak-web-</c> name on every write.</summary>
+    public const string IniName = "xinput-hook.ini", Section = "hook", BackupTag = ".bak", FrametimingIniName = "exvs2-frametiming.ini";
     /// <summary>The folder next to the Client's exe that holds the shipped hook DLL (and its default ini).</summary>
     public const string ShippedDirName = "hook";
 
@@ -460,11 +461,9 @@ public sealed class HookDllSettings
         var movedLock = ApplyNetcodeLock(doc, out var lockChanges);   // [2026-12-13] netcode lock: every start, no marker
         if (!movedEarlier && !movedDelay && !movedFrf && !movedHpV6 && !movedLow && !movedUl26 && !moved1212 && !movedLock) return null;
         if (Busy(folder) is not null) return null;   // started while we read: leave it for the next chance
-        Catalog?.Snapshot(folder, path, force: false, move: false, note: movedEarlier || movedDelay ? "Before the 2026-12-08 hook defaults" : movedFrf ? "Before the 2026-12-10 FastRoomFail default" : movedHpV6 ? "Before the 2026-12-10 hole punch and IPv6 defaults" : movedLow ? "Before the 2026-12-12 low latency defaults" : movedUl26 ? "Before the 2026-12-12 ultra low delay 26 ms default" : moved1212 ? "Before the 2026-12-12 hook defaults" : "Before the delay netcode lock");
-        File.Copy(path, BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
-        var tmp = path + ".tmp-defaults";
-        File.WriteAllBytes(tmp, CrlfNoBom(doc.ToBytes()));   // [2026-12-08] a saved hook ini is always CRLF without BOM
-        File.Move(tmp, path, true);
+        var next = CrlfNoBom(doc.ToBytes());   // [2026-12-08] a saved hook ini is always CRLF without BOM
+        var note = movedEarlier || movedDelay ? "Before the 2026-12-08 hook defaults" : movedFrf ? "Before the 2026-12-10 FastRoomFail default" : movedHpV6 ? "Before the 2026-12-10 hole punch and IPv6 defaults" : movedLow ? "Before the 2026-12-12 low latency defaults" : movedUl26 ? "Before the 2026-12-12 ultra low delay 26 ms default" : moved1212 ? "Before the 2026-12-12 hook defaults" : "Before the delay netcode lock";
+        if (!CommitFile(folder, path, next, note)) return null;
         var name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
         var notes = new List<string>();
         if (movedEarlier)
@@ -1021,12 +1020,7 @@ public sealed class HookDllSettings
         var bytes = doc.ToBytes();
         var start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
         var text = Encoding.UTF8.GetString(bytes, start, bytes.Length - start).Replace("\r\n", "\n").Replace("\n", "\r\n");
-        Catalog?.Snapshot(folder, path, force: false, move: false, note: "Before tester defaults");
-        File.Copy(path, BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
-        var tmp = path + ".tmp-web";
-        File.WriteAllBytes(tmp, new UTF8Encoding(false).GetBytes(text));
-        File.Move(tmp, path, true);
-        return true;
+        return CommitFile(folder, path, new UTF8Encoding(false).GetBytes(text), "Before tester defaults");
     }
 
     const string FrametimingSection = "frametiming";
@@ -1137,11 +1131,22 @@ public sealed class HookDllSettings
         var bytes = doc.ToBytes();
         var start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
         var text = Encoding.UTF8.GetString(bytes, start, bytes.Length - start).Replace("\r\n", "\n").Replace("\n", "\r\n");
-        Catalog?.Snapshot(folder, path, force: false, move: false, note: snapshotNote);
-        File.Copy(path, BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
-        var tmp = path + ".tmp-web";
-        File.WriteAllBytes(tmp, new UTF8Encoding(false).GetBytes(text));
-        File.Move(tmp, path, true);
+        CommitFile(folder, path, new UTF8Encoding(false).GetBytes(text), snapshotNote);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="next"/> only when it differs from the file on disk (a UTF-8 BOM and CR/LF do not count).
+    /// The previous bytes replace <c>path.bak</c>. A same-contents write does not snapshot and does not back up.
+    /// </summary>
+    bool CommitFile(string folder, string path, byte[] next, string snapshotNote)
+    {
+        if (File.Exists(path))
+        {
+            var before = File.ReadAllBytes(path);
+            if (SidecarBackup.Same(before, next)) return false;
+            Catalog?.Snapshot(folder, path, force: false, move: false, note: snapshotNote);
+        }
+        return SidecarBackup.WriteIfChanged(path, next);
     }
 
     /// <summary>The ping overlay keys that the Patches page can set on every cab at once.</summary>
@@ -1303,20 +1308,10 @@ public sealed class HookDllSettings
         DropRetiredKeys(doc);
         ApplyNetcodeLock(doc, out _);   // [2026-12-13] the delay netcode line is never kept
         var after = CrlfNoBom(doc.ToBytes());   // [2026-12-08] a saved hook ini is always CRLF without BOM
-        if (before is not null)
-        {
-            if (before.AsSpan().SequenceEqual(after)) return $"{key} was already {value}.";
-        }
+        if (before is not null && SidecarBackup.Same(before, after)) return $"{key} was already {value}.";
         try
         {
-            if (before is not null)
-            {
-                Catalog?.Snapshot(folder, ini, force: false, move: false, note: "Before hook ini change");
-                File.Copy(ini, BackupNames.Unique(ini + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)), overwrite: false);
-            }
-            var tmp = ini + ".tmp-web";
-            File.WriteAllBytes(tmp, after);
-            File.Move(tmp, ini, true);
+            if (!CommitFile(folder, ini, after, "Before hook ini change")) return $"{key} was already {value}.";
             if (firstTesterMove) MoveFrametimingToTesterDefaults(folder);
             MoveFrametimingToParticleSafeDefaults(folder);
         }
@@ -1380,18 +1375,14 @@ public sealed class HookDllSettings
             if (cur.AsSpan().SequenceEqual(src)) notes.Add("The hook DLL was already this version.");
             else
             {
-                // Always back up with a unique timestamped name, then replace atomically. Never reuse or overwrite an old backup.
-                var bakNote = Path.GetFileName(BackupNames.Unique(dst + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)));
+                // One sidecar, overwritten when this DLL is different. The catalog copy is separate and is not a file next to the exe.
+                var bakNote = Path.GetFileName(SidecarBackup.PathOf(dst));
                 if (Catalog?.Snapshot(folder, dst, force: true, move: true, note: "Replaced by Client hook") is { } moved)
                     bakNote = moved.RelPath;
                 else if (File.Exists(dst))
-                {
-                    var bak = BackupNames.Unique(dst + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture));
-                    File.Move(dst, bak);
-                    bakNote = Path.GetFileName(bak);
-                }
+                    SidecarBackup.Atomic(SidecarBackup.PathOf(dst), File.ReadAllBytes(dst));
                 CabFileIo.ReplaceWithRetry(dst, src);
-                notes.Add($"The old {ExeFingerprints.HookDllName} was backed up as {bakNote} (renamed, not deleted).");
+                notes.Add($"The old {ExeFingerprints.HookDllName} was backed up as {bakNote}.");
             }
         }
         SnapshotOtherHooks(folder);
@@ -1497,15 +1488,14 @@ public sealed class HookDllSettings
         updated |= ApplyNetcodeLock(doc, out _);   // [2026-12-13] netcode lock: the delay netcode line is removed (hook built-in on)
         var changed = added || removed || updated;
         change = (added ? IniKeysChange.Added : 0) | (removed ? IniKeysChange.Removed : 0) | (updated ? IniKeysChange.Updated : 0);
-        if (!changed)
+        if (!changed || !CommitFile(folder, path, doc.ToBytes(), "Before hook ini keys added"))
         {
+            // Same settings as the file already has (line endings and a BOM do not count): do not write and do not back up.
+            change = IniKeysChange.None;
+            LastNetcodeReset = Array.Empty<string>();
             MoveFrametimingToParticleSafeDefaults(folder);
             return false;
         }
-        Catalog?.Snapshot(folder, path, force: false, move: false, note: "Before hook ini keys added");
-        var bak = BackupNames.Unique(path + BackupTag + _now().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture));
-        File.Move(path, bak);
-        File.WriteAllBytes(path, doc.ToBytes());
         if (firstTesterMove) MoveFrametimingToTesterDefaults(folder);
         MoveFrametimingToParticleSafeDefaults(folder);
         return true;

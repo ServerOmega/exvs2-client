@@ -111,30 +111,30 @@ public class ConfigConflictFixTests : IDisposable
         Assert.Contains(";InterfaceName=Ethernet", text);
         Assert.Contains("IpAddress=192.168.0.10", text);
         Assert.Contains("# keep me", text);
-        var bak = path + ConfigConflictFix.BackupTag + "20261206-040200-123";
+        var bak = path + ".bak";
         Assert.True(File.Exists(bak));
         Assert.Contains("\nInterfaceName=Ethernet", "\n" + File.ReadAllText(bak).Replace("\r\n", "\n"));
         Assert.DoesNotContain(";", File.ReadAllLines(bak).First(l => l.Contains("InterfaceName")));
+        Assert.Empty(Directory.GetFiles(_root, "config.ini" + ConfigConflictFix.LegacyBackupTag + "*"));
 
         // A second pass is a no-op and does not write another backup.
         Assert.Null(ConfigConflictFix.TryFix(path, now: now));
-        Assert.Single(Directory.GetFiles(_root, "config.ini" + ConfigConflictFix.BackupTag + "*"));
+        Assert.True(File.Exists(bak));
+        Assert.Empty(Directory.GetFiles(_root, "config.ini" + ConfigConflictFix.LegacyBackupTag + "*"));
     }
 
     [Fact]
-    public void TryFix_picks_a_unique_backup_name_when_the_stamp_already_exists()
+    public void TryFix_overwrites_the_one_backup_and_leaves_an_older_timestamped_copy()
     {
         var path = FilePath();
         var now = new DateTime(2026, 12, 6, 4, 2, 0, 1);
         File.WriteAllBytes(path, Utf8("[config]\r\nInterfaceName=Ethernet\r\nIpAddress=192.168.0.10\r\n"));
-        var first = path + ConfigConflictFix.BackupTag + "20261206-040200-001";
-        File.WriteAllText(first, "already there");
+        var old = path + ConfigConflictFix.LegacyBackupTag + "20261206-040200-001";
+        File.WriteAllText(old, "already there");
         Assert.Equal(ConfigConflictFix.Notice, ConfigConflictFix.TryFix(path, now: now));
-        var second = first + "-2";
-        Assert.True(File.Exists(second));
-        Assert.Equal("already there", File.ReadAllText(first));
-        Assert.Contains("InterfaceName=Ethernet", File.ReadAllText(second));
-        Assert.DoesNotContain(";", File.ReadAllLines(second).First(l => l.Contains("InterfaceName")));
+        Assert.Equal("already there", File.ReadAllText(old));
+        Assert.Contains("InterfaceName=Ethernet", File.ReadAllText(path + ".bak"));
+        Assert.DoesNotContain(";", File.ReadAllLines(path + ".bak").First(l => l.Contains("InterfaceName")));
     }
 
     [Fact]

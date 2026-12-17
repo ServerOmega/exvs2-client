@@ -897,6 +897,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         try { Games.RestoreForcedDisplayAll(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { Log.Warn("gamefolders", "Couldn't put display settings back: " + ex.GetType().Name); }
+        RemoveOldSidecarBackups();
         // [2026-11-24] Start LM when the Client starts is on by default. Off leaves the LM stopped until Start LM is used.
         if (ServerProfile)
             Log.Info("lm", "Card server inside the EXVS2 Server package: no LM here (the Server's LM / relay hub module is separate).");
@@ -1449,6 +1450,35 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         _ = Matchmaker.CheckAsync(mm.MatchUrl, _cts.Token);
         // [2026-11-21] leave the previous matchmaker's player list now, so stale rows don't linger until the 90 s TTL
         _ = Parity.AfterLiveSwitchAsync(oldUrl, oldSecret, _cts.Token);
+    }
+
+    /// <summary>
+    /// [2026-12-17] Deletes timestamped sidecar backups this Client used to leave in each game folder (and in this
+    /// Client's data folder). The newest copy of a file is kept as <c>file.bak</c> when that backup is not already
+    /// there. Original exe copies (<c>.bak-original-</c>) are left alone.
+    /// </summary>
+    void RemoveOldSidecarBackups()
+    {
+        try
+        {
+            var n = 0;
+            try
+            {
+                foreach (var g in Games.List())
+                    if (!string.IsNullOrWhiteSpace(g.Path)) n += SidecarBackup.CollapseCab(g.Path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { }
+            if (!string.IsNullOrWhiteSpace(Config.DataDir)) n += SidecarBackup.CollapseDirectory(Config.DataDir);
+            foreach (var exe in new[] { Lm.Settings.OfficialExePath, Lm.Settings.LiteExePath })
+            {
+                if (string.IsNullOrWhiteSpace(exe)) continue;
+                var dir = Path.GetDirectoryName(exe);
+                if (!string.IsNullOrEmpty(dir)) n += SidecarBackup.CollapseDirectory(dir);
+            }
+            if (n > 0) Log.Info("gamefolders", "Removed " + n + " old backup file(s). One .bak per file is kept.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        { Log.Warn("gamefolders", "Couldn't remove old backup files: " + ex.GetType().Name); }
     }
 
     /// <summary>Null when every game folder with a cab exe has an official hook (after an install attempt). Otherwise the message that blocks going online.</summary>

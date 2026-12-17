@@ -164,17 +164,23 @@ public class HookOptionsWebTests
         Assert.True(ok["ok"]!.GetValue<bool>());
         Assert.Contains("\r\nMinInputDelay=3\r\n", File.ReadAllText(Path.Combine(a, HookDllSettings.IniName)));
 
-        // an older ini saved with LF line endings and a BOM comes back as CRLF without BOM
+        // A BOM and LF line endings alone are not a change: saving the value the file already has leaves those bytes.
         var lf = iniB.Replace("\r\n", "\n");
-        File.WriteAllBytes(Path.Combine(b, HookDllSettings.IniName), new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes(lf)).ToArray());
-        var r2 = await c.Post("api/op/hook-options", new { key = "EarlySendDelayCredit", value = "0" });
+        var bomLf = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes(lf)).ToArray();
+        File.WriteAllBytes(Path.Combine(b, HookDllSettings.IniName), bomLf);
+        var same = await c.Post("api/op/hook-options", new { key = "EarlySendDelayCredit", value = "0" });
+        Assert.True(same["ok"]!.GetValue<bool>());
+        Assert.Equal(bomLf, File.ReadAllBytes(Path.Combine(b, HookDllSettings.IniName)));
+
+        // A real value change is written as CRLF without a BOM. The other cab's own values stay.
+        var r2 = await c.Post("api/op/hook-options", new { key = "EarlySendDelayCredit", value = "1" });
         Assert.True(r2["ok"]!.GetValue<bool>());
         var b2 = File.ReadAllBytes(Path.Combine(b, HookDllSettings.IniName));
         Assert.False(b2.Length >= 3 && b2[0] == 0xEF && b2[1] == 0xBB && b2[2] == 0xBF);
         var t2 = Encoding.UTF8.GetString(b2);
         Assert.Contains("\r\n", t2);
         Assert.DoesNotContain("\n", t2.Replace("\r\n", ""));
-        Assert.Contains("\r\nEarlySendDelayCredit=0\r\n", t2);
+        Assert.Contains("\r\nEarlySendDelayCredit=1\r\n", t2);
         Assert.Contains("\r\nLmSingleCab=0\r\n", t2);
     }
 
