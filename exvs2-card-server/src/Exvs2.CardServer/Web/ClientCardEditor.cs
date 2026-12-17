@@ -78,6 +78,20 @@ public static class ClientCardEditor
         public uint? DefaultSuitId { get; set; }
         public uint? DefaultBurstType { get; set; }
     }
+    /// <summary>
+    /// Route Battle CPU partner and sortie options. Suit and burst are LoadCard
+    /// <c>mst_mobile_suit_id</c> / <c>burst_type</c> (the same fields as <see cref="Profile.DefaultSuitId"/>).
+    /// The option ids are <c>battle_option_1</c>..<c>battle_option_3</c>. Points and the on/off switch are not in the
+    /// game schema; they are stored beside the card. Leave a list null to keep what the card has.
+    /// </summary>
+    public sealed class RouteBattleEdit
+    {
+        public uint? CpuSuitId { get; set; }
+        public uint? BurstType { get; set; }
+        public bool? OptionsEnabled { get; set; }
+        public List<int>? Options { get; set; }
+        public int? Points { get; set; }
+    }
     public sealed class MessageSlot { public uint Id { get; set; } public string? Text { get; set; } }
     /// <summary>Six slots each, in order Start, Up, Down, Left, Right, End.</summary>
     public sealed class Messages { public List<MessageSlot>? Solo { get; set; } public List<MessageSlot>? Team { get; set; } public List<MessageSlot>? InstantTeam { get; set; } }
@@ -139,6 +153,7 @@ public static class ClientCardEditor
         public List<Favorite>? Favorites { get; set; }
         public Customize? Customize { get; set; }
         public Controls? Controls { get; set; }
+        public RouteBattleEdit? RouteBattle { get; set; }
         /// <summary>Guest navigator id to use (one the card already has), 0 for none.</summary>
         public uint? Navigator { get; set; }
     }
@@ -261,6 +276,7 @@ public static class ClientCardEditor
                 } : null,
                 tagTeams = lc.TagTeams.Count,
                 ngList = lc.PartnerRecruitAmIdNglist.Count,
+                routeBattle = Exvs2.CardServer.Core.Cards.RouteBattle.View(cards.Database, c),
             };
         }
 
@@ -268,9 +284,20 @@ public static class ClientCardEditor
         {
             labels ??= FlairLabels.Empty;
             if (b.Favorites is null && b.Customize is null && b.Controls is null && b.Navigator is null && b.Profile is null && b.Messages is null
-                && b.Stickers is null && b.Navi is null && b.Costumes is null && b.Skins is null && b.Training is null)
+                && b.Stickers is null && b.Navi is null && b.Costumes is null && b.Skins is null && b.Training is null && b.RouteBattle is null)
                 throw new ApiException(400, "nothing", "Nothing to save.");
             Validate(b);
+            if (b.RouteBattle is { } rb)
+            {
+                var now = cards.FindById(s.CardId) ?? throw new ApiException(404, "card_gone", "This card is no longer on this server.");
+                try
+                {
+                    Exvs2.CardServer.Core.Cards.RouteBattle.Validate(rb.Points, rb.OptionsEnabled, rb.Options,
+                        Exvs2.CardServer.Core.Cards.RouteBattle.Load(cards.Database, s.CardId),
+                        Exvs2.CardServer.Core.Cards.RouteBattle.Equipped(now.LoadCard.MobileUserGroup));
+                }
+                catch (ArgumentException ex) { throw new ApiException(400, "route_battle", ex.Message); }
+            }
             if (cards.ActiveCabinet(s.CardId) is not null)
                 throw new ApiException(409, "card_in_use", "The card is in a cab right now. Finish the session (or wait for it to time out) and try again.");
             var levelShownChanged = false;
@@ -287,6 +314,13 @@ public static class ClientCardEditor
                 Backup(c.CardId, before);
                 return true;
             });
+            if (b.RouteBattle is { } saved)
+            {
+                var prev = Exvs2.CardServer.Core.Cards.RouteBattle.Load(cards.Database, s.CardId);
+                var points = saved.Points ?? prev?.Points ?? 0;
+                var enabled = saved.OptionsEnabled ?? prev?.Enabled ?? false;
+                Exvs2.CardServer.Core.Cards.RouteBattle.SaveMeta(cards.Database, s.CardId, points, enabled);
+            }
             // [2026-11-25 server package] the owner's own "show player level" choice now decides the boards too
             if (levelShownChanged) cards.ClearBoardHidden(s.CardId);
             cards.Audit("owner", "card.settings", s.CardId, "card settings changed by the owner");
@@ -322,6 +356,12 @@ public static class ClientCardEditor
                 if (pf.DefaultSuitId is > MaxId) throw new ApiException(400, "range", $"Suit numbers go up to {MaxId}.");
                 if (pf.OpenRecord is > 3) throw new ApiException(400, "range", "Record visibility must be 0-3.");
                 foreach (var v in new[] { pf.TitleTextId, pf.GaugeDesignId, pf.BadgeId }) if (v is > MaxId) throw new ApiException(400, "range", $"Numbers go up to {MaxId}.");
+            }
+            if (b.RouteBattle is { } rb)
+            {
+                if (rb.BurstType is > 15) throw new ApiException(400, "range", "Burst type must be 0-15.");
+                if (rb.CpuSuitId is > MaxId) throw new ApiException(400, "range", $"Suit numbers go up to {MaxId}.");
+                if (rb.Points is < 0 or > Exvs2.CardServer.Core.Cards.RouteBattle.MaxPoints) throw new ApiException(400, "route_battle", $"Points must be 0 to {Exvs2.CardServer.Core.Cards.RouteBattle.MaxPoints}.");
             }
             if (b.Messages is { } ms)
                 foreach (var (set, name) in new[] { (ms.Solo, "Solo"), (ms.Team, "Team"), (ms.InstantTeam, "Instant team") })
@@ -423,6 +463,9 @@ public static class ClientCardEditor
                     && u.FavoriteMobileSuits.All(f => f.MstMobileSuitId != ds) && (c.LoadCard.PilotDataGroup?.MsSkills.All(m => m.MstMobileSuitId != ds) ?? true))
                     Allowed(ds, 0, labels.Suits.Count > 0 ? labels.Suits : new Dictionary<string, string> { ["-"] = "" }, "Suit");
             }
+            if (b.RouteBattle?.CpuSuitId is { } cpu && cpu != lc.MstMobileSuitId && cpu != 0
+                && u.FavoriteMobileSuits.All(f => f.MstMobileSuitId != cpu) && (c.LoadCard.PilotDataGroup?.MsSkills.All(m => m.MstMobileSuitId != cpu) ?? true))
+                Allowed(cpu, 0, labels.Suits.Count > 0 ? labels.Suits : new Dictionary<string, string> { ["-"] = "" }, "Suit");
             if (b.Stickers is { } st)
                 foreach (var x in st)
                 {
@@ -572,6 +615,12 @@ public static class ClientCardEditor
                 if (tr.CpuAutoHeal is { } ah) t.CpuAutoHeal = ah;
                 if (tr.ExOverLimit is { } eo) t.ExOverLimit = eo;
                 if (tr.FastReload is { } fr) t.FastReload = fr;
+            }
+            if (b.RouteBattle is { } rb)
+            {
+                if (rb.CpuSuitId is { } suit) lc.MstMobileSuitId = suit;
+                if (rb.BurstType is { } burst) lc.BurstType = burst;
+                if (rb.Options is { } opts) Exvs2.CardServer.Core.Cards.RouteBattle.WriteSlots(lc, opts);
             }
         }
 

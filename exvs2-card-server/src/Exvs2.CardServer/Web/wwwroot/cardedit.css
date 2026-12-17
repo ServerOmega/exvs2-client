@@ -300,3 +300,18 @@ body[data-page=card] .card-level .cardpic-playerLevel{max-height:34px;width:auto
 .cardpic-badgepoints{display:flex;align-items:baseline;gap:8px;margin:6px 0 2px}
 .cardpic-routerecords{margin-top:10px}
 .cardpic-routerecords .tbl td,.cardpic-routerecords .tbl th{text-align:center;white-space:nowrap}
+
+/* [2026-12-17] Route Battle page: flat navy and teal, same M PLUS 1p face as the rest of the VS Mobile skin. */
+.rb-points{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 12px;border-radius:4px;background:#0a3040;color:#f4fbff;margin:0 0 10px}
+.rb-points b{color:#2db7e5;font-variant-numeric:tabular-nums}
+.rb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:8px;margin:8px 0}
+.rb-opt{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:10px;border-radius:6px;border:1px solid #1a5f73;background:#071e28;color:#c6e5f9;min-height:92px}
+.rb-opt b{font-size:14px;color:#f4fbff}
+.rb-opt .rb-cost{font-weight:700;color:#2db7e5;font-variant-numeric:tabular-nums}
+.rb-opt .rb-eff{font-size:12px;color:#9ab0b6}
+.rb-opt.on{border-color:#2db7e5;background:#0e3c4c;color:#f4fbff}
+.rb-total{margin:8px 0;font-weight:700;text-align:right;color:#f4fbff}
+.rb-total.over{color:#d98aa0}
+.rb-equipped{display:flex;flex-direction:column;gap:0;margin:4px 0 8px}
+.rb-row{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.rb-row .rb-cost{font-variant-numeric:tabular-nums;color:#2db7e5}

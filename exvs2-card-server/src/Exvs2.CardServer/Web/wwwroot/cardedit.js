@@ -227,7 +227,7 @@
   const fullCustomize = over => Object.assign({}, over || {});
   const sections = [];   // { tab, collect() -> body part } for Save All
 
-  const TABS = ["Titles", "Gauge", "Navi", "Pilot costumes", "MS skins", "Battle BGM", "Stickers", "Name", "Favorite suits", "Messages", "Training", "Gamepad", "Play options", "Region", "Profile", "Connection", "Triad"];
+  const TABS = ["Titles", "Gauge", "Navi", "Pilot costumes", "MS skins", "Battle BGM", "Stickers", "Name", "Favorite suits", "Messages", "Training", "Gamepad", "Play options", "Region", "Profile", "Connection", "Route Battle", "Triad"];
   // [2026-11-20] My card opens on Player settings (its first page, Name). A "#customize" link still opens Customize.
   const DEFAULT_TAB = TABS.indexOf("Name");
   const tabSlug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -776,13 +776,70 @@
     return panel("Stickers", btn => save(btn, collect(), "Stickers saved."), pane);
   };
 
+  // VS. Route Battle: the CPU partner and the sortie options the cabinet reads on the next card insert.
+  const tRouteBattle = () => {
+    const rb = ed.routeBattle || { cpuSuitId: 0, burstType: 0, points: 0, optionsEnabled: false, options: [], catalog: [] };
+    const catalog = Array.isArray(rb.catalog) ? rb.catalog : [];
+    let suit = Number(rb.cpuSuitId) || 0;
+    let burst = Number(rb.burstType) || 0;
+    let equipped = (rb.options || []).map(Number).filter(id => catalog.some(o => o.id === id));
+    const use = sw("Use sortie options", !!rb.optionsEnabled);
+    const points = Number(rb.points) || 0;
+    const costOf = id => Number((catalog.find(o => o.id === id) || {}).cost) || 0;
+    const total = () => equipped.reduce((s, id) => s + costOf(id), 0);
+    const effectLine = o => o.withGoodLuck ? `${o.effect} [${o.withGoodLuck}]` : o.effect;
+    const suitBox = el("div");
+    const drawSuit = () => put(suitBox, el("div", { class: "oe-box" }, el("div", { class: "oe-field" }, el("span", { class: "oe-legend", text: "CPU partner" }),
+      suit ? width(pic(`mobile_suits/${suit}.webp`, suitText(suit)), 240) : el("div", { class: "oe-tile", text: "Not set" }),
+      el("div", { class: "oe-name", text: suit ? suitText(suit) : "The cabinet picks a partner until you choose one." })),
+      el("button", { type: "button", class: "oe-choose", text: "Change", onclick: async () => {
+        const id = await pickSuit("CPU partner", suit);
+        if (id != null) { suit = id; drawSuit(); } } })));
+    drawSuit();
+    const tiles = el("div", { class: "rb-grid" });
+    const list = el("div", { class: "rb-equipped" });
+    const totalNode = el("div", { class: "rb-total" });
+    const drawOpts = () => {
+      const used = total();
+      totalNode.textContent = `Points used: ${used} pt`;
+      totalNode.className = "rb-total" + (use.get() && used > points ? " over" : "");
+      put(tiles, ...catalog.map(o => el("button", { type: "button", class: "rb-opt" + (equipped.includes(o.id) ? " on" : ""), "aria-pressed": String(equipped.includes(o.id)),
+        onclick: () => {
+          const i = equipped.indexOf(o.id);
+          if (i >= 0) equipped.splice(i, 1);
+          else if (equipped.length >= 3) { banner("Equip up to 3 sortie options.", "warn"); return; }
+          else if (use.get() && total() + costOf(o.id) > points) { banner("You don't have enough points for that.", "warn"); return; }
+          else equipped.push(o.id);
+          drawOpts();
+        } },
+        el("b", { text: o.name }), el("span", { class: "rb-cost", text: o.cost + " pt" }), el("span", { class: "rb-eff", text: effectLine(o) }))));
+      put(list, ...(equipped.length ? equipped.map(id => {
+        const o = catalog.find(x => x.id === id) || { name: "Option " + id, cost: 0 };
+        return el("div", { class: "rb-row" }, el("span", { text: o.name }), el("span", { class: "rb-cost", text: o.cost + " pt" }),
+          el("button", { type: "button", class: "oe-text", text: "Remove", onclick: () => { equipped = equipped.filter(x => x !== id); drawOpts(); } }));
+      }) : [el("p", { class: "oe-note", text: "No sortie options equipped." })]));
+    };
+    use.node.querySelector("input").addEventListener("change", drawOpts);
+    drawOpts();
+    const collect = () => ({ routeBattle: { cpuSuitId: suit, burstType: burst, optionsEnabled: use.get(), options: equipped } });
+    sections.push({ collect });
+    return panel("Route Battle", btn => save(btn, collect(), "Route Battle saved."),
+      el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "CPU partner" }), suitBox,
+        el("div", { class: "oe-ititle", text: "EX burst type" }), chips(BURSTS, burst, id => burst = id, 140)),
+      el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "Sortie options" }),
+        el("div", { class: "rb-points" }, el("span", { text: "Points you have" }), el("b", { text: points + " pt" })),
+        use.node, tiles, totalNode, list,
+        el("p", { class: "oe-note", text: "Numbers in [brackets] apply while Good Luck is equipped." }),
+        el("p", { class: "oe-help", text: "The cabinet may take an option off for one run: Class Down on difficulties 1–3, Reserve Gauge in time rental, and Good Luck when it would not change anything. A two-player route does not use sortie options." })));
+  };
+
   // Legacy data only: Infinite Boost replaced Triad with VS. Route Battle. Keep the stored data reachable,
   // but do not advertise a working in-game partner editor. The legacy tab is revealed by its link or #triad.
   const legacyTriadHost = document.getElementById("triad-host");
   const playerListHost = document.getElementById("plcard-host");
   const tTriad = () => panel("Triad (legacy)", null,
     el("p", { class: "oe-help", text: "Infinite Boost uses VS. Route Battle instead of Triad. These are preserved legacy partner settings and course scores; they are not sent to the Infinite Boost game." }), legacyTriadHost);
-  const BUILD = [tTitles, tGauge, tNavigator, () => altTab("Pilot costumes", "costumes"), () => altTab("MS skins", "skins"), tBgm, tStickers, tName, tFavourites, tMessages, tTraining, tGamepad, tPlayOptions, tRegion, tProfile, tConnection, tTriad];
+  const BUILD = [tTitles, tGauge, tNavigator, () => altTab("Pilot costumes", "costumes"), () => altTab("MS skins", "skins"), tBgm, tStickers, tName, tFavourites, tMessages, tTraining, tGamepad, tPlayOptions, tRegion, tProfile, tConnection, tRouteBattle, tTriad];
 
   /** Read-only: what the old card server kept for this card that the game has no field for (sub titles, missions, ...). */
   const oldServerData = () => {
@@ -826,6 +883,7 @@
     "Region": "The region tag other players see next to your name.",
     "Profile": "See your profile as other players see it.",
     "Connection": "Who the matchmaker may pair you with.",
+    "Route Battle": "The CPU partner who sorties with you, and the sortie options you take in.",
     "Triad": "Older Triad settings kept from earlier versions.",
   };
   const count = (n, one, many) => n ? `${n} ${n === 1 ? one : many}` : "";
@@ -846,6 +904,12 @@
     "Region": () => "Your region tag",
     "Profile": () => "As other players see it",
     "Connection": () => "Match preferences",
+    "Route Battle": () => {
+      const rb = ed.routeBattle || {};
+      const suit = rb.cpuSuitId ? suitText(rb.cpuSuitId) : "No partner yet";
+      const n = (rb.options || []).length;
+      return suit + (rb.optionsEnabled && n ? ` · ${n} option${n === 1 ? "" : "s"}` : "");
+    },
     "Triad": () => "Legacy",
   };
   const summary = t => { try { return (SUMMARY[t] && SUMMARY[t]()) || ""; } catch { return ""; } };
@@ -896,7 +960,7 @@
     const built = BUILD.map(f => { const before = sections.length; let node; try { node = f(); } catch (err) { node = el("p", { class: "oe-note", text: "This section couldn't be drawn: " + err.message }); } return { node, parts: sections.slice(before) }; });
     // [2026-12-13] Player settings is listed above Customize (Justin). Items inside each group keep their order.
     const MENUS = [
-      { id: "settings", label: "Player settings", note: "How you play", pages: ["Name", "Favorite suits", "Messages", "Training", "Gamepad", "Play options", "Region", "Profile", "Connection", ...(TABS[tab] === "Triad" ? ["Triad"] : [])] },
+      { id: "settings", label: "Player settings", note: "How you play", pages: ["Name", "Favorite suits", "Messages", "Training", "Route Battle", "Gamepad", "Play options", "Region", "Profile", "Connection", ...(TABS[tab] === "Triad" ? ["Triad"] : [])] },
       { id: "customize", label: "Customize", note: "How you look in battle", pages: ["Titles", "Gauge", "Navi", "Pilot costumes", "MS skins", "Battle BGM", "Stickers"] },
     ];
     const page = TABS[tab] || TABS[0];
