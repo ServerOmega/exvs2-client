@@ -635,7 +635,7 @@ pages.players = async () => {
   const nameCell = (p, seat) => {
     const td = el("td", { "data-label": "Player" });
     const n = el("span", { class: "plname", text: p.name || "Unnamed player",
-      "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null, "data-ppilot": p.name && /^[1-9][0-9]{0,9}$/.test(String(p.pilotId || "")) ? String(p.pilotId) : null,
+      "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null,
       title: plRowTone(seat).title });
     td.append(n);
     appendNameNote(td, p);
@@ -769,7 +769,7 @@ pages.players = async () => {
     return {
       key: "here|" + (p.profileKey || "n:" + (p.name || "")), cls: rowHighlight(seat), title: rowTitle(seat),
       cells: [
-        [sigOf(p.name, p.profileKey, nameNote(p)?.text || ""), () => { const td = el("td", { "data-label": "Player" }, el("span", { text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null, "data-ppilot": p.name && /^[1-9][0-9]{0,9}$/.test(String(p.pilotId || "")) ? String(p.pilotId) : null })); appendNameNote(td, p); return td; }],
+        [sigOf(p.name, p.profileKey, nameNote(p)?.text || ""), () => { const td = el("td", { "data-label": "Player" }, el("span", { text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null })); appendNameNote(td, p); return td; }],
         [sigOf(p.state, p.activity, relayed), () => el("td", { "data-label": "Status" }, plActivityWord(p) || STATE[p.state] || p.state, relayPill(p, seat) ? " " : null, relayPill(p, seat))],
         [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured), () => el("td", { "data-label": "Connection" }, badges(p))],
         ...flairParts(p, labels), [p.clientVersion || "", () => ver(p.clientVersion, " plcli")], [p.gameVersion || "", () => ver(p.gameVersion, " plgame")],

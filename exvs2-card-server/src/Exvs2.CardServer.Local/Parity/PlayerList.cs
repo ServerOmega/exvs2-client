@@ -112,10 +112,6 @@ public sealed partial record PlayerRow(string? Name, string State, string? Mode,
 {
     /// <summary>[2026-11-22 profiles] Opaque profile key of a player who shares a profile (null = not sharing).</summary>
     public string? ProfileKey { get; init; }
-    /// <summary>[2026-12-17 friend id] The player's Friend ID (pilot id), when the matchmaker sends it or the card is at this
-    /// Client (0 = not known: an older matchmaker). Lets the profile viewer show it and offer Add friend.</summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public uint PilotId { get; init; }
 }
 
 /// <summary>
@@ -984,7 +980,7 @@ public sealed class PlayerListClient
             Core.BuildInfo.CleanVersion(Str(o["clientVersion"])) ?? Unknown, Core.BuildInfo.CleanVersion(Str(o["gameVersion"])) ?? Unknown,
             cls > 0 ? CardFlair.GradeOf(Num(o["grade"])) : 0, CardFlair.Ms(Num(o["favMsId"])), CardFlair.Badge(Num(o["badgeId"])),
             (int)Math.Clamp(Num(o["bars"]), 0, 5), region, ViaOf(region, serverRegion))
-        { ProfileKey = Core.Stats.PlayerProfiles.CleanKey(Str(o["profileKey"])), PilotId = PilotOf(o["pilotId"]) };
+        { ProfileKey = Core.Stats.PlayerProfiles.CleanKey(Str(o["profileKey"])) };
     }
 
     /// <summary>

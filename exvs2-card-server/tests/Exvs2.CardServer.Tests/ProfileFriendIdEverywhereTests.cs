@@ -7,14 +7,14 @@ using Exvs2.CardServer.Local.Parity;
 namespace Exvs2.CardServer.Tests;
 
 /// <summary>[2026-12-17 friend id] A remote player's profile carries the Friend ID (pilot id) the matchmaker sends, so the
-/// profile viewer shows it and offers Add friend wherever it is opened. An older matchmaker sends none: left out, as before.</summary>
+/// profile viewer shows it and offers Add friend. The public player list never carries one. An older matchmaker sends none: left out, as before.</summary>
 public sealed class ProfileFriendIdEverywhereTests
 {
     private const string SharedKey = "abcdefabcdefabcdefabcdefabcdef01";
     private const string KeyOnlyKey = "abcdefabcdefabcdefabcdefabcdef02";
     private const string PlainKey = "abcdefabcdefabcdefabcdefabcdef03";
 
-    /// <summary>withPilot: a newer matchmaker that sends pilotId on list rows and beside the shared profile.</summary>
+    /// <summary>withPilot: a newer matchmaker that sends pilotId beside the shared profile. The public player list never has one.</summary>
     private sealed class Mm(bool withPilot) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
@@ -25,9 +25,9 @@ public sealed class ProfileFriendIdEverywhereTests
             string P(uint id) => withPilot ? $""","pilotId":{id}""" : "";
             if (path.EndsWith("/players"))
                 return Task.FromResult(J($$$"""
-                {"players":[{"name":"Remote","state":"idle","connection":"wired","quality":"stable","profileKey":"{{{SharedKey}}}"{{{P(555)}}}},
-                {"name":"KeyOnly","state":"idle","connection":"wired","quality":"stable","profileKey":"{{{KeyOnlyKey}}}"{{{P(556)}}}},
-                {"name":"Plain","state":"idle","connection":"wifi","quality":"stable","classId":2,"profileKey":"{{{PlainKey}}}"{{{P(557)}}}}]}
+                {"players":[{"name":"Remote","state":"idle","connection":"wired","quality":"stable","profileKey":"{{{SharedKey}}}"},
+                {"name":"KeyOnly","state":"idle","connection":"wired","quality":"stable","profileKey":"{{{KeyOnlyKey}}}"},
+                {"name":"Plain","state":"idle","connection":"wifi","quality":"stable","classId":2,"profileKey":"{{{PlainKey}}}"}]}
                 """));
             if (secret is not null && path == "/tag/profile/" + SharedKey)
                 return Task.FromResult(J(System.Text.Json.JsonSerializer.Serialize(new { ok = true, home = "self", profile = new { key = SharedKey, level = 12 } })[..^1] + P(555) + "}"));
@@ -70,17 +70,16 @@ public sealed class ProfileFriendIdEverywhereTests
         Assert.Equal("server", shared["source"]!.GetValue<string>());
         // opened by key only (a seat or leaderboard row with a key)
         var keyOnly = await GetJson(a, "api/profile?key=" + KeyOnlyKey + "&name=KeyOnly");   // a seat opened by key and name, no shared profile
-        // a listed player without a shared profile: the list row's pilotId
+        // a listed player without a shared profile: opened by name from the public player list
         var plain = await GetJson(a, "api/profile?name=Plain");
         Assert.Equal("list", plain["source"]!.GetValue<string>());
 
-        var players = await GetJson(a, "api/players");
-        Assert.True(withPilot == false || players.ToJsonString().Contains("pilotId"), players.ToJsonString());
         if (withPilot)
         {
             Assert.Equal(555u, shared["pilotId"]!.GetValue<uint>());
-            Assert.Equal(556u, keyOnly["pilotId"]!.GetValue<uint>());
-            Assert.Equal(557u, plain["pilotId"]!.GetValue<uint>());
+            // no shared profile on the matchmaker: no Friend ID (the public list is never a source)
+            Assert.Null(keyOnly["pilotId"]);
+            Assert.Null(plain["pilotId"]);
         }
         else
         {
@@ -96,23 +95,23 @@ public sealed class ProfileFriendIdEverywhereTests
     }
 
     [Fact]
-    public void Player_list_rows_keep_a_valid_friend_id_and_drop_a_bad_one()
+    public void Player_list_rows_never_carry_a_friend_id()
     {
         PlayerRow Row(string extra) => PlayerListClient.Clean((JsonObject)JsonNode.Parse(@"{""name"":""A"",""state"":""idle""" + extra + "}")!);
-        Assert.Equal(4242u, Row(@",""pilotId"":4242").PilotId);
-        Assert.Equal(0u, Row("").PilotId);
-        Assert.Equal(0u, Row(@",""pilotId"":0").PilotId);
-        Assert.Equal(0u, Row(@",""pilotId"":-3").PilotId);
-        Assert.Equal(0u, Row(@",""pilotId"":""77""").PilotId);
-        Assert.Equal(0u, Row(@",""pilotId"":5000000000").PilotId);
+        Assert.DoesNotContain("pilotId", System.Text.Json.JsonSerializer.Serialize(Row(@",""pilotId"":4242")), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("pilotId", System.Text.Json.JsonSerializer.Serialize(Row("")), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("pilotId", System.Text.Json.JsonSerializer.Serialize(Row(@",""pilotId"":0")), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("pilotId", System.Text.Json.JsonSerializer.Serialize(Row(@",""pilotId"":-3")), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("pilotId", System.Text.Json.JsonSerializer.Serialize(Row(@",""pilotId"":""77""")), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("pilotId", System.Text.Json.JsonSerializer.Serialize(Row(@",""pilotId"":5000000000")), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void Ui_passes_the_friend_id_on_player_list_room_and_leaderboard_names()
+    public void Ui_passes_the_friend_id_only_where_a_tag_authenticated_reply_carries_it()
     {
         string Asset(string f) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Exvs2.CardServer", "Web", "wwwroot", f));
-        Assert.Equal(2, Asset("parity.js").Split("\"data-ppilot\": p.name &&").Length - 1);
-        Assert.Contains("\"data-ppilot\": p.name &&", Asset("rooms.js"));
+        Assert.DoesNotContain("data-ppilot", Asset("parity.js")); // public player list names
+        Assert.DoesNotContain("data-ppilot", Asset("rooms.js")); // custom room names come from the public list
         Assert.Equal(2, Asset("room.js").Split("\"data-ppilot\": !s.hidden &&").Length - 1);
         Assert.Equal(3, Asset("leaderboard.js").Split("\"data-ppilot\":").Length - 1);
         Assert.Equal(2, Asset("app.js").Split("\"data-ppilot\": !p.hidden && !p.cpu &&").Length - 1);

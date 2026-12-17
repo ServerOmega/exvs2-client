@@ -267,7 +267,7 @@
       const meta = [`${PUB_MODE[g.mode] || g.mode || "Solo"} · ${crpClass(g)}`, (g.serverLabel || "") + (g.active && !g.mine ? " (yours)" : "")].filter(Boolean);
       const names = g.players.length ? el("ul", { class: "crplayers" }, ...g.players.map(p =>
         el("li", {}, el("span", { class: "plname", text: p.name || "Unnamed player", translate: "no",
-          "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null, "data-ppilot": p.name && /^[1-9][0-9]{0,9}$/.test(String(p.pilotId || "")) ? String(p.pilotId) : null }))))
+          "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null }))))
         : el("p", { class: "muted", text: "Nobody from this room is searching or playing right now." });
       return el("div", { class: "roomrow crgroup" + (g.mine ? " picked" : ""), "data-roomid": g.id || null },
         el("div", { class: "crgroup-head" }, el("b", { text: title, translate: g.unknown ? null : "no" }), " ", g.unknown ? null : type, " ",
