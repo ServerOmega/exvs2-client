@@ -424,7 +424,7 @@ const plSortRows = (rows, key, dir, getP = x => x.p, getSrv = x => x.serverLabel
 };
 // plView:end
 // [2026-12-16] One small line under a Players-page name. The words are the same short labels Current room already shows
-// (closed or changed game port, no IPv6, couldn't connect, older hook, and the rest). "Disconnected" is left off when a
+// (closed or changed game port, no IPv6, couldn't connect, quit while loading, older hook, and the rest). "Disconnected" is left off when a
 // more specific label is already there. Pair trouble has no label on one player, so it stays on Current room.
 // plNameNotes:begin
 const PL_IPV6 = "No IPv6", PL_IPV6_TIP = "This player's PC has no IPv6";
@@ -438,6 +438,8 @@ const plDisconnectParts = seat => {
   if (seat.issue && seat.issue.pill) add(seat.issue.pill, seat.issue.tip);
   if (seat.portIssue && seat.portIssue.pill) add(seat.portIssue.pill, seat.portIssue.tip);
   if (seat.noIpv6) add(PL_IPV6, PL_IPV6_TIP);
+  // [2026-12-16 load exit] a quit or process end while loading: the same pill words and tip as Current room
+  if (seat.loadExit && seat.loadExit.pill) add(seat.loadExit.pill, seat.loadExit.tip);
   if (seat.dropped && parts.length === 0) add(PL_DROP, PL_DROP_TIP);
   return parts;
 };

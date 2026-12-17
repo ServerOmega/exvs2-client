@@ -48,7 +48,27 @@ public static class LoadExit
     /// </summary>
     public static string? Kind(int? phase, DateTimeOffset? phaseAt, DateTimeOffset exitedAt, int? exitCode, uint? crashCode, bool closedByClient)
     {
-        if (closedByClient || phase is not (2 or 3) || phaseAt is not { } at) return null;
+        if (closedByClient || phase is not (2 or 3)) return null;
+        return ExitKind(phaseAt, exitedAt, exitCode, crashCode, closedByClient);
+    }
+
+    /// <summary>
+    /// [2026-12-16] A cab that closes while it is still connecting to a formed room, before the loading screen (the hook's
+    /// phase 0 is searching; -1 is written once its search ends or the phase can't be read). Counted as a quit during
+    /// loading only when the Client knows this cab was in a live room whose battle had not started
+    /// (<paramref name="connectingInFormedRoom"/>). Plain searching with no formed room is not counted. Same kinds and
+    /// the same crash, hang, Client-stop and freshness rules as <see cref="Kind"/>.
+    /// </summary>
+    public static string? ConnectingKind(int? phase, DateTimeOffset? phaseAt, DateTimeOffset exitedAt, int? exitCode, uint? crashCode, bool closedByClient, bool connectingInFormedRoom)
+    {
+        if (!connectingInFormedRoom || phase is not (0 or -1)) return null;
+        return ExitKind(phaseAt, exitedAt, exitCode, crashCode, closedByClient);
+    }
+
+    /// <summary>The kind an exit supports from its exit code, or null for a crash, a hang, a Client stop or a stale phase reading.</summary>
+    private static string? ExitKind(DateTimeOffset? phaseAt, DateTimeOffset exitedAt, int? exitCode, uint? crashCode, bool closedByClient)
+    {
+        if (closedByClient || phaseAt is not { } at) return null;
         if (exitedAt - at > PhaseFresh || at - exitedAt > TimeSpan.FromSeconds(5)) return null;
         if (crashCode is not null) return null;
         if (exitCode is { } code && unchecked((uint)code) >= 0xC0000000u) return null;

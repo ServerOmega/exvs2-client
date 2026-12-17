@@ -128,6 +128,9 @@ public sealed class PlayerListDisconnectNoteTests
                 show({ name: "ANN", profileKey: "aa", hookNote: "different" });
                 const pastOnly = plNoteSeatIndex([old]);
                 out.push(plNameNote(plNoteSeat(pastOnly, { name: "BEN", profileKey: "bb" }), null).text);
+                say({ name: "ANN", loadExit: { kind: "quit", pill: "Quit loading", tip: "Detected: quit tip" } }, null);
+                say({ name: "ANN", dropped: true, loadExit: { kind: "killed", pill: "Process ended", tip: "Detected: ended tip" } }, null);
+                say({ name: "ANN", loadExit: { kind: "closed", pill: "Stopped loading", tip: "Detected: stopped tip" } }, "older");
                 console.log(out.join("\n"));
                 """);
             var psi = new ProcessStartInfo(node) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
@@ -157,6 +160,9 @@ public sealed class PlayerListDisconnectNoteTests
             Assert.Equal("-", lines[15]);
             Assert.Equal("Port not opened · Different hook", lines[16]);
             Assert.Equal("No IPv6", lines[17]);
+            Assert.Equal("Quit loading|Detected: quit tip", lines[18]);
+            Assert.Equal("Process ended|Detected: ended tip", lines[19]);   // not also "Disconnected"
+            Assert.Equal("Stopped loading · Older hook|Detected: stopped tip This player's hook is older than the room needs.", lines[20]);
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }

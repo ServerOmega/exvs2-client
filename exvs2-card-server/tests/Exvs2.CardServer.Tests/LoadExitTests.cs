@@ -223,6 +223,94 @@ public class LoadExitTests
         finally { ClientEnded.Clear(); Directory.Delete(root, true); }
     }
 
+
+    private static string? Connecting(int? phase, int? code, bool inRoom, bool byClient = false, uint? crash = null, int ageSeconds = 1) =>
+        LoadExit.ConnectingKind(phase, phase is null ? null : ExitAt.AddSeconds(-ageSeconds), ExitAt, code, crash, byClient, inRoom);
+
+    [Theory]
+    [InlineData(0, 0, "quit")]
+    [InlineData(-1, 0, "quit")]
+    [InlineData(0, 1, "killed")]
+    [InlineData(-1, 1, "killed")]
+    [InlineData(0, null, "closed")]
+    public void A_close_while_connecting_to_a_formed_room_counts_as_a_quit_during_loading(int phase, int? code, string kind)
+        => Assert.Equal(kind, Connecting(phase, code, inRoom: true));
+
+    [Fact]
+    public void A_close_while_searching_with_no_formed_room_is_not_counted()
+    {
+        Assert.Null(Connecting(0, 0, inRoom: false));
+        Assert.Null(Connecting(-1, 0, inRoom: false));
+    }
+
+    [Fact]
+    public void A_connecting_close_keeps_the_crash_client_stop_and_freshness_rules()
+    {
+        Assert.Null(Connecting(0, 1, inRoom: true, crash: 0xC0000005));
+        Assert.Null(Connecting(-1, unchecked((int)0xC0000005), inRoom: true));
+        Assert.Null(Connecting(0, unchecked((int)CabWatch.HangExitCode), inRoom: true));
+        Assert.Null(Connecting(0, 0, inRoom: true, byClient: true));
+        Assert.Null(Connecting(0, 0, inRoom: true, ageSeconds: 21));
+        Assert.Null(Connecting(null, 0, inRoom: true));
+        // the loading screen itself stays with Kind, and the battle or results are never counted here
+        Assert.Null(Connecting(3, 0, inRoom: true));
+        Assert.Null(Connecting(4, 0, inRoom: true));
+        Assert.Null(Connecting(6, 0, inRoom: true));
+    }
+
+    [Fact]
+    public async Task The_room_state_says_when_a_closed_cab_was_connecting_to_a_formed_room()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        var a = await CurrentRoomTests.MakeCard(c, 804, "ALPHA");
+        var watch = c.Rt.Parity.Room;
+        var now = DateTimeOffset.UtcNow;
+        const uint room = 0x6C10_0006;
+        var folder = Directory.CreateTempSubdirectory("exvs2-load-exit-").FullName;
+        try
+        {
+            Assert.False(watch.LocalLoadExitRoomState(new[] { a.Id }, folder, now, now).ConnectingInFormedRoom);
+            Assert.Equal("no room", watch.LocalLoadExitRoomState(new[] { a.Id }, folder, now, now).Text);
+
+            var snap = new RoomSnap(room, "free", false, "Server A", 4, new[]
+            {
+                new RoomSeat(1, true, false, "self", "Server A", "ALPHA", false, "NA", 4, "wired", "stable", 0, 0, 0, SeatKeys.Pilot(room, a.Pilot), null),
+            });
+            watch.Apply(a.Id, RoomAnswer.InRoom, snap, now);
+            var live = watch.LocalLoadExitRoomState(new[] { a.Id }, folder, now, now);
+            Assert.True(live.ConnectingInFormedRoom);
+            Assert.Contains("live", live.Text);
+            Assert.Contains("battle not started", live.Text);
+
+            // the room ends a moment after the cab closed (this Client's leave, seen after the crash lookup)
+            watch.Apply(a.Id, RoomAnswer.NotInRoom, null, now.AddSeconds(2));
+            Assert.True(watch.LocalLoadExitRoomState(new[] { a.Id }, folder, now.AddSeconds(4), now).ConnectingInFormedRoom);
+            // a room that ended well before the close is not a formed room the cab was connecting to
+            Assert.False(watch.LocalLoadExitRoomState(new[] { a.Id }, folder, now.AddMinutes(1), now.AddSeconds(30)).ConnectingInFormedRoom);
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
+    public async Task A_room_whose_battle_started_is_not_a_close_while_connecting()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        var a = await CurrentRoomTests.MakeCard(c, 805, "ALPHA");
+        var watch = c.Rt.Parity.Room;
+        var now = DateTimeOffset.UtcNow;
+        const uint room = 0x6C10_0007;
+        var played = new RoomSnap(room, "free", false, "Server A", 4, new[]
+        {
+            new RoomSeat(1, true, false, "self", "Server A", "ALPHA", false, "NA", 4, "wired", "stable", 0, 0, 0, SeatKeys.Pilot(room, a.Pilot), null),
+        }) { EndReason = "played" };
+        watch.Apply(a.Id, RoomAnswer.InRoom, played, now);
+        var st = watch.LocalLoadExitRoomState(new[] { a.Id }, "", now, now);
+        Assert.True(st.BattleStarted);
+        Assert.False(st.ConnectingInFormedRoom);
+    }
+
     private static JsonNode Seat(JsonNode room, string name) =>
         room["seats"]!.AsArray().Single(s => s!["name"]!.GetValue<string>() == name)!;
 
