@@ -173,7 +173,7 @@ public sealed class WebUiHost
             }
             else _win.ShowPath(path);
         }
-        catch (Exception ex) { Fail("The web view couldn't open (" + ex.GetType().Name + ").", path); }
+        catch (Exception ex) { Fail(ClientI18n.Format(_rt.Settings.Language, "The web view couldn't open ({0}).", ex.GetType().Name), path); }
     }
 
     internal void Navigated(string path) => CurrentPath = path;
@@ -184,7 +184,7 @@ public sealed class WebUiHost
         if (!_rt.Settings.CloseToTray) { _quit(); return; }
         if (_toldTray) return;
         _toldTray = true;
-        try { Toast.Show("EXVS2 Client is still running", "It keeps your card server and LM on. Use the tray icon to open it again or quit."); } catch (Exception) { }
+        try { Toast.Show(ClientI18n.Tr(_rt.Settings.Language, "EXVS2 Client is still running"), ClientI18n.Tr(_rt.Settings.Language, "It keeps your card server and LM on. Use the tray icon to open it again or quit.")); } catch (Exception) { }
     }
 
     /// <summary>The web view didn't start: log it, say so once, use the browser for the rest of this session.</summary>
@@ -201,7 +201,7 @@ public sealed class WebUiHost
             return;
         }
         _rt.Log.Warn("client", "Built-in web UI window unavailable: " + why + " Opening the web UI in your browser.");
-        try { Toast.Show("Opening the web UI in your browser", "The Client has no window it can use on this PC. " + why); } catch (Exception) { }
+        try { Toast.Show(ClientI18n.Tr(_rt.Settings.Language, "Opening the web UI in your browser"), ClientI18n.Format(_rt.Settings.Language, "The Client has no window it can use on this PC. {0}", why)); } catch (Exception) { }
         _rt.OpenWebInBrowser(dest);
     }
 
