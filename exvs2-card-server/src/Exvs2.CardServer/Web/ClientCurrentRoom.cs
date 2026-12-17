@@ -47,6 +47,15 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
     private readonly ConcurrentDictionary<uint, DateTimeOffset> _lastPingReport = new();
     // [2026-12-09 relay fallback] each card's relay grant for its live room (never stored with the room snapshot)
     private readonly ConcurrentDictionary<long, RelayGrantInfo> _relay = new();
+    /// <summary>[2026-12-16 partner store] The pair's direct-path grant per card (PartnerPlay); used while that card has no room grant.</summary>
+    private readonly ConcurrentDictionary<long, RelayGrantInfo> _partner = new();
+
+    /// <summary>[2026-12-16 partner store] Set (or clear with null) the grant for a card playing together across homes.</summary>
+    public void SetPartnerGrant(long cardId, RelayGrantInfo? grant)
+    {
+        if (grant is null) _partner.TryRemove(cardId, out _); else _partner[cardId] = grant;
+        try { lock (_relayGate) WriteRelayGrants(); } catch (Exception) { }
+    }
     private readonly object _relayGate = new();
     private readonly Dictionary<long, long> _relayEpoch = new();
     private readonly Dictionary<long, (string Url, string Secret)?> _relaySource = new();
@@ -439,6 +448,7 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
             folders.Add((g.Path, name));
         }
         var grants = _relay.Select(kv => new CardGrant(kv.Key, kv.Value)).ToList();
+        foreach (var kv in _partner) if (!_relay.ContainsKey(kv.Key)) grants.Add(new CardGrant(kv.Key, kv.Value));
         return _relayFeed.Update(folders, grants, folder => _p.CardsInFolder(folder), m => RelayLog(m));
     }
 

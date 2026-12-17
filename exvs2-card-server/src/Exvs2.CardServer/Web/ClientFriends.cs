@@ -19,6 +19,7 @@ public static class ClientFriends
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public sealed class RequestBody { public string? FriendId { get; set; } }
+    public sealed class PartnerBody { public uint Partner { get; set; } }
     public sealed class ActBody { public string? Op { get; set; } public List<uint>? PilotIds { get; set; } public bool DeleteTagTeams { get; set; } }
 
     public static void Map(WebApplication app, ClientRuntime rt, ServerContext ctx)
@@ -46,6 +47,7 @@ public static class ClientFriends
             return Results.Bytes(ClientWeb.Asset("friends.html")!, "text/html; charset=utf-8");
         });
         app.MapGet("/friends.css", () => ClientWeb.Static(ClientWeb.Asset("friends.css"), "text/css; charset=utf-8"));
+        app.MapGet("/partner.js", () => ClientWeb.Static(ClientWeb.Asset("partner.js"), "text/javascript; charset=utf-8"));
 
         app.MapGet("/api/card/friends", async Task<IResult> (HttpContext h, string? tab, string? q, int? page) =>
         {
@@ -71,6 +73,22 @@ public static class ClientFriends
         {
             Write(h); On(); var who = Owner(h);
             return Results.Json(await f.MoveHome(who, h.RequestAborted), Json);
+        });
+        // [2026-12-16 partner store] Play together (Route Battle) with a friend at another home, or Find a Partner (partner 0)
+        app.MapGet("/api/card/partner", (HttpContext h) => { Owner(h); h.Response.Headers.CacheControl = "private, no-store"; return Results.Json(rt.Partner.Status(), Json); });
+        app.MapPost("/api/card/partner/start", async Task<IResult> (HttpContext h) =>
+        {
+            Write(h); var who = Owner(h);
+            var c = ctx.Cards.FindById(who.CardId) ?? throw new ApiException(401, "signed_out", "Sign in with your card first.");
+            if (c.PilotId == 0) throw new ApiException(400, "no_pilot", "Play one game with this card first.");
+            var b = await Body<PartnerBody>(h);
+            if (b.Partner == c.PilotId) throw new ApiException(400, "self", "That's your own Friend ID.");
+            return Results.Json(rt.Partner.Start(c.CardId, c.PilotId, b.Partner), Json);
+        });
+        app.MapPost("/api/card/partner/stop", async Task<IResult> (HttpContext h) =>
+        {
+            Write(h); Owner(h);
+            return Results.Json(await rt.Partner.StopAsync(), Json);
         });
         app.MapPost("/api/card/friends/act", async Task<IResult> (HttpContext h) =>
         {

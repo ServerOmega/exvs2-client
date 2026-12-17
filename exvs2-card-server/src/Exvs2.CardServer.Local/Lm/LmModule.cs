@@ -455,6 +455,10 @@ public sealed partial class LmModule : IAsyncDisposable
     public HttpClient PassHttp { get; set; } = Exvs2.CardServer.Core.Matchmaking.MmHttp.Client(Exvs2.CardServer.Core.Matchmaking.MmHttp.Signed(Exvs2.CardServer.Core.Matchmaking.MmHttp.Handler(), 64 * 1024), TimeSpan.FromSeconds(10), maxReply: 64 * 1024);
     private (string Key, string Pass, long Exp)? _passCache;
 
+    /// <summary>[2026-12-16 partner store] Drop the cached hub pass, so the next connection gets a fresh one (a pass for a
+    /// paired card names the pair's store).</summary>
+    public void ForgetPass() => _passCache = null;
+
     /// <summary>[2026-11-20 card sign-in] Card key + a fresh pass from the issuing matchmaker (reused until 2 minutes
     /// before it expires, so quick reconnects don't hit the matchmaker's rate limit). Never logs the pass.</summary>
     public async Task<CardCredential> CardCredentialAsync(LmSettings s, CancellationToken ct)

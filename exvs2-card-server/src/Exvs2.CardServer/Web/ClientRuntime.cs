@@ -655,6 +655,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public ClientParity Parity { get; }
     /// <summary>"Change seat and restart cab" (Cabs page and the Client window).</summary>
     public SeatRestart SeatChange { get; }
+    /// <summary>[2026-12-16] Play together across homes (Route Battle with a friend on another LM).</summary>
+    public PartnerPlay Partner { get; }
     /// <summary>Pads plugged into this PC, for the Controls page (Windows: XInput + WinMM; Linux: evdev; elsewhere none). Tests swap it.</summary>
     public Exvs2.CardServer.Local.Input.IPadSource Pads { get; set; } = OperatingSystem.IsWindows() ? new Exvs2.CardServer.Local.Input.WindowsPadSource() : OperatingSystem.IsLinux() ? new Exvs2.CardServer.Local.Input.LinuxPadSource() : new Exvs2.CardServer.Local.Input.NullPadSource();
     private Dictionary<string, string>? _globalEnv; private long _globalEnvAt;
@@ -792,6 +794,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (OperatingSystem.IsLinux()) Pads = new Exvs2.CardServer.Local.Input.LinuxPadSource(new Exvs2.CardServer.Local.Input.SysfsEvdevSystem(), GlobalLinuxVar);   // [2026-12-13] sees the Proton pad variables set in Cabs › Linux launch
         Backups.SupportedCardSha = sha => Parity.Cabs.CardReaders.Supported(sha);
         SeatChange = new SeatRestart(this);
+        Partner = new PartnerPlay(this);
         // The configured server is always in the browser's list (Ensure: never a second row, never overwrite a custom name).
         if (!string.IsNullOrWhiteSpace(lc.Config.Matchmaking.MatchUrl))
             try
