@@ -6019,7 +6019,7 @@ function battleView(s) {
     .filter(c => c.always || ps.some(p => c.any(p)));
   const head = el("tr", {}, [el("th", { text: "Player" }), ...cols.map(c => el("th", { text: c.h, title: c.title || "" }))]);
   const rows = ps.map(p => el("tr", { class: p.you ? "me" : "" },
-    el("td", {}, el("span", { "data-name": p.hidden ? null : p.name, "data-profile": p.hidden || p.cpu ? null : p.name, text: p.name + (p.you ? " (you)" : "") }),
+    el("td", {}, el("span", { "data-name": p.hidden ? null : p.name, "data-profile": p.hidden || p.cpu ? null : p.name, "data-ppilot": !p.hidden && !p.cpu && /^[1-9][0-9]{0,9}$/.test(String(p.pilotId || "")) ? String(p.pilotId) : null, text: p.name + (p.you ? " (you)" : "") }),
       p.battle.source === "saved" ? (p.here ? el("span", { class: "pill", title: "This player's own result is saved at this Client", text: "here" }) : null)
         : p.battle.source === "shared" ? el("span", { class: "pill", title: "Sent by this player's own Client.", text: "shared" })
         : el("span", { class: "pill warn", title: "This player's result is saved on another Client. Only what the cabs here saw about them is shown.", text: p.cpu ? "CPU" : "other Client" })),
@@ -6060,7 +6060,7 @@ function netSummaryView(s) {
   const team = t => t === "yours" ? "Your team" : t === "theirs" ? "Opponents" : "Not placed";
   const head = el("tr", {}, ["Player", "Team", "Suit", "Input delay", "Start delay", "Stalls", "Worst ping", "Ping spike", "Loss"].map(h => el("th", { text: h, "data-i18n": h === "Loss" ? "extra.packet_loss" : null })));
   const rows = (s.players || []).map(p => el("tr", { class: (p.you ? "me " : "") + ((p.worstMaxRtt ?? 0) >= 150 || (p.worstLossPercent ?? 0) > 0 || (p.net && (p.net.waitsUnrescued != null ? p.net.waitsUnrescued >= 10 : (p.net.stallFrames ?? 0) >= 60)) ? "laggy" : "") },
-    el("td", {}, el("span", { "data-name": p.hidden ? null : p.name, "data-profile": p.hidden || p.cpu ? null : p.name, text: p.name + (p.you ? " (you)" : "") }), p.here ? el("span", { class: "pill", title: "A cab at this Client", text: "here" }) : null),
+    el("td", {}, el("span", { "data-name": p.hidden ? null : p.name, "data-profile": p.hidden || p.cpu ? null : p.name, "data-ppilot": !p.hidden && !p.cpu && /^[1-9][0-9]{0,9}$/.test(String(p.pilotId || "")) ? String(p.pilotId) : null, text: p.name + (p.you ? " (you)" : "") }), p.here ? el("span", { class: "pill", title: "A cab at this Client", text: "here" }) : null),
     el("td", { text: p.cpu ? "CPU" : team(p.team) }),
     el("td", {}, suitPics(p.suitId, p.suitName, { compact: true })),
     el("td", { text: p.net ? netDelayLabel(p.net) : "—", title: p.net ? (p.net.delayLabel && p.net.inputDelay != null ? "Reported " + p.net.inputDelay + "f at save" : "") : (p.cpu ? "" : "Their Client didn't share their delay and stalls (older Clients don't).") }),

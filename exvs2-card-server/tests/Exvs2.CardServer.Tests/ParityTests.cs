@@ -449,7 +449,9 @@ public sealed class ParityWebTests
         Assert.NotNull(j["labels"]?["suits"]);                                         // operator labels (empty template)
         Assert.True(File.Exists(Path.Combine(c.Rt.Config.DataDir, FlairLabels.FileName)));
         Assert.Equal("Remote", j["server"]!["players"]![0]!["name"]!.GetValue<string>());
-        foreach (var bad in new[] { card.AccessCode, card.ChipId, "10.1.2.3", "FAKEPCB", "pilotId", "cardId", "127.0.0.1", "fake-tag" }) Assert.False(text.Contains(bad, StringComparison.OrdinalIgnoreCase), bad + " in " + text);
+        foreach (var bad in new[] { card.AccessCode, card.ChipId, "10.1.2.3", "FAKEPCB", "cardId", "127.0.0.1", "fake-tag" }) Assert.False(text.Contains(bad, StringComparison.OrdinalIgnoreCase), bad + " in " + text);
+        // [2026-12-17 friend id] a card at this Client shows its Friend ID (pilot id) on its own row
+        Assert.Equal(pilot, j["here"]![0]!["pilotId"]!.GetValue<uint>());
     }
 
     [Fact]

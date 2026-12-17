@@ -21,8 +21,8 @@ namespace Exvs2.CardServer.Web;
 /// is retired), so the extras (level, class rates, suits, win rates, title, gauge, recent results) show to everyone;
 /// only the game's own "Show player level" card setting still hides the level from others. No card ids, access codes,
 /// chip ids, serials or addresses are ever in a reply; the profile key is an opaque per-card hash. A card that lives
-/// on this Client includes its pilot id (the Friend ID). A remote profile does not: the matchmaker's shared profile
-/// and the public player list never carry one.
+/// on this Client includes its pilot id (the Friend ID). [2026-12-17 friend id] A remote profile includes it too when the
+/// matchmaker sends it (with the shared profile or on the player list row); an older matchmaker sends none, and it is left out.
 /// </summary>
 public static class ClientProfiles
 {
@@ -88,11 +88,15 @@ public static class ClientProfiles
                 else if (same.Select(r => r.ProfileKey ?? "").Distinct().Count() == 1) row = same.FirstOrDefault();
                 k ??= row?.ProfileKey ?? rt.Parity.Room.Snapshots.KeyByName(shownName);
             }
-            if (k is not null && await rt.Parity.Remote.FetchProfileAsync(mm.MatchUrl, secret, k, shownName ?? "", h.RequestAborted) is { } rp)
+            // [2026-12-17 friend id] the player's Friend ID (pilot id): what the matchmaker sent with the shared profile, else
+            // the player list row's (newer matchmakers send it there too). An older matchmaker sends neither: left out, as before.
+            uint listPilot = row?.PilotId ?? 0;
+            if (k is not null && await rt.Parity.Remote.FetchProfileWithPilotAsync(mm.MatchUrl, secret, k, shownName ?? "", h.RequestAborted) is { Profile: { } rp } got)
             {
                 var vs = me is null ? null : ProfileExtras.Versus(rt, ctx, me.Value, null, k, rp.Name);
                 var pres = await PresenceOf(h, k, rp.Name, false, me is not null);
-                return Results.Json(Reply(rp, "server", false, true, row?.Region ?? "", labels, false, pres, vs), Json);
+                if (listPilot == 0 && got.PilotId == 0 && shownName is null) listPilot = await ListPilotOf(h, k);
+                return Results.Json(Reply(rp, "server", false, true, row?.Region ?? "", labels, false, pres, vs, got.PilotId != 0 ? got.PilotId : listPilot), Json);
             }
             if (row is not null)
             {
@@ -101,10 +105,24 @@ public static class ClientProfiles
                     row.FavMsId > 0 ? new[] { row.FavMsId } : Array.Empty<uint>(), Array.Empty<ProfileSuit>(), Array.Empty<ProfileMode>(),
                     0, "", 0, row.BadgeId, Array.Empty<ProfileResult>());
                 var pres = await PresenceOf(h, row.ProfileKey, row.Name, false, me is not null);
-                return Results.Json(Reply(basic, "list", false, false, row.Region, labels, false, pres, null), Json);
+                return Results.Json(Reply(basic, "list", false, false, row.Region, labels, false, pres, null, listPilot), Json);
             }
             return Results.Json(new { found = false, source = "none", name = shownName ?? "", mine = false, shared = false }, Json);
         });
+
+        // [2026-12-17 friend id] A profile opened by key only (a leaderboard row, a seat) whose matchmaker profile reply has no
+        // Friend ID: the same cached public player list the presence line reads, matched by profile key (only when exactly one row
+        // has it). 0 when the list is off, can't be read, or the matchmaker is older and sends no pilot id.
+        async Task<uint> ListPilotOf(HttpContext h, string key)
+        {
+            if (!rt.Parity.Settings.PlayerList) return 0;
+            var m = ctx.Rooms is Core.Matchmaking.LiveMatchmaking live ? live.Settings : ctx.Config.Config.Matchmaking;
+            RemotePlayers remote;
+            try { remote = await rt.Parity.Remote.FetchAsync(m.MatchUrl, h.RequestAborted); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { return 0; }
+            var hits = remote.Players.Concat(rt.Parity.HereRows(remote.Region)).Where(r => r.ProfileKey == key && r.PilotId != 0).Select(r => r.PilotId).Distinct().Take(2).ToList();
+            return hits.Count == 1 ? hits[0] : 0;
+        }
 
         // [2026-12-08 profile] Join from a profile uses the route the Players page adds; no route, no button
         bool CanJoinPublic() => app.Services.GetService<EndpointDataSource>()?.Endpoints.OfType<RouteEndpoint>()

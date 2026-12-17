@@ -44,7 +44,7 @@ public class ServerBrowserColumnsTests
         Assert.Equal("wired", p["connection"]!.GetValue<string>());
         Assert.Equal(1001u, p["favMsId"]!.GetValue<uint>());
         Assert.DoesNotContain("10.0.0.9", ra);
-        Assert.DoesNotContain("pilotId", ra);
+        Assert.Equal(42u, p["pilotId"]!.GetValue<uint>());   // [2026-12-17 friend id] the Friend ID passes through; addresses still don't
         Assert.DoesNotContain("fake-secret", ra);
         Assert.NotNull(j["labels"]);
         Assert.Contains(mm.Urls, u => u.Contains("127.0.0.1:1/players"));

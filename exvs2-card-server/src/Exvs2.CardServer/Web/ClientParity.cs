@@ -1120,7 +1120,7 @@ public sealed partial class ClientParity : IAsyncDisposable
             var region = ShownRegion(id);
             rows.Add(new PlayerRow(PlayerListClient.CleanName(c.Name), "card_in", null, Shown(srv, conn), q, fl.ClassId, Core.BuildInfo.ClientVersion, game,
                 fl.Grade, fl.FavMsId, fl.BadgeId, srv?.Bars ?? 0, region, PlayerListClient.ViaOf(region, serverRegion))
-                { ProfileKey = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null, Activity = Activity.Of(id).Word, Level = more.Level, HookNote = HookWord(id) });
+                { ProfileKey = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null, PilotId = c.PilotId > 0 ? (uint)c.PilotId : 0, Activity = Activity.Of(id).Word, Level = more.Level, HookNote = HookWord(id) });
         }
         return rows.Select((r, i) => rtts[i] is int ms ? r with { RttMs = ms } : r).ToList();
     }

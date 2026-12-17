@@ -300,5 +300,6 @@ public sealed class CombinedBoards(HttpMessageHandler? handler = null) : IDispos
         WinRate = double.IsFinite(r.WinRate) ? Math.Clamp(r.WinRate, 0, 100) : 0,
         TopSuitId = r.TopSuitId <= 100_000_000 ? r.TopSuitId : 0,
         Server = CleanText(server, MaxNameChars),
+        PilotId = r.PilotId is > 0 ? r.PilotId : null,   // [2026-12-17 friend id]
     };
 }

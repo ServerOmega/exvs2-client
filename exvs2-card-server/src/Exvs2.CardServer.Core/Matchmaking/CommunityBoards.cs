@@ -34,6 +34,10 @@ public sealed class CommunityBoards(HttpMessageHandler? handler = null) : IDispo
         public uint TopSuitId { get; set; }
         /// <summary>[2026-12-06 combined board] The listed or saved server name; empty on a single-server board. Never an address.</summary>
         public string? Server { get; set; }
+        /// <summary>[2026-12-17 friend id] The player's Friend ID (pilot id) when the matchmaker sends it (null = older matchmaker,
+        /// a hidden player, or the combined board from the master list, which sends none).</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public uint? PilotId { get; set; }
     }
 
     public sealed class Page
