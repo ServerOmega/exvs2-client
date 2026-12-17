@@ -456,7 +456,7 @@ window.exvs2DecorateNames = decorateNames;
 // [2026-11-22 profiles] Read-only player profiles. Any player name marked with data-pkey (an opaque profile key),
 // data-pname or data-profile (a name) opens one in a VS Mobile style panel: this Client's own cards from their own
 // data, other players from what their matchmaker shares. Nothing here edits a card; the card's owner gets a link
-// to their own editor. No ids or addresses are shown (the server never sends any).
+// to their own editor. A card on this Client shows its Friend ID (the pilot id). No card ids or addresses are shown.
 // [2026-11-23] data-ppilot (a pilot id, Friends / Teams) opens the profile by pilot, so duplicate or unknown names still
 // open the right player; data-plabel is just the heading shown while it loads or when nothing is shared.
 const PROFILE_SEL = "[data-pkey]:not([data-pkey='']), [data-pname]:not([data-pname='']), [data-profile]:not([data-profile='']), [data-ppilot]:not([data-ppilot=''])";
@@ -604,6 +604,113 @@ function pfMastery(uses) {
     pfPic(pfPaths.mastery(Number(row.Id ?? row.ID ?? 0)), "", "pfx-masterypic"), el("span", { class: "pfx-masteryt", text: label }));
 }
 const PFX_STATE = { searching: "Searching", in_match: "In match", online: "Online", offline: "Offline" };
+const PF_PILOT = /^[1-9][0-9]{0,9}$/;
+function pfPilotNumber(v) { const s = String(v ?? ""); return PF_PILOT.test(s) ? s : ""; }
+// [2026-12-17 profile] Friend ID of a card on this Client, or the pilot the click already carried (Friends, Teams, Match history).
+function pfPilotRow(id) {
+  if (!id) return null;
+  const code = el("code", { text: id, translate: "no" });
+  const note = el("span", { class: "pfx-copynote", role: "status" });
+  const btn = el("button", { type: "button", class: "ghost pfx-copy", text: "Copy", "aria-label": "Copy Friend ID" });
+  btn.addEventListener("click", async () => {
+    note.textContent = "";
+    try {
+      await navigator.clipboard.writeText(id);
+      note.textContent = "Copied.";
+    } catch {
+      note.textContent = "Couldn't copy here; select it and copy by hand.";
+      try {
+        const range = document.createRange(); range.selectNodeContents(code);
+        const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      } catch { /* the number stays selected by hand */ }
+    }
+  });
+  return el("div", { class: "pfx-idrow" }, el("span", { class: "pfx-idk", text: "Friend ID" }), code, btn, note);
+}
+// Relationship with one pilot, from the lists the Friends page already loads. Nothing here is guessed: a pilot that
+// isn't on those lists can be asked, and a list we couldn't finish reading is an error instead of "Add friend".
+async function friendLinkOf(pilot) {
+  const id = String(pilot);
+  const tabs = ["friends", "incoming", "outgoing", "blocked"];
+  let me = 0, enabled = true, configured = true, downMsg = "";
+  const hit = {};
+  const read = async (tab) => {
+    let pages = 1;
+    for (let page = 1; page <= pages && page <= 8; page++) {
+      const d = await api(`/api/card/friends?tab=${tab}&page=${page}`);
+      if (!d || d.enabled === false) { enabled = false; return; }
+      me = Number(d.me && d.me.friendId) || me;
+      if (d.configured === false) { configured = false; return; }
+      if (d.down) { downMsg = d.rejectedMessage || "The matchmaker's friend list didn't answer. Try again in a moment."; return; }
+      const p = d.page;
+      if (!p) return;
+      pages = Number(p.totalPages) || 1;
+      const row = (p.items || []).find(x => String(x.pilotId) === id);
+      if (row) {
+        const k = row.kind === "incoming" || row.kind === "outgoing" || row.kind === "blocked" ? row.kind : "friends";
+        hit[k] = true; return;
+      }
+      if (!(p.items || []).length) return;
+    }
+    if (pages > 8) hit.unknown = true;
+  };
+  await Promise.all(tabs.map(read));
+  if (!enabled || !configured || (me && String(me) === id)) return { hide: true };
+  if (downMsg) return { error: downMsg };
+  if (hit.unknown) return { error: "Couldn't check whether you're already friends." };
+  const state = hit.friends ? "friends" : hit.outgoing ? "outgoing" : hit.incoming ? "incoming" : hit.blocked ? "blocked" : "none";
+  return { state };
+}
+function pfFriendActions(pilot) {
+  if (!pilot) return null;
+  const row = el("div", { class: "pfx-friend" });
+  const slot = el("span", { class: "pfx-friendslot" });
+  const err = el("p", { class: "pfx-frienderr", role: "status" });
+  row.append(slot, err);
+  const tell = (btn, fn) => btn.addEventListener("click", async () => {
+    btn.disabled = true; err.textContent = "";
+    try { await fn(); }
+    catch (e) { err.textContent = e.message || "Couldn't send that friend request."; }
+    finally { if (btn.parentNode) btn.disabled = false; }
+  });
+  const refreshBadge = () => document.dispatchEvent(new CustomEvent("exvs2:friend-counts-refresh"));
+  const paint = (state) => {
+    err.textContent = "";
+    if (state === "friends") slot.replaceChildren(el("span", { class: "pfx-friendstate", text: "Already friends" }));
+    else if (state === "outgoing") slot.replaceChildren(el("span", { class: "pfx-friendstate", text: "Request sent" }));
+    else if (state === "blocked") slot.replaceChildren(el("span", { class: "pfx-friendstate", text: "You blocked this player." }));
+    else if (state === "incoming") {
+      const b = el("button", { type: "button", class: "pfx-add", text: "Accept" });
+      tell(b, async () => {
+        const r = await api("/api/card/friends/act", { op: "accept", pilotIds: [Number(pilot)] });
+        const one = r && r.results && r.results[0];
+        if (one && one.ok) { paint("friends"); refreshBadge(); }
+        else err.textContent = (one && one.message) || (r && r.message) || "Couldn't accept that request.";
+      });
+      slot.replaceChildren(el("span", { class: "pfx-friendstate", text: "Sent you a request" }), b);
+    } else {
+      const b = el("button", { type: "button", class: "pfx-add", text: "Add friend" });
+      tell(b, async () => {
+        const r = await api("/api/card/friends/request", { friendId: String(pilot) });
+        if (r && r.ok && (r.result === "Sent" || r.result === "AlreadyPending")) { paint("outgoing"); return; }
+        if (r && r.ok && (r.result === "BecameFriends" || r.result === "AlreadyFriends" || r.result === "Accepted")) { paint("friends"); refreshBadge(); return; }
+        err.textContent = (r && r.message) || "Couldn't send that friend request.";
+      });
+      slot.replaceChildren(b);
+    }
+  };
+  friendLinkOf(pilot).then(s => {
+    if (!row.parentNode) return;
+    if (!s || s.hide) { row.remove(); return; }
+    if (s.error) { err.textContent = s.error; return; }
+    paint(s.state || "none");
+  }).catch(e => {
+    if (!row.parentNode) return;
+    if (e && (e.status === 401 || e.status === 403 || e.status === 404)) { row.remove(); return; }
+    err.textContent = (e && e.message) || "Couldn't send that friend request.";
+  });
+  return row;
+}
 function pfStatus(pr) {
   if (!pr) return null;
   const room = pr.room;
@@ -638,8 +745,11 @@ function pfWho(x) {
   const pic = x.suitId && window.exvs2GamePic ? window.exvs2GamePic("suit", x.suitId, window.exvs2SuitDisplay?.(x.suitId, x.suitName) || "") : null;
   return el("span", { class: "pfx-pl" }, pic, who);
 }
-function profileView(p, asked) {
+function profileView(p, asked, fromPilot) {
   const suitLabel = (id, nm) => window.exvs2SuitDisplay ? window.exvs2SuitDisplay(id, nm) : nm || "MS #" + id;
+  const pilotId = pfPilotNumber(p && p.pilotId) || pfPilotNumber(fromPilot);
+  const idRow = pfPilotRow(pilotId);
+  const friend = p.mine ? null : pfFriendActions(pilotId);
   const sec = (title, ...kids) => el("section", { class: "pf-sec pfx-sec" }, el("h3", { class: "pf-title", text: title }), el("div", { class: "pf-content" }, ...kids));
   const suit = (id, nm, extra) => window.exvs2SuitPics ? window.exvs2SuitPics(id, nm || "", { compact: true, extra }) : el("span", { text: nm || "MS #" + id });
   const topFav = p.favorites?.[0] || p.topSuits?.[0] || null;
@@ -648,15 +758,17 @@ function profileView(p, asked) {
   const face = topFav && window.exvs2GamePic ? window.exvs2GamePic("pilot", topFav.id, "") : null;
   const status = pfStatus(p.presence);
   const join = pfJoin(p.presence);
+  // Native append turns a missing portrait into the text "null". Only add the face when there is one.
+  if (face) banner.append(el("div", { class: "pfx-face" }, face));
   banner.append(
-    face ? el("div", { class: "pfx-face" }, face) : null,
     el("div", { class: "pfx-id" },
       el("div", { class: "pfx-line" },
         el("h2", { class: "pf-name", translate: "no", text: p.name || asked || "Player" }),
         p.region ? regionChip(p.region) : null, profileBadge(p)),
       p.title ? el("div", { class: "pf-titletext", translate: "no", text: p.title }) : null,
-      el("div", { class: "pfx-line" }, status, join)));
-  if (!p.found) return [el("div", { class: "pf-head" }, el("h2", { class: "pf-name", translate: "no", text: p.name || asked || "Player" })),
+      el("div", { class: "pfx-line" }, status, join),
+      idRow, friend));
+  if (!p.found) return [el("div", { class: "pf-head" }, el("h2", { class: "pf-name", translate: "no", text: p.name || asked || "Player" }), idRow, friend),
     el("p", { class: "muted", text: "No profile to show. This player isn't online right now." })];
 
   // ---- left: who they are
@@ -756,7 +868,7 @@ async function fillProfile(body, { key = "", name = "", pilot = "", label = "" }
     const q = new URLSearchParams(); if (key) q.set("key", key); if (name) q.set("name", name);
     if (/^[1-9][0-9]{0,9}$/.test(String(pilot))) q.set("pilot", String(pilot));
     const [p] = await Promise.all([api("/api/profile?" + q.toString()), window.exvs2LoadSuitNames?.(), pfLoadPics()]);
-    body.replaceChildren(...profileView(p, name || label));
+    body.replaceChildren(...profileView(p, name || label, pilot));
   } catch (err) { body.replaceChildren(el("p", { class: "bad", text: err.message || String(err) })); }
 }
 // [2026-12-13 inline profile] Draws a profile straight into a page (no popup): the signed-in card's own profile with
@@ -996,6 +1108,37 @@ function ensureShell() {
   if (main) page.append(main);
   if (foot) page.append(foot);
 }
+// [2026-12-17] Incoming friend requests, next to Friends. The count is the one the friends list already returns.
+let friendIncoming = 0;
+function paintFriendBadge(n) {
+  friendIncoming = n > 0 ? Math.min(99, Math.floor(n)) : 0;
+  const a = document.querySelector("nav.sidenav a[href='/friends']") || document.querySelector("a[href='/friends']");
+  if (!a) return;
+  let b = a.querySelector(".nav-badge");
+  if (!friendIncoming) { b?.remove(); return; }
+  if (!b) { b = el("em", { class: "nav-badge", title: "Incoming friend requests" }); a.append(b); }
+  const text = String(friendIncoming);
+  if (b.textContent !== text) b.textContent = text;
+}
+function watchFriendRequests() {
+  if (watchFriendRequests.started) return;
+  watchFriendRequests.started = true;
+  const pull = async () => {
+    try {
+      const d = await api("/api/card/friends?tab=incoming&page=1");
+      paintFriendBadge(d && d.enabled !== false && d.page && d.page.counts ? Number(d.page.counts.incoming) || 0 : 0);
+    } catch (e) {
+      if (e && (e.status === 401 || e.status === 403 || e.status === 404)) paintFriendBadge(0);
+    }
+  };
+  document.addEventListener("exvs2:friend-counts", e => {
+    const n = Number(e.detail && e.detail.incoming);
+    if (Number.isFinite(n)) paintFriendBadge(n);
+  });
+  document.addEventListener("exvs2:friend-counts-refresh", () => { pull(); });
+  if (window.pollVisible) window.pollVisible(pull, 15000, 60000);
+  pull();
+}
 function renderNav() {
   const top = $("header.top"); if (!top) return;
   ensureShell();
@@ -1021,6 +1164,8 @@ function renderNav() {
   renderShellBar();
   renderSkinPickers();
   renderMotionPickers();
+  watchFriendRequests();
+  paintFriendBadge(friendIncoming);
 }
 // [2026-12-01] Back / Reload / Open in browser at the foot of the sidebar, only inside the Client's own window.
 const SHELL_ICONS = {
@@ -5527,9 +5672,9 @@ function drawNoCard(cabs) {
   box.dataset.sig = sig;
   box.replaceChildren(
     el("h2", { text: "Playing without a card" }),
-    el("p", { text: "These cabs are in a match with no card loaded, so Class and Mix Match are greyed out:" }),
+    el("p", { text: "These cabs are in a match with no card loaded, so Class and Mix Match are grayed out:" }),
     el("ul", {}, cabs.map(c => el("li", { translate: "no", text: c.name }))),
-    el("p", { text: "Touch the card at the attract screen before pressing Start. If online stays greyed out after a test-menu reset, restart that cab, or turn on Clear rental on test reset in the hook settings." }));
+    el("p", { text: "Touch the card at the attract screen before pressing Start. If online stays grayed out after a test-menu reset, restart that cab, or turn on Clear rental on test reset in the hook settings." }));
 }
 async function noCardWatch() {
   const once = async () => {

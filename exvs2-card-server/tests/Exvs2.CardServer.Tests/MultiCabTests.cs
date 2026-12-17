@@ -462,4 +462,54 @@ public class MultiCabIpsTests : IDisposable
         var tempOff = MultiCabIps.OffScript(new MultiCabState { AdapterIndex = 12, Added = new() { "192.168.1.74" }, Persist = false }, @"C:\r.json", @"C:\x.ps1");
         Assert.DoesNotContain("Remove-NetIPAddress -InterfaceIndex 12 -IPAddress '192.168.1.74' -PolicyStore PersistentStore", tempOff);
     }
+
+    [Fact]
+    public void Dhcp_convert_and_off_never_run_restore_script_from_user_data_folder()
+    {
+        var nic = Eth(true, ("192.168.1.50", false));
+        var ps = new FakePs { AdaptersJson = JsonSerializer.Serialize(new[] { nic }, new JsonSerializerOptions(JsonSerializerDefaults.Web)) };
+        ps.Elevated = s => s.Contains("New-NetIPAddress")
+            ? "{\"added\":[\"192.168.1.70\"],\"skipped\":[],\"fixed\":[],\"errors\":[],\"dhcpConverted\":true}"
+            : "{\"removed\":[\"192.168.1.70\"],\"kept\":[],\"errors\":[]}";
+        var svc = new MultiCabIps(_root, ps);
+        var on = svc.TurnOn(new List<CabIpNeed> { new("A", "192.168.1.70", 1, "cab") }, fixSkip: false, convertDhcp: true);
+        Assert.True(on.Ok, on.Message);
+
+        // restore-dhcp.ps1 must never be created in the user-writable Client data folder
+        Assert.False(File.Exists(Path.Combine(_root, "netip", "restore-dhcp.ps1")));
+        var onScript = ps.Scripts[0];
+        var taskLine = onScript.Split('\n').First(l => l.Contains("schtasks.exe /Create"));
+        Assert.DoesNotContain(_root, taskLine);
+        Assert.Contains("$env:ProgramData", onScript);
+        Assert.Contains("SetAccessRuleProtection($true, $false)", onScript);
+        Assert.Contains("S-1-5-18", onScript);
+        Assert.Contains("S-1-5-32-544", onScript);
+        Assert.Contains("ReparsePoint", onScript);
+        Assert.Contains("/TR $tr", taskLine);
+
+        // TurnOff must also never create or invoke restore-dhcp.ps1 in the user-writable data folder
+        var off = svc.TurnOff();
+        Assert.True(off.Ok, off.Message);
+        Assert.False(File.Exists(Path.Combine(_root, "netip", "restore-dhcp.ps1")));
+        var offScript = ps.Scripts[1];
+        Assert.DoesNotContain(Path.Combine(_root, "netip", "restore-dhcp.ps1"), offScript);
+        Assert.Contains("-Dhcp Enabled", offScript);
+        Assert.Contains("/Delete /TN", offScript);
+    }
+
+    [Fact]
+    public void Elevated_arguments_verify_script_sha256_and_reject_reparse_points()
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes("Write-Output 'ok'");
+        var sha = WindowsPowerShell.Sha256Hex(bytes);
+        var args = WindowsPowerShell.BuildElevatedArguments(@"C:\Users\player\data\netip\on-1.ps1", sha);
+        Assert.Contains("-EncodedCommand ", args);
+        Assert.DoesNotContain(" -File ", args);
+        var b64 = args[(args.IndexOf("-EncodedCommand ", StringComparison.Ordinal) + "-EncodedCommand ".Length)..];
+        var decoded = System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(b64));
+        Assert.Contains(sha, decoded);
+        Assert.Contains("ReparsePoint", decoded);
+        Assert.Contains("script hash mismatch", decoded);
+        Assert.Throws<ArgumentException>(() => WindowsPowerShell.BuildElevatedArguments(@"C:\x.ps1", "not-a-hash"));
+    }
 }

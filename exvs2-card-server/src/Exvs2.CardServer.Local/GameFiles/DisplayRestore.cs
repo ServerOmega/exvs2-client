@@ -4,9 +4,10 @@ namespace Exvs2.CardServer.Local.GameFiles;
 
 /// <summary>
 /// [2026-12-06] An earlier Client wrote 1080p borderless with the frame limit on into config.ini. If that file
-/// still has those values and a .bak-web- copy of the earlier display settings is next to it, put those display
-/// keys back once. Other keys, comments, and line endings stay as they are. After this runs for a folder (or when
-/// there is nothing to put back), it is not tried again, so a later choice of those same values is left alone.
+/// still has those values and an earlier backup is next to it (a timestamped config.ini.bak-web- copy, or the
+/// single config.ini.bak), put those display keys back once. Other keys, comments, and line endings stay as they
+/// are. After this runs for a folder (or when there is nothing to put back), it is not tried again, so a later
+/// choice of those same values is left alone.
 /// </summary>
 public static class DisplayRestore
 {
@@ -53,12 +54,13 @@ public static class DisplayRestore
 
     /// <summary>
     /// Newest config.ini.bak-web-* whose display keys are not the forced 1080p borderless set, by the stamp in
-    /// the file name (not the copy's last-write time, which File.Copy keeps from the original).
+    /// the file name (not the copy's last-write time, which File.Copy keeps from the original). When no timestamped
+    /// copy qualifies, <c>config.ini.bak</c> is used if it has those keys.
     /// </summary>
     public static string? FindPreviousConfigBackup(string folder)
     {
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return null;
-        var prefix = GameFolderService.ConfigIni + GameFolderService.BackupTag;
+        var prefix = GameFolderService.ConfigIni + GameFolderService.LegacyBackupTag;
         string? best = null, bestStamp = null;
         foreach (var path in Directory.EnumerateFiles(folder, prefix + "*"))
         {
@@ -66,18 +68,24 @@ public static class DisplayRestore
             if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
             var stamp = name[prefix.Length..];
             if (bestStamp is not null && string.CompareOrdinal(stamp, bestStamp) <= 0) continue;
-            try
-            {
-                var keys = Read(IniText.Parse(File.ReadAllBytes(path)));
-                if (IsForced(keys)) continue;
-                if (keys.Resolution is null && keys.Windowed is null && keys.Borderless is null && keys.FramerateLimit is null)
-                    continue;
-                best = path;
-                bestStamp = stamp;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { }
+            if (!UsableDisplayBackup(path)) continue;
+            best = path;
+            bestStamp = stamp;
         }
-        return best;
+        if (best is not null) return best;
+        var single = Path.Combine(folder, GameFolderService.ConfigIni + SidecarBackup.Suffix);
+        return File.Exists(single) && UsableDisplayBackup(single) ? single : null;
+    }
+
+    static bool UsableDisplayBackup(string path)
+    {
+        try
+        {
+            var keys = Read(IniText.Parse(File.ReadAllBytes(path)));
+            if (IsForced(keys)) return false;
+            return keys.Resolution is not null || keys.Windowed is not null || keys.Borderless is not null || keys.FramerateLimit is not null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return false; }
     }
 
     public static bool AlreadyDone(string markerPath, string id, string path)
@@ -151,12 +159,8 @@ public static class DisplayRestore
 
     static void WriteWithBackup(string path, byte[] next, DateTime? now)
     {
-        var stamp = (now ?? DateTime.Now).ToString("yyyyMMdd-HHmmss-fff");
-        var bak = BackupNames.Unique(path + BackupTag + stamp);
-        File.Copy(path, bak, overwrite: false);
-        var tmp = path + ".tmp-" + stamp;
-        File.WriteAllBytes(tmp, next);
-        File.Move(tmp, path, overwrite: true);
+        _ = now;
+        SidecarBackup.WriteIfChanged(path, next);
     }
 
     static HashSet<string> Load(string markerPath)

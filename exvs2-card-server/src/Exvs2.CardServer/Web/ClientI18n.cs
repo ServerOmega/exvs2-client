@@ -23,6 +23,61 @@ public static class ClientI18n
     /// <summary>Canonical locale code for a saved or requested value; null when it isn't one we ship. "" stays "" (auto).
     /// A region variant of a shipped language folds into it (pt-BR and pt-PT give pt; es-419, es-ES and es-MX give es), so a
     /// browser or saved value like "pt_BR" still works. Chinese is never folded: zh needs a script (zh-Hant / zh-Hans).</summary>
+    private static readonly object MapGate = new();
+    private static Dictionary<string, Dictionary<string, string>>? _byEnglish;
+
+    /// <summary>This locale's text for an English source string. English, Auto, and unknown text stay as written.</summary>
+    public static string Tr(string? locale, string english)
+    {
+        if (string.IsNullOrEmpty(english)) return english;
+        var loc = Normalize(locale);
+        if (string.IsNullOrEmpty(loc) || loc == "en") return english;
+        return ByEnglish().TryGetValue(loc, out var map) && map.TryGetValue(Norm(english), out var text) && text.Length > 0 ? text : english;
+    }
+
+    /// <summary>Translate an English pattern that contains {0}, {1}, … and fill those slots.</summary>
+    public static string Format(string? locale, string pattern, params object?[] args)
+    {
+        var text = Tr(locale, pattern);
+        for (var i = 0; i < args.Length; i++)
+            text = text.Replace("{" + i + "}", args[i]?.ToString() ?? "", StringComparison.Ordinal);
+        return text;
+    }
+
+    private static string Norm(string s) => System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " ").Trim();
+
+    private static Dictionary<string, Dictionary<string, string>> ByEnglish()
+    {
+        if (_byEnglish is not null) return _byEnglish;
+        lock (MapGate)
+        {
+            if (_byEnglish is not null) return _byEnglish;
+            var en = ReadTable("en");
+            var maps = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+            foreach (var loc in Locales)
+            {
+                if (loc == "en") continue;
+                var table = ReadTable(loc);
+                var map = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var (key, value) in en)
+                {
+                    var n = Norm(value);
+                    if (n.Length == 0 || map.ContainsKey(n)) continue;
+                    map[n] = table.TryGetValue(key, out var text) && text.Length > 0 ? text : value;
+                }
+                maps[loc] = map;
+            }
+            _byEnglish = maps;
+            return _byEnglish;
+        }
+    }
+
+    private static Dictionary<string, string> ReadTable(string loc)
+    {
+        var bytes = ClientWeb.Asset("i18n." + loc + ".json");
+        return bytes is null ? new() : JsonSerializer.Deserialize<Dictionary<string, string>>(bytes, Json) ?? new();
+    }
+
     public static string? Normalize(string? v)
     {
         if (v is null) return null;

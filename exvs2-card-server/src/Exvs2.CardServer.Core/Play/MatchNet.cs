@@ -87,7 +87,8 @@ public static class MatchNet
             if (p.Net is { } n)
                 return p with { Net = n with {
                     InputDelay = h.InputDelay is int d && d >= 0 ? (uint)d : n.InputDelay,
-                    DelaySource = h.Source, DelayMin = h.Min, DelayMax = h.Max, DelayAvg = h.Avg, DelayLabel = h.Label,
+                    DelaySource = h.Source, DelayMin = h.Min, DelayMax = h.Max, DelayAvg = h.Avg,
+                    DelayLabel = h.Source == "reported" ? ReportedDelayLabel(h.InputDelay is > 0 ? (uint)h.InputDelay.Value : n.InputDelay) : h.Label,
                     WaitsRescued = h.WaitsRescued, WaitsUnrescued = h.WaitsUnrescued } };
             if (h.Label is { Length: > 0 } || h.Min is not null)
                 return p with { Net = new PlayerNet((uint)Math.Max(0, h.InputDelay ?? h.Max ?? h.Min ?? 0), 0, h.Source, 0, 0, h.Min, h.Max, h.Avg, h.Label, h.WaitsRescued, h.WaitsUnrescued) };
@@ -180,12 +181,14 @@ public static class MatchNet
     /// <summary>The game's packet_lost_rate as a percent: a 0..1 fraction is scaled, larger values are taken as a percent already.</summary>
     public static double LossPercent(float rate) => rate <= 1f ? Math.Round(rate * 100.0, 2) : Math.Round(Math.Min(rate, 100f), 2);
 
-    /// <summary>The game's DelaySrcFlag as a word. Flag 0 is "fixed" in the result payload even when hook 1.2.2+ has
-    /// raised the delay; the visible post-match label comes from <see cref="WithHookDelay"/> / <c>DelayLabel</c>.</summary>
-    /// <summary>[2026-12-06 netcode active] Delay source and label for a cab with no hook stats (its netcode wasn't running), shown
-    /// instead of the game's flag 0 ("fixed").</summary>
+    /// <summary>Legacy labels accepted from older Clients. Missing delay samples never establish hook state.</summary>
     public const string HookOffSource = "hook off", HookOffLabel = "Hook off";
 
+    /// <summary>The saved game value, not an inferred adaptive range or hook verdict. A bare zero can mean absent.</summary>
+    public static string ReportedDelayLabel(uint? delay) =>
+        delay is > 0 and <= 32 ? delay.Value.ToString(CultureInfo.InvariantCulture) + "f" : "Not reported";
+
+    /// <summary>The game's flag 0 can occur with adaptive netcode, so it is not a hook-state verdict.</summary>
     public static string DelaySourceName(uint flag) => flag switch { 0 => "fixed", 1 => "dynamic", _ => "flag " + flag.ToString(CultureInfo.InvariantCulture) };
 
     public static string ModeName(int mode, bool shuffle) => mode switch
@@ -299,10 +302,9 @@ public static class MatchNet
             string name = x.Cpu ? "CPU" : !string.IsNullOrEmpty(local) ? local! : hidden ? "Hidden player" : !string.IsNullOrEmpty(seat?.Name) ? seat!.Name! :
                 x.You ? "You" : x.Team == "yours" ? "Teammate" : "Opponent " + (++opp).ToString(CultureInfo.InvariantCulture);
             var touching = links.Where(l => l.From == x.Key || l.To == x.Key).ToList();
-            // [2026-12-06 netcode active] the game's flag 0 alone (no hook overlay, which WithHookDelay adds for cabs with stats) reads "Hook off", not "fixed"
-            var net = rep?.Net is { } n ? (n.DelaySource == 0
-                    ? new PlayerNet(n.InputDelay, n.StartDelay, HookOffSource, n.Stalls, n.StallFrames, DelayLabel: HookOffLabel)
-                    : new PlayerNet(n.InputDelay, n.StartDelay, DelaySourceName(n.DelaySource), n.Stalls, n.StallFrames, DelayLabel: n.InputDelay.ToString(CultureInfo.InvariantCulture) + "f"))
+            var net = rep?.Net is { } n
+                ? new PlayerNet(n.InputDelay, n.StartDelay, n.DelaySource == 0 ? "reported" : DelaySourceName(n.DelaySource),
+                    n.Stalls, n.StallFrames, DelayLabel: ReportedDelayLabel(n.InputDelay))
                 : sh is not null ? MatchShare.NetOf(sh) : null;
             var battle = sh is not null && MatchShare.BattleOf(sh) is { } sb
                 ? (BattleOf(x.Pilot, x.Cpu, x.Team, viewer, all, null) is { ShotDownByHere: { } byHere } seen ? sb with { ShotDownByHere = byHere } : sb)

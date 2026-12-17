@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -15,6 +16,8 @@ public interface IPowerShell
     PsResult Run(string script, TimeSpan timeout);
     /// <summary>Runs a script file elevated and returns what it wrote to <paramref name="resultFile"/>.</summary>
     PsResult RunElevated(string scriptFile, string resultFile, TimeSpan timeout);
+    /// <summary>Runs a script file elevated only if its SHA-256 matches <paramref name="expectedSha256"/>.</summary>
+    PsResult RunElevated(string scriptFile, string resultFile, TimeSpan timeout, string? expectedSha256) => RunElevated(scriptFile, resultFile, timeout);
 }
 public sealed record PsResult(int ExitCode, string Output, bool Cancelled = false);
 
@@ -22,6 +25,28 @@ public sealed class WindowsPowerShell : IPowerShell
 {
     /// <summary>Tests only: the admin step is declined without ever showing a UAC prompt (the test assembly sets this for every test).</summary>
     internal static bool NeverElevate { get; set; }
+
+    public static string Sha256Hex(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+
+    /// <summary>Builds the elevated PowerShell command line: verifies the script file is not a reparse point and matches
+    /// <paramref name="expectedSha256"/> before executing its bytes from memory, closing the TOCTOU window during UAC.</summary>
+    public static string BuildElevatedArguments(string scriptFile, string expectedSha256)
+    {
+        var hash = (expectedSha256 ?? "").Trim().ToLowerInvariant();
+        if (hash.Length != 64 || !hash.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f')))
+            throw new ArgumentException("expectedSha256 must be 64 lowercase hex characters.", nameof(expectedSha256));
+        var qp = "'" + scriptFile.Replace("'", "''") + "'";
+        var loader =
+            "$ErrorActionPreference='Stop';" +
+            $"$p={qp};" +
+            "if((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'refused reparse point'};" +
+            "$b=[IO.File]::ReadAllBytes($p);" +
+            "$h=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($b)).Replace('-','').ToLowerInvariant();" +
+            $"if($h -ne '{hash}'){{throw 'script hash mismatch'}};" +
+            "&([scriptblock]::Create([Text.Encoding]::UTF8.GetString($b).TrimStart([char]0xFEFF)))";
+        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(loader));
+        return $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {encoded}";
+    }
 
     public PsResult Run(string script, TimeSpan timeout)
     {
@@ -34,12 +59,16 @@ public sealed class WindowsPowerShell : IPowerShell
         return new(p.ExitCode, o.Result + (p.ExitCode != 0 ? e.Result : ""));
     }
 
-    public PsResult RunElevated(string scriptFile, string resultFile, TimeSpan timeout)
+    public PsResult RunElevated(string scriptFile, string resultFile, TimeSpan timeout) =>
+        RunElevated(scriptFile, resultFile, timeout, expectedSha256: null);
+
+    public PsResult RunElevated(string scriptFile, string resultFile, TimeSpan timeout, string? expectedSha256)
     {
         if (!OperatingSystem.IsWindows()) return new(1, "Multi-cab IPs work on Windows only.");
         if (NeverElevate) return new(1, "", Cancelled: true);
         try { File.Delete(resultFile); } catch { }
-        var psi = new ProcessStartInfo("powershell.exe", $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptFile}\"")
+        var hash = string.IsNullOrWhiteSpace(expectedSha256) ? Sha256Hex(File.ReadAllBytes(scriptFile)) : expectedSha256;
+        var psi = new ProcessStartInfo("powershell.exe", BuildElevatedArguments(scriptFile, hash))
         { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
         try
         {
@@ -252,7 +281,10 @@ ConvertTo-Json -InputObject @($out) -Depth 5 -Compress
     private static string Q(IPAddress a) => "'" + a + "'";   // IPAddress.ToString() is digits and dots only
     private static string QPath(string p) => "'" + p.Replace("'", "''") + "'";
 
-    public static string OnScript(IpPlan plan, bool fixSkip, bool convertDhcp, NicInfo nic, string resultFile, string restoreFile, bool persist = false)
+    /// <summary>Admin-only folder under %ProgramData% where the elevated script writes the SYSTEM startup restore script.</summary>
+    public const string AdminRestoreFileName = "restore-dhcp.ps1";
+
+    public static string OnScript(IpPlan plan, bool fixSkip, bool convertDhcp, NicInfo nic, string resultFile, string? restoreFile = null, bool persist = false)
     {
         var idx = nic.Index.ToString(CultureInfo.InvariantCulture); var pre = plan.Prefix.ToString(CultureInfo.InvariantCulture);
         var sb = new StringBuilder();
@@ -264,8 +296,32 @@ ConvertTo-Json -InputObject @($out) -Depth 5 -Compress
             var cur = nic.Addresses.First(a => V4(a.Ip) is not null && a.Origin == "Dhcp");
             var gw = V4(nic.Gateway.FirstOrDefault()) ?? throw new InvalidOperationException("no gateway");
             var dns = nic.Dns.Select(V4).OfType<IPAddress>().Select(Q).ToList();
+            // Write the startup restore script from inside the elevated step into an admin-only folder under %ProgramData%
+            // (never the user-writable Client data folder), with inheritance disabled and SYSTEM + Administrators FullControl only.
+            var restoreB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(RestoreScript(new MultiCabState
+            {
+                AdapterGuid = nic.Guid,
+                AdapterIndex = nic.Index,
+                Snapshot = nic,
+                DhcpConverted = true,
+            })));
             sb.AppendLine("try {");
-            sb.AppendLine($"  schtasks.exe /Create /TN {QPath(RestoreTask)} /SC ONSTART /RU SYSTEM /RL HIGHEST /F /TR {QPath("powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" + restoreFile + "\"")} | Out-Null");
+            sb.AppendLine("  $rdParent = Join-Path $env:ProgramData 'Exvs2Client'");
+            sb.AppendLine("  $rdDir = Join-Path $rdParent 'netip'");
+            sb.AppendLine($"  $rdFile = Join-Path $rdDir {QPath(AdminRestoreFileName)}");
+            sb.AppendLine("  foreach ($chk in @($rdParent, $rdDir, $rdFile)) { if ((Test-Path -LiteralPath $chk) -and ((Get-Item -LiteralPath $chk -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw ('refused reparse point: ' + $chk) } }");
+            sb.AppendLine("  [IO.Directory]::CreateDirectory($rdDir) | Out-Null");
+            sb.AppendLine("  $acl = [Security.AccessControl.DirectorySecurity]::new()");
+            sb.AppendLine("  $acl.SetAccessRuleProtection($true, $false)");
+            sb.AppendLine("  $inh = [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit'");
+            sb.AppendLine("  $prop = [Security.AccessControl.PropagationFlags]::None");
+            sb.AppendLine("  $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new('S-1-5-18'), [Security.AccessControl.FileSystemRights]::FullControl, $inh, $prop, [Security.AccessControl.AccessControlType]::Allow))");
+            sb.AppendLine("  $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'), [Security.AccessControl.FileSystemRights]::FullControl, $inh, $prop, [Security.AccessControl.AccessControlType]::Allow))");
+            sb.AppendLine("  Set-Acl -LiteralPath $rdDir -AclObject $acl");
+            sb.AppendLine("  if (Test-Path -LiteralPath $rdFile) { Remove-Item -LiteralPath $rdFile -Force }");
+            sb.AppendLine($"  [IO.File]::WriteAllBytes($rdFile, [Convert]::FromBase64String('{restoreB64}'))");
+            sb.AppendLine("  $tr = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"' + $rdFile + '\"'");
+            sb.AppendLine($"  schtasks.exe /Create /TN {QPath(RestoreTask)} /SC ONSTART /RU SYSTEM /RL HIGHEST /F /TR $tr | Out-Null");
             sb.AppendLine($"  Set-NetIPInterface -InterfaceIndex {idx} -Dhcp Disabled");
             sb.AppendLine($"  New-NetIPAddress -InterfaceIndex {idx} -IPAddress {Q(V4(cur.Ip)!)} -PrefixLength {cur.Prefix.ToString(CultureInfo.InvariantCulture)} -DefaultGateway {Q(gw)} | Out-Null");
             if (dns.Count > 0) sb.AppendLine($"  Set-DnsClientServerAddress -InterfaceIndex {idx} -ServerAddresses @({string.Join(",", dns)})");
@@ -304,7 +360,7 @@ ConvertTo-Json -InputObject @($out) -Depth 5 -Compress
 
     /// <summary>Removes only <paramref name="s"/>.Added (and never one that is now in the persistent store), puts SkipAsSource
     /// back, and runs the DHCP restore when On converted the adapter.</summary>
-    public static string OffScript(MultiCabState s, string resultFile, string restoreFile)
+    public static string OffScript(MultiCabState s, string resultFile, string? restoreFile = null)
     {
         var idx = s.AdapterIndex.ToString(CultureInfo.InvariantCulture);
         var sb = new StringBuilder();
@@ -331,7 +387,14 @@ ConvertTo-Json -InputObject @($out) -Depth 5 -Compress
         foreach (var ipS in s.SkipFixed)
             if (V4(ipS) is { } a)
                 sb.AppendLine($"try {{ Set-NetIPAddress -InterfaceIndex {idx} -IPAddress {Q(a)} -SkipAsSource $false }} catch {{ $res.errors += {Q(a)} + ': ' + $_.Exception.Message }}");
-        if (s.DhcpConverted) sb.AppendLine($"try {{ & {QPath(restoreFile)} }} catch {{ $res.errors += 'dhcp: ' + $_.Exception.Message }}");
+        if (s.DhcpConverted)
+        {
+            // Inline the DHCP restore steps directly inside the verified elevated script instead of calling a user-writable file.
+            sb.AppendLine("try {");
+            foreach (var line in RestoreScript(s).Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
+                sb.AppendLine("  " + line);
+            sb.AppendLine("} catch { $res.errors += 'dhcp: ' + $_.Exception.Message }");
+        }
         sb.AppendLine($"$res | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 -LiteralPath {QPath(resultFile)}");
         return sb.ToString();
     }
@@ -352,6 +415,7 @@ ConvertTo-Json -InputObject @($out) -Depth 5 -Compress
         sb.AppendLine("Set-DnsClientServerAddress -InterfaceIndex $i -ResetServerAddresses");
         sb.AppendLine("ipconfig.exe /renew | Out-Null");
         sb.AppendLine($"schtasks.exe /Delete /TN {QPath(RestoreTask)} /F | Out-Null");
+        sb.AppendLine($"Remove-Item -LiteralPath (Join-Path (Join-Path (Join-Path $env:ProgramData 'Exvs2Client') 'netip') {QPath(AdminRestoreFileName)}) -Force -ErrorAction SilentlyContinue");
         return sb.ToString();
     }
 
@@ -390,13 +454,14 @@ ConvertTo-Json -InputObject @($out) -Depth 5 -Compress
         if (plan.ToAdd.Count == 0 && !(fixSkip && plan.SkipFixCandidates.Count > 0)) return new(true, false, "Every cab IP is already on this PC. Nothing changed.", Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>());
         var nic = nics.First(n => n.Index == plan.AdapterIndex);
         var dir = Dir(); var stamp = _now().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-        var result = Path.Combine(dir, $"on-{stamp}.result.json"); var script = Path.Combine(dir, $"on-{stamp}.ps1"); var restore = Path.Combine(dir, "restore-dhcp.ps1");
+        var result = Path.Combine(dir, $"on-{stamp}.result.json"); var script = Path.Combine(dir, $"on-{stamp}.ps1");
         // the snapshot is saved BEFORE anything changes, so Off and the startup task always know the way back
         var state = new MultiCabState { On = true, At = _now(), AdapterGuid = nic.Guid, AdapterIndex = nic.Index, AdapterAlias = nic.Alias, Prefix = plan.Prefix, Snapshot = nic, DhcpConverted = false };
         SaveState(state);
-        if (convertDhcp && nic.Dhcp) File.WriteAllText(restore, RestoreScript(state), new UTF8Encoding(true));
-        File.WriteAllText(script, OnScript(plan, fixSkip, convertDhcp && nic.Dhcp, nic, result, restore, persist), new UTF8Encoding(true));
-        var r = _ps.RunElevated(script, result, TimeSpan.FromMinutes(2)); ForgetCachedAdapters();
+        var scriptBytes = Encoding.UTF8.GetBytes(OnScript(plan, fixSkip, convertDhcp && nic.Dhcp, nic, result, persist: persist));
+        var scriptSha = WindowsPowerShell.Sha256Hex(scriptBytes);
+        File.WriteAllBytes(script, scriptBytes);
+        var r = _ps.RunElevated(script, result, TimeSpan.FromMinutes(2), scriptSha); ForgetCachedAdapters();
         if (r.Cancelled) { SaveState(new MultiCabState()); return new(false, true, AdminDeclinedMessage, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>()); }
         var (added, skipped, fixedL, errors, conv) = ParseResult(r.Output);
         state.Added = added; state.SkipFixed = fixedL; state.DhcpConverted = conv; state.Persist = persist && added.Count > 0;
@@ -415,10 +480,11 @@ ConvertTo-Json -InputObject @($out) -Depth 5 -Compress
         var s = LoadState();
         if (!s.On) return new(true, false, "Multi-cab IPs are already off.", Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>());
         var dir = Dir(); var stamp = _now().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-        var result = Path.Combine(dir, $"off-{stamp}.result.json"); var script = Path.Combine(dir, $"off-{stamp}.ps1"); var restore = Path.Combine(dir, "restore-dhcp.ps1");
-        if (s.DhcpConverted) File.WriteAllText(restore, RestoreScript(s), new UTF8Encoding(true));
-        File.WriteAllText(script, OffScript(s, result, restore), new UTF8Encoding(true));
-        var r = _ps.RunElevated(script, result, TimeSpan.FromMinutes(2)); ForgetCachedAdapters();
+        var result = Path.Combine(dir, $"off-{stamp}.result.json"); var script = Path.Combine(dir, $"off-{stamp}.ps1");
+        var scriptBytes = Encoding.UTF8.GetBytes(OffScript(s, result));
+        var scriptSha = WindowsPowerShell.Sha256Hex(scriptBytes);
+        File.WriteAllBytes(script, scriptBytes);
+        var r = _ps.RunElevated(script, result, TimeSpan.FromMinutes(2), scriptSha); ForgetCachedAdapters();
         if (r.Cancelled) return new(false, true, AdminDeclinedMessage, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>());
         var removed = new List<string>(); var kept = new List<string>(); var errors = new List<string>();
         try

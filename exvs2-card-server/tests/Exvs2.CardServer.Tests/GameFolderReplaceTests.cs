@@ -65,7 +65,7 @@ public class GameFolderReplaceTests : IDisposable
         var g = new GameFolderService(data, new FakeRunning());
         g.Add(smoke, "Test");
         g.Add(real, "Test");
-        var backups = Directory.GetFiles(data, "gamefolders.json.bak-web-*");
+        var backups = Directory.GetFiles(data, "gamefolders.json.bak");
         Assert.NotEmpty(backups);
         var text = File.ReadAllText(backups.OrderBy(f => f, StringComparer.Ordinal).Last());
         Assert.Contains("Old", text);
@@ -91,7 +91,7 @@ public class GameFolderReplaceTests : IDisposable
         Assert.Empty(g.List());
         Assert.True(File.Exists(marker));
         Assert.True(Directory.Exists(dir));
-        Assert.NotEmpty(Directory.GetFiles(data, "gamefolders.json.bak-web-*"));
+        Assert.NotEmpty(Directory.GetFiles(data, "gamefolders.json.bak"));
     }
 
     [Fact]

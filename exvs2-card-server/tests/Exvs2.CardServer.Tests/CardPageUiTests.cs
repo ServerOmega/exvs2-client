@@ -30,7 +30,7 @@ public class CardPageUiTests
         Assert.Contains("location.replace(\"/friends\"", js);
         var ce = Asset("cardedit.js");
         Assert.Contains("document.getElementById(\"plcard-host\")", ce);
-        Assert.Contains("\"Region\", \"Profile\", \"Connection\", \"Triad\"", ce);
+        Assert.Contains("\"Region\", \"Profile\", \"Connection\", \"Route Battle\", \"Triad\"", ce);
     }
 
     [Fact]

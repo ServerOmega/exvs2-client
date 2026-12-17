@@ -174,12 +174,15 @@ public sealed class MasterListCacheBackupTests : IDisposable
         var p = Path.Combine(_dir, "servers.json");
         AtomicSettings.Write(p, "[1]");
         AtomicSettings.Write(p, "[1]");      // same text: not rewritten, no backup
+        AtomicSettings.Write(p, "[1]\r\n");  // line endings alone are not a change
         Assert.Empty(Baks("servers.json"));
+        Assert.False(File.Exists(p + ".bak"));
         AtomicSettings.Write(p, "[2]");
-        Assert.Single(Baks("servers.json"));
+        Assert.Empty(Baks("servers.json"));
+        Assert.Equal("[1]", File.ReadAllText(p + ".bak"));
         Assert.Equal("[2]", File.ReadAllText(p));
         AtomicSettings.Write(p, "[3]", backup: false);
-        Assert.Single(Baks("servers.json"));
+        Assert.Equal("[1]", File.ReadAllText(p + ".bak"));
         Assert.Equal("[3]", File.ReadAllText(p));
     }
 }

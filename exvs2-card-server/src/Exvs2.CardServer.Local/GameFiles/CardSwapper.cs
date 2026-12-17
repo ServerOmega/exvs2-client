@@ -313,7 +313,13 @@ public sealed class CardSwapper
 
     public static string? LatestBackup(string folder)
     {
-        try { return Directory.EnumerateFiles(folder, CardIdentity.FileName + BackupTag + "*").OrderByDescending(x => x, StringComparer.Ordinal).FirstOrDefault(); }
+        try
+        {
+            var legacy = Directory.EnumerateFiles(folder, CardIdentity.FileName + BackupTag + "*").OrderByDescending(x => x, StringComparer.Ordinal).FirstOrDefault();
+            if (legacy is not null) return legacy;
+            var single = Path.Combine(folder, CardIdentity.FileName + SidecarBackup.Suffix);
+            return File.Exists(single) ? single : null;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException) { return null; }
     }
 

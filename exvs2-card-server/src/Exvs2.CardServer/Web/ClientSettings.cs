@@ -1,6 +1,8 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Exvs2.CardServer.Core.Config;
+using Exvs2.CardServer.Local.GameFiles;
 using Exvs2.CardServer.Local.Lm;
 
 namespace Exvs2.CardServer.Web;
@@ -121,24 +123,31 @@ public sealed class ClientSettings
 
 public static class AtomicSettings
 {
-    /// <summary>Temp file + rename. <paramref name="backup"/>: keep a timestamped .bak-web- copy of the old file (up to 20)
-    /// for settings a person edits. Machine-written files (caches) pass false: no backup. [2026-11-20] An unchanged file
-    /// is not rewritten, so it never makes a backup either.</summary>
+    /// <summary>Temp file + rename. <paramref name="backup"/>: keep one <c>file.bak</c> of the previous text when it
+    /// actually changes (line endings and a UTF-8 BOM do not count). Machine-written files (caches) pass false: no backup.</summary>
     public static void Write(string path, string text, bool backup = true)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        try { if (File.Exists(path) && new FileInfo(path).Length == System.Text.Encoding.UTF8.GetByteCount(text) && File.ReadAllText(path) == text) return; }
-        catch (IOException) { }
-        if (backup && File.Exists(path))
+        var next = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(text);
+        if (File.Exists(path))
         {
-            var bak = Exvs2.CardServer.Local.GameFiles.BackupNames.Unique(path + ".bak-web-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
-            File.Copy(path, bak);
-            foreach (var old in Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".bak-web-*").OrderDescending().Skip(20)) File.Delete(old);
+            try
+            {
+                var existing = File.ReadAllBytes(path);
+                if (SidecarBackup.Same(existing, next)) return;
+                if (backup) WriteAtomic(path + SidecarBackup.Suffix, existing);
+            }
+            catch (IOException) { }
         }
+        WriteAtomic(path, next);
+    }
+
+    static void WriteAtomic(string path, byte[] bytes)
+    {
         var tmp = path + ".tmp";
         var opts = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write, Share = FileShare.None };
         if (!OperatingSystem.IsWindows()) opts.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using (var f = new FileStream(tmp, opts)) using (var w = new StreamWriter(f)) w.Write(text);
+        using (var f = new FileStream(tmp, opts)) f.Write(bytes);
         File.Move(tmp, path, true);
     }
 

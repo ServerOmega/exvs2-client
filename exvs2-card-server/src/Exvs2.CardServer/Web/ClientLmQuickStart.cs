@@ -556,9 +556,11 @@ public static class ClientLmQuickStart
             var stamp = DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss");
             var result = Path.Combine(dir, $"fw-{stamp}.result.json");
             var script = Path.Combine(dir, $"fw-{stamp}.ps1");
-            File.WriteAllText(script, WindowsFirewall.ApplyScript(result), new UTF8Encoding(true));
+            var fwBytes = Encoding.UTF8.GetBytes(WindowsFirewall.ApplyScript(result));
+            var fwSha = WindowsPowerShell.Sha256Hex(fwBytes);
+            File.WriteAllBytes(script, fwBytes);
             var ps = new WindowsPowerShell();
-            var r = await Task.Run(() => ps.RunElevated(script, result, TimeSpan.FromMinutes(2)), ct);
+            var r = await Task.Run(() => ps.RunElevated(script, result, TimeSpan.FromMinutes(2), fwSha), ct);
             if (r.Cancelled) return new(false, true, "The administrator prompt was declined; the firewall was not changed.", Array.Empty<string>());
             if (r.ExitCode != 0) return new(false, false, "Couldn't apply the firewall change.", Array.Empty<string>());
             try

@@ -151,6 +151,16 @@ public sealed class Database
         );
         CREATE INDEX card_access_linked_hash ON card_access_linked(access_hash);
         """,
+        // 7: Route Battle sortie-option balance and the on/off choice. The game schema has no field for either
+        // (game_server_nue.proto, revision 141). The CPU partner suit, burst and the three option slots live on LoadCard.
+        """
+        CREATE TABLE card_route_battle (
+            card_id          INTEGER PRIMARY KEY REFERENCES cards(card_id) ON DELETE CASCADE,
+            points           INTEGER NOT NULL,
+            options_enabled  INTEGER NOT NULL,
+            updated_at       INTEGER NOT NULL
+        );
+        """,
     };
 
     public static int LatestVersion => Migrations.Length;

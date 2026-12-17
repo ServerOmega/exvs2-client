@@ -417,7 +417,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
 
     private void Tell(string text)
     {
-        if (Settings.Update.Notify) Notify?.Invoke("EXVS2 Client update", text);
+        if (Settings.Update.Notify) Notify?.Invoke(ClientI18n.Tr(Settings.Language, "EXVS2 Client update"), text);
     }
 
     public async Task CheckForUpdateNowAsync(CancellationToken ct = default)
@@ -432,13 +432,15 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         {
             _toldUpdate = true;
             Tell(Settings.Update.Mode == Exvs2.CardServer.Local.Update.UpdateMode.Auto
-                ? $"Version {st.Available} is ready. It installs when no cab is running." : $"Version {st.Available} is ready. Install it from the window or the web UI.");
+                ? ClientI18n.Format(Settings.Language, "Version {0} is ready. It installs when no cab is running.", st.Available)
+                : ClientI18n.Format(Settings.Language, "Version {0} is ready. Install it from the window or the web UI.", st.Available));
         }
         if (HookUpdate is { Status.State: Exvs2.CardServer.Local.Update.HookUpdateState.Ready } hk && !_toldHook)
         {
             _toldHook = true;
             Tell(Settings.Update.Mode == Exvs2.CardServer.Local.Update.UpdateMode.Auto
-                ? $"Hook {hk.Status.Available} is ready. It installs when no cab or LM is running." : $"Hook {hk.Status.Available} is ready. Install it from the web UI.");
+                ? ClientI18n.Format(Settings.Language, "Hook {0} is ready. It installs when no cab or LM is running.", hk.Status.Available)
+                : ClientI18n.Format(Settings.Language, "Hook {0} is ready. Install it from the web UI.", hk.Status.Available));
         }
     }
 
@@ -655,6 +657,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     public ClientParity Parity { get; }
     /// <summary>"Change seat and restart cab" (Cabs page and the Client window).</summary>
     public SeatRestart SeatChange { get; }
+    /// <summary>[2026-12-16] Play together across homes (Route Battle with a friend on another LM).</summary>
+    public PartnerPlay Partner { get; }
     /// <summary>Pads plugged into this PC, for the Controls page (Windows: XInput + WinMM; Linux: evdev; elsewhere none). Tests swap it.</summary>
     public Exvs2.CardServer.Local.Input.IPadSource Pads { get; set; } = OperatingSystem.IsWindows() ? new Exvs2.CardServer.Local.Input.WindowsPadSource() : OperatingSystem.IsLinux() ? new Exvs2.CardServer.Local.Input.LinuxPadSource() : new Exvs2.CardServer.Local.Input.NullPadSource();
     private Dictionary<string, string>? _globalEnv; private long _globalEnvAt;
@@ -792,6 +796,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (OperatingSystem.IsLinux()) Pads = new Exvs2.CardServer.Local.Input.LinuxPadSource(new Exvs2.CardServer.Local.Input.SysfsEvdevSystem(), GlobalLinuxVar);   // [2026-12-13] sees the Proton pad variables set in Cabs › Linux launch
         Backups.SupportedCardSha = sha => Parity.Cabs.CardReaders.Supported(sha);
         SeatChange = new SeatRestart(this);
+        Partner = new PartnerPlay(this);
         // The configured server is always in the browser's list (Ensure: never a second row, never overwrite a custom name).
         if (!string.IsNullOrWhiteSpace(lc.Config.Matchmaking.MatchUrl))
             try
@@ -895,6 +900,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         try { Games.RestoreForcedDisplayAll(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { Log.Warn("gamefolders", "Couldn't put display settings back: " + ex.GetType().Name); }
+        RemoveOldSidecarBackups();
         // [2026-11-24] Start LM when the Client starts is on by default. Off leaves the LM stopped until Start LM is used.
         if (ServerProfile)
             Log.Info("lm", "Card server inside the EXVS2 Server package: no LM here (the Server's LM / relay hub module is separate).");
@@ -985,7 +991,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             Presence.NoteActivity(kind, at);
             if (kind is "online_result" or "local_result") { _lastResult = at; _ = Task.Run(TryApplyPendingSwitch); }
             if (kind == "card_in") { if (at - _lastCard > TimeSpan.FromMinutes(10)) _since = at; _lastCard = at; }
-            else if (kind == "online_result" && Settings.Notifications) Notify?.Invoke("EXVS2", "Online match result saved.");
+            else if (kind == "online_result" && Settings.Notifications) Notify?.Invoke("EXVS2", ClientI18n.Tr(Settings.Language, "Online match result saved."));
             if (kind is "card_in" || kind.EndsWith("_result", StringComparison.Ordinal) || kind.StartsWith("mode:", StringComparison.Ordinal))
                 _ = Task.Run(() => PresenceTickAsync());
         };
@@ -1088,8 +1094,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     {
         var mm = Matchmaker.Last;
         if (mm.State != Exvs2.CardServer.Local.Net.MatchState.Online) { _lastSearching = _lastInMatch = null; return; }
-        if (Settings.Notifications && _lastSearching is int ps && (mm.Searching ?? 0) > ps) Notify?.Invoke("EXVS2", "Someone is searching on your matchmaking server.");
-        if (Settings.Notifications && _lastInMatch is int pm && (mm.InMatch ?? 0) > pm) Notify?.Invoke("EXVS2", "A match was found on your matchmaking server.");
+        if (Settings.Notifications && _lastSearching is int ps && (mm.Searching ?? 0) > ps) Notify?.Invoke("EXVS2", ClientI18n.Tr(Settings.Language, "Someone is searching on your matchmaking server."));
+        if (Settings.Notifications && _lastInMatch is int pm && (mm.InMatch ?? 0) > pm) Notify?.Invoke("EXVS2", ClientI18n.Tr(Settings.Language, "A match was found on your matchmaking server."));
         _lastSearching = mm.Searching ?? 0; _lastInMatch = mm.InMatch ?? 0;
     }
 
@@ -1447,6 +1453,35 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         _ = Matchmaker.CheckAsync(mm.MatchUrl, _cts.Token);
         // [2026-11-21] leave the previous matchmaker's player list now, so stale rows don't linger until the 90 s TTL
         _ = Parity.AfterLiveSwitchAsync(oldUrl, oldSecret, _cts.Token);
+    }
+
+    /// <summary>
+    /// [2026-12-17] Deletes timestamped sidecar backups this Client used to leave in each game folder (and in this
+    /// Client's data folder). The newest copy of a file is kept as <c>file.bak</c> when that backup is not already
+    /// there. Original exe copies (<c>.bak-original-</c>) are left alone.
+    /// </summary>
+    void RemoveOldSidecarBackups()
+    {
+        try
+        {
+            var n = 0;
+            try
+            {
+                foreach (var g in Games.List())
+                    if (!string.IsNullOrWhiteSpace(g.Path)) n += SidecarBackup.CollapseCab(g.Path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or GameFolderException) { }
+            if (!string.IsNullOrWhiteSpace(Config.DataDir)) n += SidecarBackup.CollapseDirectory(Config.DataDir);
+            foreach (var exe in new[] { Lm.Settings.OfficialExePath, Lm.Settings.LiteExePath })
+            {
+                if (string.IsNullOrWhiteSpace(exe)) continue;
+                var dir = Path.GetDirectoryName(exe);
+                if (!string.IsNullOrEmpty(dir)) n += SidecarBackup.CollapseDirectory(dir);
+            }
+            if (n > 0) Log.Info("gamefolders", "Removed " + n + " old backup file(s). One .bak per file is kept.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        { Log.Warn("gamefolders", "Couldn't remove old backup files: " + ex.GetType().Name); }
     }
 
     /// <summary>Null when every game folder with a cab exe has an official hook (after an install attempt). Otherwise the message that blocks going online.</summary>

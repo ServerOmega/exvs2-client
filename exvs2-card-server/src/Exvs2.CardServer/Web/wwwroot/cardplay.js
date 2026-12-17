@@ -93,7 +93,8 @@ function histPlayer(f, opts) {
   return el("li", { class: "hm-p" + (cpu ? " cpu" : "") + (opts.self ? " self" : "") + (named ? "" : " unnamed") + (dropped ? " dropped" : "") + (first ? " first-drop" : ""), title: first ? "Disconnected first" : (named ? null : "No name stored for this seat; showing its pilot number.") },
     pic,
     el("span", { class: "hm-pwho" },
-      el("b", { class: "hm-pname", "data-no-i18n": named && !cpu ? "" : null, "data-profile": human ? f.name : null, text: name }),
+      el("b", { class: "hm-pname", "data-no-i18n": named && !cpu ? "" : null, "data-profile": human ? f.name : null,
+        "data-ppilot": human && f && /^[1-9][0-9]{0,9}$/.test(String(f.pilotId || "")) ? String(f.pilotId) : null, text: name }),
       opts.self ? el("span", { class: "pill hm-you", text: "This card" }) : null,
       dropped ? el("span", { class: "pill bad", title: "Disconnected or failed to load, so the match ended early.", text: "Dropped out" }) : null,
       el("span", { class: "hm-psuit muted", text: suit + (f && f.downed ? ` · −${f.downed}` : "") })));
