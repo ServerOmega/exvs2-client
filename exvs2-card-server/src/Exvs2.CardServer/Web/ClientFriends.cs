@@ -19,6 +19,7 @@ public static class ClientFriends
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public sealed class RequestBody { public string? FriendId { get; set; } }
+    public const string PartnerLocalOnlyMessage = "Play together can only be started or stopped on the PC running the Client.";
     public sealed class PartnerBody { public uint Partner { get; set; } }
     public sealed class ActBody { public string? Op { get; set; } public List<uint>? PilotIds { get; set; } public bool DeleteTagTeams { get; set; } }
 
@@ -74,11 +75,17 @@ public static class ClientFriends
             Write(h); On(); var who = Owner(h);
             return Results.Json(await f.MoveHome(who, h.RequestAborted), Json);
         });
-        // [2026-12-16 partner store] Play together (Route Battle) with a friend at another home, or Find a Partner (partner 0)
-        app.MapGet("/api/card/partner", (HttpContext h) => { Owner(h); h.Response.Headers.CacheControl = "private, no-store"; return Results.Json(rt.Partner.Status(), Json); });
+        // [2026-12-16 partner store] Play together (Route Battle) with a friend at another home, or Find a Partner (partner 0).
+        // Reconfigures this PC's built-in LM and may restart its cab on another seat, so only the operator on this PC may use it.
+        void LocalOperator(HttpContext h)
+        {
+            if (!WebSecurity.Loopback(h)) throw new ApiException(403, "local_only", PartnerLocalOnlyMessage);
+            if (!sec.Operator(h)) throw new ApiException(403, "operator_only", "Operator only: use this PC, or sign in with the operator password.");
+        }
+        app.MapGet("/api/card/partner", (HttpContext h) => { LocalOperator(h); Owner(h); h.Response.Headers.CacheControl = "private, no-store"; return Results.Json(rt.Partner.Status(), Json); });
         app.MapPost("/api/card/partner/start", async Task<IResult> (HttpContext h) =>
         {
-            Write(h); var who = Owner(h);
+            LocalOperator(h); Write(h); var who = Owner(h);
             var c = ctx.Cards.FindById(who.CardId) ?? throw new ApiException(401, "signed_out", "Sign in with your card first.");
             if (c.PilotId == 0) throw new ApiException(400, "no_pilot", "Play one game with this card first.");
             var b = await Body<PartnerBody>(h);
@@ -87,7 +94,7 @@ public static class ClientFriends
         });
         app.MapPost("/api/card/partner/stop", async Task<IResult> (HttpContext h) =>
         {
-            Write(h); Owner(h);
+            LocalOperator(h); Write(h); Owner(h);
             return Results.Json(await rt.Partner.StopAsync(), Json);
         });
         app.MapPost("/api/card/friends/act", async Task<IResult> (HttpContext h) =>

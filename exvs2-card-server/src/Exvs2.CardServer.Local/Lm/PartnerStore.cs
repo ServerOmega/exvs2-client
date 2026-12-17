@@ -51,9 +51,80 @@ public static class PartnerStore
             return new("error", "The matchmaker's answer was damaged. Try again.");
         var p = o["partner"] as JsonObject;
         var h = o["hub"] as JsonObject;
+        var hubHost = S(h?["host"])?.Trim();
+        var hubPort = L(h?["port"]);
+        var hubKeyPin = S(h?["keyPin"])?.Trim();
+        if (!string.IsNullOrEmpty(hubHost) && !IsSafeHubHost(hubHost))
+            return new("error", "The matchmaker sent an invalid LM hub address.");
+        if (hubPort != 0 && hubPort is < 1 or > 65535)
+            return new("error", "The matchmaker sent an invalid LM hub port.");
+        if (!string.IsNullOrEmpty(hubKeyPin) && !IsSafeKeyPin(hubKeyPin))
+            return new("error", "The matchmaker sent an invalid LM hub key.");
         return new("paired", Store: store, Lm: lm, Seat: (int)L(o["seat"]), CabId: (uint)L(o["cabId"]), PartnerPilotId: (uint)L(p?["pilotId"]),
             PartnerSeat: (int)L(p?["seat"]), PartnerCabId: (uint)L(p?["cabId"]), Grant: grant, RoomId: (uint)L(o["roomId"]),
-            HubHost: S(h?["host"]), HubPort: (int)L(h?["port"]), HubKeyPin: S(h?["keyPin"]), Expires: L(o["expires"]));
+            HubHost: string.IsNullOrEmpty(hubHost) ? null : hubHost, HubPort: (int)hubPort, HubKeyPin: string.IsNullOrEmpty(hubKeyPin) ? null : hubKeyPin, Expires: L(o["expires"]));
+    }
+
+    /// <summary>Rejects loopback, unspecified, link-local, multicast, or malformed hub hosts from a matchmaker reply.</summary>
+    public static bool IsSafeHubHost(string? host)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return false;
+        var h = host.Trim();
+        if (h.Length > 253 || h.Any(c => char.IsControl(c) || char.IsWhiteSpace(c) || c is '/' or '\\' or '?' or '#' or '@')) return false;
+        var bare = h.Trim('[', ']');
+        if (IPAddress.TryParse(bare, out var ip))
+        {
+            if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+            if (IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any)) return false;
+            if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+            {
+                var b = ip.GetAddressBytes();
+                if (b[0] == 0 || b[0] == 127 || (b[0] == 169 && b[1] == 254) || b[0] >= 224) return false;
+            }
+            else if (ip.IsIPv6LinkLocal || ip.IsIPv6Multicast || ip.IsIPv6SiteLocal) return false;
+            return true;
+        }
+        var lower = h.TrimEnd('.').ToLowerInvariant();
+        if (lower == "localhost" || lower.EndsWith(".localhost", StringComparison.Ordinal)) return false;
+        return Uri.CheckHostName(h) == UriHostNameType.Dns;
+    }
+
+    public static bool IsSafeKeyPin(string? pin)
+    {
+        if (string.IsNullOrWhiteSpace(pin)) return false;
+        var p = pin.Trim();
+        return p.Length is >= 16 and <= 256 && p.All(c => c is >= '!' and <= '~');
+    }
+
+    private static string? HostOfUrl(string? url) =>
+        !string.IsNullOrWhiteSpace(url) && Uri.TryCreate(url.Trim(), UriKind.Absolute, out var u) && !string.IsNullOrWhiteSpace(u.Host)
+            ? u.Host.Trim('[', ']').ToLowerInvariant() : null;
+
+    /// <summary>Verifies that any hub host/key pin in <paramref name="a"/> matches the player's configured hub, pass server,
+    /// or active matchmaker and never silently replaces a pinned hub key.</summary>
+    public static string? HubProblem(LmSettings current, PartnerAnswer a, string? matchUrl = null)
+    {
+        var curHost = string.IsNullOrWhiteSpace(current.HubHost) ? null : current.HubHost.Trim().Trim('[', ']').ToLowerInvariant();
+        var ansHost = string.IsNullOrWhiteSpace(a.HubHost) ? null : a.HubHost.Trim().Trim('[', ']').ToLowerInvariant();
+        if (ansHost is not null)
+        {
+            if (!IsSafeHubHost(a.HubHost)) return "The matchmaker sent an invalid LM hub address.";
+            var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (curHost is not null) allowed.Add(curHost);
+            if (HostOfUrl(current.HubPassUrl) is { } passHost) allowed.Add(passHost);
+            if (HostOfUrl(matchUrl) is { } mmHost) allowed.Add(mmHost);
+            if (allowed.Count > 0 && !allowed.Contains(ansHost))
+                return "The matchmaker pointed Play together at an unrecognized LM hub.";
+        }
+        if (!string.IsNullOrWhiteSpace(a.HubKeyPin))
+        {
+            if (!IsSafeKeyPin(a.HubKeyPin)) return "The matchmaker sent an invalid LM hub key.";
+            var sameHub = ansHost is null || (curHost is not null && string.Equals(curHost, ansHost, StringComparison.OrdinalIgnoreCase));
+            if (sameHub && !string.IsNullOrWhiteSpace(current.HubKey)
+                && !string.Equals(current.HubKey.Trim(), a.HubKeyPin.Trim(), StringComparison.OrdinalIgnoreCase))
+                return "The matchmaker sent a different LM hub key than the one saved in Settings → LM.";
+        }
+        return null;
     }
 
     private static string? Plain(string? s) => s is null ? null : TunnelConnection.Safe(s, 200);

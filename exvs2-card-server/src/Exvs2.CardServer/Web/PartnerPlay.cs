@@ -86,6 +86,12 @@ public sealed class PartnerPlay
                 await Delay(TimeSpan.FromMilliseconds(a.RetryMs), ct);
             }
             if (!a.Paired) { Set("error", a.Error ?? "The matchmaker refused."); return; }
+            if (PartnerStore.HubProblem(_saved ?? lm, a, target.Url) is { } hubWhy)
+            {
+                await Http.StopAsync(target.Url, target.Secret, pilotId, CancellationToken.None);
+                Set("error", hubWhy);
+                return;
+            }
             Set("joining", "Partner found. Moving this PC's LM to your shared store…", a.PartnerPilotId, a.Seat, cab.Value.Name);
             lock (_gate) _saved ??= lm;
             if (a.Seat != st)

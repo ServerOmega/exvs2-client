@@ -85,4 +85,81 @@ public class PartnerStoreTests
         Assert.Contains("built-in LM", PartnerStore.Problem(new LmSettings { Mode = LmMode.Official })!);
         Assert.Null(PartnerStore.Problem(new LmSettings { HubPassUrl = "https://mm.example", HubCardUid = "card1" }));
     }
+
+    [Theory]
+    [InlineData("127.0.0.1")]
+    [InlineData("localhost")]
+    [InlineData("sub.localhost")]
+    [InlineData("::1")]
+    [InlineData("0.0.0.0")]
+    [InlineData("169.254.169.254")]
+    [InlineData("hub.example/evil")]
+    public void Parse_UnsafeHubHost_IsRefused(string badHost)
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            ok = true, state = "paired", store = Store, lm = "pair-" + Store, seat = 1, cabId = 0x15026441u, roomId = 0xFE000001u,
+            partner = new { pilotId = 20u, seat = 2, cabId = 0x15026442u }, hub = new { host = badHost, port = 28100, keyPin = (string?)null },
+            grant = Grant, expires = 4000000000L,
+        });
+        var a = PartnerStore.Parse(200, json);
+        Assert.Equal("error", a.State);
+    }
+
+    [Fact]
+    public void HubProblem_RefusesUnrecognizedHostAndConflictingPin_AllowsConfiguredOrMatchmakerHost()
+    {
+        var saved = new LmSettings { HubHost = "hub.example", HubKey = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", HubPassUrl = "https://mm.example" };
+        var same = new PartnerAnswer("paired", HubHost: "hub.example", HubPort: 28100, HubKeyPin: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        Assert.Null(PartnerStore.HubProblem(saved, same, "https://mm.example:28443"));
+
+        var mmHost = new PartnerAnswer("paired", HubHost: "mm.example", HubPort: 28100);
+        Assert.Null(PartnerStore.HubProblem(saved, mmHost, "https://mm.example:28443"));
+
+        var rogue = new PartnerAnswer("paired", HubHost: "evil.attacker.example", HubPort: 28100);
+        Assert.Contains("unrecognized", PartnerStore.HubProblem(saved, rogue, "https://mm.example:28443")!, StringComparison.OrdinalIgnoreCase);
+
+        var badPin = new PartnerAnswer("paired", HubHost: "hub.example", HubPort: 28100, HubKeyPin: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        Assert.Contains("different LM hub key", PartnerStore.HubProblem(saved, badPin, "https://mm.example:28443")!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Partner_routes_reject_non_local_card_owner_and_allow_local_operator_owner()
+    {
+        await using var c = await TestClient.Start();
+        var card = FakeCard.Make(61);
+        var keys = Exvs2.CardServer.Core.Security.CardKeys.Derive(card.AccessCode, card.ChipId);
+        var (rec, _) = c.Rt.Server!.Context.Cards.Create(keys, c.Rt.Config.Config, playerName: "PILOT");
+        c.Rt.Server.Context.Cards.NoteAccessCode(rec.CardId, card.AccessCode);
+        var login = await c.PostRaw("api/card/login", new { accessCode = card.AccessCode, chipId = card.ChipId });
+        Assert.True(login.IsSuccessStatusCode);
+
+        // Local signed-in card owner on this PC can read status and stop
+        var localGet = await c.Http.GetAsync("api/card/partner");
+        var csrf = localGet.Headers.TryGetValues("Set-Cookie", out var sc) ? sc.Select(x => x.Split(';')[0]).FirstOrDefault(x => x.StartsWith(Exvs2.CardServer.Web.WebSecurity.CsrfCookie + "=", StringComparison.Ordinal))?.Split('=')[1] : null;
+        Assert.Equal(System.Net.HttpStatusCode.OK, localGet.StatusCode);
+        var localStop = await c.PostRaw("api/card/partner/stop", new { });
+        Assert.Equal(System.Net.HttpStatusCode.OK, localStop.StatusCode);
+
+        // A non-loopback Host header (LAN / re-pointed domain) is rejected with 403 local_only even with the owner cookie
+        var port = new Uri(c.Rt.WebUrl).Port;
+        async Task<System.Net.HttpStatusCode> AsNonLocal(HttpMethod method, string path)
+        {
+            using var req = new HttpRequestMessage(method, path);
+            req.Headers.Host = $"other.lan:{port}";
+            req.Headers.Add("X-Requested-With", "exvs2");
+            if (!string.IsNullOrEmpty(csrf)) req.Headers.Add(Exvs2.CardServer.Web.WebSecurity.CsrfHeader, csrf);
+            if (method == HttpMethod.Post)
+                req.Content = new StringContent("{\"partner\":0}", System.Text.Encoding.UTF8, "application/json");
+            using var resp = await c.Http.SendAsync(req);
+            var body = await resp.Content.ReadAsStringAsync();
+            Assert.Contains("local_only", body);
+            return resp.StatusCode;
+        }
+
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, await AsNonLocal(HttpMethod.Get, "api/card/partner"));
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, await AsNonLocal(HttpMethod.Post, "api/card/partner/start"));
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, await AsNonLocal(HttpMethod.Post, "api/card/partner/stop"));
+        _ = card;
+    }
 }
