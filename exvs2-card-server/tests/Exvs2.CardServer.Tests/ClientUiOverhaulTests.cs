@@ -186,7 +186,7 @@ public class ClientUiOverhaulTests
         Assert.Contains("<th data-head=\"Match type\">Match type</th>", html);
         Assert.Contains("id=\"plsort\"", html);
         var css = Asset("parity.css");
-        Assert.Contains(".plfit table > tbody > tr[data-inmatch=\"1\"] { opacity: .82; }", css);
+        Assert.Contains(".plfit table > tbody > tr[data-inmatch=\"1\"] { opacity: .58; }", css);
         Assert.DoesNotContain("grayscale", css);
         Assert.Contains(".plfit table:is(.plmode-medium, .plmode-compact) > tbody > tr[data-inmatch=\"1\"] > td { transform: translateX(22px); }", css);
         Assert.Contains("content: attr(data-inmatch-label)", css);
