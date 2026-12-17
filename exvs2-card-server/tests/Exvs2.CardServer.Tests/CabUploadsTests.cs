@@ -1,3 +1,4 @@
+using Exvs2.CardServer.Web;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -24,19 +25,47 @@ public class CabUploadsTests
     private static async Task<(TestClient C, Core.Cards.CardRecord Card, string Host)> Setup(bool on)
     {
         var c = await TestClient.Start();
-        if (on) await c.Post("api/op/settings", new { cabUploads = true });
+        await c.Post("api/op/settings", new { cabUploads = on });
         var (card, _) = c.Rt.Server!.Context.Cards.Create(CardKeys.Derive(FakeCard.Make(2701).AccessCode, FakeCard.Make(2701).ChipId), TestServer.BaseConfig());
         return (c, card, c.Http.BaseAddress!.Authority);
     }
 
     [Fact]
-    public async Task Off_by_default_the_game_hears_not_saved()
+    public async Task On_by_default_and_turned_off_the_game_hears_not_saved()
     {
         var (c, card, host) = await Setup(false);
         await using var _c = c;
         var r = await c.Rt.Server!.Context.Game.HandleAsync(PreSave(card.PilotId, 1_760_000_000), null, host, default);
         Assert.Equal((0u, ""), (r.PreSaveReplay.Status, r.PreSaveReplay.Url));
         Assert.Equal(HttpStatusCode.NotFound, (await c.Http.PutAsync("upload/replays/" + new string('a', 32), new ByteArrayContent(new byte[] { 1 }))).StatusCode);
+    }
+
+    [Fact]
+    public async Task On_by_default_the_game_gets_an_upload_url()
+    {
+        var c = await TestClient.Start();
+        await using var _c = c;
+        Assert.True(c.Rt.Settings.CabUploads);
+        Assert.True((bool)(await c.Get("api/op/settings"))["cabUploads"]!);
+        var (card, _) = c.Rt.Server!.Context.Cards.Create(CardKeys.Derive(FakeCard.Make(2701).AccessCode, FakeCard.Make(2701).ChipId), TestServer.BaseConfig());
+        var r = await c.Rt.Server!.Context.Game.HandleAsync(PreSave(card.PilotId, 1_760_000_000), null, c.Http.BaseAddress!.Authority, default);
+        Assert.Equal(1u, r.PreSaveReplay.Status);
+    }
+
+    [Fact]
+    public void Saved_off_stays_off_and_a_missing_value_is_on()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "exvs2up-cfg-" + Guid.NewGuid().ToString("n")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "client.json"), """{ "cabUploads": false }""");
+            Assert.False(ClientSettings.Load(dir).CabUploads);
+            File.WriteAllText(Path.Combine(dir, "client.json"), """{ }""");
+            Assert.True(ClientSettings.Load(dir).CabUploads);
+            Assert.True(new ClientSettings().CabUploads);
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     [Fact]

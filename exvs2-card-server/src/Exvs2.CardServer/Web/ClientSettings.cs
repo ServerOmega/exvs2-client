@@ -42,8 +42,9 @@ public sealed class ClientSettings
     public bool Teams { get; set; } = true;
     /// <summary>[2026-11-19] Off: only the operator can download replay files. On: signed-in card owners too.</summary>
     public bool ReplayDownloadsForOwners { get; set; }
-    /// <summary>[2026-11-19] Accept replay and result-screenshot uploads from cabs (data/uploads). Off by default.</summary>
-    public bool CabUploads { get; set; }
+    /// <summary>[2026-11-19] Accept replay and result-screenshot uploads from cabs (data/uploads). [2026-12-17] On by default;
+    /// a saved false in client.json stays off.</summary>
+    public bool CabUploads { get; set; } = true;
     /// <summary>Bounded normalization of existing hook continuation logs; saved explicit false remains off.</summary>
     public bool ContinueHookDiagnostics { get; set; } = true;
     /// <summary>[2026-11-25 class-rank] Class promotion and demotion judged by this Client from class match results
