@@ -78,9 +78,10 @@ public class FriendProfileTests
         Assert.Equal(keyA, pa["key"]!.GetValue<string>());
         Assert.Equal(keyB, (await c.Get($"api/profile?pilot={b.Pilot}"))["key"]!.GetValue<string>());
 
-        // privacy: no ids in the reply; every profile is shared, so an old "stop sharing" call changes nothing
+        // the Friend ID is the pilot id; card id and uid stay out of the reply
         var json = pa.ToJsonString();
-        foreach (var bad in new[] { "pilotId", "cardId", "\"pilot\"", a.Pilot.ToString(), a.Uid }) Assert.DoesNotContain(bad, json, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(a.Pilot, pa["pilotId"]!.GetValue<uint>());
+        foreach (var bad in new[] { "cardId", "\"pilot\"", a.Uid }) Assert.DoesNotContain(bad, json, StringComparison.OrdinalIgnoreCase);
         c.Rt.Parity.Share.Set(a.Id, false);
         var off = await c.Get($"api/profile?pilot={a.Pilot}");
         Assert.True(off["found"]!.GetValue<bool>());
@@ -179,6 +180,6 @@ public class FriendProfileTests
         var app = Asset("app.js");
         Assert.Contains("[data-ppilot]:not([data-ppilot=''])", app);
         Assert.Contains("q.set(\"pilot\", String(pilot))", app);
-        Assert.Contains("profileView(p, name || label)", app);
+        Assert.Contains("profileView(p, name || label, pilot)", app);
     }
 }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Routing;
 using Exvs2.CardServer.Core.Play;
 using Exvs2.CardServer.Core.Config;
@@ -18,8 +19,10 @@ namespace Exvs2.CardServer.Web;
 /// Rules: readable by a signed-in card owner or the operator, like the leaderboards. Nothing here edits a card (only
 /// the owner's own editor does). Every profile is always shared (the old "Share my profile with other players" switch
 /// is retired), so the extras (level, class rates, suits, win rates, title, gauge, recent results) show to everyone;
-/// only the game's own "Show player level" card setting still hides the level from others. No card ids, pilot ids,
-/// access codes, chip ids, serials or addresses are ever in a reply; the profile key is an opaque per-card hash.
+/// only the game's own "Show player level" card setting still hides the level from others. No card ids, access codes,
+/// chip ids, serials or addresses are ever in a reply; the profile key is an opaque per-card hash. A card that lives
+/// on this Client includes its pilot id (the Friend ID). A remote profile does not: the matchmaker's shared profile
+/// and the public player list never carry one.
 /// </summary>
 public static class ClientProfiles
 {
@@ -44,8 +47,8 @@ public static class ClientProfiles
             var k = PlayerProfiles.CleanKey(key);
             var shownName = PlayerListClient.CleanName(name);
             // [2026-11-23] pilot: Friends / Teams open by pilot ID (their card here, else the key a remembered room showed
-            // for that pilot), so a duplicate name or a friend on another Client still opens the right player. The pilot
-            // is only a lookup; the reply never carries it.
+            // for that pilot), so a duplicate name or a friend on another Client still opens the right player. The reply
+            // includes that id only when the player is a card on this Client.
             uint byPilot = uint.TryParse(pilot, NumberStyles.None, CultureInfo.InvariantCulture, out var pv) ? pv : 0;
             if (k is null && shownName is null && byPilot == 0) throw new ApiException(400, "no_player", "Pick a player.");
             var labels = FlairLabels.Load(rt.Config.DataDir);
@@ -70,7 +73,7 @@ public static class ClientProfiles
                 var shownKey = p.Key;
                 var vs = mine || me is null ? null : ProfileExtras.Versus(rt, ctx, me.Value, cardId, shownKey, p.Name);
                 var pres = await PresenceOf(h, shownKey, p.Name, mine, me is not null);
-                return Results.Json(Reply(p, "local", mine, shared: true, region, labels, privateToYou: false, pres, vs), Json);
+                return Results.Json(Reply(p, "local", mine, shared: true, region, labels, privateToYou: false, pres, vs, card is { PilotId: > 0 } ? card.PilotId : 0), Json);
             }
 
             // 2) another player: their shared profile from the matchmaker, else the public list row
@@ -150,7 +153,7 @@ public static class ClientProfiles
     }
 
     private static object Reply(PlayerProfile p, string source, bool mine, bool shared, string region, FlairLabels.Labels labels, bool privateToYou,
-        object? presence = null, ProfileStats.Versus? versus = null)
+        object? presence = null, ProfileStats.Versus? versus = null, uint pilotId = 0)
     {
         string? L(IReadOnlyDictionary<string, string> d, uint id) => id == 0 ? null : d.GetValueOrDefault(id.ToString(CultureInfo.InvariantCulture));
         string? Suit(uint id) => L(labels.Suits, id);
@@ -160,10 +163,11 @@ public static class ClientProfiles
             name = x.Name, key = x.Key, suitId = x.SuitId > 0 ? (uint?)x.SuitId : null, suitName = x.SuitId > 0 ? Suit(x.SuitId) : null, cpu = x.Cpu,
         };
         var overall = ProfileStats.Overall(p.Modes);
-        return new
+        var node = JsonSerializer.SerializeToNode(new
         {
             found = true, source, mine, shared, privateToYou,
             key = PlayerProfiles.CleanKey(p.Key),
+            pilotId = pilotId > 0 ? (uint?)pilotId : null,
             name = p.Name, region = string.IsNullOrEmpty(region) ? null : region,
             level = p.Level > 0 ? (uint?)p.Level : null, prestige = p.Prestige > 0 ? (uint?)p.Prestige : null,
             classSolo = p.Solo is { } s ? new { classId = s.ClassId, grade = s.Grade, rate = shared ? (double?)s.Rate : null, history = shared ? p.SoloRates : Array.Empty<double>() } : null,
@@ -188,6 +192,9 @@ public static class ClientProfiles
             partner = p.Partner is { } pt ? new { name = pt.Name, key = pt.Key, matches = pt.Matches, wins = pt.Wins } : null,
             versus = versus is { } v ? new { against = Rec(v.Against), together = Rec(v.Together) } : null,
             presence,
-        };
+        }, Json)!.AsObject();
+        // A remote profile has no pilot id. Leave the property out rather than sending null.
+        if (pilotId == 0) node.Remove("pilotId");
+        return node;
     }
 }

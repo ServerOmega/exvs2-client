@@ -950,6 +950,17 @@ dialog.pf.pfx .pf-body{padding:0 0 4px;max-height:84vh}
 .pfx-status.s-searching .pfx-dot{background:var(--warn)}.pfx-status.s-in_match .pfx-dot{background:var(--bad)}.pfx-status.s-online .pfx-dot,.pfx-status.s-room .pfx-dot{background:var(--ok)}
 .pfx-joinrow{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px}.pfx-roomname{font-size:13px;color:var(--muted)}
 .pfx-join{padding:4px 16px;font-weight:700}
+.pfx-idrow,.pfx-friend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.pfx-idk{color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.04em}
+.pfx-idrow code{font:700 16px/1.2 ui-monospace,Consolas,"M PLUS 1p",monospace;letter-spacing:.04em;user-select:all;color:var(--ink);background:color-mix(in srgb,var(--bg) 55%,transparent);padding:1px 8px;border-radius:4px}
+.pfx-copy{padding:2px 10px;font-size:12px;font-weight:700}
+.pfx-copynote{font-size:12px;color:var(--muted)}.pfx-copynote:empty{display:none}
+.pfx-friendslot{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pfx-add{padding:4px 14px;font-weight:700}
+.pfx-friendstate{font-size:13px;font-weight:700;color:var(--accent)}
+.pfx-frienderr{margin:0;flex-basis:100%;font-size:13px;color:var(--bad)}.pfx-frienderr:empty{display:none}
+.sidenav a .nav-badge{position:absolute;top:8px;right:22px;min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:#2db7e5;color:#041018;font:700 11px/16px "M PLUS 1p",sans-serif;letter-spacing:0;text-align:center;pointer-events:none}
+@media (max-width:799px){.sidenav a .nav-badge{top:2px;right:2px}}
 .pfx-pic{display:inline-flex;align-items:center;vertical-align:middle}.pfx-pic img{display:block}.pfx-pictext{font-size:12px;color:var(--muted)}.pfx-pic.nopic:empty{display:none}
 .pfx-badgepic img{height:28px;width:auto;max-width:56px;object-fit:contain}
 .pfx-levelpic img{height:44px;width:auto;max-width:120px;object-fit:contain}

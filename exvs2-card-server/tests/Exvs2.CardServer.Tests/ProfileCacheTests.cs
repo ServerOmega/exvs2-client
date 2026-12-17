@@ -92,7 +92,7 @@ public class ProfileCacheTests
         Assert.Equal(42u, p["badgeId"]!.GetValue<uint>());
 
         var app = Asset("app.js");
-        var view = app[app.IndexOf("function profileView(p, asked)", StringComparison.Ordinal)..];
+        var view = app[app.IndexOf("function profileView(", StringComparison.Ordinal)..];
         Assert.Contains("profileBadge(p)", view[..view.IndexOf("if (!p.found)", StringComparison.Ordinal)]);
         // [2026-12-08 profile] the imported Badge/<id>.png is tried first, the older badges/<id>.webp next, then the label alone
         var badge = app[app.IndexOf("function profileBadge(", StringComparison.Ordinal)..];
