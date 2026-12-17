@@ -553,6 +553,12 @@ th.plsorted[aria-sort=descending]::after { content: " ▼"; font-size: 10px; }
 :root[data-motion=full] .plfit table.plmode-medium > tbody > tr { transition: transform .38s var(--mo-ease, ease), opacity .35s var(--mo-ease, ease), filter .35s var(--mo-ease, ease); }
 :root:is([data-motion=reduced], [data-motion=off]) .plfit table.plmode-medium > tbody > tr[data-inmatch="1"] { transform: none; }
 :root:is([data-motion=reduced], [data-motion=off]) .plfit table.plmode-medium > tbody > tr[data-inmatch="1"] > td:first-child { padding-left: 10px; }
+/* [2026-12-17 players fit] The right shift of in-match rows is paint only, but it still counted as sideways overflow, so the
+   list showed a horizontal scrollbar even on a maximized window. Keep room for the shift on the right: the Compact table is
+   22px narrower, and the Medium card grid keeps 12px (10px shift + 2px grid padding) on its right. Only while a row is in a
+   match and the shift is on (full motion). */
+:root:not([data-motion=reduced]):not([data-motion=off]) .plfit > table.plmode-compact:has(> tbody > tr[data-inmatch="1"]) { width: calc(100% - 22px); max-width: calc(100% - 22px); }
+:root:not([data-motion=reduced]):not([data-motion=off]) .plfit > table.plmode-medium:has(> tbody > tr[data-inmatch="1"]) > tbody { padding-right: 12px; }
 /* narrow panels: one card per line; the cells keep the card layout instead of the stacked labeled lines */
 @container plfit (max-width: 700px) {
   .plfit table.plmode-medium > tbody { display: grid; grid-template-columns: minmax(0, 1fr); }
