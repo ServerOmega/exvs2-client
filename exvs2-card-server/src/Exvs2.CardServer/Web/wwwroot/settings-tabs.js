@@ -9,12 +9,12 @@
   // The third field is the page a tab opens in a frame; GROUP says which group a tab is in (unlisted: Advanced).
   const TABS = [
     ["language", "Language & look"], ["controls", "Controls", "/binds"], ["pc", "This PC"],
-    ["matchmaking", "Matchmaking"], ["hook", "Hook settings"], ["room", "Current room"], ["lm", "LM"],
+    ["matchmaking", "Matchmaking"], ["hook", "Hook settings"], ["room", "Current room"], ["lm", "LM"], ["netdiag", "Network diagnostics"],
     ["server", "Server"], ["port", "Card server port"], ["event", "Event mode"], ["password", "Operator password"], ["security", "Security"],
     ["import", "Import cards"], ["images", "Image source"], ["backups", "Backups"], ["export", "Export logs"],
     ["updates", "Updates", "/updates"], ["log", "Log", "/logs"],
   ];
-  const GROUP = { language: "start", controls: "start", pc: "start", matchmaking: "online", hook: "online", room: "online", lm: "online" };
+  const GROUP = { language: "start", controls: "start", pc: "start", matchmaking: "online", hook: "online", room: "online", lm: "online", netdiag: "online" };
   const groupOf = t => GROUP[t[0]] || "adv";
 
   const ALIAS = { langsec: "language", portsec: "port", roomautosec: "room", lmsec: "lm", eventlink: "event", exportsec: "export", imgsrc: "images",
@@ -60,6 +60,7 @@
   layout.before(pick);
   let frame = null;
   let opened = null;
+  let ndOpen = null;   // [2026-12-17 network diagnostics] set below; runs the checks the first time the tab opens
   const go = (id, push) => {
     if (!known.has(id)) id = "language";
     opened = id;
@@ -67,8 +68,9 @@
     for (const [k, a] of links) { const on = k === id; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
     pick.value = id;
     sections.forEach(s => s.hidden = s.dataset.stab !== id);
+    if (id === "netdiag" && ndOpen) ndOpen();
     const page = tab[2];
-    if (save) save.hidden = !!page || id === "language" || id === "export" || id === "hook";
+    if (save) save.hidden = !!page || id === "language" || id === "export" || id === "hook" || id === "netdiag";
     if (saveMsg) saveMsg.hidden = !!page;
     // Leaving a page tab removes its frame (and with it the page's timers).
     if (frame) { frame.remove(); frame = null; }
@@ -94,6 +96,41 @@
     current: () => opened,
     open: (id, push) => go(id, !!push),
   };
+  // [2026-12-17 network diagnostics] Run checks: seven plain checks from /api/op/netdiag, shown one at a time so a new
+  // player sees each one finish. Read-only: nothing on the PC or the router changes. The checks also run once when the tab opens.
+  const ndList = document.getElementById("netdiaglist"), ndRun = document.getElementById("netdiagrun"), ndSum = document.getElementById("netdiagsum");
+  const ND_NAMES = ["Internet connection", "Matchmaking server", "Wired or Wi-Fi", "Other players can reach you", "IPv6", "VPN", "Game frame rate"];
+  const ndWord = { ok: "OK", warn: "Check this", info: "Info" };
+  const ndRow = (name, state, line) => el("div", { class: "netdiag-row " + (state || "wait"), role: "listitem" },
+    el("span", { class: "netdiag-dot", "aria-hidden": "true" }),
+    el("div", { class: "netdiag-text" }, el("b", { text: name }), el("div", { class: "muted", text: line })),
+    state ? el("span", { class: "pill " + (state === "ok" ? "ok" : state === "warn" ? "warn" : ""), text: ndWord[state] || "" }) : null);
+  let ndBusy = false, ndDone = false;
+  const ndGo = async () => {
+    if (!ndList || ndBusy) return;
+    ndBusy = true; ndDone = true;
+    if (ndRun) { ndRun.disabled = true; ndRun.textContent = "Checking…"; }
+    if (ndSum) ndSum.textContent = "";
+    ndList.replaceChildren(...ND_NAMES.map((n, i) => ndRow(n, null, i === 0 ? "Checking…" : "Waiting…")));
+    let checks = [];
+    try { checks = (await api("/api/op/netdiag")).checks || []; }
+    catch (e) { ndList.replaceChildren(ndRow("Network diagnostics", "warn", e.message || String(e))); }
+    const motion = document.documentElement.getAttribute("data-motion") === "full";
+    for (let i = 0; i < checks.length; i++) {
+      const c = checks[i];
+      const rows = ndList.children;
+      if (rows[i]) rows[i].replaceWith(ndRow(c.name, c.state, c.line)); else ndList.append(ndRow(c.name, c.state, c.line));
+      if (rows[i + 1]) rows[i + 1].querySelector(".muted").textContent = "Checking…";
+      if (motion) await new Promise(r => setTimeout(r, 180));
+    }
+    const warn = checks.filter(c => c.state === "warn").length;
+    if (ndSum && checks.length) ndSum.textContent = warn ? (warn === 1 ? "1 thing to check. Fix it, then run the checks again." : warn + " things to check. Fix them, then run the checks again.") : "Everything looks good for online play.";
+    if (ndRun) { ndRun.disabled = false; ndRun.textContent = "Check again"; }
+    ndBusy = false;
+  };
+  if (ndRun) ndRun.addEventListener("click", ndGo);
+  ndOpen = () => { if (!ndDone) ndGo(); };
+  if (opened === "netdiag") ndOpen();
   go(tabOf(), false);
   const sec = location.hash && document.getElementById(location.hash.slice(1));
   if (sec && sec.matches("section,[data-stab] *")) setTimeout(() => sec.scrollIntoView({ block: "start" }), 0);
