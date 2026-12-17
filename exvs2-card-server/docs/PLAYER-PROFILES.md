@@ -16,10 +16,15 @@ Every profile is always shared (since 2026-12-08).
 | Favorite suits (pictures) | all (≤5) | if the matchmaker has a summary |
 | Most-used suits, win rate by mode, recent matches | yes | if the matchmaker has a summary (recent: no dates) |
 | Title, gauge, badge | yes | if the matchmaker has a summary |
+| Friend ID (pilot id) | yes | no |
 
 The game's own "Show player level" card setting still hides the level from other players.
 
-Never in a profile reply or in presence: card id, access code, chip id / serial, pilot id, IP address.
+Never in a profile reply or in presence: card id, access code, chip id / serial, or IP address. A profile of a card
+on this Client includes that card's Friend ID (its pilot id), so the profile viewer can show it and send a friend
+request. A remote profile does not: the matchmaker's shared profile (`GET /tag/profile/{key}`) and the public player
+list do not include a pilot id. A Friends, Teams or Match history row that already carries the pilot id still shows
+that id when the profile itself has none.
 
 ## Share switch (retired)
 

@@ -20,6 +20,10 @@
   const mine = $("#friends-root");
   if (!mine) return;
   const copy = async (text, what) => { try { await navigator.clipboard.writeText(text); banner(what + " copied."); } catch { banner("Couldn't copy here; select it and copy by hand.", "warn"); } };
+  const friendCounts = (n) => {
+    if (typeof CustomEvent !== "function" || typeof document.dispatchEvent !== "function") return;
+    document.dispatchEvent(new CustomEvent("exvs2:friend-counts", { detail: { incoming: Number(n) || 0 } }));
+  };
 
   const O = window.exvs2Oe;
   const fsec = el("section", { class: "oe oe-friends", id: "friends", hidden: true });
@@ -218,6 +222,7 @@
       fsec.hidden = true;
       const needSignIn = err.code === "signed_out" || err.code === "owner_only" || (!err.code && (err.status === 401 || err.status === 403));
       if (needSignIn) {
+        friendCounts(0);
         signInPanel("Sign in to see Friends and Teams", "Only the card's owner can see or change friends, teams, requests and blocked players. The operator can't open someone else's list.", "");
         return;
       }
@@ -229,13 +234,14 @@
     }
     if (msg) msg.hidden = true;
     hideSignInPanel();
-    if (!d.enabled) { fsec.hidden = true; if (msg) { msg.hidden = false; msg.textContent = "The operator turned friends off on this Client (Settings)."; } return; }
+    if (!d.enabled) { friendCounts(0); fsec.hidden = true; if (msg) { msg.hidden = false; msg.textContent = "The operator turned friends off on this Client (Settings)."; } return; }
     fsec.hidden = false;
     if (!O || !O.put) { fsec.hidden = true; signInPanel("Couldn't draw Friends and Teams", "Refresh this page. If it happens again, the card editor script failed to load.", ""); return; }
     try {
     await window.exvs2LoadSuitNames?.();
     if (version !== loadVersion) return;
     const c = d.page?.counts || {};
+    friendCounts(c.incoming);
     if (teamsCount == null) { try { const t = await api("/api/card/teams"); teamsCount = (t.teams || []).length; } catch { teamsCount = 0; } }
     if (version !== loadVersion) return;
     const note = !d.configured ? "This Client has no matchmaker set, so friends can't be added here." : d.down ? (d.rejected ? (d.rejectedMessage || "This matchmaker rejected your key. Pick the server again on the Servers page or re-save its key.") : "The matchmaker's friend list didn't answer. Try again in a moment.") : "";

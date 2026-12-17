@@ -144,13 +144,16 @@ public sealed class ProfileTests
         Assert.True(mine["mine"]!.GetValue<bool>());
         Assert.True(mine["shared"]!.GetValue<bool>());
         var nameA = mine["name"]!.GetValue<string>();
-        foreach (var bad in new[] { cardA.AccessCode, cardA.ChipId, "cardId", "pilotId", "serial", "127.0.0.1" })
+        var pilotA = c.Rt.Server!.Context.Cards.FindById(c.Rt.Server.Context.Cards.FindByAccessCode(cardA.AccessCode).Single())!.PilotId;
+        Assert.Equal(pilotA, mine["pilotId"]!.GetValue<uint>());
+        foreach (var bad in new[] { cardA.AccessCode, cardA.ChipId, "cardId", "serial", "127.0.0.1" })
             Assert.DoesNotContain(bad, mine.ToJsonString(), StringComparison.OrdinalIgnoreCase);
 
         // another card on this Client sees the extras while A shares (by key and by name)
         var seen = await GetJson(b, "api/profile?key=" + keyA);
         Assert.False(seen["mine"]!.GetValue<bool>());
         Assert.True(seen["shared"]!.GetValue<bool>());
+        Assert.Equal(pilotA, seen["pilotId"]!.GetValue<uint>());
         var byName = await GetJson(b, "api/profile?name=" + Uri.EscapeDataString(nameA));
         // both test cards carry the default name: a name that isn't unique never guesses a card
         Assert.False(byName["found"]!.GetValue<bool>());
@@ -190,6 +193,7 @@ public sealed class ProfileTests
         Assert.Single(remote["modes"]!.AsArray());
         Assert.DoesNotContain("10.9.8.7", remote.ToJsonString());
         Assert.DoesNotContain("12345", remote.ToJsonString());
+        Assert.Null(remote["pilotId"]);
         Assert.Contains(mm.Snapshot(), x => x.Path == "/tag/profile/" + RemoteKey && x.Secret == "fake-tag-secret-for-tests");
         Assert.Equal(RemoteKey, (await GetJson(b, "api/profile?name=Remote"))["key"]!.GetValue<string>());
 
@@ -197,6 +201,7 @@ public sealed class ProfileTests
         var plain = await GetJson(b, "api/profile?name=Plain");
         Assert.Equal("list", plain["source"]!.GetValue<string>());
         Assert.False(plain["shared"]!.GetValue<bool>());
+        Assert.Null(plain["pilotId"]);
         Assert.Equal(2, plain["classSolo"]!["classId"]!.GetValue<int>());
 
         // nobody by that name

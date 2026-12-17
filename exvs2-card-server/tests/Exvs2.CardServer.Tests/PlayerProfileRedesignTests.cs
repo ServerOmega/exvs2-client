@@ -303,8 +303,9 @@ public sealed class PlayerProfileRedesignTests
         Assert.Equal(1001, mine["topSuits"]![0]!["id"]!.GetValue<int>());
         Assert.Equal(4, mine["topSuits"]![0]!["uses"]!.GetValue<int>());
         Assert.Equal(3, mine["topSuits"]![0]!["wins"]!.GetValue<int>());
-        var wire = mine.ToJsonString();
-        Assert.DoesNotContain("pilotId", wire, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(amuro.Pilot, mine["pilotId"]!.GetValue<uint>());
+        Assert.Equal(chr.Pilot, them["pilotId"]!.GetValue<uint>());
+        Assert.DoesNotContain("cardId", mine.ToJsonString(), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
