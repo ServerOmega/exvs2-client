@@ -5334,5 +5334,7 @@
  "updates.package_system": "Esta cópia está instalada em uma pasta somente leitura. Use o gerenciador de pacotes do seu sistema para atualizá-la.",
  "extra.hookopt_urm": "Revanches (RETURN MATCH) ilimitadas",
  "extra.hookopt_urm_note": "Continua oferecendo RETURN MATCH depois de uma partida, sem o limite de duas seguidas. Salas personalizadas ainda precisam de Rematch ativado, e todos os jogadores precisam de cartão. Ativado por padrão.",
- "extra.hookopt_play_note": "Mudanças opcionais em como uma sessão é jogada. A maioria começa desativada; as opções de jogo livre e as revanches ilimitadas começam ativadas."
+ "extra.hookopt_play_note": "Mudanças opcionais em como uma sessão é jogada. A maioria começa desativada; as opções de jogo livre e as revanches ilimitadas começam ativadas.",
+ "extra.hookopt_pkpe": "Manter a dupla junta depois de um erro na prática",
+ "extra.hookopt_pkpe_note": "Se ocorrer um erro de parceiro perdido durante a espera da prática, mas a batalha começar mesmo assim, as duas cabines voltam a entrar como dupla em vez de cada uma com um parceiro CPU. Ativado por padrão."
 }

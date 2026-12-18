@@ -5334,5 +5334,7 @@
  "updates.package_system": "此副本安装在只读文件夹中。请用系统的包管理来更新。",
  "extra.hookopt_urm": "无限再战（RETURN MATCH）",
  "extra.hookopt_urm_note": "对战后可持续提供 RETURN MATCH，不再限制连续两次。自定义房间仍需开启 Rematch，且每位玩家都需要卡片。默认为开启。",
- "extra.hookopt_play_note": "改变游玩方式的可选设置。大多默认为关闭；免费游玩选项与无限再战默认为开启。"
+ "extra.hookopt_play_note": "改变游玩方式的可选设置。大多默认为关闭；免费游玩选项与无限再战默认为开启。",
+ "extra.hookopt_pkpe": "练习出错后仍保持组队",
+ "extra.hookopt_pkpe_note": "如果在练习等待期间出现搭档丢失错误，但战斗仍然开始，两台机台会以组队方式重新进入，而不是各自与 CPU 搭档进入。默认为开启。"
 }
