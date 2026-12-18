@@ -5329,5 +5329,10 @@
  "updates.package_appimage": "此副本是 AppImage。請下載新的 AppImage 來更新；此檔案無法自行取代。",
  "updates.package_flatpak": "此副本是 Flatpak。請執行：{0}",
  "updates.package_pacman": "此副本是 Arch / CachyOS 套件（AUR）。請執行：{0}",
- "updates.package_system": "此副本安裝在唯讀資料夾中。請用系統的套件管理來更新。"
+ "updates.package_system": "此副本安裝在唯讀資料夾中。請用系統的套件管理來更新。",
+ "extra.hookopt_urm": "無限回戰（RETURN MATCH）",
+ "extra.hookopt_urm_note": "對戰後可持續提供 RETURN MATCH，不再限制連續兩次。自訂房間仍須開啟 Rematch，且每位玩家都需要卡片。預設為開啟。",
+ "extra.hookopt_play_note": "改變遊玩方式的選用設定。大多預設為關閉；免費遊玩選項與無限回戰預設為開啟。",
+ "extra.hookopt_pkpe": "練習出錯後仍保持組隊",
+ "extra.hookopt_pkpe_note": "如果在練習等待期間出現搭檔遺失錯誤，但戰鬥仍然開始，兩台機台會以組隊方式重新進入，而不是各自與 CPU 搭檔進入。預設為開啟。"
 }
