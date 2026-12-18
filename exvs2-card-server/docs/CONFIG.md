@@ -30,9 +30,9 @@ point values (base_win_point, win_bonus, ob_pass_bonus_gp and so on), CPU scenes
 wanted-level fields were never serialized (no field number) and the game's IB schema has no such fields. With
 `trainingTimeLimitMinutes` 12 (the previous server's setting; the example uses 60) the reply is byte-identical.
 
-Class promotion and demotion (2026-11-25): `cards.classProgression` (default false; the Client's Settings switch
-"Class promotion and demotion" overrides it). Off keeps every class result exactly as the cab sent it. On, this server
-promotes and demotes cards from their class match results, solo and team separately: docs/CLASS-PROGRESSION.md.
+Class promotion and demotion (2026-11-25, always on since 2026-12-17): this server promotes and demotes cards from
+their class match results, solo and team separately: docs/CLASS-PROGRESSION.md. `cards.classProgression` is kept so
+older cardserver.json files still load, but its value is ignored.
 
 Rules checked at start: listen URLs must be `http(s)://IP:port`; `listen.admin` must be loopback (manage remote
 servers over SSH with the CLI); `cards.pilotIdMax > pilotIdMin`.

@@ -1,7 +1,7 @@
 # Class promotion and demotion (2026-11-25, EXV-44)
 
-Off by default. Switch: Client Settings → "Class promotion and demotion", or `cards.classProgression` in
-`cardserver.json` (the Client setting wins). Code: `src/Exvs2.CardServer.Core/Cards/ClassProgression.cs`,
+Always on since 2026-12-17 (before that it was off by default, with a Settings switch). `cards.classProgression` in
+`cardserver.json` and the old Client setting are kept so older files still load, but their values are ignored. Code: `src/Exvs2.CardServer.Core/Cards/ClassProgression.cs`,
 tests: `tests/Exvs2.CardServer.Tests/ClassProgressionTests.cs`.
 
 ## Why
@@ -9,11 +9,11 @@ The cabs compute the rate after each class match and report the class they loade
 change class themselves (every real class result so far reported its starting class and grade 0). Without a server
 rule every card stays in its first class.
 
-## Off (default)
-Nothing changes: the class result is stored as before (rate, class 1–4 and grade 1–10 as the cab sent them). No
-progress state is written.
+## Before 2026-12-17, when it was off
+The class result was stored as before (rate, class 1–4 and grade 1–10 as the cab sent them). No progress state was
+written.
 
-## On
+## Rules
 * **Board** = `shuffle_flag` (solo when true, team when false), never the team id. Solo and team classes, rates and
   counters are separate. Floors: solo Pilot (1), team Valiant (2, Pilot is solo-only). Top: Extreme (4).
 * **Server owns the class.** A class the cab reports is only taken when the card has none yet. The rate is the cab's
@@ -34,7 +34,7 @@ progress state is written.
   card and board, as before.
 * State per card (week counters, season, matches since change, promotion/demotion counts) is kept in the `meta` table
   under `class-progress:<card id>`. No schema change, so older builds still open the database.
-* Nothing is recounted from earlier results: counters start with the first class match played with the switch on.
+* Nothing is recounted from earlier results: counters start with the first class match played after it is on.
   Experience from before the 2026-11-24 exp fix is not credited.
 
 ## Assumptions (not published by the arcade)

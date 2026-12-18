@@ -47,8 +47,9 @@ public sealed class ClientSettings
     /// <summary>Bounded normalization of existing hook continuation logs; saved explicit false remains off.</summary>
     public bool ContinueHookDiagnostics { get; set; } = true;
     /// <summary>[2026-11-25 class-rank] Class promotion and demotion judged by this Client from class match results
-    /// (Core/Cards/ClassProgression.cs). Off by default: classes stay as the cabs report them. Overrides cards.classProgression.</summary>
-    public bool ClassProgression { get; set; }
+    /// (Core/Cards/ClassProgression.cs). [2026-12-17] Always on: the setting was removed and a saved value (true or false) is
+    /// ignored. Kept only so older client.json files still load.</summary>
+    public bool ClassProgression { get; set; } = true;
     /// <summary>[2026-11-24 security audit M8] Off (default): the game/web port answers on 127.0.0.1 only while every
     /// cab's Server= is loopback. On: it answers on the address in cardserver.json (0.0.0.0 = the LAN). Needs a restart.</summary>
     public bool LanWebAccess { get; set; }

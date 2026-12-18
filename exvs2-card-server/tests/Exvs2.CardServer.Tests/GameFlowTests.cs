@@ -82,7 +82,9 @@ public class GameFlowTests
         Assert.Equal(1u, p.FreeWin);
         Assert.Equal(1u, p.ClassSoloLose);
         Assert.Equal(1512f, p.RateSolo);
-        Assert.Equal(2u, p.ClassIdSolo);
+        // [2026-12-17] class promotion and demotion is always on, so the server owns the class: the cab reported class 2,
+        // but a new card starts at Pilot (1) and one loss doesn't change it
+        Assert.Equal(1u, p.ClassIdSolo);
         Assert.Equal(3u, p.PlayerLevelId);
         Assert.Equal("PILOT", again.PreLoadCard.User.PlayerName);
     }

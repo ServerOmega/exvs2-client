@@ -82,7 +82,8 @@ public sealed class GameService
     private static readonly AsyncLocal<string?> UploadHost = new();
     /// <summary>[2026-11-19] Cab replay / screenshot uploads (null or turned off: the game hears "not saved").</summary>
     public CabUploads? Uploads { get; set; }
-    /// <summary>[2026-11-25 class-rank] The Client's "Class promotion and demotion" switch; null = <c>cards.classProgression</c>.</summary>
+    /// <summary>[2026-11-25 class-rank] The Client's "Class promotion and demotion" switch; null = <c>cards.classProgression</c>.
+    /// [2026-12-17] No longer read: class promotion and demotion is always on.</summary>
     public Func<bool>? ClassProgressionOn { get; set; }
     /// <summary>
     /// [2026-11-30] When a cab has a Client-owned card in use, this returns that card for the redacted PCB tag.
@@ -107,13 +108,11 @@ public sealed class GameService
     /// </summary>
     public Func<string, bool>? ClientCardMissingForPcb { get; set; }
 
-    /// <summary>[2026-11-25 class-rank] The tables class progression judges by (the same LoadClassMatch the cabs get), or
-    /// null while it is off.</summary>
+    /// <summary>[2026-11-25 class-rank] The tables class progression judges by (the same LoadClassMatch the cabs get).
+    /// [2026-12-17] Class promotion and demotion is always on: the old switches (cards.classProgression and the Client's
+    /// "Class promotion and demotion" setting) are ignored, so a saved off value counts as on.</summary>
     private Exvs2.CardServer.Core.Cards.ClassProgression.Context? Progression()
     {
-        bool on;
-        try { on = ClassProgressionOn?.Invoke() ?? Cfg.Cards.ClassProgression; } catch { on = false; }
-        if (!on) return null;
         var t = GameTables.ClassTables(Cfg.GameData.TablesPath);
         var initial = Cfg.GameData.InitialClassRate > 0 ? Cfg.GameData.InitialClassRate : t.InitialRate;
         return new(t.GradeThresholds, t.ClassChangeInitialRate, initial, Zone);
