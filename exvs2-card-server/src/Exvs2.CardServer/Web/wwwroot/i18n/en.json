@@ -5331,5 +5331,8 @@
  "updates.package_appimage": "This copy is an AppImage. Download a new AppImage to update it; this file can't replace itself.",
  "updates.package_flatpak": "This copy is a Flatpak. Update it with: {0}",
  "updates.package_pacman": "This copy is the Arch / CachyOS package (AUR). Update it with: {0}",
- "updates.package_system": "This copy is installed in a read-only folder. Use your system's package manager to update it."
+ "updates.package_system": "This copy is installed in a read-only folder. Use your system's package manager to update it.",
+ "extra.hookopt_urm": "Unlimited return matches",
+ "extra.hookopt_urm_note": "Keep offering RETURN MATCH after a match, with no limit of two in a row. Custom rooms still need Rematch on, and every player needs a card. On by default.",
+ "extra.hookopt_play_note": "Optional changes to how a session plays. Most start off; the free play options and unlimited return matches start on."
 }

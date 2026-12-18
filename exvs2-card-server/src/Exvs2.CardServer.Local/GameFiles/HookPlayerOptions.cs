@@ -19,7 +19,7 @@ public static class HookPlayerOptions
         // [2026-12-13] The Online group (improved delay netcode, always on) is gone from the screen: forced-on keys are not shown.
         new("controls", "Controls", "How the game reads your keyboard, stick and pad. All on by default."),
         new("fixes", "Fixes", "Quality-of-life fixes the hook can apply. Defaults are safe for new players."),
-        new("play", "Play", "Optional mods for how a session plays. All start off except free play."),
+        new("play", "Play", "Optional changes to how a session plays. Most start off; the free play options and unlimited return matches start on."),
         new("visual", "Visual", "Frame timing for a slow GPU."),
         new("overlay", "Overlays", "Drawn by the hook inside the game picture. The ping overlay is on by default."),
         new("advanced", "Advanced", "Less common options. Leave these unless you need them."),
@@ -83,6 +83,9 @@ public static class HookPlayerOptions
             "A win or loss never ends free play, so you don't get the game over screen.", "onoff", "1"),
         new("FreePlayNoLimit", "play", "Free play: no credit limit",
             "Free play is not ended by a credit or play-count limit.", "onoff", "1"),
+        // [2026-12-17] UnlimitedReturnMatch (hook patch, on by default). Players can turn it off here.
+        new("UnlimitedReturnMatch", "play", "Unlimited return matches",
+            "Keep offering RETURN MATCH after a match, with no limit of two in a row. Custom rooms still need Rematch on, and every player needs a card. On by default.", "onoff", "1"),
 
         new("WindowScaleWidth", "visual", "Window width (pixels)",
             "Width of the game window while the game itself stays at 1080p. 0 = off (the window follows the game's resolution).", "int", "0"),

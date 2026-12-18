@@ -5331,5 +5331,8 @@
  "updates.package_appimage": "此副本是 AppImage。请下载新的 AppImage 来更新；此文件无法自行替换。",
  "updates.package_flatpak": "此副本是 Flatpak。请运行：{0}",
  "updates.package_pacman": "此副本是 Arch / CachyOS 的发行包（AUR）。请运行：{0}",
- "updates.package_system": "此副本安装在只读文件夹中。请用系统的包管理来更新。"
+ "updates.package_system": "此副本安装在只读文件夹中。请用系统的包管理来更新。",
+ "extra.hookopt_urm": "无限再战（RETURN MATCH）",
+ "extra.hookopt_urm_note": "对战后可持续提供 RETURN MATCH，不再限制连续两次。自定义房间仍需开启 Rematch，且每位玩家都需要卡片。默认为开启。",
+ "extra.hookopt_play_note": "改变游玩方式的可选设置。大多默认为关闭；免费游玩选项与无限再战默认为开启。"
 }

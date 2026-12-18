@@ -5331,5 +5331,8 @@
  "updates.package_appimage": "Esta copia es un AppImage. Descarga un AppImage nuevo para actualizarla; este archivo no puede reemplazarse a sí mismo.",
  "updates.package_flatpak": "Esta copia es un Flatpak. Actualízala con: {0}",
  "updates.package_pacman": "Esta copia es el paquete de Arch / CachyOS (AUR). Actualízala con: {0}",
- "updates.package_system": "Esta copia está instalada en una carpeta de solo lectura. Usa el gestor de paquetes de tu sistema para actualizarla."
+ "updates.package_system": "Esta copia está instalada en una carpeta de solo lectura. Usa el gestor de paquetes de tu sistema para actualizarla.",
+ "extra.hookopt_urm": "Revanchas (RETURN MATCH) ilimitadas",
+ "extra.hookopt_urm_note": "Sigue ofreciendo RETURN MATCH después de una partida, sin el límite de dos seguidas. Las salas personalizadas siguen necesitando Rematch activado, y todos los jugadores necesitan tarjeta. Activado por defecto.",
+ "extra.hookopt_play_note": "Cambios opcionales en cómo se juega una sesión. La mayoría empiezan desactivados; las opciones de juego libre y las revanchas ilimitadas empiezan activadas."
 }

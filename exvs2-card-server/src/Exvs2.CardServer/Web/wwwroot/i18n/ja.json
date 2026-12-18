@@ -5331,5 +5331,8 @@
  "updates.package_appimage": "このコピーは AppImage です。更新するには新しい AppImage を入手してください。このファイルは自分自身を置き換えられません。",
  "updates.package_flatpak": "このコピーは Flatpak です。次を実行して更新してください: {0}",
  "updates.package_pacman": "このコピーは Arch / CachyOS のパッケージ (AUR) です。次を実行して更新してください: {0}",
- "updates.package_system": "このコピーは読み取り専用のフォルダーにインストールされています。システムのパッケージ管理で更新してください。"
+ "updates.package_system": "このコピーは読み取り専用のフォルダーにインストールされています。システムのパッケージ管理で更新してください。",
+ "extra.hookopt_urm": "リターンマッチの回数制限なし",
+ "extra.hookopt_urm_note": "対戦後に RETURN MATCH を続けて選べるようにします（通常は2回連続まで）。カスタムルームではルームの Rematch がオンである必要があり、全員にカードが必要です。初期設定はオンです。",
+ "extra.hookopt_play_note": "セッションの遊び方を変える任意の設定です。ほとんどは初期設定でオフですが、フリープレイの設定とリターンマッチの回数制限なしはオンです。"
 }

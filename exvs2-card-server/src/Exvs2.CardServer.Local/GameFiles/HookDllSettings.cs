@@ -223,6 +223,8 @@ public sealed class HookDllSettings
         ("PingProfileHigh.AgreedStartDelayMargin", "High profile: agreed start delay margin", "AgreedStartDelayMargin (0-3) while a match uses the High profile. Blank uses the main setting. Built-in default is 2.", "2", "int"),
         // Hook 1.3.5-nnm1 (older hooks ignore this key). On by default.
         ("NoNightMixMatch", "No night-time Mix Match for an unverified card", "A card without VS. Mobile data never gets Mix Match, at night too (the game opens it 00:00-06:59 for such cards); a verified card is unaffected. On by default; needs hook 1.3.5-nnm1.", "1", "onoff"),
+        // [2026-12-17] UnlimitedReturnMatch: a hook patch (older hooks ignore this key). On by default; a missing key means on, and a player can turn it off on the Hook settings page.
+        ("UnlimitedReturnMatch", "Unlimited return matches", "No limit on return matches in a row (the game normally stops offering RETURN MATCH after two in a row). Custom rooms still need Rematch turned on for the room, and every player needs a card. On by default.", "1", "onoff"),
         // [2026-12-08] Hook vso1 (older hooks ignore this key). Shown in each cab's Graphics tab, not in Hook settings.
         ("VsyncOff", "VSync on (Graphics tab)", "1 = show each frame as soon as it is drawn, without waiting for the display refresh, which lowers input lag but can show a tear line. 0 = wait for vsync. On by default (for testing), so VSync is off by default.", "1", "onoff"),
         // [0.1.0-pre.9] Hook dsf3 (older hooks ignore this key). A diagnostic for testers; not shown in the player UI. Off by default.
@@ -673,6 +675,7 @@ public sealed class HookDllSettings
         "NoNightMixMatch", "DesyncFinder", "DesyncGuard", "DesyncGuardEndMatch", "DesyncGuardTest",
         "RawInputPump", "JvsFreshInput", "TapLatch", "FocusOnlyKeyboard",
         "PostResultsRescueMs", "StuckResultsRescueMs", "RoomDiag", "PairKeepAfterPracticeError", "PairTransportLease", "PeerStallReport",
+        "UnlimitedReturnMatch",   // [2026-12-17] play option, on by default, player can turn it off; not netcode
     };
 
     /// <summary>[2026-12-14] The reset table: each <see cref="NetcodeKeys"/> key with the value a new ini gets, which is the shipped template
