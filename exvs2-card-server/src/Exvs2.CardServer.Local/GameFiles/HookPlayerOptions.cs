@@ -19,7 +19,7 @@ public static class HookPlayerOptions
         // [2026-12-13] The Online group (improved delay netcode, always on) is gone from the screen: forced-on keys are not shown.
         new("controls", "Controls", "How the game reads your keyboard, stick and pad. All on by default."),
         new("fixes", "Fixes", "Quality-of-life fixes the hook can apply. Defaults are safe for new players."),
-        new("play", "Play", "Optional mods for how a session plays. All start off except free play."),
+        new("play", "Play", "Optional changes to how a session plays. Most start off; the free play options and unlimited return matches start on."),
         new("visual", "Visual", "Frame timing for a slow GPU."),
         new("overlay", "Overlays", "Drawn by the hook inside the game picture. The ping overlay is on by default."),
         new("advanced", "Advanced", "Less common options. Leave these unless you need them."),
@@ -44,6 +44,9 @@ public static class HookPlayerOptions
             "When winners carry on as a pair, keep them together for the next search. Off by default.", "onoff", "0"),
         new("PairTransportLease", "fixes", "Keep the pair connected after practice",
             "Keeps a paired team's connection while they search again after practice. On by default.", "onoff", "1"),
+        // [2026-12-17] PairKeepAfterPracticeError: on by default, and players can turn it off here (no longer forced back to 1 on each start).
+        new("PairKeepAfterPracticeError", "fixes", "Keep the pair together after a practice error",
+            "After a partner-lost error in the practice wait, if the battle still starts, both cabs go back in as a pair, not each with a CPU partner. On by default.", "onoff", "1"),
         new("TeamUpPracticeHold", "fixes", "Team Up: hold practice",
             "If Team Up practice gets stuck loading, hold the partner-lost countdown so the pair keeps searching (gives up after 120 s). Off by default; set it on every cab.", "onoff", "0"),
         new("TeamUpLanRedirect", "fixes", "Team Up: same-router fix",
@@ -83,6 +86,9 @@ public static class HookPlayerOptions
             "A win or loss never ends free play, so you don't get the game over screen.", "onoff", "1"),
         new("FreePlayNoLimit", "play", "Free play: no credit limit",
             "Free play is not ended by a credit or play-count limit.", "onoff", "1"),
+        // [2026-12-17] UnlimitedReturnMatch (hook patch, on by default). Players can turn it off here.
+        new("UnlimitedReturnMatch", "play", "Unlimited return matches",
+            "Keep offering RETURN MATCH after a match, with no limit of two in a row. Custom rooms still need Rematch on, and every player needs a card. On by default.", "onoff", "1"),
 
         new("WindowScaleWidth", "visual", "Window width (pixels)",
             "Width of the game window while the game itself stays at 1080p. 0 = off (the window follows the game's resolution).", "int", "0"),
@@ -215,8 +221,8 @@ public static class HookPlayerOptions
         "DesyncFinder",
         // [2026-12-13] hook dsg1: DesyncGuard is on the Hook options screen (Fixes); EndMatch stays off until tested and Test is test only (not shown)
         "DesyncGuardEndMatch", "DesyncGuardTest",
-        // [2026-12-14] hook 1.3.13 (pkpe1, rdg1): set by hand in the cab ini (not player switches)
-        "RoomDiag", "PairKeepAfterPracticeError",
+        // [2026-12-14] hook 1.3.13 (rdg1): set by hand in the cab ini (not a player switch). [2026-12-17] PairKeepAfterPracticeError is on the Hook options screen (Fixes).
+        "RoomDiag",
         // [2026-12-13] improved delay netcode: always on for every player (hook ncl1), so it is not shown
         "DynamicInputDelay",
         "RelayTestBlockDirect",   // test only: drops direct packets to the listed seats

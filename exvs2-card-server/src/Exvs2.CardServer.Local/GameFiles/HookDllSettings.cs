@@ -223,6 +223,8 @@ public sealed class HookDllSettings
         ("PingProfileHigh.AgreedStartDelayMargin", "High profile: agreed start delay margin", "AgreedStartDelayMargin (0-3) while a match uses the High profile. Blank uses the main setting. Built-in default is 2.", "2", "int"),
         // Hook 1.3.5-nnm1 (older hooks ignore this key). On by default.
         ("NoNightMixMatch", "No night-time Mix Match for an unverified card", "A card without VS. Mobile data never gets Mix Match, at night too (the game opens it 00:00-06:59 for such cards); a verified card is unaffected. On by default; needs hook 1.3.5-nnm1.", "1", "onoff"),
+        // [2026-12-17] UnlimitedReturnMatch: a hook patch (older hooks ignore this key). On by default; a missing key means on, and a player can turn it off on the Hook settings page.
+        ("UnlimitedReturnMatch", "Unlimited return matches", "No limit on return matches in a row (the game normally stops offering RETURN MATCH after two in a row). Custom rooms still need Rematch turned on for the room, and every player needs a card. On by default.", "1", "onoff"),
         // [2026-12-08] Hook vso1 (older hooks ignore this key). Shown in each cab's Graphics tab, not in Hook settings.
         ("VsyncOff", "VSync on (Graphics tab)", "1 = show each frame as soon as it is drawn, without waiting for the display refresh, which lowers input lag but can show a tear line. 0 = wait for vsync. On by default (for testing), so VSync is off by default.", "1", "onoff"),
         // [0.1.0-pre.9] Hook dsf3 (older hooks ignore this key). A diagnostic for testers; not shown in the player UI. Off by default.
@@ -241,7 +243,7 @@ public sealed class HookDllSettings
         ("SmartDelayLowerRttFloor", "Mid profile delay floor", "In the Mid ping profile SmartDelay / JitterAwareDelay never lower the input delay below ceil(worst peer RTT / 2 / 16.7) + 1 frames (116 ms -> 5); raises and each cab's own delay are not affected; 0 = off; 1 = default.", "1", "onoff"),
         // [2026-12-14] Hook 1.3.13 (pkpe1 / rdg1 from ahhlun; older hooks ignore these keys). Set by hand in the cab ini, not player switches.
         ("RoomDiag", "Room diagnostics", "Read-only room diagnostics for players with RelayFallback=0: FastRoomFail does not run then, but its log lines about the connection step, the practice / training wait and the end of a room (mediator shutdown flags, entry redo, commit to the battle) still go to xinput-hook.log; nothing acts, nothing is sent. 0 = off; 1 = default.", "1", "onoff"),
-        ("PairKeepAfterPracticeError", "Keep the pair after a practice-wait error", "After a battle that started despite a partner-lost error in the pre-battle practice wait, keep the pair together so both cabs re-enter as a duo instead of each with a CPU partner. always on since hook 1.3.15: the Client writes 1 every time it starts or sets up a cab, so a 0 is put back to 1.", "1", "onoff"),
+        ("PairKeepAfterPracticeError", "Keep the pair after a practice-wait error", "After a battle that started despite a partner-lost error in the pre-battle practice wait, keep the pair together so both cabs re-enter as a duo instead of each with a CPU partner. On by default; 0 turns it off, and a player can change it on the Hook settings page.", "1", "onoff"),
         ("PeerStallReport", "Lag-wait report", "Per battle, log which remote pad each stalled frame waited on (rescued or not) plus one REPORT-PEER line per peer (RTT p50 / p95 / max, jitter, loss); logging only, changes no timing; 0 = off; 1 = default.", "1", "onoff"),
     };
 
@@ -250,8 +252,8 @@ public sealed class HookDllSettings
     /// starts with ExactMath installed). Full version string is
     /// <see cref="ShippedHookVersion"/>. The first line of hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
     /// </summary>
-    public const string ShippedHookLabel = "1.3.15 delay netcode";   // [0.1.0-pre.16] 1.3.14 + cf1 / cf2 + pkpe2 + ro1 + v6c1 / v6h1 (release/hook-1315-pre16 c00eb41)
-    public const string ShippedHookVersion = "1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1-pr1-lli1-lag1-dsg1-sdup1-ncl1-fok1-pkpe1-rdg1-lease1-ptl1-cf1-cf2-pkpe2-ro1-v6c1-v6h1";
+    public const string ShippedHookLabel = "1.3.16 delay netcode";   // [0.1.0-pre.18] 1.3.15 + UnlimitedReturnMatch default on + pkpe crash guard + packet auth (feat/default-unlimited-return-match 128f35e)
+    public const string ShippedHookVersion = "1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1-pr1-lli1-lag1-dsg1-sdup1-ncl1-fok1-pkpe1-rdg1-lease1-ptl1-pkpe2-ro1-v6c1-v6h1-gt1";
 
     /// <summary>The first non-empty line of a hook VERSION.txt (a short label). Null when the file is missing or blank.</summary>
     public static string? ReadShippedVersion(string? text)
@@ -673,6 +675,7 @@ public sealed class HookDllSettings
         "NoNightMixMatch", "DesyncFinder", "DesyncGuard", "DesyncGuardEndMatch", "DesyncGuardTest",
         "RawInputPump", "JvsFreshInput", "TapLatch", "FocusOnlyKeyboard",
         "PostResultsRescueMs", "StuckResultsRescueMs", "RoomDiag", "PairKeepAfterPracticeError", "PairTransportLease", "PeerStallReport",
+        "UnlimitedReturnMatch",   // [2026-12-17] play option, on by default, player can turn it off; not netcode
     };
 
     /// <summary>[2026-12-14] The reset table: each <see cref="NetcodeKeys"/> key with the value a new ini gets, which is the shipped template
@@ -1483,7 +1486,6 @@ public sealed class HookDllSettings
         if (LockNetcode)   // [2026-12-14] every start: every other netcode key goes back to the shipped default too (an operator who unlocked netcode keeps their own values)
             updated |= ApplyNetcodeReset(doc, out netcodeReset);
         LastNetcodeReset = netcodeReset;
-        updated |= ApplyPairKeepAfterPracticeErrorAlwaysOn(doc);   // [0.1.0-pre.16] every start: PairKeepAfterPracticeError goes back to 1 (hook 1.3.15 default on)
         if (dropRetired) removed |= DropRetiredKeys(doc);
         updated |= ApplyNetcodeLock(doc, out _);   // [2026-12-13] netcode lock: the delay netcode line is removed (hook built-in on)
         var changed = added || removed || updated;
@@ -1499,18 +1501,6 @@ public sealed class HookDllSettings
         if (firstTesterMove) MoveFrametimingToTesterDefaults(folder);
         MoveFrametimingToParticleSafeDefaults(folder);
         return true;
-    }
-
-    /// <summary>[0.1.0-pre.16] PairKeepAfterPracticeError is on for every player: hook 1.3.15 turns it on by default, and the Client writes 1 into each
-    /// cab's xinput-hook.ini every time it starts or sets up a cab (a missing key is added, an existing 0 or other value becomes 1). Not a netcode key, so it is
-    /// not part of the netcode check or the offline banner. PairKeepContinuePair is not touched. True when the document changed.</summary>
-    public static bool ApplyPairKeepAfterPracticeErrorAlwaysOn(IniText doc)
-    {
-        const string key = "PairKeepAfterPracticeError";
-        var have = doc.Get(Section, key);
-        if (have is null) return doc.AddMissing(Section, key, "1", Extra.Single(k => k.Key == key).Note);
-        if (have.Trim() == "1") return false;
-        return doc.Set(Section, key, "1");
     }
 
     /// <summary>Removes <see cref="RetiredKeys"/> and the "; Key: ..." comment above each. True when the document changed.</summary>
