@@ -1377,6 +1377,9 @@ public static class ClientCurrentRoom
                     // [2026-11-22 profiles] opens the read-only profile (a local card: its own key; else what its server shared)
                     profileKey = s.Cpu || (s.Hidden && name is null) ? null
                         : here && localPk[s.Pk!].Card!.Key.Length == 32 ? Core.Security.CardKeys.FromKey(localPk[s.Pk!].Card!.Key).ProfileKey : s.ProfileKey,
+                    // [2026-12-17 friend id] the seat's Friend ID: a card at this Client's own, else what the matchmaker sent
+                    pilotId = s.Cpu || (s.Hidden && name is null) ? null
+                        : here && localPk[s.Pk!].Card!.PilotId != 0 ? localPk[s.Pk!].Card!.PilotId : s.PilotId != 0 ? s.PilotId : (uint?)null,
                     favMsId = flair?.FavMsId ?? s.FavMsId, favName = Suit(labels, flair?.FavMsId ?? s.FavMsId), classId = flair?.ClassId ?? s.ClassId, grade = flair?.Grade ?? s.Grade,
                     suitId = pl?.SuitId ?? (s.Cpu ? 0 : PreOf(pre.Suits, s)), suitName = pl is not null ? Suit(labels, pl.SuitId) : s.Cpu ? "" : Suit(labels, PreOf(pre.Suits, s)),
                     suitLive = pl is null && !s.Cpu && PreOf(pre.Suits, s) != 0,

@@ -41,7 +41,7 @@
     const nameCell = el("td", {});
     if (s.cpu) nameCell.append(el("span", { class: "muted", text: "CPU" }));
     else {
-      nameCell.append(el("span", { class: s.hidden ? "muted" : s.you ? "me-name" : "", text: s.hidden ? "Hidden player" : (s.name || "Player"), "data-profile": !s.hidden && s.name ? s.name : null, "data-pkey": !s.hidden && s.profileKey ? s.profileKey : null }));
+      nameCell.append(el("span", { class: s.hidden ? "muted" : s.you ? "me-name" : "", text: s.hidden ? "Hidden player" : (s.name || "Player"), "data-profile": !s.hidden && s.name ? s.name : null, "data-pkey": !s.hidden && s.profileKey ? s.profileKey : null, "data-ppilot": !s.hidden && /^[1-9][0-9]{0,9}$/.test(String(s.pilotId || "")) ? String(s.pilotId) : null }));
       if (s.you) nameCell.append(" ", el("span", { class: "pill", text: "you" }));
       else if (s.here) nameCell.append(" ", el("span", { class: "pill", title: "A cab at this Client", text: "here" }));
       const rc = window.exvs2RegionChip(s.region); if (rc) nameCell.append(" ", rc);
@@ -184,7 +184,7 @@
   const onoff = (v, word) => v == null ? null : el("span", { class: "pill " + (v ? "ok" : "off"), text: `${word} ${v ? "on" : "off"}` });
   function netRow(s) {
     const n = s.liveNet;
-    const who = el("td", {}, el("span", { class: s.hidden ? "muted" : "", text: s.hidden ? "Hidden player" : (s.name || "Player"), "data-profile": !s.hidden && s.name ? s.name : null, "data-pkey": !s.hidden && s.profileKey ? s.profileKey : null }),
+    const who = el("td", {}, el("span", { class: s.hidden ? "muted" : "", text: s.hidden ? "Hidden player" : (s.name || "Player"), "data-profile": !s.hidden && s.name ? s.name : null, "data-pkey": !s.hidden && s.profileKey ? s.profileKey : null, "data-ppilot": !s.hidden && /^[1-9][0-9]{0,9}$/.test(String(s.pilotId || "")) ? String(s.pilotId) : null }),
       n.local ? " " : null, n.local ? el("span", { class: "pill", title: "A cab at this Client: delay, stalls and frame time are its own", text: "here" }) : null);
     const delay = n.local && n.delay != null ? `${n.delay}f${n.startDelay != null ? ` (start ${n.startDelay}f)` : ""}` : dash;
     const stalls = n.local

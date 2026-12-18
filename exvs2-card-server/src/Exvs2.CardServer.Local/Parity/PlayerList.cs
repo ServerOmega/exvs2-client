@@ -923,6 +923,9 @@ public sealed class PlayerListClient
 
     private static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
+    /// <summary>[2026-12-17 friend id] A Friend ID (pilot id) from a reply: a whole number 1..uint.MaxValue, else 0.</summary>
+    public static uint PilotOf(JsonNode? n) => n is JsonValue v && v.TryGetValue<long>(out var l) && l > 0 && l <= uint.MaxValue ? (uint)l : 0;
+
     public static string? CleanName(string? s)
     {
         if (string.IsNullOrWhiteSpace(s)) return null;
@@ -985,20 +988,26 @@ public sealed class PlayerListClient
     /// the matchmaker is older (404) or unreachable. The reply is re-checked (<see cref="ProfileWire.FromRemote"/>).
     /// </summary>
     public async Task<Core.Stats.PlayerProfile?> FetchProfileAsync(string? matchUrl, string? secret, string? key, string name, CancellationToken ct)
+        => (await FetchProfileWithPilotAsync(matchUrl, secret, key, name, ct)).Profile;
+
+    /// <summary>[2026-12-17 friend id] Like <see cref="FetchProfileAsync"/>, plus the player's Friend ID (pilot id) when the
+    /// matchmaker sends it beside the profile (0 = older matchmaker, or a profile kept on a federation peer).</summary>
+    public async Task<(Core.Stats.PlayerProfile? Profile, uint PilotId)> FetchProfileWithPilotAsync(string? matchUrl, string? secret, string? key, string name, CancellationToken ct)
     {
         var b = BaseUrl(matchUrl);
         var k = Core.Stats.PlayerProfiles.CleanKey(key);
-        if (b is null || k is null || string.IsNullOrWhiteSpace(secret)) return null;
+        if (b is null || k is null || string.IsNullOrWhiteSpace(secret)) return (null, 0);
         using var req = new HttpRequestMessage(HttpMethod.Get, b + "/tag/profile/" + k);
         req.Headers.Add("X-Tag-Secret", secret.Trim());
         try
         {
             using var resp = await _http.SendAsync(req, ct);
-            if (!resp.IsSuccessStatusCode) return null;
+            if (!resp.IsSuccessStatusCode) return (null, 0);
             var j = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct));
-            return ProfileWire.FromRemote(j?["profile"], k, name);
+            var prof = ProfileWire.FromRemote(j?["profile"], k, name);
+            return (prof, prof is null ? 0 : PilotOf(j?["pilotId"]));
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { return null; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { return (null, 0); }
     }
 
     /// <summary>

@@ -35,7 +35,7 @@ pages.leaderboards = async () => {
   const classText = (cls, grade) => cls ? window.exvs2ClassName(cls) + (grade >= 1 && grade <= 10 ? " " + grade : "") : "—";
   const classCell = (cls, grade) => el("td", { text: classText(cls, grade), translate: cls ? "no" : null });
   pilots(local.level, { tbody: $("#levelrows"), n: 10 }, r => [
-    el("td", { text: String(r.rank) }), el("td", { class: "lb-pilot" }, rankBadge(Number(r.level ?? r.playerLevelId)), el("span", { text: r.name || "Hidden pilot", "data-pname": r.name || "" })),
+    el("td", { text: String(r.rank) }), el("td", { class: "lb-pilot" }, rankBadge(Number(r.level ?? r.playerLevelId)), el("span", { text: r.name || "Hidden pilot", "data-pname": r.name || "", "data-ppilot": r.name && /^[1-9][0-9]{0,9}$/.test(String(r.pilotId || "")) ? String(r.pilotId) : null })),
     el("td", { text: String(r.prestige ?? "") }), el("td", { text: String(r.level ?? r.playerLevelId ?? "") }),
     el("td", { text: String(r.exp ?? r.playerExp ?? "") }), el("td", { text: String(r.wins ?? r.totalWin ?? "") }),
     el("td", { text: String(r.losses ?? r.totalLose ?? "") }),
@@ -45,7 +45,7 @@ pages.leaderboards = async () => {
   // [2026-11-25 class-rank] every pilot with a class match, ordered like the community board (class, rate, win rate,
   // matches); class and grade in one cell ("Valiant 5"), like the game's plate
   const winRate = r => (r.wins || r.losses) ? (r.winRate ?? Math.round(1000 * r.wins / (r.wins + r.losses)) / 10) + "%" : "";
-  const classCells = r => [el("td", { text: String(r.rank) }), el("td", { text: r.name || "Hidden pilot", "data-pname": r.name || "" }),
+  const classCells = r => [el("td", { text: String(r.rank) }), el("td", { text: r.name || "Hidden pilot", "data-pname": r.name || "", "data-ppilot": r.name && /^[1-9][0-9]{0,9}$/.test(String(r.pilotId || "")) ? String(r.pilotId) : null }),
     classCell(r.classId, r.grade), el("td", { text: String(r.rate ?? "") }),
     el("td", { text: String(r.wins ?? "") }), el("td", { text: String(r.losses ?? "") }), el("td", { text: winRate(r) })];
   pilots(local.solo || local.classSolo, { tbody: $("#solorows"), n: 7 }, classCells);
@@ -151,7 +151,7 @@ pages.leaderboards = async () => {
     const winRate = r.winRate != null ? r.winRate + "%" : "";
     return el("li", { class: "lbx-row" + (big ? " lbx-big" : "") + medal + (prov ? " lb-prov" : "") + (mine ? " lb-me" : ""), "data-mine": mine ? "1" : null },
       el("span", { class: "lbx-rank", text: prov || !r.rank ? "—" : String(r.rank) }),
-      el("span", { class: "lbx-who" }, rankBadge(levelOf(r)), el("span", { class: "lbx-name", text: shown, "data-pname": named(r) ? r.name : "" }), (src.cur.id === "all" && r.server) ? el("span", { class: "lbx-srv muted", text: r.server, translate: "no" }) : null),
+      el("span", { class: "lbx-who" }, rankBadge(levelOf(r)), el("span", { class: "lbx-name", text: shown, "data-pname": named(r) ? r.name : "", "data-ppilot": named(r) && /^[1-9][0-9]{0,9}$/.test(String(r.pilotId || "")) ? String(r.pilotId) : null }), (src.cur.id === "all" && r.server) ? el("span", { class: "lbx-srv muted", text: r.server, translate: "no" }) : null),
       el("span", { class: "lbx-cls", text: classText(r.classId, r.grade), translate: r.classId ? "no" : null }),
       el("span", { class: "lbx-n", title: "Rate", text: String(r.rate ?? "") }),
       el("span", { class: "lbx-n", title: "Wins", text: String(r.wins ?? "") }),

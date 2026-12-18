@@ -21,8 +21,9 @@ namespace Exvs2.CardServer.Web;
 /// is retired), so the extras (level, class rates, suits, win rates, title, gauge, recent results) show to everyone;
 /// only the game's own "Show player level" card setting still hides the level from others. No card ids, access codes,
 /// chip ids, serials or addresses are ever in a reply; the profile key is an opaque per-card hash. A card that lives
-/// on this Client includes its pilot id (the Friend ID). A remote profile does not: the matchmaker's shared profile
-/// and the public player list never carry one.
+/// on this Client includes its pilot id (the Friend ID). [2026-12-17 friend id] A remote profile includes it too when the
+/// matchmaker's profile lookup sends it; the public player list and public leaderboard never carry one. An older matchmaker
+/// sends none, and it is left out.
 /// </summary>
 public static class ClientProfiles
 {
@@ -88,11 +89,14 @@ public static class ClientProfiles
                 else if (same.Select(r => r.ProfileKey ?? "").Distinct().Count() == 1) row = same.FirstOrDefault();
                 k ??= row?.ProfileKey ?? rt.Parity.Room.Snapshots.KeyByName(shownName);
             }
-            if (k is not null && await rt.Parity.Remote.FetchProfileAsync(mm.MatchUrl, secret, k, shownName ?? "", h.RequestAborted) is { } rp)
+            // [2026-12-17 friend id] another player's Friend ID (pilot id) comes only from the matchmaker's profile lookup
+            // (GET /tag/profile/{key}, card servers only). The public player list and public leaderboard never carry one.
+            // An older matchmaker sends none: left out, as before.
+            if (k is not null && await rt.Parity.Remote.FetchProfileWithPilotAsync(mm.MatchUrl, secret, k, shownName ?? "", h.RequestAborted) is { Profile: { } rp } got)
             {
                 var vs = me is null ? null : ProfileExtras.Versus(rt, ctx, me.Value, null, k, rp.Name);
                 var pres = await PresenceOf(h, k, rp.Name, false, me is not null);
-                return Results.Json(Reply(rp, "server", false, true, row?.Region ?? "", labels, false, pres, vs), Json);
+                return Results.Json(Reply(rp, "server", false, true, row?.Region ?? "", labels, false, pres, vs, got.PilotId), Json);
             }
             if (row is not null)
             {

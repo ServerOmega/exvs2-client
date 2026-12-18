@@ -35,6 +35,10 @@ public sealed partial record RoomSeat(
     [JsonPropertyName("profileKey"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ProfileKey { get; init; }
 
+    /// <summary>[2026-12-17 friend id] The seat's Friend ID (pilot id) when the matchmaker sends it (0 = older matchmaker).</summary>
+    [JsonIgnore]
+    public uint PilotId { get; init; }
+
     /// <summary>[2026-12-06 room data] The post-match report this player's own Client shared (newer matchmakers only).
     /// Not kept in snapshots: <see cref="SharedReportStore"/> keeps it.</summary>
     [JsonIgnore]
@@ -402,6 +406,7 @@ public sealed class CurrentRoomClient
                 LivePing.ClampMs(I(s["serverRttMs"])))
             {
                 ProfileKey = cpu || hidden ? null : Core.Stats.PlayerProfiles.CleanKey(Str(s["profileKey"])),
+                PilotId = cpu || hidden ? 0 : PlayerListClient.PilotOf(s["pilotId"]),
                 Relayed = !cpu && B(s["relayed"]),
                 RelaySlot = !cpu && I(s["relaySlot"]) is int rs and >= 0 and <= 7 ? rs : null,
             });
@@ -483,7 +488,8 @@ public sealed class RoomSnapshotStore
             {
                 var old = s.Pk is null ? null : e.Seats.FirstOrDefault(o => o.Pk == s.Pk);
                 // "you" is per asking card: not kept
-                merged.Add(((old is not null && s.Name is null && !s.Hidden ? s with { Name = old.Name } : s) with { You = false, Sk = s.Sk ?? old?.Sk, ProfileKey = s.ProfileKey ?? (s.Hidden ? null : old?.ProfileKey) }).WithoutLive());
+                merged.Add(((old is not null && s.Name is null && !s.Hidden ? s with { Name = old.Name } : s) with { You = false, Sk = s.Sk ?? old?.Sk, ProfileKey = s.ProfileKey ?? (s.Hidden ? null : old?.ProfileKey),
+                    PilotId = s.PilotId != 0 ? s.PilotId : s.Hidden ? 0 : old?.PilotId ?? 0 }).WithoutLive());
             }
             // seats seen earlier but missing now (another card's view) stay
             foreach (var o in e.Seats) if (o.Pk is not null && merged.All(m => m.Pk != o.Pk)) merged.Add(o);
