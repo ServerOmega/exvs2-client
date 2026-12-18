@@ -1108,4 +1108,21 @@ public class CurrentRoomTests
         p.Room.Apply(a.Id, RoomAnswer.InRoom, Snap(0x6B10_0003, ("ALPHA", SeatKeys.Pilot(0x6B10_0003, a.Pilot))), now);
         Assert.Null((await c.Get("api/room/current"))["you"]);
     }
+
+    [Fact]
+    public void Current_room_scoreboard_picture_cell_fits_the_suit_and_pilot_pair()
+    {
+        var css = Encoding.UTF8.GetString(ClientWeb.Asset("parity.css")!);
+        // the cell holds the 72px suit + 8px gap + 36px pilot pair, so neither picture is cut off
+        Assert.Contains(".rsb-seat { display: grid; grid-template-columns: 116px minmax(0, 1fr) auto auto;", css);
+        Assert.Contains(".rsb-art { width: 116px;", css);
+        Assert.Contains(".rsb-art .ms-pair { min-width: 0; flex: 0 0 auto; }", css);
+        Assert.Contains(".rsb-art .ms-pair-name { display: none; }", css);
+        // no 64px cap on the pictures inside their frames
+        Assert.DoesNotContain(".rsb-art img { max-width: 64px;", css);
+        Assert.DoesNotContain("grid-template-columns: 64px minmax(0, 1fr) auto auto;", css);
+        // narrow screens use the compact pair (56 + 6 + 28 = 90px)
+        Assert.Contains(".rsb-seat { grid-template-columns: 90px minmax(0, 1fr) auto; }", css);
+        Assert.DoesNotContain(".rsb-art { width: 48px; }", css);
+    }
 }
