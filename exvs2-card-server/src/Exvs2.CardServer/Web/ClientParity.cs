@@ -301,7 +301,10 @@ public sealed partial class ClientParity : IAsyncDisposable
             ip => Match.FolderOfIp(ip), id => rt.CabName(id), warn: m => rt.Log.Warn("cabs", m), info: m => rt.Log.Info("cabs", m));
         NetcodeGate = new NetcodeCabGate(() => rt.Games.List(),
             g => { try { return !string.IsNullOrWhiteSpace(rt.Games.State(g.Id).Running); } catch (GameFolderException) { return false; } },
-            id => rt.CabName(id), warn: m => rt.Log.Warn("cabs", m));
+            id => rt.CabName(id), warn: m => rt.Log.Warn("cabs", m))
+        {
+            HookMismatches = folder => rt.Hooks.CheckNetcodeMismatches(folder),
+        };
         Cabs.OnCabStart = g => Integrity.Reshow(g);   // Play / any launch of a cab is a fresh check for its dismissed banner lines
         Link.Changed += () =>
         {

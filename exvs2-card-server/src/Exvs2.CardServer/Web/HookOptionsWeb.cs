@@ -27,14 +27,26 @@ public static class HookOptionsWeb
         IReadOnlyList<FolderState> Folders,
         bool AnyRunning,
         bool NetcodeLocked,
-        string Summary);
+        string Summary)
+    {
+        public bool ExperimentalSecondSend { get; init; }
+    }
+
+    static IReadOnlyList<HookPlayerOptions.Option> Options(ClientRuntime rt) =>
+        rt.Settings.ExperimentalSecondSend
+            ? HookPlayerOptions.All.Select(o => o.Key == "MicroDupSendMs" ? o with { Kind = "text", Options = null, OptionLabels = null } : o)
+                .Append(new("MicroDupOnLossMs", "advanced", "Second-send loss fallback (ms)",
+                    "At one-frame delay this can shorten the second-send interval. 0 disables the fallback; 0-8 ms. MicroDupSendMs=0 disables all second sends.",
+                    "int", "2", Parent: "MicroDupSendMs")).ToArray()
+            : HookPlayerOptions.All;
 
     public static View Read(ClientRuntime rt)
     {
         var games = rt.Games.List();
         var folders = new List<FolderState>();
         var perKey = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var opt in HookPlayerOptions.All)
+        var options = Options(rt);
+        foreach (var opt in options)
             perKey[opt.Key] = new List<string>();
         foreach (var e in games)
         {
@@ -45,7 +57,7 @@ public static class HookOptionsWeb
             try { if (exists) st = rt.Hooks.Read(e.Path); } catch { }
             folders.Add(new FolderState(e.Name, running, st?.IniPresent == true));
             if (!exists) continue;
-            foreach (var opt in HookPlayerOptions.All)
+            foreach (var opt in options)
             {
                 var def = HookPlayerOptions.EffectiveDefault(opt.Key, opt.Default);
                 string val = def;
@@ -63,7 +75,7 @@ public static class HookOptionsWeb
             }
         }
         var netcodeLocked = rt.Hooks.LockNetcode;
-        var values = HookPlayerOptions.All.Select(opt =>
+        var values = options.Select(opt =>
         {
             var def = HookPlayerOptions.EffectiveDefault(opt.Key, opt.Default);
             var have = perKey[opt.Key];
@@ -79,16 +91,42 @@ public static class HookOptionsWeb
                 : (folders.Count == 1 ? "Changes go into this cab's xinput-hook.ini (backed up first)." : $"Changes go into every cab's xinput-hook.ini ({folders.Count} cabs, each backed up first).");
         return new View(
             HookPlayerOptions.Groups.Select(g => new CatalogGroup(g.Id, g.Title, g.Note)).ToList(),
-            HookPlayerOptions.All.Select(o =>
+            options.Select(o =>
             {
-                var shared = HookDllSettings.IsNetcodeLocked(o.Key);   // [2026-12-14] the shared profile and every other netcode key the Client resets on each start
+                var shared = rt.Hooks.IsSettingLocked(o.Key);
                 var locked = o.Locked || (shared && netcodeLocked);
                 var note = o.LockedNote ?? (locked ? NetcodeSharedNote : null);
                 return new CatalogOption(o.Key, o.Group, o.Label, o.Note, o.Kind,
                     HookPlayerOptions.EffectiveDefault(o.Key, o.Default), o.Options, o.OptionLabels, locked, note, o.Parent,
                     shared);
             }).ToList(),
-            values, folders, anyRunning, netcodeLocked, summary);
+            values, folders, anyRunning, netcodeLocked, summary) { ExperimentalSecondSend = rt.Settings.ExperimentalSecondSend };
+    }
+
+    internal static object SetSecondSendExperiment(ClientRuntime rt, bool enabled)
+    {
+        var games = rt.Games.List();
+        if (games.Any(g => rt.Hooks.FolderIsRunning(g.Path)))
+            throw new ApiException(409, "cab_running", "Close every cab before changing this experimental setting.");
+        var previous = rt.Settings.ExperimentalSecondSend;
+        rt.Settings.ExperimentalSecondSend = enabled;
+        try { rt.Settings.Save(rt.Config.DataDir); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { rt.Settings.ExperimentalSecondSend = previous; throw; }
+        rt.Hooks.ExperimentalSecondSend = enabled;
+        var bad = new List<string>();
+        if (!enabled)
+            foreach (var (key, value) in new[] { ("MicroDupSendMs", "auto"), ("MicroDupOnLossMs", "2") })
+                foreach (var result in rt.Hooks.SetEverywhere(games.Select(g => (g.Name, g.Path)), key, value))
+                {
+                    if (!result.Ok) bad.Add(result.Folder + ": " + result.Message);
+                    (result.Ok ? (Action<string, string>)rt.Log.Info : rt.Log.Warn)("hook", result.Folder + ": " + result.Message);
+                }
+        var message = bad.Count > 0 ? "Standard second-send settings could not be restored in every cab: " + string.Join("; ", bad)
+            : enabled ? "Experimental second-send controls enabled. Other netcode settings remain locked."
+            : "Experimental second-send controls disabled. Standard second-send settings restored.";
+        rt.Log.Info("hook", message);
+        return new { ok = bad.Count == 0, message, view = Read(rt) };
     }
 
     public static object Apply(ClientRuntime rt, string key, string value)
@@ -129,6 +167,14 @@ public static class HookOptionsWeb
             var key = b.GetValueOrDefault("key") ?? "";
             var value = b.ContainsKey("value") ? b.GetValueOrDefault("value") ?? "" : b.GetValueOrDefault("on") is "1" or "true" or "on" ? "1" : "0";
             return Results.Json(Apply(rt, key, value), Json);
+        });
+        app.MapPost("/api/op/hook-options/second-send", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var body = await Body(h);
+            if (!bool.TryParse(body.GetValueOrDefault("enabled"), out var enabled))
+                throw new ApiException(400, "bad_setting", "The experimental second-send setting must be true or false.");
+            return Results.Json(SetSecondSendExperiment(rt, enabled), Json);
         });
     }
 }
