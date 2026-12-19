@@ -76,6 +76,8 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
     public sealed class CardRoom
     {
         public RoomSnap? Room { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string? SourceUrl { get; set; }
         public DateTimeOffset FirstSeen { get; set; }
         public DateTimeOffset LastSeen { get; set; }
         public bool Live { get; set; }
@@ -137,6 +139,7 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
         var row = new MatchNetStore(ctx.Db).Latest(cardId, Now().ToUnixTimeSeconds() - 3600);
         if (row is null || row.Report.RoomId == 0 || row.Report.PilotId == 0) return null;
         var rep = row.Report;
+        _endedPeerRttRooms[(cardId, rep.RoomId)] = Now();
         var pk = SeatKeys.Pilot(rep.RoomId, rep.PilotId);
         var snap = Snapshots.Find(rep.RoomId, row.PlayedAtUnix);
         var seatInfos = snap?.Seats.Select(x => x.Info()).ToList() ?? new List<MatchNet.SeatInfo>();
@@ -292,6 +295,8 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
             if (lv && lr is not null) { NoteLocalHook(lr, fs, now); try { MaybeReportIpv6(lr, now); } catch (Exception) { } }
         }
         try { UpdateRelayGrants(); } catch (Exception ex) { NoteWatchFailure("the relay grant hand-off", ex); }
+        try { await PollPeerRttsAsync(ct); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { NoteWatchFailure("P2P ping measurements", ex); }
         // [2026-12-06 room data] other players' shared reports, and suit names from the servers
         try { await FetchWantedReportsAsync(ct); } catch (Exception ex) when (ex is not OperationCanceledException) { }
         if (FetchOverride is null) try { await LearnSuitNamesAsync(ct); } catch (Exception ex) when (ex is not OperationCanceledException) { }
@@ -339,6 +344,8 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
                 return;
             }
             Apply(id, got.Answer, got.Room, now);
+            if (got.Answer == RoomAnswer.InRoom && got.Room is { } observed && _cards.TryGetValue(id, out var cardRoom))
+                lock (cardRoom) if (cardRoom.Room?.RoomId == observed.RoomId) cardRoom.SourceUrl = source?.Url;
             if (got.Answer == RoomAnswer.InRoom && relay is { PairTransport: null } && got.Room is { Ended: null } lr && lr.RoomId == relay.RoomId)
             {
                 _relay[id] = relay;
@@ -519,6 +526,8 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
     public void FailedBattle(Exvs2.CardServer.Core.Game.FailedBattle f)
     {
         if (f.RoomId == 0 || f.PilotId == 0) return;
+        if (_rt.Server?.Context.Cards.FindByPilot(f.PilotId) is { } reporterCardRecord)
+            _endedPeerRttRooms[(reporterCardRecord.CardId, f.RoomId)] = Now();
         var now = Now();
         var reporter = SeatKeys.Pilot(f.RoomId, f.PilotId);
         var dropped = f.Blamed.Select(p => SeatKeys.Pilot(f.RoomId, p)).ToList();
@@ -631,7 +640,7 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
         foreach (var kv in _cards)
             lock (kv.Value)
                 if (kv.Value.Room is not null)
-                    list.Add((kv.Key, new CardRoom { Room = kv.Value.Room, FirstSeen = kv.Value.FirstSeen, LastSeen = kv.Value.LastSeen, Live = kv.Value.Live, EndedAt = kv.Value.EndedAt }));
+                    list.Add((kv.Key, new CardRoom { Room = kv.Value.Room, SourceUrl = kv.Value.SourceUrl, FirstSeen = kv.Value.FirstSeen, LastSeen = kv.Value.LastSeen, Live = kv.Value.Live, EndedAt = kv.Value.EndedAt }));
         return list;
     }
 

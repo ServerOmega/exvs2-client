@@ -21,27 +21,37 @@ const PROFILE = { found: true, mine: true, shared: true, name: "TESTPILOT", leve
   record: { wins: 3, losses: 1, winRate: 75 } };
 
 // ---------------------------------------------------------------- My card editor
-function cardHarness({ hash = "", images = true } = {}) {
+function cardHarness({ hash = "", images = true, connection = {} } = {}) {
   const doc = makeDocument("card");
   for (const id of ["editor", "card-panels", "plcard-host", "triad-host", "cardemblem", "cardlevel", "cardfacts", "renform", "renhint"]) doc.add(id === "card-panels" ? "div" : "div", id);
-  const el = elFactory(doc);
-  const calls = [], renders = [], winL = {};
+  const makeEl = elFactory(doc);
+  const el = (tag, attrs, ...kids) => {
+    const node = makeEl(tag, attrs, ...kids);
+    if (tag === "option") node.value = String(attrs.value);
+    return node;
+  };
+  const calls = [], writes = [], renders = [], winL = {};
   const location = { hash, search: "", pathname: "/card" };
   const history = { replaceState: (a, b, url) => { const i = String(url).indexOf("#"); location.hash = i < 0 ? "" : String(url).slice(i); } };
   const win = {
     addEventListener: (t, f) => { (winL[t] ||= []).push(f); },
+    exvs2BarsLegend: () => el("div"),
     exvs2RenderProfile: (host, opts) => { renders.push({ host, opts }); host.replaceChildren(el("p", { text: "PROFILE:" + (opts.name || "") })); },
     exvs2OpenProfile: () => { throw new Error("popup opened from My card"); },
     exvs2Editor: { save: async () => {} },
   };
-  const api = async url => {
+  const api = async (url, body) => {
     calls.push(url);
+    if (body) writes.push({ url, body });
+    if (url === "/api/card/connfilter") return connection;
+    if (url === "/api/op/match-prefs/p2p") { connection.maxP2PPingMs = body.maxP2PPingMs; return {}; }
     if (url === "/api/imagesource") return { available: images };
     if (url === "/api/card/profile-share") return { share: true, key: "k1" };
     return [];
   };
   const ctx = {
     window: win, document: doc, location, history, el, api, URLSearchParams, console, setTimeout, clearTimeout, queueMicrotask,
+    busy: async (_button, action) => action(), banner: () => {},
     $: (s, r = doc) => r.querySelector(s), fetch: async () => ({ ok: true, json: async () => [] }),
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
   };
@@ -56,8 +66,60 @@ function cardHarness({ hash = "", images = true } = {}) {
   const heading = () => editor().querySelector(".oe-vstitle")?.textContent;
   const clickItem = async t => { const b = editor().querySelectorAll(".oe-sitem").find(x => x.querySelector(".oe-sitem-t").textContent === t); b.click(); await settle(); };
   const hashTo = async h => { location.hash = h; for (const f of winL.hashchange || []) f({}); await settle(); };
-  return { doc, calls, renders, location, open, editor, groups, items, selected, heading, clickItem, hashTo, win };
+  return { doc, calls, writes, renders, location, open, editor, groups, items, selected, heading, clickItem, hashTo, win };
 }
+
+test("P2P preference: capability-gated operator control persists separately from the card filter", async () => {
+  const h = cardHarness({ hash: "#connection", connection: {
+    maxP2PPingMs: 120, canEditMaxP2PPing: true, serverState: "off", p2pPing: { enabled: true, choicesMs: [80, 120, 160, 200] },
+  } });
+  await h.open();
+  const pick = h.editor().querySelector('select[aria-label="Max player ping (P2P)"]');
+  assert.ok(pick);
+  assert.equal(pick.value, "120");
+  assert.equal(pick.disabled, false);
+  assert.deepEqual(pick.querySelectorAll("option").map(o => o.value), ["0", "80", "120", "160", "200"]);
+  pick.value = "80";
+  const save = h.editor().querySelector('button[aria-label="Save Connection"]');
+  save.dispatch("click", { currentTarget: save });
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(h.writes.find(w => w.url === "/api/op/match-prefs/p2p").body)), { maxP2PPingMs: 80 });
+  assert.ok(h.writes.some(w => w.url === "/api/card/connfilter"));
+  assert.match(h.editor().textContent, /not connection bars to the server/);
+  assert.match(h.editor().textContent, /even with Never widen/);
+  assert.match(h.editor().textContent, /P2P ping limit is separate/);
+  assert.doesNotMatch(h.editor().textContent, /Matches ignore these settings/);
+  for (const connection of [{ canEditMaxP2PPing: true }, { canEditMaxP2PPing: false, p2pPing: { enabled: true } }]) {
+    const old = cardHarness({ hash: "#connection", connection }); await old.open();
+    assert.equal(old.editor().querySelector('select[aria-label="Max player ping (P2P)"]').disabled, true);
+  }
+});
+
+test("Avoid laggy players: hidden on old servers, per-card On default and restricted Always is explained", async () => {
+  const connection = { serverState: "off", p2pPing: { avoidLag: { enabled: true, choices: ["off", "on", "always"],
+    thresholdMs: 290, metric: "p50", holdSeconds: 30, cooldownMinutes: 60 } } };
+  const h = cardHarness({ hash: "#connection", connection }); await h.open();
+  const select = h.editor().querySelector('select[aria-label="Avoid laggy players"]');
+  assert.equal(select.value, "on");
+  assert.equal(select.closest(".oe-inner").hidden, false);
+  select.value = "off";
+  const save = h.editor().querySelector('button[aria-label="Save Connection"]');
+  save.dispatch("click", { currentTarget: save }); await settle();
+  assert.equal(h.writes.find(w => w.url === "/api/card/connfilter").body.avoidLagPairs, "off");
+  assert.match(h.editor().textContent, /290 ms \(p50\).*60 minutes.*30 s/);
+  assert.match(h.editor().textContent, /Lag avoidance is separate/);
+  assert.doesNotMatch(h.editor().textContent, /Matches ignore these settings/);
+  const old = cardHarness({ hash: "#connection" }); await old.open();
+  assert.equal(old.editor().querySelector('select[aria-label="Avoid laggy players"]').closest(".oe-inner").hidden, true);
+  connection.avoidLagPairs = "always";
+  connection.p2pPing.avoidLag.choices = ["off", "on"];
+  const restricted = cardHarness({ hash: "#connection", connection }); await restricted.open();
+  const chosen = restricted.editor().querySelector('select[aria-label="Avoid laggy players"]');
+  assert.equal(chosen.value, "always");
+  const always = chosen.querySelectorAll("option").find(o => o.value === "always");
+  assert.equal(always.disabled, true);
+  assert.equal(always.textContent, "On (Always not allowed on this server)");
+});
 
 test("My card menu: Player settings is above Customize, items keep their order", async () => {
   const h = cardHarness(); await h.open();
