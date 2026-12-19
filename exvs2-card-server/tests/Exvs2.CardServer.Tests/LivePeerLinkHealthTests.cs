@@ -287,4 +287,27 @@ public sealed class LivePeerLinkHealthTests : IDisposable
         System.IO.File.WriteAllText(path, json.ToJsonString());
         Assert.Empty(LivePeerLinkHealth.Collect(room, new[] { folder }, Now.AddSeconds(-2), Now, new(), Grants()));
     }
+
+    [Theory]
+    [InlineData("ABC", true)]
+    [InlineData("CAB.01-A_2", true)]
+    [InlineData("  REM01  ", true)]
+    [InlineData("AB", false)]
+    [InlineData("BAD SERIAL", false)]
+    public void Hook_link_health_accepts_short_dotted_and_trimmed_serials(string rawSerial, bool valid)
+    {
+        var json = JsonNode.Parse(JsonSerializer.Serialize(new
+        {
+            v = 1, pid = 42, ts = Now.ToUnixTimeMilliseconds(), phase = 4,
+            lh = new
+            {
+                lv = 1, bat = 1, bst = Now.AddSeconds(-5).ToUnixTimeMilliseconds(), fr = 300,
+                peers = new object[] { new { h = "01234567", idq = "serial", s = rawSerial, n = 10, rtt = 25, path = "direct" } },
+            },
+        }))!.AsObject();
+        var snap = HookLinkHealth.Parse(json);
+        Assert.NotNull(snap);
+        if (valid) Assert.Equal(rawSerial.Trim(), Assert.Single(snap!.Peers).Serial);
+        else Assert.Empty(snap!.Peers);
+    }
 }

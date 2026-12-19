@@ -51,8 +51,12 @@ public static class HookLinkHealth
         return new((uint)pad.Value, mapping!, w.Value, wr.Value, wu.Value, l1.Value, l2.Value, l3.Value);
     }
 
-    private static string? CleanSerial(string? value) => value is { Length: >= 4 and <= 64 }
-        && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ? value : null;
+    private static string? CleanSerial(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var t = value.Trim();
+        return t.Length is >= 3 and <= 64 && t.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') ? t : null;
+    }
     private static bool Hex(string? value, int length) => value?.Length == length && value.All(Uri.IsHexDigit);
     private static int? Int(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var x) ? x : null;
     private static long? Long(JsonNode? n) => n is JsonValue v && v.TryGetValue<long>(out var x) ? x : null;

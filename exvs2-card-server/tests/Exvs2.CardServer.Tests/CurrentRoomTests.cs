@@ -922,8 +922,7 @@ public class CurrentRoomTests
         assert.ok(legacy.includes("Per-player late inputs: needs a newer hook"));
         assert.ok(!legacy.includes("the match may abort"));
         assert.strictEqual(peerPanel({state:"finished",peerLinks:[link]}),null);
-        const empty = textOf(peerPanel({state:"live",peerLinks:[]}));
-        assert.ok(empty.includes("No fresh, identity-matched"));
+        assert.strictEqual(peerPanel({state:"live",peerLinks:[]}), null);
         assert.strictEqual(sk({rooms:[{...a.rooms[0],peerLinks:[link]}]}),
           sk({rooms:[{...a.rooms[0],peerLinks:[{...link,waitedFrames:950,lagging:false}]}]}),
           "health counters and warnings must patch without recreating suit portraits");

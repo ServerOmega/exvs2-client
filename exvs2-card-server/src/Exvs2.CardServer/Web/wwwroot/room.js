@@ -228,34 +228,34 @@
   function peerLinkPanel(r) {
     if (r.state !== "live") return null;
     const links = Array.isArray(r.peerLinks) ? r.peerLinks : [];
-    const box = el("div", { class: "peer-link-panel", "data-peer-link-panel": "" },
-      el("h3", { text: "Your links to players (live)" }),
-      el("p", { class: "hint", text: "From each cab at this PC to each player. Late-input waits are not proof that the other player's PC is at fault. Updates about once a second." }));
-    if (!links.length) {
-      box.append(el("p", { class: "muted", text: "No fresh, identity-matched live link data. Unmapped players are not guessed." }));
-      return box;
-    }
+    if (!links.length) return null;
+    const hasLag = links.some(l => l.lagging);
+    const box = el("div", { class: "peer-link-panel", "data-peer-link-panel": "" });
     const value = (v, suffix = "") => v == null ? "Not reported" : `${v}${suffix}`;
     const path = v => ({ direct: "Direct", ipv6: "IPv6", punched: "Hole-punched", relay: "Relay", pending: "Pending" })[v] || "Not reported";
     for (const link of links.filter(l => l.lagging))
       box.append(el("p", { class: "banner bad", role: "alert", "data-peer-link-warning": "",
         text: `Your link to ${link.player} is lagging (inputs late) — the match may abort` }),
       el("p", { class: "hint", text: link.observer, translate: "no" }));
-    box.append(el("div", { class: "scrollx" }, el("table", { class: "tbl peer-link-table" },
-      el("thead", {}, el("tr", {}, ["Observer", "Player", "RTT", "Jitter", "Loss", "Waiting on this player", "Unrescued / rescued", "Recent unrescued", "Late 1f / 2f / 3f+", "Wait mapping", "Path"].map(h => el("th", { text: h })))),
-      el("tbody", {}, links.map(link => el("tr", { class: link.lagging ? "laggy" : "" },
-        el("td", { text: link.observer, translate: "no" }), el("td", { text: link.player, translate: "no" }),
-        el("td", { text: value(link.rttMs, " ms") }), el("td", { text: value(link.jitterMs, " ms") }),
-        el("td", { text: value(link.lossPercent, "%") }), el("td", { text: value(link.waitedFrames, "f") }),
-        el("td", { text: `${value(link.unrescuedFrames)} / ${value(link.rescuedFrames)}` }),
-        el("td", { text: link.recentUnrescuedFrames == null ? "Not reported" : `${link.recentUnrescuedFrames}f / ${Math.round(link.recentSeconds * 10) / 10}s` }),
-        el("td", { text: link.lateInputsAvailable ? [link.late1Frame, link.late2Frames, link.late3PlusFrames].map(v => value(v)).join(" / ") : link.diagnosticsAvailable ? "Not reported" : "Needs a newer hook" }),
-        el("td", { text: link.waitMapping === "corr" ? "Correlated" : link.waitMapping === "exact" ? "Exact" : "Not reported" }),
-        el("td", { text: path(link.path) })))))));
+    const details = el("details", hasLag ? { open: "" } : {},
+      el("summary", { text: "Your links to players (live)" }),
+      el("p", { class: "hint", text: "From each cab at this PC to each player. Late-input waits are not proof that the other player's PC is at fault. Updates about once a second." }),
+      el("div", { class: "scrollx" }, el("table", { class: "tbl peer-link-table" },
+        el("thead", {}, el("tr", {}, ["Observer", "Player", "RTT", "Jitter", "Loss", "Waiting on this player", "Unrescued / rescued", "Recent unrescued", "Late 1f / 2f / 3f+", "Wait mapping", "Path"].map(h => el("th", { text: h })))),
+        el("tbody", {}, links.map(link => el("tr", { class: link.lagging ? "laggy" : "" },
+          el("td", { text: link.observer, translate: "no" }), el("td", { text: link.player, translate: "no" }),
+          el("td", { text: value(link.rttMs, " ms") }), el("td", { text: value(link.jitterMs, " ms") }),
+          el("td", { text: value(link.lossPercent, "%") }), el("td", { text: value(link.waitedFrames, "f") }),
+          el("td", { text: `${value(link.unrescuedFrames)} / ${value(link.rescuedFrames)}` }),
+          el("td", { text: link.recentUnrescuedFrames == null ? "Not reported" : `${link.recentUnrescuedFrames}f / ${Math.round(link.recentSeconds * 10) / 10}s` }),
+          el("td", { text: link.lateInputsAvailable ? [link.late1Frame, link.late2Frames, link.late3PlusFrames].map(v => value(v)).join(" / ") : link.diagnosticsAvailable ? "Not reported" : "Needs a newer hook" }),
+          el("td", { text: link.waitMapping === "corr" ? "Correlated" : link.waitMapping === "exact" ? "Exact" : "Not reported" }),
+          el("td", { text: path(link.path) })))))));
     if (links.some(link => !link.diagnosticsAvailable))
-      box.append(el("p", { class: "hint", text: "Per-player late inputs: needs a newer hook. Total cab stalls cannot identify a late player." }));
-    box.append(el("p", { class: "hint", text: "Wait counts are per-player battle totals, not added together. The warning needs at least 30 new unrescued wait frames over a measured 3–5 seconds; rescued waits alone do not trigger it. Correlated mappings are diagnostic estimates." }));
-    box.append(el("p", { class: "hint", text: "With the newer hook, RTT is the recent 3-second average when available, otherwise the battle median. Jitter and loss are battle-to-date. Older hooks use their existing packet measurements." }));
+      details.append(el("p", { class: "hint", text: "Per-player late inputs: needs a newer hook. Total cab stalls cannot identify a late player." }));
+    details.append(el("p", { class: "hint", text: "Wait counts are per-player battle totals, not added together. The warning needs at least 30 new unrescued wait frames over a measured 3–5 seconds; rescued waits alone do not trigger it. Correlated mappings are diagnostic estimates." }));
+    details.append(el("p", { class: "hint", text: "With the newer hook, RTT is the recent 3-second average when available, otherwise the battle median. Jitter and loss are battle-to-date. Older hooks use their existing packet measurements." }));
+    box.append(details);
     return box;
   }
 
@@ -475,8 +475,10 @@
       const peerPanel = box.querySelector("[data-peer-link-panel]");
       if (live) {
         const next = peerLinkPanel(room);
-        if (peerPanel && next) peerPanel.replaceWith(next);
-        else return false;
+        if (peerPanel && next) {
+          if (peerPanel.querySelector("details")?.open) next.querySelector("details")?.setAttribute("open", "");
+          peerPanel.replaceWith(next);
+        } else if (peerPanel || next) return false;
       } else if (peerPanel) return false;
       const seats = seatsByTeam(room.seats);
       const seatRows = [...box.querySelectorAll("table.roomtbl:not(.nettbl) tbody tr")];
