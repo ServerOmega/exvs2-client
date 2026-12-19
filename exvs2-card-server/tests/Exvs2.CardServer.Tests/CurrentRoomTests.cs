@@ -905,6 +905,27 @@ public class CurrentRoomTests
         const seatsIn = [{ name: "You", team: 1 }, { name: "Foe A", team: 2 }, { name: "Partner", team: 1 }, { name: "Foe B", team: 2 }];
         assert.strictEqual(byTeam(seatsIn).map(s => s.name).join(","), "You,Partner,Foe A,Foe B");
         assert.strictEqual(byTeam(null).length, 0);
+        const peerStart = room.indexOf("function peerLinkPanel(r)");
+        const peerEnd = room.indexOf("\n  //", peerStart);
+        vm.runInContext(room.slice(peerStart, peerEnd), ctx, { filename: "room.js" });
+        const peerPanel = vm.runInContext("peerLinkPanel", ctx);
+        const textOf = e => [e.textContent || "", ...e.children.map(textOf)].join(" ");
+        const link = { observer:"LOCAL", player:"REMOTE", rttMs:52, jitterMs:4.5, lossPercent:0.25,
+          waitedFrames:940, unrescuedFrames:900, rescuedFrames:40, late1Frame:900, late2Frames:30, late3PlusFrames:10,
+          lateInputsAvailable:true, diagnosticsAvailable:true, recentUnrescuedFrames:40, recentSeconds:3,
+          path:"punched", waitMapping:"corr", lagging:true };
+        const health = textOf(peerPanel({state:"live",peerLinks:[link]}));
+        assert.ok(health.includes("Your link to REMOTE is lagging (inputs late)"));
+        assert.ok(health.includes("52 ms") && health.includes("940f") && health.includes("40f / 3s"));
+        assert.ok(health.includes("Correlated"));
+        const legacy = textOf(peerPanel({state:"live",peerLinks:[{...link,lagging:false,lateInputsAvailable:false,diagnosticsAvailable:false}]}));
+        assert.ok(legacy.includes("Per-player late inputs: needs a newer hook"));
+        assert.ok(!legacy.includes("the match may abort"));
+        assert.strictEqual(peerPanel({state:"finished",peerLinks:[link]}),null);
+        assert.strictEqual(peerPanel({state:"live",peerLinks:[]}), null);
+        assert.strictEqual(sk({rooms:[{...a.rooms[0],peerLinks:[link]}]}),
+          sk({rooms:[{...a.rooms[0],peerLinks:[{...link,waitedFrames:950,lagging:false}]}]}),
+          "health counters and warnings must patch without recreating suit portraits");
         console.log("ok");
         """;
 

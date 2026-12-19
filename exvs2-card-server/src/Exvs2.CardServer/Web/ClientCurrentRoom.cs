@@ -43,6 +43,14 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
     public Func<uint, IReadOnlyDictionary<string, SeatNetLive>>? HookNetOverride { get; set; }
     /// <summary>Input-delay samples taken from xinput-hook-live.json while a match is in phases 2..4.</summary>
     public HookDelaySampler Delays { get; } = new();
+    private readonly LivePeerLinkHealth.Tracker _peerLinkTracker = new();
+
+    internal IReadOnlyList<LivePeerLinkHealth.Link> PeerLinks(RoomSnap room, DateTimeOffset since)
+    {
+        List<RelayGrantInfo> grants;
+        lock (_relayGate) grants = _relay.Values.ToList();
+        return LivePeerLinkHealth.Collect(room, _rt.Games.List(), since, Now(), _peerLinkTracker, grants);
+    }
     public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
     private readonly ConcurrentDictionary<uint, DateTimeOffset> _lastPingReport = new();
     // [2026-12-09 relay fallback] each card's relay grant for its live room (never stored with the room snapshot)
@@ -1231,6 +1239,8 @@ public static class ClientCurrentRoom
                 output.Add((live, first, new { key = g.Key.Key, state = live ? "live" : "finished", ageSeconds = Math.Round((watch.Now() - first).TotalSeconds) }));
                 continue;
             }
+            var peerLinks = live ? watch.PeerLinks(snap, first)
+                : Array.Empty<LivePeerLinkHealth.Link>();
             var cards = g.Select(x => (x.CardId, Card: ctx.Cards.FindById(x.CardId))).Where(x => x.Card is not null).ToList();
             var localPk = cards.Where(x => x.Card!.PilotId != 0).ToDictionary(x => SeatKeys.Pilot(snap.RoomId, x.Card!.PilotId), x => x);
             // [2026-11-22 partner names] A card in at a cab here can sit in this room without its own server reporting the
@@ -1457,6 +1467,7 @@ public static class ClientCurrentRoom
                 everyoneIn = live && EveryoneIn(rt, snap, watch.Now()),
                 cards = cards.Select(x => PlayerListClient.CleanName(x.Card!.Name) ?? "Card"),
                 seats,
+                peerLinks,
                 summary = sum is null ? null : SummaryJson(sum, labels),
                 resultId,
                 ended,
