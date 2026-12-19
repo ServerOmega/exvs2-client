@@ -42,6 +42,56 @@ Rules for the hook:
 The page already polls about once a second while a room is live, and `/api/status` has its own 1 second cache, so
 the line appears within about 1 to 2 seconds of the hook writing `3`.
 
+## Directional live peer-link health
+
+Current room shows **Your links to players (live)** outside the collapsible
+network-statistics section. Each row is one local observer cab -> one remote
+player, not a worst-value merge across local cabs. Fresh gameplay RTT, jitter
+and loss are shown where available. A setup RTT is not relabelled as a live
+gameplay RTT.
+
+The companion [hook diagnostics PR](https://github.com/ServerOmega/exvs2-hook-private/pull/18)
+adds `lh.lv=1` to the existing version-1 live
+file. Its `pid` + `lh.bat` + `lh.bst` identify one process/battle.
+`lh.room` is the current relay grant's **session** hex token, not a game room
+ID. The Client requires an exact session match to a current grant for this
+room/observer before accepting relay-seat identities. Without a grant only
+strict serial identities are eligible. Samples must be fresh, phase 4, and
+the battle start must be inside this room's observation interval.
+
+Endpoint identity is accepted only from `idq=serial` plus a unique room serial,
+or `idq=seat` plus a unique `RelaySlot` in that authorized session. Unknown,
+duplicate, conflicting or guessed identities are not named. Endpoint hashes,
+pad IDs, serials, grant tokens and addresses are never sent to the page.
+
+Optional pad wait data includes this battle's waited frames (`w`), rescued
+(`wr`), unrescued (`wu`) and lateness buckets (`l1`, `l2`, `l3`, the latter
+meaning three or more frames). The Client checks
+`w = wr + wu = l1 + l2 + l3`, `w <= fr`, numeric bounds and the hook's
+`pm=exact|corr` mapping. Correlation is labelled **Correlated**, not presented
+as certain physical blame. Missing/malformed waits show **Not reported**, not
+zero. Waits are charged per pad; never sum peers to obtain whole-cab stalls.
+
+The warning **Your link to X is lagging (inputs late) — the match may abort**
+is a Client heuristic: at least **30 additional unrescued wait frames** in a
+measured **3–5 second** window. It needs two actual samples; opening the page
+late does not immediately treat 900 historical waits as a current spike.
+Rescued-only growth does not warn. Process/battle/endpoint/pad/mapping changes,
+counter decreases and long polling gaps reset the baseline. History is local,
+bounded to 256 identities with at most 16 samples each, and not persisted.
+The heuristic is not an abort prediction, a timeout change or a peer penalty.
+
+Older hooks retain the strictly serial-matched RTT/jitter/loss view and show
+**Per-player late inputs: needs a newer hook**. Their whole-cab stall totals
+are never assigned to a peer. Unsupported future `lh` versions are ignored.
+No live data means unknown, not zero or proof the peer is healthy.
+
+The page updates this panel about every second while visible, patches it
+without recreating suit portraits, and removes warnings when stale, when the
+room ends or when battle phase ends. A background tab uses the existing
+slower polling and therefore does not promise a timely warning. The
+diagnostics are local to this Client; no new server upload is added.
+
 ## Not covered yet
 
 - Cabs at other Clients: their verdicts are not shared. Each player sees the warning from their own cab.
