@@ -1,4 +1,10 @@
 {
+ "app.avoid_laggy_players": "Evitar jugadores con mucha latencia",
+ "app.avoid_lag_independent": "Este servidor no usa filtros de conexión. Evitar latencia es independiente.",
+ "app.avoid_lag_policy": "Recuerda durante {2} minutos las parejas por encima de {0} ms ({1}). Activado prueba otras salas primero y permite el encuentro tras {3} s. Siempre las mantiene separadas durante ese tiempo y puede agotar la búsqueda. Es independiente del ping máximo entre jugadores (P2P).",
+ "app.avoid_lag_always_unavailable": "Activado (Siempre no está permitido en este servidor)",
+ "app.avoid_lag_pick": "Elige Desactivado, Activado o Siempre.",
+ "app.avoid_lag_unsupported": "Este servidor no admite esa opción para evitar latencia.",
  "app.max_player_ping_p2p": "Ping máximo entre jugadores (P2P)",
  "app.p2p_limit_explanation": "Estimación entre máquinas, no las barras de conexión al servidor. Un límite más estricto puede alargar la espera, sobre todo en salas de cuatro jugadores. Se aplica a todas las tarjetas de este Client; solo su operador puede cambiarlo.",
  "app.p2p_limit_relaxation": "Es un límite preferido. El servidor puede ampliarlo durante la espera, incluso con «No ampliar nunca». No afecta a las salas privadas ni de amigos.",

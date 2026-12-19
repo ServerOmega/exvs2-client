@@ -106,7 +106,7 @@ estimate; unknown RTT does not block a match. Whether this limit survives the
 server's quality-fallback policy is also server-controlled. Search-time on/off
 comparison telemetry is server-side logging, not an additional Client collector.
 
-With `p2pPing.enabled` and `peerRtt` both true, the Client retains a small,
+With `peerRtt` true and either `p2pPing.enabled` or `avoidLag.enabled` true, the Client retains a small,
 memory-only set of battle RTT snapshots from the hook's `lh.lv=1` block and sends
 one best-effort summary after the battle ends. Each peer needs a unique strict
 roster serial match to a human room seat; seat order, endpoint hashes and guessed
@@ -132,6 +132,26 @@ The supporting server uses its existing bounded, expiring in-memory pair-RTT
 cache for matchmaking; these measurements are not card statistics or leaderboard
 submissions. This does not change LM/cabinet protocol behavior, the hook,
 netcode fingerprints, or the user's local installation.
+
+## Avoid laggy players
+
+The separate per-card **Avoid laggy players** preference defaults to **On** and
+appears only when `p2pPing.avoidLag` is advertised. The card owner can choose Off,
+On, or Always where the server permits it. The saved `avoidLagPairs` string is
+restated in every presence; older servers ignore it. Changing other connection
+preferences does not reset this choice.
+
+The server advertises its metric, threshold, hold and cooldown. Defaults:
+remember a pair whose battle p50 exceeds 290 ms for 60 minutes. If either player
+opts in, On tries other rooms first and can match the pair after 30 seconds if
+needed. Always keeps them apart during the cooldown and may time out. This
+policy is independent of Max P2P ping. If a new server disallows Always, the
+saved choice remains Always on the wire, but the server treats it as On and the
+UI explicitly explains that downgrade; it never silently becomes Off.
+
+The current documented hook `lh.lv=1` contract supplies p50 but no p95. The
+optional `p95Ms` report field is therefore omitted, not synthesized from p50,
+the recent average, an endpoint hash, or an unverified log/seat mapping.
 
 ## Saved match delay summaries
 

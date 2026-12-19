@@ -923,6 +923,7 @@ public sealed partial class ClientParity : IAsyncDisposable
                     MatchesDone: Here.MatchesDone(id), StrictWired: prefs.StrictWired)
                     {
                         MaxP2PPingMs = _rt.Settings.MaxP2PPingMs,
+                        AvoidLagPairs = prefs.AvoidLagPairs,
                         // [2026-12-08 profiles] every profile is shared: always say so and always send the summary
                         ShareProfile = true, Profile = ProfileSummary(ctx, id),
                         // [2026-12-13] player level (not when the card's own "Show player level" setting hides it) and the other class board
@@ -1754,7 +1755,7 @@ public sealed partial class ClientParity : IAsyncDisposable
     public sealed class ProfileBody { public string? Name { get; set; } public LinuxRunner? Linux { get; set; } public bool EnvEdited { get; set; } }
     public sealed class PreviewBody { public string? Name { get; set; } public LinuxRunner? Linux { get; set; } public LinuxGlobal? Global { get; set; } }
     public sealed class ParityEdit { public bool? PlayerList { get; set; } public int? CabDelaySeconds { get; set; } public string? GameVersion { get; set; } public bool? RoomAutoOpen { get; set; } }
-    public sealed class ConnFilterBody { public string? Filter { get; set; } public int? MinBars { get; set; } public bool? NoWiden { get; set; } public bool? SameRegion { get; set; } public bool? StrictWired { get; set; } }
+    public sealed class ConnFilterBody { public string? Filter { get; set; } public int? MinBars { get; set; } public bool? NoWiden { get; set; } public bool? SameRegion { get; set; } public bool? StrictWired { get; set; } public string? AvoidLagPairs { get; set; } }
     public sealed class P2PPingBody { public int? MaxP2PPingMs { get; set; } }
     internal static bool ValidMaxP2PPing(int value) => P2PPingCapability.ValidChoice(value);
     public sealed class RegionBody { public string? Region { get; set; } }
@@ -1870,6 +1871,7 @@ public sealed partial class ClientParity : IAsyncDisposable
             {
                 filter = prefs.Filter,
                 minBars = prefs.MinBars,
+                avoidLagPairs = prefs.AvoidLagPairs,
                 maxP2PPingMs = rt.Settings.MaxP2PPingMs,
                 canEditMaxP2PPing = sec.Operator(h),
                 p2pPing = p.PresenceTarget(me.CardId) is { } source ? p.P2PCapabilityFor(me.CardId, source.Url) : null,
@@ -1898,11 +1900,18 @@ public sealed partial class ClientParity : IAsyncDisposable
             var cur = p.Filters.Prefs(me.CardId);
             if (b.Filter is not null && !ConnFilters.Valid(b.Filter)) throw new ApiException(400, "conn_filter", "Pick Anyone, Wired first, or Wired only, no Wi-Fi ever.");
             if (b.MinBars is { } mb && mb is not (0 or 3 or 4 or 5)) throw new ApiException(400, "min_bars", "Pick Any, 3+, 4+ or 5 bars.");
-            p.Filters.Set(me.CardId, new ConnPrefs(b.Filter ?? cur.Filter, b.MinBars ?? cur.MinBars, b.NoWiden ?? cur.NoWiden, b.SameRegion ?? cur.SameRegion, b.StrictWired ?? cur.StrictWired));
+            if (b.AvoidLagPairs is not null && !LagAvoidCapability.ValidChoice(b.AvoidLagPairs))
+                throw new ApiException(400, "avoid_lag_pairs", "Pick Off, On or Always.");
+            if (b.AvoidLagPairs is { } choice && choice != cur.AvoidLagPairs &&
+                (p.PresenceTarget(me.CardId) is not { } target ||
+                p.P2PCapabilityFor(me.CardId, target.Url)?.AvoidLag is not { Enabled: true } avoid || !avoid.Choices.Contains(choice)))
+                throw new ApiException(400, "avoid_lag_unsupported", "This server does not support that lag avoidance choice.");
+            p.Filters.Set(me.CardId, new ConnPrefs(b.Filter ?? cur.Filter, b.MinBars ?? cur.MinBars, b.NoWiden ?? cur.NoWiden, b.SameRegion ?? cur.SameRegion, b.StrictWired ?? cur.StrictWired)
+                { AvoidLagPairs = b.AvoidLagPairs ?? cur.AvoidLagPairs });
             rt.Log.Info("players", "A player changed their connection filter.");
             if (p.Here.Active().Contains(me.CardId)) _ = Task.Run(() => p.SendAsync(new[] { me.CardId }, p._cts.Token));
             var now = p.Filters.Prefs(me.CardId);
-            return Ok(new { filter = now.Filter, minBars = now.MinBars, noWiden = now.NoWiden, sameRegion = now.SameRegion, strictWired = now.StrictWired });
+            return Ok(new { filter = now.Filter, minBars = now.MinBars, noWiden = now.NoWiden, sameRegion = now.SameRegion, strictWired = now.StrictWired, avoidLagPairs = now.AvoidLagPairs });
         });
 
         // ---- [2026-11-20 player region] the player's own region tag: the signed-in card owner only (no operator route) ----

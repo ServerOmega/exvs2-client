@@ -20,7 +20,8 @@ public sealed partial class CurrentRoomWatch
     internal static IReadOnlyList<MeasuredRtt> MeasuredPeers(RoomSnap room, uint pilot, HookP2PRtt.Snapshot snapshot,
         DateTimeOffset since, P2PPingCapability capability, RelayGrantInfo? grant)
     {
-        if (!capability.Enabled || !capability.PeerRtt || snapshot.BattleStarted < since) return Array.Empty<MeasuredRtt>();
+        if (!capability.PeerRtt || !capability.Enabled && capability.AvoidLag is not { Enabled: true }
+            || snapshot.BattleStarted < since) return Array.Empty<MeasuredRtt>();
         var ownSk = SeatKeys.Serial(room.RoomId, snapshot.Serial);
         var ownPk = SeatKeys.Pilot(room.RoomId, pilot);
         var self = room.Seats.Where(s => !s.Cpu && s.Sk == ownSk && s.Pk == ownPk).ToArray();
@@ -63,7 +64,7 @@ public sealed partial class CurrentRoomWatch
             var key = (cardId, room.RoomId);
             if (_sentPeerRtts.ContainsKey(key)) continue;
             var cap = PeerRttCapabilityOverride?.Invoke(cardId, source.Url) ?? _p.P2PCapabilityFor(cardId, source.Url);
-            if (cap is not { Enabled: true, PeerRtt: true }) { _pendingPeerRtts.Remove(key); continue; }
+            if (cap is null || !cap.PeerRtt || !cap.Enabled && cap.AvoidLag is not { Enabled: true }) { _pendingPeerRtts.Remove(key); continue; }
             foreach (var folder in _rt.Games.List())
             {
                 var snapshot = HookP2PRtt.Read(folder.Path, now);
@@ -86,7 +87,7 @@ public sealed partial class CurrentRoomWatch
                 || target.Url != pending.Url || target.Secret != pending.Secret)
             { _pendingPeerRtts.Remove(key); continue; }
             var capability = PeerRttCapabilityOverride?.Invoke(pending.Card, pending.Url) ?? _p.P2PCapabilityFor(pending.Card, pending.Url);
-            if (capability is not { Enabled: true, PeerRtt: true }) { _pendingPeerRtts.Remove(key); continue; }
+            if (capability is null || !capability.PeerRtt || !capability.Enabled && capability.AvoidLag is not { Enabled: true }) { _pendingPeerRtts.Remove(key); continue; }
             var state = _cards.GetValueOrDefault(pending.Card);
             var ended = _endedPeerRttRooms.ContainsKey(key);
             if (state is not null) lock (state) ended |= !state.Live || state.Room?.RoomId != pending.Room;

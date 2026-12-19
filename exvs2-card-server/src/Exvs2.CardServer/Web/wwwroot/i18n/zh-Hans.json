@@ -1,4 +1,10 @@
 {
+ "app.avoid_laggy_players": "避开高延迟玩家",
+ "app.avoid_lag_independent": "此服务器不使用连接筛选器。延迟回避是独立设置。",
+ "app.avoid_lag_policy": "将超过 {0} 毫秒（{1}）的玩家组合记住 {2} 分钟。「开启」优先尝试其他房间，{3} 秒后可再次匹配。「始终」在此期间一直避开，可能导致搜索超时。此选项与玩家间最大延迟（P2P）分开。",
+ "app.avoid_lag_always_unavailable": "开启（此服务器不允许「始终」）",
+ "app.avoid_lag_pick": "请选择关闭、开启或始终。",
+ "app.avoid_lag_unsupported": "此服务器不支持所选的延迟回避选项。",
  "app.max_player_ping_p2p": "玩家间最大延迟（P2P）",
  "app.p2p_limit_explanation": "这是机台之间的估算值，不是连接服务器的信号格。限制越严格，等待时间可能越长，尤其是四人房间。适用于此 Client 的所有卡片，仅此 Client 的管理员可更改。",
  "app.p2p_limit_relaxation": "这是期望上限。即使选择“不放宽”，服务器仍可能在等待期间放宽限制。不影响私人及好友房间。",

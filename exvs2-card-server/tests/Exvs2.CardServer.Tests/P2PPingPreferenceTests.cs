@@ -9,6 +9,66 @@ namespace Exvs2.CardServer.Tests;
 
 public class P2PPingPreferenceTests
 {
+    [Fact]
+    public async Task Lag_avoidance_is_per_card_persisted_capability_limited_and_restated_with_presence()
+    {
+        var (c, mm) = await ParityWebTests.Start();
+        await using var disposable = c;
+        var reply = JsonNode.Parse(Supported)!;
+        reply["p2pPing"]!["avoidLag"] = JsonNode.Parse("""
+            {"enabled":true,"choices":["off","on","always"],"thresholdMs":290,"metric":"p50","holdSeconds":30,"cooldownMinutes":60}
+            """);
+        mm.PresenceReply = reply.ToJsonString();
+        var card = FakeCard.Make(893);
+        var pilot = await ParityWebTests.CardIn(c, card);
+        var id = c.Rt.Server!.Context.Cards.FindByPilot(pilot)!.CardId;
+        await c.Rt.Parity.SendAsync(new[] { id }, CancellationToken.None);
+        Assert.Equal("on", c.Rt.Parity.Filters.Prefs(id).AvoidLagPairs);
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized,
+            (await c.PostRaw("api/card/connfilter", new { avoidLagPairs = "off" })).StatusCode);
+        await c.Post("api/card/login", new { accessCode = card.AccessCode, chipId = card.ChipId });
+        foreach (var choice in new[] { "off", "always", "on" })
+        {
+            await c.Post("api/card/connfilter", new { avoidLagPairs = choice });
+            Assert.Equal(choice, new ConnFilterStore(c.Rt.Config.DataDir).Prefs(id).AvoidLagPairs);
+            Assert.Equal("on", c.Rt.Parity.Filters.Prefs(9999).AvoidLagPairs);
+            await c.Rt.Parity.SendAsync(new[] { id }, CancellationToken.None);
+            var report = JsonNode.Parse(mm.Snapshot().Last(x => x.Path == "/tag/presence").Body)!;
+            Assert.Equal(choice, report["avoidLagPairs"]!.GetValue<string>());
+        }
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest,
+            (await c.PostRaw("api/card/connfilter", new { avoidLagPairs = "never" })).StatusCode);
+        await c.Post("api/card/connfilter", new { avoidLagPairs = "always" });
+        reply["p2pPing"]!["avoidLag"]!["choices"] = new JsonArray("off", "on");
+        mm.PresenceReply = reply.ToJsonString();
+        await c.Rt.Parity.SendAsync(new[] { id }, CancellationToken.None);
+        await c.Post("api/card/connfilter", new { minBars = 3 }); // preserve an existing Always across server policy changes
+        Assert.Equal("always", (await c.Get("api/card/connfilter"))["avoidLagPairs"]!.GetValue<string>());
+        await c.Post("api/card/connfilter", new { avoidLagPairs = "off" });
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest,
+            (await c.PostRaw("api/card/connfilter", new { avoidLagPairs = "always" })).StatusCode);
+        reply["p2pPing"]!.AsObject().Remove("avoidLag");
+        mm.PresenceReply = reply.ToJsonString();
+        await c.Rt.Parity.SendAsync(new[] { id }, CancellationToken.None);
+        Assert.Null((await c.Get("api/card/connfilter"))["p2pPing"]!["avoidLag"]);
+    }
+
+    [Theory]
+    [InlineData("choices", "[\"off\",\"always\"]")]
+    [InlineData("choices", "[\"off\",\"on\",\"on\"]")]
+    [InlineData("metric", "\"average\"")]
+    [InlineData("thresholdMs", "0")]
+    public void Invalid_optional_avoidance_does_not_disable_the_existing_P2P_capability(string field, string value)
+    {
+        var reply = JsonNode.Parse(Supported)!;
+        var avoid = JsonNode.Parse("""{"enabled":true,"choices":["off","on"],"thresholdMs":290,"metric":"p50","holdSeconds":30,"cooldownMinutes":60}""")!;
+        avoid[field] = JsonNode.Parse(value);
+        reply["p2pPing"]!["avoidLag"] = avoid;
+        var cap = PlayerListClient.ParseConn(reply.AsObject())!.P2PPing;
+        Assert.NotNull(cap);
+        Assert.Null(cap!.AvoidLag);
+    }
+
     private const string Supported = """
         {"ok":true,"connFilter":{"enabled":false},"p2pPing":{"v":1,"enabled":true,"peerRtt":true,
         "choicesMs":[80,120,160,200],"widenSteps":[30,45,60],"minSamples":10,"maxAgeSeconds":600}}

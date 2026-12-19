@@ -34,6 +34,17 @@ public class P2PBattleRttTests
     private static RoomSnap Snap(uint pilot) => new(Room, "mix", true, "Foreign host", 5,
         new[] { Seat(pilot, "LOCAL0001"), Seat(9000, "PEER0001") });
 
+    [Fact]
+    public void Avoidance_can_collect_RTT_independently_of_the_maximum_ping_gate()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var capability = Capability with { Enabled = false,
+            AvoidLag = new(true, new[] { "off", "on" }, 290, "p50", 30, 60) };
+        var snapshot = HookP2PRtt.Parse(Snapshot(now), null, now)!;
+        Assert.Single(CurrentRoomWatch.MeasuredPeers(Snap(1), 1, snapshot, now.AddSeconds(-5), capability, null));
+        Assert.Empty(CurrentRoomWatch.MeasuredPeers(Snap(1), 1, snapshot, now.AddSeconds(-5), capability with { PeerRtt = false }, null));
+    }
+
     [Theory]
     [InlineData("serial", true, 1)]
     [InlineData("seat", true, 0)]
@@ -83,6 +94,7 @@ public class P2PBattleRttTests
     [InlineData(true, true, 1, "rejected")]
     [InlineData(true, true, 1, "failure")]
     [InlineData(true, true, 0, "source-changed")]
+    [InlineData(false, true, 1, "avoid-only")]
     public async Task Watch_reports_once_after_phase_end_to_own_home_not_cross_server_host(bool enabled, bool peerRtt, int expected, string completion)
     {
         var (c, _) = await ParityWebTests.Start();
@@ -95,7 +107,8 @@ public class P2PBattleRttTests
         var watch = c.Rt.Parity.Room;
         watch.Now = () => now;
         watch.FetchOverride = (_, _, _) => Task.FromResult((RoomAnswer.InRoom, (RoomSnap?)Snap(card.Pilot)));
-        watch.PeerRttCapabilityOverride = (_, _) => Capability with { Enabled = enabled, PeerRtt = peerRtt };
+        watch.PeerRttCapabilityOverride = (_, _) => Capability with { Enabled = enabled, PeerRtt = peerRtt,
+            AvoidLag = completion == "avoid-only" ? new(true, new[] { "off", "on" }, 290, "p50", 30, 60) : null };
         var sent = new List<(string Url, uint Room, string Pk, IReadOnlyList<P2PPeerRtt> Peers)>();
         watch.PeerRttReportOverride = (url, room, pk, peers, _) =>
         { sent.Add((url, room, pk, peers)); return Task.FromResult(completion != "rejected"); };

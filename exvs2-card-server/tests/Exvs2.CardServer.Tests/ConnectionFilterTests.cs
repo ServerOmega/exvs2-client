@@ -297,7 +297,7 @@ public sealed class ConnFilterWebTests
         foreach (var bad in new[] { "127.0.0.1", card.AccessCode, "aabbccddeeff", "pilot" }) Assert.DoesNotContain(bad, text, StringComparison.OrdinalIgnoreCase);
         // presence bodies never carry adapter names, MACs or addresses
         foreach (var call in mm.Snapshot().Where(x => x.Path == "/tag/presence"))
-            Assert.Equal(new[] { "activity", "activityAgeSeconds", "altClassId", "altGrade", "badgeId", "classId", "clientVersion", "connection", "connFilter", "favMsId", "gameVersion", "grade", "hidden", "level", "matchesDone", "maxP2pPingMs", "minBars", "name", "netcodeProfile", "noWiden", "pilotId", "portMap", "probeSession", "profile", "quality", "region", "regionFilter", "shareProfile", "strictWired" },
+            Assert.Equal(new[] { "activity", "activityAgeSeconds", "altClassId", "altGrade", "avoidLagPairs", "badgeId", "classId", "clientVersion", "connection", "connFilter", "favMsId", "gameVersion", "grade", "hidden", "level", "matchesDone", "maxP2pPingMs", "minBars", "name", "netcodeProfile", "noWiden", "pilotId", "portMap", "probeSession", "profile", "quality", "region", "regionFilter", "shareProfile", "strictWired" },
                 JsonNode.Parse(call.Body)!.AsObject().Select(kv => kv.Key).Where(k => !k.StartsWith("hook") && !k.StartsWith("netProto") && k is not "cardDllKey" and not "lmDllKey" and not "exeKey" and not "exeOk" and not "netActive" and not "readerOk").Order());
     }
 

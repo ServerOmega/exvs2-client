@@ -299,6 +299,7 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     bool StrictWired = false)
 {
     public int MaxP2PPingMs { get; init; }
+    public string AvoidLagPairs { get; init; } = "on";
     /// <summary>[2026-11-22 profiles] Always true from this build (every profile is shared since 2026-12-08); null = don't say: an older build.</summary>
     public bool? ShareProfile { get; init; }
     /// <summary>[2026-12-13] The card's player level (0 = not known or hidden by the card's "Show player level" setting). Older matchmakers ignore it.</summary>
@@ -461,6 +462,7 @@ public sealed record ConnSearch(double WaitedSeconds, int Level, int Steps, doub
 /// <remarks>[2026-11-22] <paramref name="StrictWired"/>: Wired only that never widens (only kept with Filter = wired-only).</remarks>
 public sealed record ConnPrefs(string Filter, int MinBars, bool NoWiden, bool SameRegion = false, bool StrictWired = false)
 {
+    public string AvoidLagPairs { get; init; } = "on";
     public static readonly ConnPrefs Default = new(ConnFilters.Anyone, 0, false);
     public static int CleanBars(int? v) => v is 3 or 4 or 5 ? v.Value : 0;
     public bool IsDefault => Filter == ConnFilters.Anyone && MinBars == 0 && !NoWiden && !SameRegion && !StrictWired;
@@ -491,7 +493,7 @@ public sealed class ConnFilterStore
     private readonly object _gate = new();
     public ConnFilterStore(string dataDir) { _file = Path.Combine(dataDir, "connection-filter.json"); }
 
-    private sealed class Entry { public string? Filter { get; set; } public int MinBars { get; set; } public bool NoWiden { get; set; } public bool SameRegion { get; set; } public bool StrictWired { get; set; } }
+    private sealed class Entry { public string? Filter { get; set; } public int MinBars { get; set; } public bool NoWiden { get; set; } public bool SameRegion { get; set; } public bool StrictWired { get; set; } public string? AvoidLagPairs { get; set; } }
 
     private Dictionary<long, ConnPrefs> Load()
     {
@@ -507,7 +509,8 @@ public sealed class ConnFilterStore
                 {
                     var e = v.Deserialize<Entry>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
                     if (e is not null) d[id] = new ConnPrefs(ConnFilters.Clean(e.Filter), ConnPrefs.CleanBars(e.MinBars), e.NoWiden, e.SameRegion,
-                        e.StrictWired && (e.Filter ?? "").Trim().ToLowerInvariant() == ConnFilters.WiredOnly);   // strict only ever went with wired-only
+                        e.StrictWired && (e.Filter ?? "").Trim().ToLowerInvariant() == ConnFilters.WiredOnly)
+                        { AvoidLagPairs = LagAvoidCapability.ValidChoice(e.AvoidLagPairs) ? e.AvoidLagPairs! : "on" };
                 }
             }
         }
@@ -526,18 +529,20 @@ public sealed class ConnFilterStore
     public void Set(long cardId, ConnPrefs prefs)
     {
         var clean = ConnFilters.Clean(prefs.Filter);
-        prefs = new ConnPrefs(clean, ConnPrefs.CleanBars(prefs.MinBars), prefs.NoWiden, prefs.SameRegion, prefs.StrictWired && clean == ConnFilters.WiredOnly);
+        prefs = prefs with { Filter = clean, MinBars = ConnPrefs.CleanBars(prefs.MinBars),
+            StrictWired = prefs.StrictWired && clean == ConnFilters.WiredOnly,
+            AvoidLagPairs = LagAvoidCapability.ValidChoice(prefs.AvoidLagPairs) ? prefs.AvoidLagPairs : "on" };
         lock (_gate)
         {
             var d = Load();
-            if (prefs.IsDefault) { if (!d.Remove(cardId)) return; }
+            if (prefs.IsDefault && prefs.AvoidLagPairs == "on") { if (!d.Remove(cardId)) return; }
             else if (d.TryGetValue(cardId, out var old) && old == prefs) return;
             else d[cardId] = prefs;
             var dir = Path.GetDirectoryName(_file);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             var tmp = _file + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(d.ToDictionary(kv => kv.Key,
-                kv => new Entry { Filter = kv.Value.Filter, MinBars = kv.Value.MinBars, NoWiden = kv.Value.NoWiden, SameRegion = kv.Value.SameRegion, StrictWired = kv.Value.StrictWired }),
+                kv => new Entry { Filter = kv.Value.Filter, MinBars = kv.Value.MinBars, NoWiden = kv.Value.NoWiden, SameRegion = kv.Value.SameRegion, StrictWired = kv.Value.StrictWired, AvoidLagPairs = kv.Value.AvoidLagPairs }),
                 new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             File.Move(tmp, _file, true);
         }
@@ -719,6 +724,7 @@ public sealed class PlayerListClient
                 // [2026-11-20 quality] minimum bars (0 = any) and "never widen"; older matchmakers ignore both
                 minBars = ConnPrefs.CleanBars(r.MinBars),
                 maxP2pPingMs = P2PPingCapability.ValidChoice(r.MaxP2PPingMs) ? r.MaxP2PPingMs : 0,
+                avoidLagPairs = LagAvoidCapability.ValidChoice(r.AvoidLagPairs) ? r.AvoidLagPairs : "off",
                 noWiden = r.NoWiden,
                 strictWired = r.StrictWired && ConnFilters.Clean(r.ConnFilter) == ConnFilters.WiredOnly,
                 // [2026-11-21 player region] always sent so a change un-sets the previous pick: "auto" (default / not set),

@@ -294,6 +294,12 @@
       ...[0, 80, 120, 160, 200].map(ms => el("option", { value: String(ms), text: ms ? `${ms} ms` : "Any" })));
     const p2pSupport = el("div", { class: "oe-help" });
     let p2pEnabled = false;
+    let avoidEnabled = false;
+    const avoidLag = el("select", { "aria-label": "Avoid laggy players" },
+      ...[["off", "Off"], ["on", "On"], ["always", "Always"]].map(([value, text]) => el("option", { value, text })));
+    const avoidNote = el("div", { class: "oe-help" });
+    const avoidBox = el("div", { class: "oe-inner", hidden: true },
+      el("label", {}, el("span", { class: "oe-ititle", text: "Avoid laggy players" }), avoidLag), avoidNote);
     const segOf = (label, opts, get, set) => {
       const seg = el("div", { class: "oe-seg", role: "radiogroup", "aria-label": label });
       const desc = el("div", { class: "oe-help oe-conn-desc" });
@@ -329,13 +335,28 @@
       p2pSupport.textContent = p2pEnabled
         ? "This is a preferred limit. The server may relax it while you wait, even with Never widen. Private and friend rooms are not affected."
         : "This server has not confirmed support for the P2P ping limit.";
+       const lag = r.p2pPing?.avoidLag;
+       avoidBox.hidden = !lag;
+       avoidEnabled = lag?.enabled === true;
+       avoidLag.disabled = !avoidEnabled;
+       avoidLag.value = r.avoidLagPairs || "on";
+       for (const option of avoidLag.querySelectorAll("option")) {
+        option.disabled = !(lag?.choices || []).includes(option.value);
+        if (option.value === "always") option.textContent = avoidLag.value === "always" && option.disabled
+          ? "On (Always not allowed on this server)" : "Always";
+       }
+       avoidNote.textContent = lag
+        ? `Remember pairs above ${lag.thresholdMs} ms (${lag.metric}) for ${lag.cooldownMinutes} minutes. On tries other rooms first, then allows a match after ${lag.holdSeconds} s. Always keeps them apart during that time and can time out. This is separate from Max player ping (P2P).`
+        : "";
       never.set ? never.set(!!r.noWiden) : (never.node.querySelector("input").checked = !!r.noWiden);
       sameRegion.node.querySelector("input").checked = !!r.sameRegion;
       const routes = (r.routes || []).filter(x => x.kind !== "unresolved");
       const s = r.server;
       // bug 5: "not checked yet" (no answer) and "this server doesn't use filters" (answered: off) are different
       const verdict = r.serverState === "not_set" ? ["No Client default server: open Servers and press Use this server", "muted"]
-        : r.serverState === "off" ? [p2pEnabled
+        : r.serverState === "off" ? [avoidEnabled
+          ? "This server doesn't use connection filters. Lag avoidance is separate."
+          : p2pEnabled
           ? "This server doesn't use connection filters. Its P2P ping limit is separate."
           : "This server doesn't use connection filters. Matches ignore these settings.", "muted"]
         : !s ? ["Not checked yet. Put your card in a cab; the server checks it within a minute.", "muted"]
@@ -367,7 +388,8 @@
         pick === "wired-strict" && s && !s.strictWired ? el("div", { class: "oe-help warn", text: "This server doesn't support \"no Wi-Fi ever\" yet (or doesn't allow never widen), so it treats this as Wired only and can still widen it." }) : null);
     };
     load();
-    const collectConn = () => ({ filter: pick === "anyone" ? "anyone" : "wired-only", strictWired: pick === "wired-strict", minBars, noWiden: never.get(), sameRegion: sameRegion.get() });
+    const collectConn = () => ({ filter: pick === "anyone" ? "anyone" : "wired-only", strictWired: pick === "wired-strict", minBars, noWiden: never.get(), sameRegion: sameRegion.get(),
+      ...(avoidEnabled ? { avoidLagPairs: avoidLag.value } : {}) });
     const saveConnData = async () => {
       await api("/api/card/connfilter", collectConn());
       if (canEditP2P && p2pEnabled) await api("/api/op/match-prefs/p2p", { maxP2PPingMs: Number(maxP2P.value) });
@@ -382,6 +404,7 @@
         el("div", { class: "oe-help", text: "Cab-to-cab estimate, not connection bars to the server. Stricter limits can mean longer waits, especially in four-player rooms. Applies to every card at this Client; only this Client's operator can change it." }), p2pSupport),
       el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "Connection type" }), wiredSeg.seg, wiredSeg.desc,
         el("div", { class: "oe-help", text: "Both players' settings must allow the match. In a team, the team counts as its weakest connection and its strictest setting." })),
+      avoidBox,
       el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "Region" }), sameRegion.node, regionNote),
       el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "Widening" }), never.node, widenNote),
       el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "Your connection" }), here, window.exvs2BarsLegend(),

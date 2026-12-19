@@ -95,6 +95,32 @@ test("P2P preference: capability-gated operator control persists separately from
   }
 });
 
+test("Avoid laggy players: hidden on old servers, per-card On default and restricted Always is explained", async () => {
+  const connection = { serverState: "off", p2pPing: { avoidLag: { enabled: true, choices: ["off", "on", "always"],
+    thresholdMs: 290, metric: "p50", holdSeconds: 30, cooldownMinutes: 60 } } };
+  const h = cardHarness({ hash: "#connection", connection }); await h.open();
+  const select = h.editor().querySelector('select[aria-label="Avoid laggy players"]');
+  assert.equal(select.value, "on");
+  assert.equal(select.closest(".oe-inner").hidden, false);
+  select.value = "off";
+  const save = h.editor().querySelector('button[aria-label="Save Connection"]');
+  save.dispatch("click", { currentTarget: save }); await settle();
+  assert.equal(h.writes.find(w => w.url === "/api/card/connfilter").body.avoidLagPairs, "off");
+  assert.match(h.editor().textContent, /290 ms \(p50\).*60 minutes.*30 s/);
+  assert.match(h.editor().textContent, /Lag avoidance is separate/);
+  assert.doesNotMatch(h.editor().textContent, /Matches ignore these settings/);
+  const old = cardHarness({ hash: "#connection" }); await old.open();
+  assert.equal(old.editor().querySelector('select[aria-label="Avoid laggy players"]').closest(".oe-inner").hidden, true);
+  connection.avoidLagPairs = "always";
+  connection.p2pPing.avoidLag.choices = ["off", "on"];
+  const restricted = cardHarness({ hash: "#connection", connection }); await restricted.open();
+  const chosen = restricted.editor().querySelector('select[aria-label="Avoid laggy players"]');
+  assert.equal(chosen.value, "always");
+  const always = chosen.querySelectorAll("option").find(o => o.value === "always");
+  assert.equal(always.disabled, true);
+  assert.equal(always.textContent, "On (Always not allowed on this server)");
+});
+
 test("My card menu: Player settings is above Customize, items keep their order", async () => {
   const h = cardHarness(); await h.open();
   assert.deepEqual(h.groups(), ["Player settings", "Customize"]);
