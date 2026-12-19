@@ -1,4 +1,10 @@
 {
+ "app.max_player_ping_p2p": "Ping máximo entre jugadores (P2P)",
+ "app.p2p_limit_explanation": "Estimación entre máquinas, no las barras de conexión al servidor. Un límite más estricto puede alargar la espera, sobre todo en salas de cuatro jugadores. Se aplica a todas las tarjetas de este Client; solo su operador puede cambiarlo.",
+ "app.p2p_limit_relaxation": "Es un límite preferido. El servidor puede ampliarlo durante la espera, incluso con «No ampliar nunca». No afecta a las salas privadas ni de amigos.",
+ "app.p2p_limit_unsupported": "Este servidor no ha confirmado que admita el límite de ping P2P.",
+ "app.p2p_limit_independent": "Este servidor no usa filtros de conexión. El límite de ping P2P es independiente.",
+ "app.pick_p2p_limit": "Elige Sin límite, 80, 120, 160 o 200 ms.",
  "app.1_bar_slower_or_heavy": "1 barra: más lenta, o con mucho jitter / pérdida de paquetes.",
  "app.1_column": "1 columna",
  "app.1_on_1_event": "Evento 1 contra 1",

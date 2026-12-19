@@ -1,4 +1,10 @@
 {
+ "app.max_player_ping_p2p": "Max player ping (P2P)",
+ "app.p2p_limit_explanation": "Cab-to-cab estimate, not connection bars to the server. Stricter limits can mean longer waits, especially in four-player rooms. Applies to every card at this Client; only this Client's operator can change it.",
+ "app.p2p_limit_relaxation": "This is a preferred limit. The server may relax it while you wait, even with Never widen. Private and friend rooms are not affected.",
+ "app.p2p_limit_unsupported": "This server has not confirmed support for the P2P ping limit.",
+ "app.p2p_limit_independent": "This server doesn't use connection filters. Its P2P ping limit is separate.",
+ "app.pick_p2p_limit": "Pick Any, 80, 120, 160 or 200 ms.",
  "app.1_bar_slower_or_heavy": "1 bar: slower, or heavy jitter / packet loss.",
  "app.1_column": "1 column",
  "app.1_on_1_event": "1-on-1 event",

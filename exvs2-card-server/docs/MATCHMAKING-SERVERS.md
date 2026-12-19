@@ -83,6 +83,56 @@ Each match history row stored on this card server records the matchmaking server
 - A player who played on Server A, then EU, then a third-party server, then Server A again keeps all of those matches, each tagged with the server they were played on.
 - Views in the launcher and the CLI can show that label next to each match.
 
+## Preferred maximum player-to-player ping
+
+Match preferences, next to **Minimum connection**, includes **Max player ping
+(P2P)**: Any (default), 80, 120, 160 or 200 ms. This is a cab-to-cab RTT estimate,
+not the connection bars measured to the matchmaking server. A stricter limit can
+increase waits, particularly when all six human pairs in a four-player room
+must qualify. The operator's setting is saved once per Client and sent for every
+active card as `maxP2pPingMs` in presence, including explicit 0 for Any.
+
+The control is unavailable until that card's own server advertises the version-1
+`p2pPing` capability. It is independent of the minimum-bars filter: a server with
+that filter disabled can still support P2P limits. Only this Client's operator
+can change the shared setting. Private/custom and friend rooms ignore it.
+This is a preferred limit, not a hard guarantee: the server can widen it while
+searching, independently of **Never widen**, and can fall back to estimates when
+fresh measurements are unavailable. The server supplies its widening schedule;
+the Client does not invent a countdown.
+On the supporting server, each pair uses the stricter player's current limit
+and that player's own search wait. Fresh measured RTT is preferred to an
+estimate; unknown RTT does not block a match. Whether this limit survives the
+server's quality-fallback policy is also server-controlled. Search-time on/off
+comparison telemetry is server-side logging, not an additional Client collector.
+
+With `p2pPing.enabled` and `peerRtt` both true, the Client retains a small,
+memory-only set of battle RTT snapshots from the hook's `lh.lv=1` block and sends
+one best-effort summary after the battle ends. Each peer needs a unique strict
+roster serial match to a human room seat; seat order, endpoint hashes and guessed
+identities are never used. The observer must also match its own card and cab
+seat, and any hook grant-session token must match the current grant. Old hooks
+or servers simply produce no new report.
+
+The authenticated POST to `/tag/room/peer-rtt` goes only to the reporting card's
+original home server, not a foreign room host or a newly selected server. Its
+whitelisted body contains version, room id, the reporter's per-room pilot key,
+and per-peer serial key, battle p50 RTT in ms, sample count and sample age in
+seconds. It contains no IPs, raw serials, endpoint hashes or card credentials.
+These room keys are pseudonymous, not a claim of anonymity to the matchmaker.
+A recent `rtt3` sample proves a conservative age bound of snapshot age plus
+three seconds; `rtt3` itself is never sent as the p50. Missing recency evidence,
+low sample counts and measurements older than the server's advertised bound
+are omitted.
+
+Pending summaries expire and are bounded; room/card deduplication prevents
+repeat uploads. There is no disk outbox, background research archive, retry or
+alternate-server fallback. Upload failures are logged without peer identifiers.
+The supporting server uses its existing bounded, expiring in-memory pair-RTT
+cache for matchmaking; these measurements are not card statistics or leaderboard
+submissions. This does not change LM/cabinet protocol behavior, the hook,
+netcode fingerprints, or the user's local installation.
+
 ## Saved match delay summaries
 
 A finished match can retain its hook delay range in the existing shared-report

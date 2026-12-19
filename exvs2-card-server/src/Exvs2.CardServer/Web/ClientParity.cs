@@ -40,6 +40,12 @@ public sealed class ParitySettings
 /// </summary>
 public sealed partial class ClientParity : IAsyncDisposable
 {
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, (string Source, P2PPingCapability Capability, DateTimeOffset At)> _p2pCapabilities = new();
+
+    internal P2PPingCapability? P2PCapabilityFor(long cardId, string source) =>
+        _p2pCapabilities.TryGetValue(cardId, out var saved)
+        && PlayerListClient.BaseUrl(saved.Source) == PlayerListClient.BaseUrl(source)
+        && DateTimeOffset.UtcNow - saved.At < TimeSpan.FromMinutes(2) ? saved.Capability : null;
     public static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(30);
     /// <summary>[2026-12-10 team-up status] While a card is searching (or waiting for a partner) the heartbeat is shorter, so the
     /// "waiting for your partner" line follows what the matchmaker sees within a few seconds instead of up to 30.</summary>
@@ -715,6 +721,7 @@ public sealed partial class ClientParity : IAsyncDisposable
     {
         List<Local.Net.LinkProbeClient> stop = new();
         foreach (var id in _sessionByCard.Keys.Where(id => !active.Contains(id)).ToList()) { _sessionByCard.TryRemove(id, out _); ConnStatus.TryRemove(id, out _); }
+        foreach (var id in _p2pCapabilities.Keys.Where(id => !active.Contains(id)).ToList()) _p2pCapabilities.TryRemove(id, out _);
         var live = _sessionByCard.Values.ToHashSet();
         lock (_probeGate)
             foreach (var kv in _probes.Where(kv => !live.Contains(kv.Key)).ToList()) { stop.Add(kv.Value); _probes.Remove(kv.Key); }
@@ -915,6 +922,7 @@ public sealed partial class ClientParity : IAsyncDisposable
                     MinBars: prefs.MinBars, NoWiden: prefs.NoWiden, Region: Regions.Get(id), SameRegion: prefs.SameRegion,
                     MatchesDone: Here.MatchesDone(id), StrictWired: prefs.StrictWired)
                     {
+                        MaxP2PPingMs = _rt.Settings.MaxP2PPingMs,
                         // [2026-12-08 profiles] every profile is shared: always say so and always send the summary
                         ShareProfile = true, Profile = ProfileSummary(ctx, id),
                         // [2026-12-13] player level (not when the card's own "Show player level" setting hides it) and the other class board
@@ -941,7 +949,9 @@ public sealed partial class ClientParity : IAsyncDisposable
             if (!ok) continue;
             PresenceSent++;
             _sentTo[id] = (url, secret);
-            if (reply is null) { ConnStatus.TryRemove(id, out _); _sessionByCard.TryRemove(id, out _); continue; }
+            if (reply is null) { ConnStatus.TryRemove(id, out _); _sessionByCard.TryRemove(id, out _); _p2pCapabilities.TryRemove(id, out _); continue; }
+            if (reply.P2PPing is { } p2pCapability) _p2pCapabilities[id] = (url, p2pCapability, DateTimeOffset.UtcNow);
+            else _p2pCapabilities.TryRemove(id, out _);
             ConnStatus[id] = reply;
             if (reply.UpdateNeeded == TeamUpWire.ReasonClientOutdated) _rt.Outdated.NoteServerSaid();   // [2026-12-13] below this server's minimum Client version: online play is off until updated
             if (reply.PlayerRegion.Length > 0) AutoRegion[id] = reply.PlayerRegion;
@@ -1745,6 +1755,8 @@ public sealed partial class ClientParity : IAsyncDisposable
     public sealed class PreviewBody { public string? Name { get; set; } public LinuxRunner? Linux { get; set; } public LinuxGlobal? Global { get; set; } }
     public sealed class ParityEdit { public bool? PlayerList { get; set; } public int? CabDelaySeconds { get; set; } public string? GameVersion { get; set; } public bool? RoomAutoOpen { get; set; } }
     public sealed class ConnFilterBody { public string? Filter { get; set; } public int? MinBars { get; set; } public bool? NoWiden { get; set; } public bool? SameRegion { get; set; } public bool? StrictWired { get; set; } }
+    public sealed class P2PPingBody { public int? MaxP2PPingMs { get; set; } }
+    internal static bool ValidMaxP2PPing(int value) => P2PPingCapability.ValidChoice(value);
     public sealed class RegionBody { public string? Region { get; set; } }
     public sealed class SeatBody { public string? Name { get; set; } public int? Seat { get; set; } public bool Save { get; set; } public string? With { get; set; } }
     /// <summary>[EXV-51]</summary>
@@ -1830,6 +1842,22 @@ public sealed partial class ClientParity : IAsyncDisposable
             return Ok(new { id = e.Id, label = e.Label, active = activeOf(e.Id), remote.State, remote.Message, remote.Players, remote.Truncated, region = remote.Region, remote.PublicRooms, remote.PrivateRooms, barsMeasured = BarsMeasuredOf(rt, e.MatchUrl, remote), labels = FlairLabels.Load(rt.Config.DataDir) });
         });
 
+        app.MapPost("/api/op/match-prefs/p2p", async (HttpContext h) =>
+        {
+            Op(h); Write(h);
+            var body = await Body<P2PPingBody>(h);
+            if (body.MaxP2PPingMs is not int limit || !ValidMaxP2PPing(limit))
+                throw new ApiException(400, "max_p2p_ping", "Pick Any, 80, 120, 160 or 200 ms.");
+            var previous = rt.Settings.MaxP2PPingMs;
+            rt.Settings.MaxP2PPingMs = limit;
+            try { rt.Settings.Save(rt.Config.DataDir); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { rt.Settings.MaxP2PPingMs = previous; throw; }
+            rt.Log.Info("players", "This Client's maximum preferred player-to-player ping changed.");
+            var active = p.Here.Active();
+            if (p.Sending(active)) _ = Task.Run(() => p.SendAsync(active, p._cts.Token));
+            return Ok(new { maxP2PPingMs = limit });
+        });
         // ---- [2026-11-20] connection filter: the signed-in card owner only (the operator has no route that changes it) ----
         app.MapGet("/api/card/connfilter", (HttpContext h) =>
         {
@@ -1842,6 +1870,9 @@ public sealed partial class ClientParity : IAsyncDisposable
             {
                 filter = prefs.Filter,
                 minBars = prefs.MinBars,
+                maxP2PPingMs = rt.Settings.MaxP2PPingMs,
+                canEditMaxP2PPing = sec.Operator(h),
+                p2pPing = p.PresenceTarget(me.CardId) is { } source ? p.P2PCapabilityFor(me.CardId, source.Url) : null,
                 noWiden = prefs.NoWiden,
                 sameRegion = prefs.SameRegion,
                 strictWired = prefs.StrictWired,

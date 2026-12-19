@@ -1,4 +1,10 @@
 {
+ "app.max_player_ping_p2p": "玩家间最大延迟（P2P）",
+ "app.p2p_limit_explanation": "这是机台之间的估算值，不是连接服务器的信号格。限制越严格，等待时间可能越长，尤其是四人房间。适用于此 Client 的所有卡片，仅此 Client 的管理员可更改。",
+ "app.p2p_limit_relaxation": "这是期望上限。即使选择“不放宽”，服务器仍可能在等待期间放宽限制。不影响私人及好友房间。",
+ "app.p2p_limit_unsupported": "尚未确认此服务器支持 P2P 延迟上限。",
+ "app.p2p_limit_independent": "此服务器不使用连接筛选器。P2P 延迟上限是独立设置。",
+ "app.pick_p2p_limit": "请选择不限、80、120、160 或 200 毫秒。",
  "app.1_bar_slower_or_heavy": "1 格：较慢，或抖动／丢包严重。",
  "app.1_column": "1 列",
  "app.1_on_1_event": "1 对 1 活动",

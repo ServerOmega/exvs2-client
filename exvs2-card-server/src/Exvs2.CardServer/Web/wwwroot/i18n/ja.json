@@ -1,4 +1,10 @@
 {
+ "app.max_player_ping_p2p": "プレイヤー間の最大ping（P2P）",
+ "app.p2p_limit_explanation": "サーバーへの接続バーではなく、筐体間の推定値です。厳しい制限ほど、特に4人部屋では待ち時間が長くなる場合があります。このClientの全カードに適用され、変更できるのはこのClientの管理者だけです。",
+ "app.p2p_limit_relaxation": "これは希望する上限です。「制限を緩和しない」を選んでも、待機中にサーバーが緩和する場合があります。プライベート部屋とフレンド部屋には適用されません。",
+ "app.p2p_limit_unsupported": "このサーバーではP2P ping上限への対応が確認されていません。",
+ "app.p2p_limit_independent": "このサーバーは接続フィルターを使用しません。P2P ping上限は別の設定です。",
+ "app.pick_p2p_limit": "制限なし、80、120、160、200 msから選んでください。",
  "app.1_bar_slower_or_heavy": "1本：遅い、またはジッター・パケットロスが大きい。",
  "app.1_column": "1列",
  "app.1_on_1_event": "1対1イベント",

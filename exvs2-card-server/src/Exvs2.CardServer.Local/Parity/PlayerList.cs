@@ -298,6 +298,7 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     // [2026-11-22] "Wired only, no Wi-Fi ever": with ConnFilter wired-only, never widen it (older matchmakers ignore it)
     bool StrictWired = false)
 {
+    public int MaxP2PPingMs { get; init; }
     /// <summary>[2026-11-22 profiles] Always true from this build (every profile is shared since 2026-12-08); null = don't say: an older build.</summary>
     public bool? ShareProfile { get; init; }
     /// <summary>[2026-12-13] The card's player level (0 = not known or hidden by the card's "Show player level" setting). Older matchmakers ignore it.</summary>
@@ -409,6 +410,7 @@ public sealed record HookCompatReply(string State, string Message, int Proto, in
 public sealed record ConnReply(bool Enabled, int ProbePort, string? ProbeSession, int IntervalMs, string Reported, string Effective, string Pref, string Probe,
     double JitterMs, double SpikeMs, double LossPercent, int Samples, double WidenAfterSeconds)
 {
+    public P2PPingCapability? P2PPing { get; init; }
     /// <summary>[2026-11-20 quality] The matchmaker answered and doesn't use connection filters (or is too old to say).</summary>
     public static readonly ConnReply NoFilters = new(false, 0, null, 0, "unknown", "unknown", ConnFilters.Anyone, "none", 0, 0, 0, 0, 0);
     /// <summary>Median RTT to the matchmaker (0 = not measured).</summary>
@@ -716,6 +718,7 @@ public sealed class PlayerListClient
                 probeSession = Net.LinkProbeClient.ValidSession(r.ProbeSession) ? r.ProbeSession : null,
                 // [2026-11-20 quality] minimum bars (0 = any) and "never widen"; older matchmakers ignore both
                 minBars = ConnPrefs.CleanBars(r.MinBars),
+                maxP2pPingMs = P2PPingCapability.ValidChoice(r.MaxP2PPingMs) ? r.MaxP2PPingMs : 0,
                 noWiden = r.NoWiden,
                 strictWired = r.StrictWired && ConnFilters.Clean(r.ConnFilter) == ConnFilters.WiredOnly,
                 // [2026-11-21 player region] always sent so a change un-sets the previous pick: "auto" (default / not set),
@@ -791,7 +794,8 @@ public sealed class PlayerListClient
         // [2026-12-10 team-up status] top-level words, read even when the server uses no connection filters
         r = r with { TeamUp = TeamUpWire.ParseTeamUp(o[TeamUpWire.Field]), UpdateNeeded = TeamUpWire.ParseUpdateNeeded(o[TeamUpWire.UpdateField]), KeptApart = TeamUpWire.ParseKeptApart(o[TeamUpWire.KeptApartField]) };
         // [2026-12-10 room outcome] top-level, optional
-        r = r with { Queue = RoomOutcomeWire.ParseQueue(o[RoomOutcomeWire.QueueField]), LastRoom = RoomOutcomeWire.ParseLastRoom(o[RoomOutcomeWire.LastRoomField]) };
+        r = r with { Queue = RoomOutcomeWire.ParseQueue(o[RoomOutcomeWire.QueueField]), LastRoom = RoomOutcomeWire.ParseLastRoom(o[RoomOutcomeWire.LastRoomField]),
+            P2PPing = P2PPingCapability.Parse(o["p2pPing"]) };
         return o["hookCompat"] is JsonObject hc ? r with { HookCompat = ParseHookCompat(hc) } : r;
     }
 
