@@ -64,6 +64,23 @@ public sealed class PairTransportLeaseTests
         public string SelfPk { get; init; } = "1111111111111111";
         public string PartnerPk { get; init; } = "2222222222222222";
         public string FilePath => Path.Combine(Folder, HookRelayGrant.FileName);
+        public uint Pilot => Client.Rt.Server!.Context.Cards.FindById(Card)!.PilotId;
+
+        public void SaveResult(uint room = 42)
+        {
+            var ctx = Client.Rt.Server!.Context;
+            var card = ctx.Cards.FindById(Card)!;
+            var payload = CurrentRoomTests.Payload(Pilot, 9000, 9001, 9002, 1001, true, "LOCAL",
+                new[] { ("REMOTE", 30u, 40u, 0f) }, room: room, played: (ulong)Now.ToUnixTimeSeconds());
+            ctx.Cards.RecordResult(Card, card.Uid, "vsm-on", payload, Now, 2, true, "Server A", apply: null);
+            Watch.ShareOverride = (_, _, _) => { };
+            Watch.ReportsOverride = (_, _) => Array.Empty<SharedReport>();
+            Watch.ResultSaved(Card);
+        }
+
+        public void EmptyCheck(bool? found = false, int udp = 1, uint? pilot = null) =>
+            Client.Rt.Server!.Context.Game.PreBattle.Note(
+                new(Now, pilot ?? Pilot, 0, 0, 0, Array.Empty<PreBattleStore.Peer>(), udp) { FoundPlayer = found });
 
         public static async Task<Fixture> Start()
         {
@@ -91,7 +108,8 @@ public sealed class PairTransportLeaseTests
 
         public RelayGrantInfo Queued() => Original with
         {
-            Grant = Text(Now.AddSeconds(9).ToUnixTimeSeconds()),
+            Grant = string.Join('\n', Original.Grant.Split('\n').Select(l => l.StartsWith("expires=", StringComparison.Ordinal)
+                ? "expires=" + Now.AddSeconds(9).ToUnixTimeSeconds() : l)),
             PairTransport = new(LeaseId, SelfPk, PartnerPk, Now.AddSeconds(9).ToUnixTimeMilliseconds()),
         };
         public void Queue()
@@ -100,6 +118,112 @@ public sealed class PairTransportLeaseTests
         }
         public Task Poll() => Watch.PollOnceAsync(default);
         public ValueTask DisposeAsync() => Client.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Saved_four_player_room_followed_by_empty_search_retires_stale_view_grant_and_overlay()
+    {
+        await using var f = await Fixture.Start();
+        f.Room = f.Room! with { Seats = f.Room!.Seats.Concat(new[]
+        {
+            f.Room.Seats[0] with { Side = 2, Pk = "3333333333333333", Sk = "3333333333333333" },
+            f.Room.Seats[0] with { Side = 2, Pk = "4444444444444444", Sk = "4444444444444444" },
+        }).ToArray() };
+        File.WriteAllText(Path.Combine(f.Folder, HookDllSettings.IniName), HookDllSettings.DefaultIni());
+        f.Watch.Ipv6ReportOverride = (_, _, _) => { };
+        await f.Poll();
+        f.SaveResult();
+        await f.Poll();
+        Assert.True(File.Exists(f.FilePath)); // a saved result is not a leave
+        f.Now = f.Now.AddSeconds(26); // leave, followed by an empty canceled-self check
+        f.EmptyCheck();
+        HookOverlayFeed.Write(f.Folder, HookOverlayFeed.Text(new[] { new HookOverlayRow("opp", "Opp 1", "REMOTE", 168) }, f.Now));
+        await f.Poll(); // server still returns the same live four-player room and normal grant
+        Assert.False(File.Exists(f.FilePath));
+        Assert.False(File.Exists(Path.Combine(f.Folder, HookOverlayFeed.FileName)));
+        Assert.False(f.Watch.Cards().Single().Room.Live);
+        Assert.Equal("played", f.Watch.Cards().Single().Room.Room!.EndReason);
+        var view = await f.Client.Get("api/room/current");
+        Assert.Equal("searching", view["you"]!["state"]!.GetValue<string>());
+        var old = Assert.Single(view["rooms"]!.AsArray())!;
+        Assert.Equal("finished", old["state"]!.GetValue<string>());
+        Assert.False(old["neverStarted"]!.GetValue<bool>());
+        for (var i = 0; i < 40; i++)
+        {
+            f.Now = f.Now.AddSeconds(8);
+            f.EmptyCheck();
+            await f.Poll();
+            Assert.False(File.Exists(f.FilePath));
+            Assert.False(f.Watch.Cards().Single().Room.Live);
+        }
+        f.Queue(); // delayed authorization cannot resurrect that completed room
+        await f.Poll();
+        Assert.False(File.Exists(f.FilePath));
+    }
+
+    [Theory]
+    [InlineData("no-result")]
+    [InlineData("different-room")]
+    [InlineData("old-check")]
+    [InlineData("found-player")]
+    [InlineData("missing-flag")]
+    [InlineData("timeout")]
+    public async Task Unproven_leave_never_retires_live_transport(string missing)
+    {
+        await using var f = await Fixture.Start();
+        f.EmptyCheck();
+        if (missing != "no-result") f.SaveResult(missing == "different-room" ? 41u : 42u);
+        if (missing != "old-check")
+        {
+            f.Now = f.Now.AddSeconds(1);
+            f.EmptyCheck(missing == "missing-flag" ? null : missing == "found-player", missing == "timeout" ? 3 : 1);
+        }
+        await f.Poll();
+        Assert.True(File.Exists(f.FilePath));
+        Assert.True(f.Watch.Cards().Single().Room.Live);
+    }
+
+    [Fact]
+    public async Task New_pair_room_supersedes_the_finished_room_and_its_queued_lease_still_renews()
+    {
+        await using var f = await Fixture.Start();
+        f.SaveResult();
+        f.Now = f.Now.AddSeconds(26);
+        f.EmptyCheck();
+        await f.Poll();
+        Assert.False(File.Exists(f.FilePath));
+        f.Original = f.Original with { RoomId = 43, Grant = f.Original.Grant.Replace("session=0123456789abcdef", "session=fedcba9876543210", StringComparison.Ordinal) };
+        f.Grant = f.Original;
+        f.Room = f.Room! with { RoomId = 43 };
+        await f.Poll();
+        Assert.Equal(f.Original.Grant, File.ReadAllText(f.FilePath));
+        Assert.True(f.Watch.Cards().Single().Room.Live);
+        Assert.Null(ClientCurrentRoom.SearchingNow(f.Client.Rt, null));
+        for (var i = 0; i < 40; i++)
+        {
+            f.Now = f.Now.AddSeconds(8);
+            f.Queue();
+            await f.Poll();
+            Assert.Equal(f.Grant!.Grant, File.ReadAllText(f.FilePath));
+        }
+    }
+
+    [Fact]
+    public async Task Empty_search_while_a_stale_live_reply_is_in_flight_cannot_restore_the_completed_room()
+    {
+        await using var f = await Fixture.Start();
+        f.SaveResult();
+        var pending = new TaskCompletionSource<(RoomAnswer, RoomSnap?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Watch.FetchOverride = (_, _, _) => { started.TrySetResult(); return pending.Task; };
+        var poll = f.Poll();
+        await started.Task;
+        f.Now = f.Now.AddSeconds(26);
+        f.EmptyCheck();
+        pending.SetResult((RoomAnswer.InRoom, f.Room));
+        await poll;
+        Assert.False(File.Exists(f.FilePath));
+        Assert.False(f.Watch.Cards().Single().Room.Live);
     }
 
     [Fact]

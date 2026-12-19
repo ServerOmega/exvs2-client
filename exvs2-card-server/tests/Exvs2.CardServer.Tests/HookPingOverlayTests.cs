@@ -138,7 +138,8 @@ public class HookPingOverlayTests
         Assert.Contains("peer1=opp,Opp 1,,50\r\n", feed);
         Assert.DoesNotContain("Name", feed);
         Assert.False(File.Exists(Path.Combine(cab, HookOverlayFeed.FileName + ".tmp")));
-        Assert.False(HookOverlayFeed.Update(cab, new[] { new RoomSnap(room + 1, "ranked", false, null, 10, seats) }, now));   // not in that room
+        Assert.True(HookOverlayFeed.Update(cab, new[] { new RoomSnap(room + 1, "ranked", false, null, 10, seats) }, now));    // no longer in that room: clear stale feed
+        Assert.False(File.Exists(Path.Combine(cab, HookOverlayFeed.FileName)));
         new HookDllSettings(new Run(), Tmp()).Set(cab, "Enabled", false);
         Assert.False(HookOverlayFeed.Enabled(cab));                                  // Enabled=0 turns the whole hook off
     }
