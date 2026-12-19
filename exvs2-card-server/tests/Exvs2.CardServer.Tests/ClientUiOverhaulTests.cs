@@ -177,6 +177,24 @@ public class ClientUiOverhaulTests
     }
 
     [Fact]
+    public void Current_room_scoreboard_fits_the_suit_and_pilot_pictures()
+    {
+        // The scoreboard art box holds the suit + pilot pair, which is wider than one 64 px thumbnail. A fixed
+        // 64 px (48 px on narrow screens) column with overflow hidden clipped the suit and squeezed the pilot.
+        var css = Asset("parity.css");
+        var seat = css.Split('\n').First(l => l.StartsWith(".rsb-seat {"));
+        Assert.Contains("grid-template-columns: auto minmax(0, 1fr)", seat);
+        var art = css.Split('\n').First(l => l.StartsWith(".rsb-art {"));
+        Assert.DoesNotContain("overflow: hidden", art);
+        Assert.DoesNotContain(" width: 64px", art);
+        Assert.Contains(".rsb-art .ms-pair { min-width: 0;", css);
+        Assert.Contains(".rsb-art .ms-pair-name", css);
+        Assert.DoesNotContain(".rsb-art { width: 48px; }", css);
+        // the suit name label is not drawn inside the art box
+        Assert.Contains("showName: false", Asset("room.js"));
+    }
+
+    [Fact]
     public void Players_page_has_three_views_and_sortable_headers()
     {
         var html = Asset("players.html");
