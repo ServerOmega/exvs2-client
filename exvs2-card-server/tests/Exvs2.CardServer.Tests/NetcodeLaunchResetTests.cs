@@ -127,6 +127,69 @@ public sealed class NetcodeLaunchResetTests : IDisposable
         Assert.Equal((true, (string?)null), g.KeyDelayToDefault("V29"));   // already standard: nothing written
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Static_delay_reset_preserves_keyDelay_other_flags_and_trailing_bytes_and_skips_running_cabs(bool busy)
+    {
+        var cab = Cab("static", Template());
+        var storage = new JsonObject { [DevMenuSupport.KeyDelayKey] = new JsonObject { ["type"] = 1, ["value"] = 6 } };
+        for (var i = 0; i < 62; i++)
+            storage[DevMenuSupport.DebugParamKey(i)] = new JsonObject { ["type"] = 1, ["value"] = i % 2 };
+        var body = Encoding.UTF8.GetBytes(new JsonObject { ["format_version"] = 1, ["storage"] = storage }.ToJsonString());
+        var trailer = new byte[] { 10, 20, 30 };
+        Directory.CreateDirectory(Path.Combine(cab, "29"));
+        var path = GameFolderService.TestModePath(cab);
+        var before = TestModeFile.Pack(1, body, trailer);
+        File.WriteAllBytes(path, before);
+        var gate = new NetcodeCabGate(() => new[] { Entry(cab) }, _ => busy, id => id);
+        Assert.Contains(gate.Fresh(Entry(cab)).Items, i => i.Key == "debugParams[3]" && i.Current == "on" && i.Standard == "off");
+        var run = new Run();
+        var service = new GameFolderService(Dir("static-data"), running: run);
+        service.Add(cab, "Static");
+        if (busy) run.Busy.Add(Path.GetFullPath(cab));
+        var (ok, line) = service.InputDelayLockOff("Static");
+        Assert.Equal(!busy, ok);
+        Assert.NotNull(line);
+        if (busy)
+        {
+            Assert.Equal(before, File.ReadAllBytes(path));
+            Assert.Equal(1, GameFolderService.ReadInputDelayLock(cab));
+            return;
+        }
+        Assert.True(TestModeFile.TryParse(File.ReadAllBytes(path), out var after, out _));
+        Assert.Equal(trailer, after!.Trailing);
+        Assert.Equal(6, after.Ints[DevMenuSupport.KeyDelayKey].Value);
+        Assert.DoesNotContain(gate.Fresh(Entry(cab)).Items, i => i.Key == "debugParams[3]");
+        for (var i = 0; i < 62; i++)
+            Assert.Equal(i == 3 ? 0 : i % 2, after.Ints[DevMenuSupport.DebugParamKey(i)].Value);
+        Assert.NotEmpty(Directory.GetFiles(Path.Combine(cab, "29"), "testmode_pcb.json.*"));
+        var unchanged = File.ReadAllBytes(path);
+        Assert.Equal((true, (string?)null), service.InputDelayLockOff("Static"));
+        Assert.Equal(unchanged, File.ReadAllBytes(path));
+        Assert.True(service.Undo("Static").Ok);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void Static_delay_missing_entries_are_not_created_and_invalid_checksum_is_not_overwritten()
+    {
+        var cab = Cab("staticmissing", Template(), keyDelay: 6);
+        var service = new GameFolderService(Dir("staticmissing-data"), running: new Run());
+        service.Add(cab, "Static");
+        var path = GameFolderService.TestModePath(cab);
+        var before = File.ReadAllBytes(path);
+        Assert.Equal((true, (string?)null), service.InputDelayLockOff("Static"));
+        Assert.Equal(before, File.ReadAllBytes(path));
+        before[16] ^= 1;
+        File.WriteAllBytes(path, before);
+        Assert.False(service.InputDelayLockOff("Static").Ok);
+        Assert.Equal(before, File.ReadAllBytes(path));
+        File.Delete(path);
+        Assert.Equal((true, (string?)null), service.InputDelayLockOff("Static"));
+        Assert.False(File.Exists(path));
+    }
+
     [Fact]
     public void Input_latency_of_a_running_cab_is_left_alone_and_reported()
     {

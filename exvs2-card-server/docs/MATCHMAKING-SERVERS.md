@@ -85,6 +85,28 @@ Each match history row stored on this card server records the matchmaking server
 
 ## Saved match delay summaries
 
+### Debug input-delay lock
+
+Before a cab launches and at Client startup, a stopped game folder's
+`29/testmode_pcb.json` has `.TestModeParam.debugParam.debugParams.[3]` set to 0.
+This is the game's **入力遅延固定化** option (zero-based index 3), not a packed
+bitmask. The existing editor backs up the file, preserves the other values and
+trailing bytes, and recalculates its svd1 SHA-1. Missing files/entries are left
+alone; unreadable or invalid files are reported, not overwritten.
+
+The flag forces the starting delay to `keyDelay` and disables the stock
+stall-based delay increase. Hook delay controllers can still write their own
+delay, so the lock is not a reliable way to make hooked play static. No direct
+intro-timing consumer was identified; reported intro slowdown is not a proven
+causal effect of this option.
+
+The reset does not change `keyDelay` itself; the existing separate 4-frame
+startup policy remains. A running game is never rewritten. A failed reset is
+reported and an enabled saved flag is a local netcode-settings mismatch. The
+flag is not added to the matchmaking fingerprint or protocol. Players can still
+re-enable it in-game until the next start; preventing that would require a
+separate, more invasive hook change. This Client change does not patch game code.
+
 A finished match can retain its hook delay range in the existing shared-report
 cache even after a later game or practice session overwrites the live hook file.
 If the current cab-to-seat lookup no longer supplies a range, the summary reuses
