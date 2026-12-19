@@ -91,15 +91,14 @@ public static class HookOverlayFeed
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { return false; }
     }
 
-    /// <summary>Writes the feed for one cab if its PingOverlay is on and it sits in one of <paramref name="rooms"/>. Never throws.
-    /// Returns true when a file was written.</summary>
+    /// <summary>Writes the feed for one cab if its PingOverlay is on and it sits in one of <paramref name="rooms"/>,
+    /// otherwise clears the old room feed. Never throws. Returns true when a file changed.</summary>
     public static bool Update(string folder, IEnumerable<RoomSnap> rooms, DateTimeOffset now)
     {
         try
         {
             if (string.IsNullOrWhiteSpace(folder) || !Enabled(folder)) return false;
             var own = HookLiveStats.FolderFullSerial(folder);
-            if (own is null) return false;
             var live = HookLiveStats.Read(folder, now);
             var peers = live?.Peers.Select(p => p.Serial).ToList() ?? new List<string>();
             foreach (var room in rooms)
@@ -108,7 +107,10 @@ public static class HookOverlayFeed
                 Write(folder, Text(rows, now));
                 return true;
             }
-            return false;
+            var path = Path.Combine(folder, FileName);
+            if (!File.Exists(path)) return false;
+            File.Delete(path);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
