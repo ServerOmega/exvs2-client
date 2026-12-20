@@ -1,4 +1,16 @@
 {
+ "app.avoid_laggy_players": "遅延の大きい相手を避ける",
+ "app.avoid_lag_independent": "このサーバーは接続フィルターを使用しません。遅延回避は別の設定です。",
+ "app.avoid_lag_policy": "{0} ms（{1}）を超えた組み合わせを{2}分間記憶します。「オン」は他の部屋を優先し、{3}秒後は対戦を許可します。「常に」はその間ずっと避けるため、検索がタイムアウトする場合があります。プレイヤー間の最大ping（P2P）とは別の設定です。",
+ "app.avoid_lag_always_unavailable": "オン（このサーバーは「常に」を許可しません）",
+ "app.avoid_lag_pick": "オフ、オン、常にから選んでください。",
+ "app.avoid_lag_unsupported": "このサーバーはその遅延回避設定に対応していません。",
+ "app.max_player_ping_p2p": "プレイヤー間の最大ping（P2P）",
+ "app.p2p_limit_explanation": "サーバーへの接続バーではなく、筐体間の推定値です。厳しい制限ほど、特に4人部屋では待ち時間が長くなる場合があります。このClientの全カードに適用され、変更できるのはこのClientの管理者だけです。",
+ "app.p2p_limit_relaxation": "これは希望する上限です。「制限を緩和しない」を選んでも、待機中にサーバーが緩和する場合があります。プライベート部屋とフレンド部屋には適用されません。",
+ "app.p2p_limit_unsupported": "このサーバーではP2P ping上限への対応が確認されていません。",
+ "app.p2p_limit_independent": "このサーバーは接続フィルターを使用しません。P2P ping上限は別の設定です。",
+ "app.pick_p2p_limit": "制限なし、80、120、160、200 msから選んでください。",
  "app.1_bar_slower_or_heavy": "1本：遅い、またはジッター・パケットロスが大きい。",
  "app.1_column": "1列",
  "app.1_on_1_event": "1対1イベント",
@@ -5353,5 +5365,8 @@
  "extra.hookopt_urm_note": "対戦後に RETURN MATCH を続けて選べるようにします（通常は2回連続まで）。カスタムルームではルームの Rematch がオンである必要があり、全員にカードが必要です。初期設定はオンです。",
  "extra.hookopt_play_note": "セッションの遊び方を変える任意の設定です。ほとんどは初期設定でオフですが、フリープレイの設定とリターンマッチの回数制限なしはオンです。",
  "extra.hookopt_pkpe": "練習中のエラー後もペアを維持",
- "extra.hookopt_pkpe_note": "練習の待機中にパートナー切断のエラーが出ても対戦が始まった場合、各筐体がCPUパートナーと再エントリーするのではなく、2台がペアのまま再エントリーします。初期設定はオンです。"
+ "extra.hookopt_pkpe_note": "練習の待機中にパートナー切断のエラーが出ても対戦が始まった場合、各筐体がCPUパートナーと再エントリーするのではなく、2台がペアのまま再エントリーします。初期設定はオンです。",
+ "app.bars_choice_limits_ping_between_players": "選んだ設定は、プレイヤー同士の ping も制限します。",
+ "app.bars_ping_to_server_brackets": "バー（サーバーまでの ping）: 5 バー = 40 ms 以下 · 4 バー = 41～80 ms · 3 バー = 81～130 ms · 2 バー = 131～200 ms · 1 バー = 200 ms 超。ジッターやパケットロスでバーが下がることがあります。",
+ "app.bars_choice_ping_between_players_limits": "選んだ設定で許可されるプレイヤー同士の ping: 5 のみ = 80 ms まで · 4 以上 = 160 ms まで · 3 以上 = 260 ms まで · 指定なし = 制限なし。"
 }

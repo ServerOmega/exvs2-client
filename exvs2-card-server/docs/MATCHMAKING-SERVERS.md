@@ -83,6 +83,63 @@ Each match history row stored on this card server records the matchmaking server
 - A player who played on Server A, then EU, then a third-party server, then Server A again keeps all of those matches, each tagged with the server they were played on.
 - Views in the launcher and the CLI can show that label next to each match.
 
+## Player-to-player ping follows Minimum connection
+
+There is no separate **Max player ping (P2P)** control. The **Minimum connection**
+choice (Any, 3+, 4+, 5 only) in Match preferences also sets the limit on the ping
+between players, and it widens together with the bars (and stays with **Never
+widen my search**). The Client still restates `maxP2pPingMs` in each card's
+presence for servers from the earlier proposal that have a separate limit:
+5 only = 80, 4+ = 160, 3+ = 200 ms, Any = 0. Servers that follow bars ignore it.
+The earlier Client-wide `MaxP2PPingMs` setting is no longer sent.
+
+With `peerRtt` true and either `p2pPing.enabled` or `avoidLag.enabled` true, the Client retains a small,
+memory-only set of battle RTT snapshots from the hook's `lh.lv=1` block and sends
+one best-effort summary after the battle ends. Each peer needs a unique strict
+roster serial match to a human room seat; seat order, endpoint hashes and guessed
+identities are never used. The observer must also match its own card and cab
+seat, and any hook grant-session token must match the current grant. Old hooks
+or servers simply produce no new report.
+
+The authenticated POST to `/tag/room/peer-rtt` goes only to the reporting card's
+original home server, not a foreign room host or a newly selected server. Its
+whitelisted body contains version, room id, the reporter's per-room pilot key,
+and per-peer serial key, battle p50 RTT in ms, sample count and sample age in
+seconds. It contains no IPs, raw serials, endpoint hashes or card credentials.
+These room keys are pseudonymous, not a claim of anonymity to the matchmaker.
+A recent `rtt3` sample proves a conservative age bound of snapshot age plus
+three seconds; `rtt3` itself is never sent as the p50. Missing recency evidence,
+low sample counts and measurements older than the server's advertised bound
+are omitted.
+
+Pending summaries expire and are bounded; room/card deduplication prevents
+repeat uploads. There is no disk outbox, background research archive, retry or
+alternate-server fallback. Upload failures are logged without peer identifiers.
+The supporting server uses its existing bounded, expiring in-memory pair-RTT
+cache for matchmaking; these measurements are not card statistics or leaderboard
+submissions. This does not change LM/cabinet protocol behavior, the hook,
+netcode fingerprints, or the user's local installation.
+
+## Avoid laggy players
+
+The separate per-card **Avoid laggy players** preference defaults to **On** and
+appears only when `p2pPing.avoidLag` is advertised. The card owner can choose Off,
+On, or Always where the server permits it. The saved `avoidLagPairs` string is
+restated in every presence; older servers ignore it. Changing other connection
+preferences does not reset this choice.
+
+The server advertises its metric, threshold, hold and cooldown. Defaults:
+remember a pair whose battle p50 exceeds 290 ms for 60 minutes. If either player
+opts in, On tries other rooms first and can match the pair after 30 seconds if
+needed. Always keeps them apart during the cooldown and may time out. This
+policy is independent of the Minimum connection choice. If a new server disallows Always, the
+saved choice remains Always on the wire, but the server treats it as On and the
+UI explicitly explains that downgrade; it never silently becomes Off.
+
+The current documented hook `lh.lv=1` contract supplies p50 but no p95. The
+optional `p95Ms` report field is therefore omitted, not synthesized from p50,
+the recent average, an endpoint hash, or an unverified log/seat mapping.
+
 ## Netcode verification across a result and re-search
 
 After a cab's hook was positively verified active during this boot, a missing or

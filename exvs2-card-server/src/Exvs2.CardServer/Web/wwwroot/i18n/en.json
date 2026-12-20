@@ -1,4 +1,16 @@
 {
+ "app.avoid_laggy_players": "Avoid laggy players",
+ "app.avoid_lag_independent": "This server doesn't use connection filters. Lag avoidance is separate.",
+ "app.avoid_lag_policy": "Remember pairs above {0} ms ({1}) for {2} minutes. On tries other rooms first, then allows a match after {3} s. Always keeps them apart during that time and can time out. This is separate from Max player ping (P2P).",
+ "app.avoid_lag_always_unavailable": "On (Always not allowed on this server)",
+ "app.avoid_lag_pick": "Pick Off, On or Always.",
+ "app.avoid_lag_unsupported": "This server does not support that lag avoidance choice.",
+ "app.max_player_ping_p2p": "Max player ping (P2P)",
+ "app.p2p_limit_explanation": "Cab-to-cab estimate, not connection bars to the server. Stricter limits can mean longer waits, especially in four-player rooms. Applies to every card at this Client; only this Client's operator can change it.",
+ "app.p2p_limit_relaxation": "This is a preferred limit. The server may relax it while you wait, even with Never widen. Private and friend rooms are not affected.",
+ "app.p2p_limit_unsupported": "This server has not confirmed support for the P2P ping limit.",
+ "app.p2p_limit_independent": "This server doesn't use connection filters. Its P2P ping limit is separate.",
+ "app.pick_p2p_limit": "Pick Any, 80, 120, 160 or 200 ms.",
  "app.1_bar_slower_or_heavy": "1 bar: slower, or heavy jitter / packet loss.",
  "app.1_column": "1 column",
  "app.1_on_1_event": "1-on-1 event",
@@ -5353,5 +5365,8 @@
  "extra.hookopt_urm_note": "Keep offering RETURN MATCH after a match, with no limit of two in a row. Custom rooms still need Rematch on, and every player needs a card. On by default.",
  "extra.hookopt_play_note": "Optional changes to how a session plays. Most start off; the free play options and unlimited return matches start on.",
  "extra.hookopt_pkpe": "Keep the pair together after a practice error",
- "extra.hookopt_pkpe_note": "After a partner-lost error in the practice wait, if the battle still starts, both cabs go back in as a pair, not each with a CPU partner. On by default."
+ "extra.hookopt_pkpe_note": "After a partner-lost error in the practice wait, if the battle still starts, both cabs go back in as a pair, not each with a CPU partner. On by default.",
+ "app.bars_choice_limits_ping_between_players": "Your choice also limits the ping between players.",
+ "app.bars_ping_to_server_brackets": "Bars (ping to the server): 5 bars = 40 ms or less · 4 bars = 41-80 ms · 3 bars = 81-130 ms · 2 bars = 131-200 ms · 1 bar = over 200 ms. Jitter and packet loss can lower bars.",
+ "app.bars_choice_ping_between_players_limits": "Ping between players allowed by your choice: 5 only = up to 80 ms · 4+ = up to 160 ms · 3+ = up to 260 ms · Any = no limit."
 }

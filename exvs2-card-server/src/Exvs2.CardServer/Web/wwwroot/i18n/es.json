@@ -1,4 +1,16 @@
 {
+ "app.avoid_laggy_players": "Evitar jugadores con mucha latencia",
+ "app.avoid_lag_independent": "Este servidor no usa filtros de conexión. Evitar latencia es independiente.",
+ "app.avoid_lag_policy": "Recuerda durante {2} minutos las parejas por encima de {0} ms ({1}). Activado prueba otras salas primero y permite el encuentro tras {3} s. Siempre las mantiene separadas durante ese tiempo y puede agotar la búsqueda. Es independiente del ping máximo entre jugadores (P2P).",
+ "app.avoid_lag_always_unavailable": "Activado (Siempre no está permitido en este servidor)",
+ "app.avoid_lag_pick": "Elige Desactivado, Activado o Siempre.",
+ "app.avoid_lag_unsupported": "Este servidor no admite esa opción para evitar latencia.",
+ "app.max_player_ping_p2p": "Ping máximo entre jugadores (P2P)",
+ "app.p2p_limit_explanation": "Estimación entre máquinas, no las barras de conexión al servidor. Un límite más estricto puede alargar la espera, sobre todo en salas de cuatro jugadores. Se aplica a todas las tarjetas de este Client; solo su operador puede cambiarlo.",
+ "app.p2p_limit_relaxation": "Es un límite preferido. El servidor puede ampliarlo durante la espera, incluso con «No ampliar nunca». No afecta a las salas privadas ni de amigos.",
+ "app.p2p_limit_unsupported": "Este servidor no ha confirmado que admita el límite de ping P2P.",
+ "app.p2p_limit_independent": "Este servidor no usa filtros de conexión. El límite de ping P2P es independiente.",
+ "app.pick_p2p_limit": "Elige Sin límite, 80, 120, 160 o 200 ms.",
  "app.1_bar_slower_or_heavy": "1 barra: más lenta, o con mucho jitter / pérdida de paquetes.",
  "app.1_column": "1 columna",
  "app.1_on_1_event": "Evento 1 contra 1",
@@ -5353,5 +5365,8 @@
  "extra.hookopt_urm_note": "Sigue ofreciendo RETURN MATCH después de una partida, sin el límite de dos seguidas. Las salas personalizadas siguen necesitando Rematch activado, y todos los jugadores necesitan tarjeta. Activado por defecto.",
  "extra.hookopt_play_note": "Cambios opcionales en cómo se juega una sesión. La mayoría empiezan desactivados; las opciones de juego libre y las revanchas ilimitadas empiezan activadas.",
  "extra.hookopt_pkpe": "Mantener la pareja junta después de un error en la práctica",
- "extra.hookopt_pkpe_note": "Si ocurre un error de compañero perdido durante la espera de práctica pero la batalla igualmente comienza, ambas cabinas vuelven a entrar como pareja en lugar de cada una con un compañero CPU. Activado por defecto."
+ "extra.hookopt_pkpe_note": "Si ocurre un error de compañero perdido durante la espera de práctica pero la batalla igualmente comienza, ambas cabinas vuelven a entrar como pareja en lugar de cada una con un compañero CPU. Activado por defecto.",
+ "app.bars_choice_limits_ping_between_players": "Tu elección también limita el ping entre jugadores.",
+ "app.bars_ping_to_server_brackets": "Barras (ping al servidor): 5 barras = 40 ms o menos · 4 barras = 41-80 ms · 3 barras = 81-130 ms · 2 barras = 131-200 ms · 1 barra = más de 200 ms. El jitter y la pérdida de paquetes pueden bajar las barras.",
+ "app.bars_choice_ping_between_players_limits": "Ping entre jugadores permitido por tu elección: 5 solo = hasta 80 ms · 4+ = hasta 160 ms · 3+ = hasta 260 ms · Cualquiera = sin límite."
 }

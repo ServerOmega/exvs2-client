@@ -1,4 +1,16 @@
 {
+ "app.avoid_laggy_players": "避开高延迟玩家",
+ "app.avoid_lag_independent": "此服务器不使用连接筛选器。延迟回避是独立设置。",
+ "app.avoid_lag_policy": "将超过 {0} 毫秒（{1}）的玩家组合记住 {2} 分钟。「开启」优先尝试其他房间，{3} 秒后可再次匹配。「始终」在此期间一直避开，可能导致搜索超时。此选项与玩家间最大延迟（P2P）分开。",
+ "app.avoid_lag_always_unavailable": "开启（此服务器不允许「始终」）",
+ "app.avoid_lag_pick": "请选择关闭、开启或始终。",
+ "app.avoid_lag_unsupported": "此服务器不支持所选的延迟回避选项。",
+ "app.max_player_ping_p2p": "玩家间最大延迟（P2P）",
+ "app.p2p_limit_explanation": "这是机台之间的估算值，不是连接服务器的信号格。限制越严格，等待时间可能越长，尤其是四人房间。适用于此 Client 的所有卡片，仅此 Client 的管理员可更改。",
+ "app.p2p_limit_relaxation": "这是期望上限。即使选择“不放宽”，服务器仍可能在等待期间放宽限制。不影响私人及好友房间。",
+ "app.p2p_limit_unsupported": "尚未确认此服务器支持 P2P 延迟上限。",
+ "app.p2p_limit_independent": "此服务器不使用连接筛选器。P2P 延迟上限是独立设置。",
+ "app.pick_p2p_limit": "请选择不限、80、120、160 或 200 毫秒。",
  "app.1_bar_slower_or_heavy": "1 格：较慢，或抖动／丢包严重。",
  "app.1_column": "1 列",
  "app.1_on_1_event": "1 对 1 活动",
@@ -5353,5 +5365,8 @@
  "extra.hookopt_urm_note": "对战后可持续提供 RETURN MATCH，不再限制连续两次。自定义房间仍需开启 Rematch，且每位玩家都需要卡片。默认为开启。",
  "extra.hookopt_play_note": "改变游玩方式的可选设置。大多默认为关闭；免费游玩选项与无限再战默认为开启。",
  "extra.hookopt_pkpe": "练习出错后仍保持组队",
- "extra.hookopt_pkpe_note": "如果在练习等待期间出现搭档丢失错误，但战斗仍然开始，两台机台会以组队方式重新进入，而不是各自与 CPU 搭档进入。默认为开启。"
+ "extra.hookopt_pkpe_note": "如果在练习等待期间出现搭档丢失错误，但战斗仍然开始，两台机台会以组队方式重新进入，而不是各自与 CPU 搭档进入。默认为开启。",
+ "app.bars_choice_limits_ping_between_players": "你的选择也会限制玩家之间的延迟。",
+ "app.bars_ping_to_server_brackets": "格数（到服务器的 ping）：5 格 = 40 ms 或更低 · 4 格 = 41-80 ms · 3 格 = 81-130 ms · 2 格 = 131-200 ms · 1 格 = 超过 200 ms。抖动和丢包可能降低格数。",
+ "app.bars_choice_ping_between_players_limits": "你的选择允许的玩家间 ping：仅 5 格 = 最多 80 ms · 4 格以上 = 最多 160 ms · 3 格以上 = 最多 260 ms · 任意 = 不限制。"
 }

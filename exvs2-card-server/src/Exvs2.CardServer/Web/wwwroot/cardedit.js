@@ -289,6 +289,24 @@
   ];
   const tConnectionPanel = () => {
     let pick = "anyone", minBars = 0;
+    let avoidEnabled = false;
+    // [2026-12-20] which bar level means which ping: bars to the server, and the ping between players your choice allows
+    const bracketBox = el("div", { class: "oe-help oe-bar-brackets" });
+    const drawBrackets = bm => {
+      const lim = Array.isArray(bm) && bm.length === 4 && bm.every(x => Number.isFinite(x) && x > 0) ? bm : [80, 160, 260, 400];
+      const line = t => el("div", { text: t });
+      put(bracketBox,
+        line("Bars (ping to the server): 5 bars = 40 ms or less · 4 bars = 41-80 ms · 3 bars = 81-130 ms · 2 bars = 131-200 ms · 1 bar = over 200 ms. Jitter and packet loss can lower bars."),
+        line(lim[0] === 80 && lim[1] === 160 && lim[2] === 260
+          ? "Ping between players allowed by your choice: 5 only = up to 80 ms · 4+ = up to 160 ms · 3+ = up to 260 ms · Any = no limit."
+          : `Ping between players allowed by your choice: 5 only = up to ${lim[0]} ms · 4+ = up to ${lim[1]} ms · 3+ = up to ${lim[2]} ms · Any = no limit.`));
+    };
+    drawBrackets(null);
+    const avoidLag = el("select", { "aria-label": "Avoid laggy players" },
+      ...[["off", "Off"], ["on", "On"], ["always", "Always"]].map(([value, text]) => el("option", { value, text })));
+    const avoidNote = el("div", { class: "oe-help" });
+    const avoidBox = el("div", { class: "oe-inner", hidden: true },
+      el("label", {}, el("span", { class: "oe-ititle", text: "Avoid laggy players" }), avoidLag), avoidNote);
     const segOf = (label, opts, get, set) => {
       const seg = el("div", { class: "oe-seg", role: "radiogroup", "aria-label": label });
       const desc = el("div", { class: "oe-help oe-conn-desc" });
@@ -315,6 +333,20 @@
       try { r = await api("/api/card/connfilter"); } catch (e) { put(here, el("div", { class: "oe-note", text: "Couldn't read the connection status: " + e.message })); return; }
       pick = connPick(r); wiredSeg.draw();
       minBars = r.minBars || 0; barsSeg.draw();
+      drawBrackets(r.p2pPing?.barsMs ? [r.p2pPing.barsMs.b5, r.p2pPing.barsMs.b4, r.p2pPing.barsMs.b3, r.p2pPing.barsMs.b2] : null);
+       const lag = r.p2pPing?.avoidLag;
+       avoidBox.hidden = !lag;
+       avoidEnabled = lag?.enabled === true;
+       avoidLag.disabled = !avoidEnabled;
+       avoidLag.value = r.avoidLagPairs || "on";
+       for (const option of avoidLag.querySelectorAll("option")) {
+        option.disabled = !(lag?.choices || []).includes(option.value);
+        if (option.value === "always") option.textContent = avoidLag.value === "always" && option.disabled
+          ? "On (Always not allowed on this server)" : "Always";
+       }
+       avoidNote.textContent = lag
+        ? "Keeps you away from players you lagged with in a recent battle."
+        : "";
       never.set ? never.set(!!r.noWiden) : (never.node.querySelector("input").checked = !!r.noWiden);
       sameRegion.node.querySelector("input").checked = !!r.sameRegion;
       const routes = (r.routes || []).filter(x => x.kind !== "unresolved");
@@ -351,15 +383,22 @@
         pick === "wired-strict" && s && !s.strictWired ? el("div", { class: "oe-help warn", text: "This server doesn't support \"no Wi-Fi ever\" yet (or doesn't allow never widen), so it treats this as Wired only and can still widen it." }) : null);
     };
     load();
-    const collectConn = () => ({ filter: pick === "anyone" ? "anyone" : "wired-only", strictWired: pick === "wired-strict", minBars, noWiden: never.get(), sameRegion: sameRegion.get() });
-    const saveConnData = async () => { await api("/api/card/connfilter", collectConn()); await load(); };
+    const collectConn = () => ({ filter: pick === "anyone" ? "anyone" : "wired-only", strictWired: pick === "wired-strict", minBars, noWiden: never.get(), sameRegion: sameRegion.get(),
+      ...(avoidEnabled ? { avoidLagPairs: avoidLag.value } : {}) });
+    const saveConnData = async () => {
+      await api("/api/card/connfilter", collectConn());
+      await load();
+    };
     const saveConn = btn => busy(btn, async () => { await saveConnData(); banner("Connection settings saved."); });
     sections.push({ before: saveConnData, collect: () => ({}) });
     return panel("Connection", { save: saveConn },
       el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "Minimum connection" }), barsSeg.seg, barsSeg.desc,
-        el("div", { class: "oe-help", text: "Bars are measured by the matchmaking server (ping, jitter and packet loss), the same bars shown next to names." })),
+        el("div", { class: "oe-help", text: "Bars are measured by the matchmaking server (ping, jitter and packet loss), the same bars shown next to names." }),
+        el("div", { class: "oe-help", text: "Your choice also limits the ping between players." }),
+        bracketBox),
       el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "Connection type" }), wiredSeg.seg, wiredSeg.desc,
         el("div", { class: "oe-help", text: "Both players' settings must allow the match. In a team, the team counts as its weakest connection and its strictest setting." })),
+      avoidBox,
       el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "Region" }), sameRegion.node, regionNote),
       el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "Widening" }), never.node, widenNote),
       el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "Your connection" }), here, window.exvs2BarsLegend(),

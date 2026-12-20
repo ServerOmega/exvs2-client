@@ -64,6 +64,8 @@ public sealed class ClientSettings
     /// <summary>[2026-12-02 item 15] Advanced, operator only: lets this Client's cabs use netcode values other than the
     /// shared profile (testing). Off: every cab gets <see cref="Exvs2.CardServer.Local.GameFiles.HookDllSettings.NetcodeProfile"/>.</summary>
     public bool NetcodeUnlocked { get; set; }
+    /// <summary>Client-wide preferred maximum estimated player-to-player RTT; 0 means Any.</summary>
+    public int MaxP2PPingMs { get; set; }
     /// <summary>Copy a game folder's existing configs into exvs2-backups/ before the Client writes its own. Default on.</summary>
     public bool BackupConfigs { get; set; } = true;
     /// <summary>How many catalogued hook or config copies of each kind to keep in a folder. 0 (default) keeps every copy; a positive number is an explicit cap and is the only time old backups are removed.</summary>

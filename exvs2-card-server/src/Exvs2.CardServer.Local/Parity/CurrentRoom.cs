@@ -343,6 +343,23 @@ public sealed class CurrentRoomClient
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or JsonException) { return false; }
     }
 
+    public async Task<bool> ReportPeerRttAsync(string? matchUrl, string? secret, uint roomId, string pk,
+        IReadOnlyList<P2PPeerRtt> peers, CancellationToken ct)
+    {
+        var b = PlayerListClient.BaseUrl(matchUrl);
+        if (b is null || string.IsNullOrWhiteSpace(secret) || roomId == 0 || !MatchShare.IsKey(pk) || peers.Count is < 1 or > 8
+            || peers.Any(p => !MatchShare.IsKey(p.Sk) || p.P50Ms is < 1 or > 1000 || p.Samples < 1
+                || !double.IsFinite(p.AgeSeconds) || p.AgeSeconds is < 0 or > 86400)) return false;
+        using var request = new HttpRequestMessage(HttpMethod.Post, b + "/tag/room/peer-rtt")
+        {
+            Content = System.Net.Http.Json.JsonContent.Create(new { v = 1, roomId, pk, peers }),
+        };
+        request.Headers.Add("X-Tag-Secret", secret.Trim());
+        using var response = await _http.SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode) return false;
+        return JsonNode.Parse(await response.Content.ReadAsStringAsync(ct)) is JsonObject o && B(o["ok"]);
+    }
+
     /// <summary>[2026-12-06 room data] GET {base}/tag/room/reports/{roomId}?pk=: every report shared for a room this card
     /// sat in. Null = not supported or failed; empty = none yet.</summary>
     public async Task<IReadOnlyList<SharedReport>?> FetchReportsAsync(string? matchUrl, string? secret, uint roomId, string askerPk, CancellationToken ct)
