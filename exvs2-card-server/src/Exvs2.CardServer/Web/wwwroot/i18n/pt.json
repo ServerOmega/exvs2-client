@@ -5368,5 +5368,10 @@
  "extra.hookopt_pkpe_note": "Se ocorrer um erro de parceiro perdido durante a espera da prática, mas a batalha começar mesmo assim, as duas cabines voltam a entrar como dupla em vez de cada uma com um parceiro CPU. Ativado por padrão.",
  "app.bars_choice_limits_ping_between_players": "Sua escolha também limita o ping entre jogadores.",
  "app.bars_ping_to_server_brackets": "Barras (ping até o servidor): 5 barras = 40 ms ou menos · 4 barras = 41-80 ms · 3 barras = 81-130 ms · 2 barras = 131-200 ms · 1 barra = mais de 200 ms. Jitter e perda de pacotes podem diminuir as barras.",
- "app.bars_choice_ping_between_players_limits": "Ping entre jogadores permitido pela sua escolha: 5 apenas = até 80 ms · 4+ = até 160 ms · 3+ = até 260 ms · Qualquer = sem limite."
+ "app.bars_choice_ping_between_players_limits": "Ping entre jogadores permitido pela sua escolha: 5 apenas = até 80 ms · 4+ = até 160 ms · 3+ = até 260 ms · Qualquer = sem limite.",
+ "extra.pl_p2p_ms": "{0} ms P2P",
+ "extra.pl_p2p_est_ms": "~{0} ms P2P",
+ "extra.pl_p2p_meas_tip": "Medido entre o seu gabinete e o gabinete deste jogador.",
+ "extra.pl_p2p_meas_ago_tip": "Medido entre o seu gabinete e o gabinete deste jogador há {0} min.",
+ "extra.pl_p2p_est_tip": "Estimado a partir do ping dos dois jogadores até o servidor. Joguem uma partida juntos para medir."
 }

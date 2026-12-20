@@ -1040,6 +1040,28 @@ public sealed class PlayerListClient
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { return null; }
     }
 
+    /// <summary>
+    /// [2026-12-20 players list P2P ping] The same POST {base}/tag/players/filtered ask, read for both the filter note and the
+    /// viewer's P2P pings (field <c>p2p</c>). Filter is null when there is no filter answer; P2p is unsupported when the reply has no
+    /// <c>p2p</c> list (older matchmaker) or the ask failed.
+    /// </summary>
+    public async Task<(FilterAnswer? Filter, P2pListAnswer P2p)> FetchFilteredAndP2pAsync(string? matchUrl, string? secret, uint pilotId, CancellationToken ct)
+    {
+        var none = new P2pListAnswer(false, Array.Empty<P2pListAnswer.Entry>());
+        var b = BaseUrl(matchUrl);
+        if (b is null || pilotId == 0 || string.IsNullOrWhiteSpace(secret)) return (null, none);
+        using var req = new HttpRequestMessage(HttpMethod.Post, b + "/tag/players/filtered") { Content = JsonContent.Create(new { pilotId }) };
+        req.Headers.Add("X-Tag-Secret", secret.Trim());
+        try
+        {
+            using var resp = await _http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return (null, none);
+            var j = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct));
+            return (FilterAnswer.FromReply(j), P2pListAnswer.FromReply(j));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { return (null, none); }
+    }
+
     /// <summary>A JSON integer, or 0.</summary>
     private static long Num(JsonNode? n) => n is JsonValue v && v.TryGetValue<long>(out var l) ? l : 0;
 }

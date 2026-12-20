@@ -1260,6 +1260,11 @@ public sealed partial class ClientParity : IAsyncDisposable
 
     /// <summary>[2026-12-15 player list filter note] The matchmaker's last per-viewer answer for a card, and when it was asked (null answer = none available).</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<long, (DateTimeOffset At, string Url, FilterAnswer? Answer)> _filterAnswers = new();
+    /// <summary>[2026-12-20 players list P2P ping] The same answer's P2P pings, per card.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, P2pListAnswer> _p2pAnswers = new();
+    /// <summary>[2026-12-20 players list P2P ping] Servers whose last answer had no p2p list although the filter note worked (older
+    /// matchmaker): asked again only once a minute, like a server with no answer.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _p2pUnsupported = new(StringComparer.OrdinalIgnoreCase);
     private static readonly TimeSpan FilterAnswerFresh = TimeSpan.FromSeconds(5), FilterNoAnswerFresh = TimeSpan.FromSeconds(60);
 
     /// <summary>
@@ -1274,6 +1279,8 @@ public sealed partial class ClientParity : IAsyncDisposable
         var ctx = _rt.Server?.Context;
         if (ctx is null) return remote;
         var answers = new List<FilterAnswer?>();
+        var p2ps = new List<P2pListAnswer?>();
+        var own = new List<Exvs2.CardServer.Core.Cards.CardRecord>();
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var id in Here.Active())
         {
@@ -1282,13 +1289,27 @@ public sealed partial class ClientParity : IAsyncDisposable
             if (card is null || card.PilotId == 0) continue;
             if (PlayerListClient.CleanName(card.Name) is { } nm) names.Add(nm);
             var now = DateTimeOffset.UtcNow;
+            var baseKey = PlayerListClient.BaseUrl(sent.Url) ?? sent.Url;
+            var unsupported = _p2pUnsupported.TryGetValue(baseKey, out var noP2pAt) && now - noP2pAt < FilterNoAnswerFresh;
             if (_filterAnswers.TryGetValue(id, out var last) && SamePresenceBase(last.Url, sent.Url)
-                && now - last.At < (last.Answer is null ? FilterNoAnswerFresh : FilterAnswerFresh)) { answers.Add(last.Answer); continue; }
-            var fresh = await Remote.FetchFilteredAsync(sent.Url, sent.Secret, card.PilotId, ct);
+                && now - last.At < (unsupported || last.Answer is null && !(_p2pAnswers.TryGetValue(id, out var cp) && cp.Supported) ? FilterNoAnswerFresh : FilterAnswerFresh))
+            { answers.Add(last.Answer); p2ps.Add(_p2pAnswers.TryGetValue(id, out var lp) ? lp : null); own.Add(card); continue; }
+            var (fresh, p2p) = await Remote.FetchFilteredAndP2pAsync(sent.Url, sent.Secret, card.PilotId, ct);
             _filterAnswers[id] = (now, sent.Url, fresh);
+            _p2pAnswers[id] = p2p;
+            if (fresh is not null && !p2p.Supported) _p2pUnsupported[baseKey] = now; else if (p2p.Supported) _p2pUnsupported.TryRemove(baseKey, out _);
             answers.Add(fresh);
+            p2ps.Add(p2p);
+            own.Add(card);
         }
-        return remote with { Players = FilterAnswer.Mark(remote.Players, answers, names) };
+        var marked = FilterAnswer.Mark(remote.Players, answers, names);
+        // [2026-12-20 players list P2P ping] the viewer's cab-to-cab ping to each listed player
+        var ownKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var c in own) if (c.Key.Length == 32) ownKeys.Add(Core.Security.CardKeys.FromKey(c.Key).ProfileKey);
+        int? ownRtt = null;
+        foreach (var id in Here.Active())
+            if (ConnStatus.TryGetValue(id, out var cs) && RttOf(cs) is int ms && (ownRtt is null || ms < ownRtt)) ownRtt = ms;
+        return remote with { Players = PlayerListP2p.Apply(marked, p2ps, ownKeys, names, ownRtt) };
     }
 
     /// <summary>[2026-11-22 ping] Whole ms to the matchmaker from its last probe round, or null when not measured.</summary>

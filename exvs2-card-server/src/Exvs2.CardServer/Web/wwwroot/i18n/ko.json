@@ -5368,5 +5368,10 @@
  "extra.hookopt_pkpe_note": "연습 대기 중에 파트너 끊김 오류가 발생했지만 대전이 시작된 경우, 각 캐비닛이 CPU 파트너와 다시 입장하는 대신 두 캐비닛이 페어로 다시 입장합니다. 기본값은 켜짐입니다.",
  "app.bars_choice_limits_ping_between_players": "선택한 설정은 플레이어 간 핑도 제한합니다.",
  "app.bars_ping_to_server_brackets": "칸 (서버까지의 핑): 5칸 = 40 ms 이하 · 4칸 = 41-80 ms · 3칸 = 81-130 ms · 2칸 = 131-200 ms · 1칸 = 200 ms 초과. 지터와 패킷 손실로 칸이 줄어들 수 있습니다.",
- "app.bars_choice_ping_between_players_limits": "선택한 설정이 허용하는 플레이어 간 핑: 5만 = 최대 80 ms · 4 이상 = 최대 160 ms · 3 이상 = 최대 260 ms · 제한 없음 = 제한 없음."
+ "app.bars_choice_ping_between_players_limits": "선택한 설정이 허용하는 플레이어 간 핑: 5만 = 최대 80 ms · 4 이상 = 최대 160 ms · 3 이상 = 최대 260 ms · 제한 없음 = 제한 없음.",
+ "extra.pl_p2p_ms": "P2P {0} ms",
+ "extra.pl_p2p_est_ms": "P2P 약 {0} ms",
+ "extra.pl_p2p_meas_tip": "내 기체와 이 플레이어의 기체 사이에서 측정한 값입니다.",
+ "extra.pl_p2p_meas_ago_tip": "내 기체와 이 플레이어의 기체 사이에서 {0}분 전에 측정한 값입니다.",
+ "extra.pl_p2p_est_tip": "두 플레이어의 서버 핑으로 추정한 값입니다. 함께 대전하면 측정됩니다."
 }

@@ -575,3 +575,6 @@ th.plsorted[aria-sort=descending]::after { content: " ▼"; font-size: 10px; }
   .plfit table.plmode-medium > tbody > tr > td.plsuit.plsuit-none { display: none; }
   .plfit table.plmode-medium :is(td.plcli, td.plgame, td.plvers) { display: none; }
 }
+
+/* [2026-12-20 players list P2P ping] an estimated P2P ping is muted; a measured one keeps the ping colors */
+.plp2p.plp2pest { opacity: .75; }
