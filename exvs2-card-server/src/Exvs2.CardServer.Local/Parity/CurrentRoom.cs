@@ -116,6 +116,10 @@ public sealed partial record RoomSeat
     /// (a fact about the PC, not a live number).</summary>
     [JsonPropertyName("ipv6"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Ipv6 { get; init; }
+
+    /// <summary>[2026-12-20 VPN tag] This player's Client said their game traffic goes through a VPN (through the matchmaker). False when not said.</summary>
+    [JsonPropertyName("vpn"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Vpn { get; init; }
 }
 
 /// <summary>[2026-11-22 drops] "drop" when the matchmaker ended this room because a player dropped out (null = still on,
@@ -301,6 +305,7 @@ public sealed class CurrentRoomClient
                     PairWith = codes.Contains(RoomIssueWire.Pair) ? RoomIssueWire.ParsePairWith(raw[i]["pairWith"]) : null };
             // [2026-12-13 room ipv6 tag] true / false only; anything else (text, numbers, missing) is "not reported"
             if (raw[i]["ipv6"] is JsonValue iv && iv.TryGetValue<bool>(out var has)) s = s with { Ipv6 = has };
+            if (raw[i]["vpn"] is JsonValue vpv && vpv.TryGetValue<bool>(out var vpnb) && vpnb) s = s with { Vpn = true };   // [2026-12-20 VPN tag]
             var exit = LoadExit.ParseKind(Str(raw[i]["loadExit"]));
             var count = LoadExit.ParseCount(raw[i]["loadExitCount"]);
             if (exit is not null || count is not null) s = s with { LoadExit = exit, LoadExitCount = count };

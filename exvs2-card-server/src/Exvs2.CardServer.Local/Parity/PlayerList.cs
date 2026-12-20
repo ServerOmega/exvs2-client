@@ -110,6 +110,9 @@ public sealed partial record PlayerRow(string? Name, string State, string? Mode,
     // [2026-11-21] the matchmaking server's region, shown separately as "via TWN" when it differs from Region
     string Via = "")
 {
+    /// <summary>[2026-12-20 VPN tag] The player's Client said their game traffic goes through a VPN. False when not said (older Clients).</summary>
+    public bool Vpn { get; init; }
+
     /// <summary>[2026-11-22 profiles] Opaque profile key of a player who shares a profile (null = not sharing).</summary>
     public string? ProfileKey { get; init; }
 }
@@ -300,6 +303,11 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
 {
     public int MaxP2PPingMs { get; init; }
     public string AvoidLagPairs { get; init; } = "on";
+    /// <summary>[2026-12-20 VPN tag] This PC's game traffic goes out through a VPN (only a yes / no; older matchmakers ignore it).</summary>
+    public bool Vpn { get; init; }
+    /// <summary>[2026-12-20 VPN filter] "Exclude VPN users": don't match with players on a VPN, however long the search takes.</summary>
+    public bool ExcludeVpn { get; init; }
+
     /// <summary>[2026-11-22 profiles] Always true from this build (every profile is shared since 2026-12-08); null = don't say: an older build.</summary>
     public bool? ShareProfile { get; init; }
     /// <summary>[2026-12-13] The card's player level (0 = not known or hidden by the card's "Show player level" setting). Older matchmakers ignore it.</summary>
@@ -346,6 +354,12 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     public string? Activity { get; init; }
     /// <summary>[2026-12-08 presence] Seconds since <see cref="Activity"/> started.</summary>
     public int? ActivityAgeSeconds { get; init; }
+    /// <summary>[2026-12-20 standing player list tags] Whether this PC has a working (global) IPv6 address: true = yes, false = no.
+    /// Null = not known (the check couldn't run, or an older Client): the matchmaker then shows no "No IPv6" tag.</summary>
+    public bool? Ipv6 { get; init; }
+    /// <summary>[2026-12-20 standing player list tags] The router port mapper's standing result: "open", "closed" (the router didn't open
+    /// the game port) or "changed" (it opened it on another port number). Null = not known. Older matchmakers ignore it.</summary>
+    public string? PortStatus { get; init; }
 }
 
 /// <summary>
@@ -460,12 +474,12 @@ public sealed record ConnSearch(double WaitedSeconds, int Level, int Steps, doub
 /// <remarks>[2026-11-20 player region] <paramref name="SameRegion"/>: only players of my region (theirs = None / unknown
 /// counts as any).</remarks>
 /// <remarks>[2026-11-22] <paramref name="StrictWired"/>: Wired only that never widens (only kept with Filter = wired-only).</remarks>
-public sealed record ConnPrefs(string Filter, int MinBars, bool NoWiden, bool SameRegion = false, bool StrictWired = false)
+public sealed record ConnPrefs(string Filter, int MinBars, bool NoWiden, bool SameRegion = false, bool StrictWired = false, bool ExcludeVpn = false)
 {
     public string AvoidLagPairs { get; init; } = "on";
     public static readonly ConnPrefs Default = new(ConnFilters.Anyone, 0, false);
     public static int CleanBars(int? v) => v is 3 or 4 or 5 ? v.Value : 0;
-    public bool IsDefault => Filter == ConnFilters.Anyone && MinBars == 0 && !NoWiden && !SameRegion && !StrictWired;
+    public bool IsDefault => Filter == ConnFilters.Anyone && MinBars == 0 && !NoWiden && !SameRegion && !StrictWired && !ExcludeVpn;
 }
 
 /// <summary>[2026-11-20] Connection filter per card. [2026-11-22] Three choices in the UI: Anyone ("anyone"), Wired first
@@ -493,7 +507,7 @@ public sealed class ConnFilterStore
     private readonly object _gate = new();
     public ConnFilterStore(string dataDir) { _file = Path.Combine(dataDir, "connection-filter.json"); }
 
-    private sealed class Entry { public string? Filter { get; set; } public int MinBars { get; set; } public bool NoWiden { get; set; } public bool SameRegion { get; set; } public bool StrictWired { get; set; } public string? AvoidLagPairs { get; set; } }
+    private sealed class Entry { public string? Filter { get; set; } public int MinBars { get; set; } public bool NoWiden { get; set; } public bool SameRegion { get; set; } public bool StrictWired { get; set; } public string? AvoidLagPairs { get; set; } public bool ExcludeVpn { get; set; } }
 
     private Dictionary<long, ConnPrefs> Load()
     {
@@ -509,7 +523,7 @@ public sealed class ConnFilterStore
                 {
                     var e = v.Deserialize<Entry>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
                     if (e is not null) d[id] = new ConnPrefs(ConnFilters.Clean(e.Filter), ConnPrefs.CleanBars(e.MinBars), e.NoWiden, e.SameRegion,
-                        e.StrictWired && (e.Filter ?? "").Trim().ToLowerInvariant() == ConnFilters.WiredOnly)
+                        e.StrictWired && (e.Filter ?? "").Trim().ToLowerInvariant() == ConnFilters.WiredOnly, e.ExcludeVpn)   // strict only ever went with wired-only
                         { AvoidLagPairs = LagAvoidCapability.ValidChoice(e.AvoidLagPairs) ? e.AvoidLagPairs! : "on" };
                 }
             }
@@ -542,7 +556,7 @@ public sealed class ConnFilterStore
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             var tmp = _file + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(d.ToDictionary(kv => kv.Key,
-                kv => new Entry { Filter = kv.Value.Filter, MinBars = kv.Value.MinBars, NoWiden = kv.Value.NoWiden, SameRegion = kv.Value.SameRegion, StrictWired = kv.Value.StrictWired, AvoidLagPairs = kv.Value.AvoidLagPairs }),
+                kv => new Entry { Filter = kv.Value.Filter, MinBars = kv.Value.MinBars, NoWiden = kv.Value.NoWiden, SameRegion = kv.Value.SameRegion, StrictWired = kv.Value.StrictWired, AvoidLagPairs = kv.Value.AvoidLagPairs, ExcludeVpn = kv.Value.ExcludeVpn }),
                 new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             File.Move(tmp, _file, true);
         }
@@ -727,6 +741,9 @@ public sealed class PlayerListClient
                 avoidLagPairs = LagAvoidCapability.ValidChoice(r.AvoidLagPairs) ? r.AvoidLagPairs : "off",
                 noWiden = r.NoWiden,
                 strictWired = r.StrictWired && ConnFilters.Clean(r.ConnFilter) == ConnFilters.WiredOnly,
+                // [2026-12-20 VPN tag / filter] older matchmakers ignore both
+                vpn = r.Vpn,
+                excludeVpn = r.ExcludeVpn,
                 // [2026-11-21 player region] always sent so a change un-sets the previous pick: "auto" (default / not set),
                 // "none", or a code; nothing for a hidden player. Older matchmakers ignore unknown values.
                 region = r.Hidden ? "" : RegionCodes.CleanPlayer(r.Region) is var pr && pr == RegionCodes.None ? "none"
@@ -759,6 +776,10 @@ public sealed class PlayerListClient
                 // every report restates it, so an omitted value clears it. Older matchmakers ignore both.
                 activity = CardActivityLog.Clean(r.Activity),
                 activityAgeSeconds = CardActivityLog.Clean(r.Activity) is null ? (int?)null : Math.Clamp(r.ActivityAgeSeconds ?? 0, 0, 3600),
+                // [2026-12-20 standing player list tags] this PC's IPv6 and router port result, as already known; omitted (null) when not
+                // known, and every report restates them so the matchmaker follows a change. Older matchmakers ignore both.
+                ipv6 = r.Ipv6,
+                portStatus = StandingNetTags.CleanPort(r.PortStatus),
             }),
         };
         req.Headers.Add("X-Tag-Secret", secret.Trim());
@@ -964,7 +985,12 @@ public sealed class PlayerListClient
             Room = PlayerRoom.Clean(o["room"]),
             PrivateRoom = PlayerRoom.CleanLocked(o["privateRoom"]),
             Waiting = row.State == "searching" && o["waiting"] is JsonValue wv && wv.TryGetValue<bool>(out var w) && w,
+            // [2026-12-20 VPN tag] true only when the matchmaker says so (older matchmakers: none)
+            Vpn = o["vpn"] is JsonValue vv && vv.TryGetValue<bool>(out var vpn) && vpn,
             Relayed = row.State == "in_match" && o["relayed"] is JsonValue rv && rv.TryGetValue<bool>(out var rl) && rl,
+            // [2026-12-20 standing player list tags] only an explicit false / "closed" / "changed" from a newer matchmaker; anything else is no tag
+            Ipv6 = row.Name is not null && o["ipv6"] is JsonValue v6 && v6.TryGetValue<bool>(out var v6b) && !v6b ? false : null,
+            PortStatus = row.Name is not null && Str(o["portStatus"]) is StandingNetTags.Closed or StandingNetTags.Changed ? Str(o["portStatus"]) : null,
         };
     }
 
@@ -1040,6 +1066,28 @@ public sealed class PlayerListClient
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { return null; }
     }
 
+    /// <summary>
+    /// [2026-12-20 players list P2P ping] The same POST {base}/tag/players/filtered ask, read for both the filter note and the
+    /// viewer's P2P pings (field <c>p2p</c>). Filter is null when there is no filter answer; P2p is unsupported when the reply has no
+    /// <c>p2p</c> list (older matchmaker) or the ask failed.
+    /// </summary>
+    public async Task<(FilterAnswer? Filter, P2pListAnswer P2p)> FetchFilteredAndP2pAsync(string? matchUrl, string? secret, uint pilotId, CancellationToken ct)
+    {
+        var none = new P2pListAnswer(false, Array.Empty<P2pListAnswer.Entry>());
+        var b = BaseUrl(matchUrl);
+        if (b is null || pilotId == 0 || string.IsNullOrWhiteSpace(secret)) return (null, none);
+        using var req = new HttpRequestMessage(HttpMethod.Post, b + "/tag/players/filtered") { Content = JsonContent.Create(new { pilotId }) };
+        req.Headers.Add("X-Tag-Secret", secret.Trim());
+        try
+        {
+            using var resp = await _http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return (null, none);
+            var j = JsonNode.Parse(await resp.Content.ReadAsStringAsync(ct));
+            return (FilterAnswer.FromReply(j), P2pListAnswer.FromReply(j));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { return (null, none); }
+    }
+
     /// <summary>A JSON integer, or 0.</summary>
     private static long Num(JsonNode? n) => n is JsonValue v && v.TryGetValue<long>(out var l) ? l : 0;
 }
@@ -1079,6 +1127,14 @@ public sealed partial record PlayerRow
     /// "different" (the DLL is not an EXVS2 hook), or "both". Null for everyone else. The public list never says this.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? HookNote { get; init; }
+    /// <summary>[2026-12-20 standing player list tags] false = this player's Client reported that its PC has no working IPv6. Null = has IPv6,
+    /// or not known (older Client or matchmaker): no tag. Never on a row without a name.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Ipv6 { get; init; }
+    /// <summary>[2026-12-20 standing player list tags] "closed" (the player's router didn't open the game port) or "changed" (it opened it on
+    /// another port number), as their Client reported. Null = open or not known: no tag.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PortStatus { get; init; }
 }
 
 /// <summary>

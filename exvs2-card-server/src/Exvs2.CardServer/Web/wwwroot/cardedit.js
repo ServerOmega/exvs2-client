@@ -323,6 +323,8 @@
     const never = sw("Never widen my search", false);
     // [2026-11-20 player region] optional: only players of my chosen region (theirs = None / unknown counts as any)
     const sameRegion = sw("Same region only", false);
+    // [2026-12-20 VPN filter] strict: never loosened by widening or the wait fallback
+    const excludeVpn = sw("Exclude VPN users", false);
     const regionNote = el("div", { class: "oe-help" });
     const widenNote = el("div", { class: "oe-help" });
     const here = el("div", { class: "oe-conn-rows" }, el("div", { class: "oe-note", text: "Checking this PC's connection…" }));
@@ -349,6 +351,7 @@
         : "";
       never.set ? never.set(!!r.noWiden) : (never.node.querySelector("input").checked = !!r.noWiden);
       sameRegion.node.querySelector("input").checked = !!r.sameRegion;
+      excludeVpn.node.querySelector("input").checked = !!r.excludeVpn;
       const routes = (r.routes || []).filter(x => x.kind !== "unresolved");
       const s = r.server;
       // bug 5: "not checked yet" (no answer) and "this server doesn't use filters" (answered: off) are different
@@ -372,6 +375,7 @@
         : `Searching ${Math.round(s.search.waitedSeconds)} s · widened ${s.search.level} of ${s.search.steps}` + (s.search.nextStepSeconds ? ` · next at ${s.search.nextStepSeconds} s` : "") + (r.noWiden ? " · you chose never widen" : "")) : null;
       put(here,
         row("This PC's game connection", KIND[r.thisPc] || "Not detected", r.thisPc === "wired" ? "ok" : r.thisPc === "wifi" ? "warn" : ""),
+        r.thisPcVpn ? row("VPN", "This PC's game traffic goes through a VPN", "warn") : null,
         routes.length ? el("div", { class: "oe-help", text: routes.map(x => `${x.target}: ${KIND[x.kind] || "Not detected"}`).join(" · ") }) : null,
         row("Server check", verdict[0], verdict[1]),
         s ? row("Others see you as", window.exvs2QIcon(s.bars, s.shown || s.effective, s)) : null,
@@ -384,7 +388,7 @@
     };
     load();
     const collectConn = () => ({ filter: pick === "anyone" ? "anyone" : "wired-only", strictWired: pick === "wired-strict", minBars, noWiden: never.get(), sameRegion: sameRegion.get(),
-      ...(avoidEnabled ? { avoidLagPairs: avoidLag.value } : {}) });
+      excludeVpn: excludeVpn.get(), ...(avoidEnabled ? { avoidLagPairs: avoidLag.value } : {}) });
     const saveConnData = async () => {
       await api("/api/card/connfilter", collectConn());
       await load();
@@ -400,6 +404,8 @@
         el("div", { class: "oe-help", text: "Both players' settings must allow the match. In a team, the team counts as its weakest connection and its strictest setting." })),
       avoidBox,
       el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "Region" }), sameRegion.node, regionNote),
+      el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "VPN" }), excludeVpn.node,
+        el("div", { class: "oe-help", text: "Don't match with players who use a VPN, however long you search. Players on a VPN show a VPN tag in the Players list." })),
       el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "Widening" }), never.node, widenNote),
       el("div", { class: "oe-inner" }, el("div", { class: "oe-ititle", text: "Your connection" }), here, window.exvs2BarsLegend(),
         el("div", { class: "oe-help", text: "Detected from the network adapter your game traffic actually goes out of. Virtual switches, bridges and VPN or N2N adapters are followed to the real network card under them. Only Wired, Wi-Fi or Not detected is sent. Adapter names, network names and addresses never leave this PC. Phone tethering, mobile broadband and powerline adapters count as not detected." })));

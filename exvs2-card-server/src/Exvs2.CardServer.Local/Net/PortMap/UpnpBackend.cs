@@ -233,6 +233,20 @@ public sealed class UpnpBackend : IPortMapBackend
     public async Task UnmapAsync(IPAddress lanIp, int internalPort, int externalPort, CancellationToken ct) =>
         await CallAsync("DeletePortMapping", new[] { ("NewRemoteHost", ""), ("NewExternalPort", P(externalPort)), ("NewProtocol", "UDP") }, ct);
 
+    /// <summary>
+    /// [2026-12-20 standing player list tags] Read-only: is there a UDP mapping on external port <paramref name="external"/> that
+    /// points at this PC (<paramref name="ownIps"/>), whoever made it (this Client, or a forward added by hand on the router)?
+    /// Returns the internal port it points at, or null when there is none or the router didn't answer. Changes nothing.
+    /// </summary>
+    public async Task<int?> MappedInternalPortAsync(int external, IReadOnlyCollection<IPAddress> ownIps, CancellationToken ct)
+    {
+        var g = await GetAsync(external, ct);
+        if (!g.Ok) return null;
+        if (!IPAddress.TryParse(g.Values.GetValueOrDefault("NewInternalClient"), out var client) || !ownIps.Any(o => o.Equals(client))) return null;
+        if ((g.Values.GetValueOrDefault("NewEnabled") ?? "1") == "0") return null;
+        return int.TryParse(g.Values.GetValueOrDefault("NewInternalPort"), out var ip) && ip > 0 ? ip : external;
+    }
+
     public async Task<int> CleanStaleAsync(IReadOnlyCollection<int> ports, IReadOnlyCollection<IPAddress> ownIps, CancellationToken ct)
     {
         var n = 0;

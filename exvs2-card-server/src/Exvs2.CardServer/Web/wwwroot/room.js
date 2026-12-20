@@ -56,6 +56,8 @@
       if (s.portIssue && s.portIssue.pill) nameCell.append(" ", el("span", { class: "pill bad", "data-room-issue": s.portIssue.code || "", title: s.portIssue.tip || "", text: s.portIssue.pill }));
       // [2026-12-13 room ipv6 tag] this player had trouble and their PC has no IPv6 (what their own Client said; never an address)
       if (s.noIpv6) nameCell.append(" ", el("span", { class: "pill warn", "data-room-ipv6": "none", title: "This player's PC has no IPv6", text: "No IPv6" }));
+      // [2026-12-20 VPN tag] this player's game traffic goes through a VPN (what their own Client said through the matchmaker)
+      if (s.vpn) nameCell.append(" ", el("span", { class: "pill warn", "data-room-vpn": "1", title: "This player is using a VPN", text: "VPN" }));
       // [2026-12-16 load exit] quit or process end during loading. A plain disconnect stays the other label.
       if (s.loadExit && s.loadExit.pill) nameCell.append(" ", el("span", { class: "pill bad", "data-load-exit": s.loadExit.kind || "", title: s.loadExit.tip || "", text: s.loadExit.pill }));
       else if (s.dropped) nameCell.append(" ", el("span", { class: "pill bad", title: "Disconnected or failed to load, so the match ended early.", text: "Disconnected" }));

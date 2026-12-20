@@ -5368,5 +5368,20 @@
  "extra.hookopt_pkpe_note": "如果在練習等待期間出現搭檔遺失錯誤，但戰鬥仍然開始，兩台機台會以組隊方式重新進入，而不是各自與 CPU 搭檔進入。預設為開啟。",
  "app.bars_choice_limits_ping_between_players": "你的選擇也會限制玩家之間的延遲。",
  "app.bars_ping_to_server_brackets": "格數（到伺服器的 ping）：5 格 = 40 ms 或更低 · 4 格 = 41-80 ms · 3 格 = 81-130 ms · 2 格 = 131-200 ms · 1 格 = 超過 200 ms。抖動和封包遺失可能降低格數。",
- "app.bars_choice_ping_between_players_limits": "你的選擇允許的玩家間 ping：僅 5 格 = 最多 80 ms · 4 格以上 = 最多 160 ms · 3 格以上 = 最多 260 ms · 任意 = 不限制。"
+ "app.bars_choice_ping_between_players_limits": "你的選擇允許的玩家間 ping：僅 5 格 = 最多 80 ms · 4 格以上 = 最多 160 ms · 3 格以上 = 最多 260 ms · 任意 = 不限制。",
+ "extra.pl_p2p_ms": "P2P {0} ms",
+ "extra.pl_p2p_est_ms": "P2P 約 {0} ms",
+ "extra.pl_p2p_meas_tip": "在你的機台與該玩家的機台之間測得。",
+ "extra.pl_p2p_meas_ago_tip": "在你的機台與該玩家的機台之間於 {0} 分鐘前測得。",
+ "extra.pl_p2p_est_tip": "根據雙方到伺服器的 ping 估算。一起對戰一次即可測得實際值。",
+ "extra.pl_vpn": "VPN",
+ "extra.pl_vpn_tip": "該玩家正在使用 VPN",
+ "extra.conn_exclude_vpn": "排除 VPN 使用者",
+ "extra.conn_exclude_vpn_note": "無論搜尋多長時間，都不與使用 VPN 的玩家配對。使用 VPN 的玩家會在玩家列表中顯示 VPN 標籤。",
+ "extra.conn_this_pc_vpn": "這台電腦的遊戲流量經過 VPN",
+ "extra.pl_standing_port_closed_tip": "這名玩家的路由器沒有自動開啟遊戲連接埠。",
+ "extra.pl_standing_port_changed_tip": "這名玩家的路由器在另一個連接埠號碼上開啟了遊戲連接埠。",
+ "extra.nd_standing_none": "玩家列表：你的名字下方不會顯示連線標籤。",
+ "extra.nd_standing_seen": "玩家列表：其他玩家會在你的名字下方看到{0}。",
+ "extra.nd_standing_and": "{0}和{1}"
 }

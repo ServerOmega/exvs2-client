@@ -5368,5 +5368,20 @@
  "extra.hookopt_pkpe_note": "연습 대기 중에 파트너 끊김 오류가 발생했지만 대전이 시작된 경우, 각 캐비닛이 CPU 파트너와 다시 입장하는 대신 두 캐비닛이 페어로 다시 입장합니다. 기본값은 켜짐입니다.",
  "app.bars_choice_limits_ping_between_players": "선택한 설정은 플레이어 간 핑도 제한합니다.",
  "app.bars_ping_to_server_brackets": "칸 (서버까지의 핑): 5칸 = 40 ms 이하 · 4칸 = 41-80 ms · 3칸 = 81-130 ms · 2칸 = 131-200 ms · 1칸 = 200 ms 초과. 지터와 패킷 손실로 칸이 줄어들 수 있습니다.",
- "app.bars_choice_ping_between_players_limits": "선택한 설정이 허용하는 플레이어 간 핑: 5만 = 최대 80 ms · 4 이상 = 최대 160 ms · 3 이상 = 최대 260 ms · 제한 없음 = 제한 없음."
+ "app.bars_choice_ping_between_players_limits": "선택한 설정이 허용하는 플레이어 간 핑: 5만 = 최대 80 ms · 4 이상 = 최대 160 ms · 3 이상 = 최대 260 ms · 제한 없음 = 제한 없음.",
+ "extra.pl_p2p_ms": "P2P {0} ms",
+ "extra.pl_p2p_est_ms": "P2P 약 {0} ms",
+ "extra.pl_p2p_meas_tip": "내 기체와 이 플레이어의 기체 사이에서 측정한 값입니다.",
+ "extra.pl_p2p_meas_ago_tip": "내 기체와 이 플레이어의 기체 사이에서 {0}분 전에 측정한 값입니다.",
+ "extra.pl_p2p_est_tip": "두 플레이어의 서버 핑으로 추정한 값입니다. 함께 대전하면 측정됩니다.",
+ "extra.pl_vpn": "VPN",
+ "extra.pl_vpn_tip": "이 플레이어는 VPN을 사용 중입니다",
+ "extra.conn_exclude_vpn": "VPN 사용자 제외",
+ "extra.conn_exclude_vpn_note": "검색이 아무리 길어져도 VPN을 사용하는 플레이어와 매칭하지 않습니다. VPN을 사용하는 플레이어는 플레이어 목록에 VPN 태그가 표시됩니다.",
+ "extra.conn_this_pc_vpn": "이 PC의 게임 트래픽이 VPN을 통해 나갑니다",
+ "extra.pl_standing_port_closed_tip": "이 플레이어의 라우터가 게임 포트를 자동으로 열지 않았습니다.",
+ "extra.pl_standing_port_changed_tip": "이 플레이어의 라우터가 게임 포트를 다른 포트 번호로 열었습니다.",
+ "extra.nd_standing_none": "플레이어 목록: 이름 아래에 연결 태그가 표시되지 않습니다.",
+ "extra.nd_standing_seen": "플레이어 목록: 다른 플레이어에게는 이름 아래에 {0}이(가) 표시됩니다.",
+ "extra.nd_standing_and": "{0} 및 {1}"
 }

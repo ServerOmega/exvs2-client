@@ -625,6 +625,24 @@ public sealed partial class ClientParity : IAsyncDisposable
 
     /// <summary>[2026-11-22] The same for a given matchmaker (a cab routed to another server checks the route to THAT
     /// server); null = the Client's active server.</summary>
+    /// <summary>[2026-12-20 VPN tag] Per matchmaker host: whether the game's routes go out of a VPN adapter, cached 30 s.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (bool Vpn, DateTimeOffset At)> _vpn = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool Vpn(string? matchUrl)
+    {
+        var url = string.IsNullOrWhiteSpace(matchUrl) ? _rt.Config.Config.Matchmaking.MatchUrl : matchUrl;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return false;
+        if (VpnProbe is { } probe) { try { return probe(u.Host); } catch { return false; } }
+        if (_vpn.TryGetValue(u.Host, out var c) && DateTimeOffset.UtcNow - c.At < TimeSpan.FromSeconds(30)) return c.Vpn;
+        bool vpn;
+        try { vpn = Link.DetectVpn(GameTargets(u)); } catch (Exception) { vpn = false; }
+        _vpn[u.Host] = (vpn, DateTimeOffset.UtcNow);
+        return vpn;
+    }
+
+    /// <summary>Tests: replaces the VPN check (host → vpn).</summary>
+    public Func<string, bool>? VpnProbe { get; set; }
+
     public string Connection(string? matchUrl)
     {
         var url = string.IsNullOrWhiteSpace(matchUrl) ? _rt.Config.Config.Matchmaking.MatchUrl : matchUrl;
@@ -929,12 +947,18 @@ public sealed partial class ClientParity : IAsyncDisposable
                     MatchesDone: Here.MatchesDone(id), StrictWired: prefs.StrictWired)
                     {
                         AvoidLagPairs = prefs.AvoidLagPairs,
+                        // [2026-12-20 VPN tag / filter]
+                        Vpn = Vpn(url), ExcludeVpn = prefs.ExcludeVpn,
                         // [2026-12-08 profiles] every profile is shared: always say so and always send the summary
                         ShareProfile = true, Profile = ProfileSummary(ctx, id),
                         // [2026-12-13] player level (not when the card's own "Show player level" setting hides it) and the other class board
                         Level = c.User.OpenPlayerLevel == false ? 0 : more.Level, AltClassId = more.AltClassId, AltGrade = more.AltGrade,
                         // [2026-12-02 version compatibility] the hook build here, so a matchmaker can keep incompatible builds apart
                         PortMap = _rt.PortMap.Report(),
+                        // [2026-12-20 standing player list tags] read from checks already done: the adapter scan cached for a minute, and
+                        // the router port mapper's last result (kept after the cab closes). No probe is started here.
+                        Ipv6 = Local.Parity.StandingNetTags.Ipv6(ClientRoomIssues.HostHasIpv6()),
+                        PortStatus = Local.Parity.StandingNetTags.NotePortMap(_rt.PortMap.Report()),
                         HookVersion = hookNet.Version, NetProto = hookNet.Net.Proto, NetProtoMin = hookNet.Net.Min, NetProtoMax = hookNet.Net.Max, HookSha256 = hookShas,
                         // [2026-12-05 hook lock] the hook at the cab this card is in, so the matchmaker only pairs the same build
                         HookKey = hookByCard.TryGetValue(id, out var hk) ? hk : null,
@@ -1161,7 +1185,10 @@ public sealed partial class ClientParity : IAsyncDisposable
             var region = ShownRegion(id);
             rows.Add(new PlayerRow(PlayerListClient.CleanName(c.Name), "card_in", null, Shown(srv, conn), q, fl.ClassId, Core.BuildInfo.ClientVersion, game,
                 fl.Grade, fl.FavMsId, fl.BadgeId, srv?.Bars ?? 0, region, PlayerListClient.ViaOf(region, serverRegion))
-                { ProfileKey = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null, Activity = Activity.Of(id).Word, Level = more.Level, HookNote = HookWord(id) });
+                { ProfileKey = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null, Activity = Activity.Of(id).Word, Level = more.Level, HookNote = HookWord(id),
+                  // [2026-12-20 standing player list tags] this PC's own cards show the same standing tags as the server list would
+                  Ipv6 = Local.Parity.StandingNetTags.Ipv6(ClientRoomIssues.HostHasIpv6()) == false ? false : null,
+                  PortStatus = Local.Parity.StandingNetTags.NotePortMap(_rt.PortMap.Report()) is var ownPort && ownPort is Local.Parity.StandingNetTags.Closed or Local.Parity.StandingNetTags.Changed ? ownPort : null });
         }
         return rows.Select((r, i) => rtts[i] is int ms ? r with { RttMs = ms } : r).ToList();
     }
@@ -1260,6 +1287,11 @@ public sealed partial class ClientParity : IAsyncDisposable
 
     /// <summary>[2026-12-15 player list filter note] The matchmaker's last per-viewer answer for a card, and when it was asked (null answer = none available).</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<long, (DateTimeOffset At, string Url, FilterAnswer? Answer)> _filterAnswers = new();
+    /// <summary>[2026-12-20 players list P2P ping] The same answer's P2P pings, per card.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, P2pListAnswer> _p2pAnswers = new();
+    /// <summary>[2026-12-20 players list P2P ping] Servers whose last answer had no p2p list although the filter note worked (older
+    /// matchmaker): asked again only once a minute, like a server with no answer.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _p2pUnsupported = new(StringComparer.OrdinalIgnoreCase);
     private static readonly TimeSpan FilterAnswerFresh = TimeSpan.FromSeconds(5), FilterNoAnswerFresh = TimeSpan.FromSeconds(60);
 
     /// <summary>
@@ -1274,6 +1306,8 @@ public sealed partial class ClientParity : IAsyncDisposable
         var ctx = _rt.Server?.Context;
         if (ctx is null) return remote;
         var answers = new List<FilterAnswer?>();
+        var p2ps = new List<P2pListAnswer?>();
+        var own = new List<Exvs2.CardServer.Core.Cards.CardRecord>();
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var id in Here.Active())
         {
@@ -1282,13 +1316,27 @@ public sealed partial class ClientParity : IAsyncDisposable
             if (card is null || card.PilotId == 0) continue;
             if (PlayerListClient.CleanName(card.Name) is { } nm) names.Add(nm);
             var now = DateTimeOffset.UtcNow;
+            var baseKey = PlayerListClient.BaseUrl(sent.Url) ?? sent.Url;
+            var unsupported = _p2pUnsupported.TryGetValue(baseKey, out var noP2pAt) && now - noP2pAt < FilterNoAnswerFresh;
             if (_filterAnswers.TryGetValue(id, out var last) && SamePresenceBase(last.Url, sent.Url)
-                && now - last.At < (last.Answer is null ? FilterNoAnswerFresh : FilterAnswerFresh)) { answers.Add(last.Answer); continue; }
-            var fresh = await Remote.FetchFilteredAsync(sent.Url, sent.Secret, card.PilotId, ct);
+                && now - last.At < (unsupported || last.Answer is null && !(_p2pAnswers.TryGetValue(id, out var cp) && cp.Supported) ? FilterNoAnswerFresh : FilterAnswerFresh))
+            { answers.Add(last.Answer); p2ps.Add(_p2pAnswers.TryGetValue(id, out var lp) ? lp : null); own.Add(card); continue; }
+            var (fresh, p2p) = await Remote.FetchFilteredAndP2pAsync(sent.Url, sent.Secret, card.PilotId, ct);
             _filterAnswers[id] = (now, sent.Url, fresh);
+            _p2pAnswers[id] = p2p;
+            if (fresh is not null && !p2p.Supported) _p2pUnsupported[baseKey] = now; else if (p2p.Supported) _p2pUnsupported.TryRemove(baseKey, out _);
             answers.Add(fresh);
+            p2ps.Add(p2p);
+            own.Add(card);
         }
-        return remote with { Players = FilterAnswer.Mark(remote.Players, answers, names) };
+        var marked = FilterAnswer.Mark(remote.Players, answers, names);
+        // [2026-12-20 players list P2P ping] the viewer's cab-to-cab ping to each listed player
+        var ownKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var c in own) if (c.Key.Length == 32) ownKeys.Add(Core.Security.CardKeys.FromKey(c.Key).ProfileKey);
+        int? ownRtt = null;
+        foreach (var id in Here.Active())
+            if (ConnStatus.TryGetValue(id, out var cs) && RttOf(cs) is int ms && (ownRtt is null || ms < ownRtt)) ownRtt = ms;
+        return remote with { Players = PlayerListP2p.Apply(marked, p2ps, ownKeys, names, ownRtt) };
     }
 
     /// <summary>[2026-11-22 ping] Whole ms to the matchmaker from its last probe round, or null when not measured.</summary>
@@ -1760,7 +1808,7 @@ public sealed partial class ClientParity : IAsyncDisposable
     public sealed class ProfileBody { public string? Name { get; set; } public LinuxRunner? Linux { get; set; } public bool EnvEdited { get; set; } }
     public sealed class PreviewBody { public string? Name { get; set; } public LinuxRunner? Linux { get; set; } public LinuxGlobal? Global { get; set; } }
     public sealed class ParityEdit { public bool? PlayerList { get; set; } public int? CabDelaySeconds { get; set; } public string? GameVersion { get; set; } public bool? RoomAutoOpen { get; set; } }
-    public sealed class ConnFilterBody { public string? Filter { get; set; } public int? MinBars { get; set; } public bool? NoWiden { get; set; } public bool? SameRegion { get; set; } public bool? StrictWired { get; set; } public string? AvoidLagPairs { get; set; } }
+    public sealed class ConnFilterBody { public string? Filter { get; set; } public int? MinBars { get; set; } public bool? NoWiden { get; set; } public bool? SameRegion { get; set; } public bool? StrictWired { get; set; } public string? AvoidLagPairs { get; set; } public bool? ExcludeVpn { get; set; } }
     public sealed class P2PPingBody { public int? MaxP2PPingMs { get; set; } }
     internal static bool ValidMaxP2PPing(int value) => P2PPingCapability.ValidChoice(value);
     public sealed class RegionBody { public string? Region { get; set; } }
@@ -1883,6 +1931,8 @@ public sealed partial class ClientParity : IAsyncDisposable
                 noWiden = prefs.NoWiden,
                 sameRegion = prefs.SameRegion,
                 strictWired = prefs.StrictWired,
+                excludeVpn = prefs.ExcludeVpn,
+                thisPcVpn = p.Vpn(null),
                 thisPc = here,
                 routes = p.Routes.Select(r => new { target = r.Target, kind = r.Kind }),
                 // the player's own numbers only (other players only ever see bars + wired / wifi / unknown)
@@ -1911,12 +1961,12 @@ public sealed partial class ClientParity : IAsyncDisposable
                 (p.PresenceTarget(me.CardId) is not { } target ||
                 p.P2PCapabilityFor(me.CardId, target.Url)?.AvoidLag is not { Enabled: true } avoid || !avoid.Choices.Contains(choice)))
                 throw new ApiException(400, "avoid_lag_unsupported", "This server does not support that lag avoidance choice.");
-            p.Filters.Set(me.CardId, new ConnPrefs(b.Filter ?? cur.Filter, b.MinBars ?? cur.MinBars, b.NoWiden ?? cur.NoWiden, b.SameRegion ?? cur.SameRegion, b.StrictWired ?? cur.StrictWired)
+            p.Filters.Set(me.CardId, new ConnPrefs(b.Filter ?? cur.Filter, b.MinBars ?? cur.MinBars, b.NoWiden ?? cur.NoWiden, b.SameRegion ?? cur.SameRegion, b.StrictWired ?? cur.StrictWired, b.ExcludeVpn ?? cur.ExcludeVpn)
                 { AvoidLagPairs = b.AvoidLagPairs ?? cur.AvoidLagPairs });
             rt.Log.Info("players", "A player changed their connection filter.");
             if (p.Here.Active().Contains(me.CardId)) _ = Task.Run(() => p.SendAsync(new[] { me.CardId }, p._cts.Token));
             var now = p.Filters.Prefs(me.CardId);
-            return Ok(new { filter = now.Filter, minBars = now.MinBars, noWiden = now.NoWiden, sameRegion = now.SameRegion, strictWired = now.StrictWired, avoidLagPairs = now.AvoidLagPairs });
+            return Ok(new { filter = now.Filter, minBars = now.MinBars, noWiden = now.NoWiden, sameRegion = now.SameRegion, strictWired = now.StrictWired, avoidLagPairs = now.AvoidLagPairs, excludeVpn = now.ExcludeVpn });
         });
 
         // ---- [2026-11-20 player region] the player's own region tag: the signed-in card owner only (no operator route) ----

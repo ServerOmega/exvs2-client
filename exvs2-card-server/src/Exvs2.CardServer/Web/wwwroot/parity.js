@@ -450,9 +450,24 @@ const plHookParts = (hookNote, already) => {
   if ((hookNote === "different" || hookNote === "both") && !has(PL_DIFF)) parts.push({ text: PL_DIFF, tip: PL_DIFF_TIP });
   return parts;
 };
-const plNameNote = (seat, hookNote) => {
+// [2026-12-20 standing player list tags] what the player's own Client reported with its presence, shown at any time: "No IPv6",
+// "Port not opened" or "Port changed". Only an explicit false / "closed" / "changed" counts, so an older Client or matchmaker (which
+// sends nothing) never gets a tag. A label the room already put on this player is not repeated.
+const PL_PORT_CLOSED = "Port not opened", PL_PORT_CHANGED = "Port changed";
+const plStandingParts = (p, already) => {
+  const parts = [];
+  if (!p || !p.name) return parts;
+  const has = t => already.some(x => x.text === t);
+  const ps = p.portStatus;
+  if (ps === "closed" && !has(PL_PORT_CLOSED)) parts.push({ text: PL_PORT_CLOSED, tip: "This player's router didn't open their game port automatically." });
+  if (ps === "changed" && !has(PL_PORT_CHANGED)) parts.push({ text: PL_PORT_CHANGED, tip: "This player's router opened their game port on a different port number." });
+  if (p.ipv6 === false && !has(PL_IPV6)) parts.push({ text: PL_IPV6, tip: PL_IPV6_TIP });
+  return parts;
+};
+const plNameNote = (seat, hookNote, p) => {
   const disc = plDisconnectParts(seat);
-  const parts = disc.concat(plHookParts(hookNote, disc));
+  const standing = plStandingParts(p, disc);
+  const parts = disc.concat(standing, plHookParts(hookNote, disc.concat(standing)));
   if (!parts.length) return null;
   const title = parts.map(p => p.tip).filter(Boolean).join(" ");
   return { text: parts.map(p => p.text).join(" · "), title: title || null };
@@ -725,7 +740,7 @@ pages.players = async () => {
     return td;
   };
   // [2026-12-13 players fit] data-label names the column, used as the label when a narrow panel stacks each row (parity.css)
-  const nameNote = p => plNameNote(plNoteSeat(noteIndex, p), p.hookNote);
+  const nameNote = p => plNameNote(plNoteSeat(noteIndex, p), p.hookNote, p);
   const appendNameNote = (td, p) => {
     const note = nameNote(p);
     if (note) td.append(el("div", { class: "pldiscnote", text: note.text, title: note.title }));
@@ -736,6 +751,8 @@ pages.players = async () => {
       "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null,
       title: plRowTone(seat).title });
     td.append(n);
+    // [2026-12-20 VPN tag] always shown when the player's Client says their game traffic goes through a VPN
+    if (p.vpn) td.append(" ", el("span", { class: "pill warn plvpn", "data-pl-vpn": "1", text: "VPN", title: "This player is using a VPN" }));
     appendNameNote(td, p);
     return td;
   };
@@ -745,6 +762,17 @@ pages.players = async () => {
     const td = el("td", { "data-label": "Connection" }, badges(p));
     const ms = p2p(seat);
     if (ms != null) td.append(" ", el("small", { class: "plp2p " + (ms < 80 ? "ping-ok" : ms < 150 ? "ping-mid" : "ping-bad"), text: `${ms} ms cab to cab`, title: "Measured by the hook in your current match" }));
+    // [2026-12-20 players list P2P ping] otherwise the P2P ping between you and this player: measured ("42 ms P2P") or
+    // estimated from both pings to the server ("~42 ms P2P"). The details are in the tooltip.
+    else if (Number.isFinite(p.p2pMs) && p.p2pMs >= 0) {
+      const v = Math.round(p.p2pMs), meas = p.p2pMeasured === true;
+      let tip;
+      if (!meas) tip = L("extra.pl_p2p_est_tip", "Estimated from both players' ping to the server. Play a match together to measure it.");
+      else if (Number.isFinite(p.p2pAgeSeconds) && p.p2pAgeSeconds >= 90) tip = L("extra.pl_p2p_meas_ago_tip", "Measured between your cab and this player's cab, {0} min ago.", Math.round(p.p2pAgeSeconds / 60));
+      else tip = L("extra.pl_p2p_meas_tip", "Measured between your cab and this player's cab.");
+      td.append(" ", el("small", { class: "plp2p " + (meas ? "" : "plp2pest ") + (v < 80 ? "ping-ok" : v < 150 ? "ping-mid" : "ping-bad"),
+        text: meas ? L("extra.pl_p2p_ms", "{0} ms P2P", v) : L("extra.pl_p2p_est_ms", "~{0} ms P2P", v), title: tip }));
+    }
     // [2026-12-15] this player has a filter on that your connection does not fit: say so, so a new player is not left wondering why they never match
     if (p.blockedByFilter) td.append(el("div", { class: "plfilternote", text: "You can't connect to this player because of a filter.",
       title: "This player has a filter on, and your connection does not meet it, so you can't be matched with them." }));
@@ -791,11 +819,11 @@ pages.players = async () => {
     // [2026-12-16 highlight] the whole row is outlined and tinted. Yellow while that other player may still be
     // connecting, blue once everyone is in the room, red if they disconnected. Your own row is not in this set.
     const cells = [
-      [sigOf(p.name, p.profileKey, plRowTone(seat).cls, nameNote(p)?.text || ""), () => nameCell(p, seat)],
+      [sigOf(p.name, p.profileKey, plRowTone(seat).cls, nameNote(p)?.text || "", !!p.vpn), () => nameCell(p, seat)],
       [sigOf(p.state, p.activity, p.waiting, p.room, p.privateRoom, !!(p.relayed || seat?.relayed), serverId, notLinked, notLinked ? (listed.find(x => x.id === serverId)?.label || serverLabel) : null),
         () => { const td = statusCell(p, serverId, serverLabel); const rpill = relayPill(p, seat); if (rpill) td.append(" ", rpill); return td; }],
       [plModeText(p), () => el("td", { "data-label": "Mode", text: plModeText(p) })],
-      [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured, p2p(seat), p.blockedByFilter), () => connCell(p, seat)],
+      [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured, p2p(seat), p.blockedByFilter, p.p2pMs, p.p2pMeasured, p.p2pAgeSeconds), () => connCell(p, seat)],
       ...flairParts(p, labels),
       [p.clientVersion || "", () => ver(p.clientVersion, " plcli")], [p.gameVersion || "", () => ver(p.gameVersion, " plgame")],
       [sigOf(p.clientVersion, p.gameVersion), () => versCell(p)],

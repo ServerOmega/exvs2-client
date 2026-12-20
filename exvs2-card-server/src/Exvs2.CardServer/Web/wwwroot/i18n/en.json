@@ -5368,5 +5368,20 @@
  "extra.hookopt_pkpe_note": "After a partner-lost error in the practice wait, if the battle still starts, both cabs go back in as a pair, not each with a CPU partner. On by default.",
  "app.bars_choice_limits_ping_between_players": "Your choice also limits the ping between players.",
  "app.bars_ping_to_server_brackets": "Bars (ping to the server): 5 bars = 40 ms or less · 4 bars = 41-80 ms · 3 bars = 81-130 ms · 2 bars = 131-200 ms · 1 bar = over 200 ms. Jitter and packet loss can lower bars.",
- "app.bars_choice_ping_between_players_limits": "Ping between players allowed by your choice: 5 only = up to 80 ms · 4+ = up to 160 ms · 3+ = up to 260 ms · Any = no limit."
+ "app.bars_choice_ping_between_players_limits": "Ping between players allowed by your choice: 5 only = up to 80 ms · 4+ = up to 160 ms · 3+ = up to 260 ms · Any = no limit.",
+ "extra.pl_p2p_ms": "{0} ms P2P",
+ "extra.pl_p2p_est_ms": "~{0} ms P2P",
+ "extra.pl_p2p_meas_tip": "Measured between your cab and this player's cab.",
+ "extra.pl_p2p_meas_ago_tip": "Measured between your cab and this player's cab, {0} min ago.",
+ "extra.pl_p2p_est_tip": "Estimated from both players' ping to the server. Play a match together to measure it.",
+ "extra.pl_vpn": "VPN",
+ "extra.pl_vpn_tip": "This player is using a VPN",
+ "extra.conn_exclude_vpn": "Exclude VPN users",
+ "extra.conn_exclude_vpn_note": "Don't match with players who use a VPN, however long you search. Players on a VPN show a VPN tag in the Players list.",
+ "extra.conn_this_pc_vpn": "This PC's game traffic goes through a VPN",
+ "extra.pl_standing_port_closed_tip": "This player's router didn't open their game port automatically.",
+ "extra.pl_standing_port_changed_tip": "This player's router opened their game port on a different port number.",
+ "extra.nd_standing_none": "Players list: no connection tags are shown under your name.",
+ "extra.nd_standing_seen": "Players list: other players see {0} under your name.",
+ "extra.nd_standing_and": "{0} and {1}"
 }
