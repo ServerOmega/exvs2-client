@@ -450,9 +450,24 @@ const plHookParts = (hookNote, already) => {
   if ((hookNote === "different" || hookNote === "both") && !has(PL_DIFF)) parts.push({ text: PL_DIFF, tip: PL_DIFF_TIP });
   return parts;
 };
-const plNameNote = (seat, hookNote) => {
+// [2026-12-20 standing player list tags] what the player's own Client reported with its presence, shown at any time: "No IPv6",
+// "Port not opened" or "Port changed". Only an explicit false / "closed" / "changed" counts, so an older Client or matchmaker (which
+// sends nothing) never gets a tag. A label the room already put on this player is not repeated.
+const PL_PORT_CLOSED = "Port not opened", PL_PORT_CHANGED = "Port changed";
+const plStandingParts = (p, already) => {
+  const parts = [];
+  if (!p || !p.name) return parts;
+  const has = t => already.some(x => x.text === t);
+  const ps = p.portStatus;
+  if (ps === "closed" && !has(PL_PORT_CLOSED)) parts.push({ text: PL_PORT_CLOSED, tip: "This player's router didn't open their game port automatically." });
+  if (ps === "changed" && !has(PL_PORT_CHANGED)) parts.push({ text: PL_PORT_CHANGED, tip: "This player's router opened their game port on a different port number." });
+  if (p.ipv6 === false && !has(PL_IPV6)) parts.push({ text: PL_IPV6, tip: PL_IPV6_TIP });
+  return parts;
+};
+const plNameNote = (seat, hookNote, p) => {
   const disc = plDisconnectParts(seat);
-  const parts = disc.concat(plHookParts(hookNote, disc));
+  const standing = plStandingParts(p, disc);
+  const parts = disc.concat(standing, plHookParts(hookNote, disc.concat(standing)));
   if (!parts.length) return null;
   const title = parts.map(p => p.tip).filter(Boolean).join(" ");
   return { text: parts.map(p => p.text).join(" · "), title: title || null };
@@ -725,7 +740,7 @@ pages.players = async () => {
     return td;
   };
   // [2026-12-13 players fit] data-label names the column, used as the label when a narrow panel stacks each row (parity.css)
-  const nameNote = p => plNameNote(plNoteSeat(noteIndex, p), p.hookNote);
+  const nameNote = p => plNameNote(plNoteSeat(noteIndex, p), p.hookNote, p);
   const appendNameNote = (td, p) => {
     const note = nameNote(p);
     if (note) td.append(el("div", { class: "pldiscnote", text: note.text, title: note.title }));

@@ -346,6 +346,12 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     public string? Activity { get; init; }
     /// <summary>[2026-12-08 presence] Seconds since <see cref="Activity"/> started.</summary>
     public int? ActivityAgeSeconds { get; init; }
+    /// <summary>[2026-12-20 standing player list tags] Whether this PC has a working (global) IPv6 address: true = yes, false = no.
+    /// Null = not known (the check couldn't run, or an older Client): the matchmaker then shows no "No IPv6" tag.</summary>
+    public bool? Ipv6 { get; init; }
+    /// <summary>[2026-12-20 standing player list tags] The router port mapper's standing result: "open", "closed" (the router didn't open
+    /// the game port) or "changed" (it opened it on another port number). Null = not known. Older matchmakers ignore it.</summary>
+    public string? PortStatus { get; init; }
 }
 
 /// <summary>
@@ -759,6 +765,10 @@ public sealed class PlayerListClient
                 // every report restates it, so an omitted value clears it. Older matchmakers ignore both.
                 activity = CardActivityLog.Clean(r.Activity),
                 activityAgeSeconds = CardActivityLog.Clean(r.Activity) is null ? (int?)null : Math.Clamp(r.ActivityAgeSeconds ?? 0, 0, 3600),
+                // [2026-12-20 standing player list tags] this PC's IPv6 and router port result, as already known; omitted (null) when not
+                // known, and every report restates them so the matchmaker follows a change. Older matchmakers ignore both.
+                ipv6 = r.Ipv6,
+                portStatus = StandingNetTags.CleanPort(r.PortStatus),
             }),
         };
         req.Headers.Add("X-Tag-Secret", secret.Trim());
@@ -965,6 +975,9 @@ public sealed class PlayerListClient
             PrivateRoom = PlayerRoom.CleanLocked(o["privateRoom"]),
             Waiting = row.State == "searching" && o["waiting"] is JsonValue wv && wv.TryGetValue<bool>(out var w) && w,
             Relayed = row.State == "in_match" && o["relayed"] is JsonValue rv && rv.TryGetValue<bool>(out var rl) && rl,
+            // [2026-12-20 standing player list tags] only an explicit false / "closed" / "changed" from a newer matchmaker; anything else is no tag
+            Ipv6 = row.Name is not null && o["ipv6"] is JsonValue v6 && v6.TryGetValue<bool>(out var v6b) && !v6b ? false : null,
+            PortStatus = row.Name is not null && Str(o["portStatus"]) is StandingNetTags.Closed or StandingNetTags.Changed ? Str(o["portStatus"]) : null,
         };
     }
 
@@ -1079,6 +1092,14 @@ public sealed partial record PlayerRow
     /// "different" (the DLL is not an EXVS2 hook), or "both". Null for everyone else. The public list never says this.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? HookNote { get; init; }
+    /// <summary>[2026-12-20 standing player list tags] false = this player's Client reported that its PC has no working IPv6. Null = has IPv6,
+    /// or not known (older Client or matchmaker): no tag. Never on a row without a name.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Ipv6 { get; init; }
+    /// <summary>[2026-12-20 standing player list tags] "closed" (the player's router didn't open the game port) or "changed" (it opened it on
+    /// another port number), as their Client reported. Null = open or not known: no tag.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PortStatus { get; init; }
 }
 
 /// <summary>

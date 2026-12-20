@@ -7,6 +7,8 @@ using Exvs2.CardServer.Hosting;
 using Exvs2.CardServer.Http;
 using Exvs2.CardServer.Local.GameFiles;
 using Exvs2.CardServer.Local.Net;
+using Exvs2.CardServer.Local.Net.PortMap;
+using Exvs2.CardServer.Local.Parity;
 
 namespace Exvs2.CardServer.Web;
 
@@ -148,7 +150,60 @@ public static class ClientNetDiag
             }
         }
         catch (Exception) { }
-        return new Inputs(up, internet, name, set, reached, ms, link, state, line, v6, vpn, fps);
+        var inputs = new Inputs(up, internet, name, set, reached, ms, link, state, line, v6, vpn, fps);
+        // [2026-12-20 standing player list tags] this run is a fresh look at this PC: its IPv6 and port results become the standing
+        // ones the Players list tags use, so Settings and the tags say the same thing.
+        try
+        {
+            var report = rt.PortMap.Report();
+            var (found, moved) = (false, false);
+            if (state is "failed" or "partial" or "off") (found, moved) = await RouterMappingAsync(report, ct);
+            // no network: the adapters say nothing reliable about IPv6, so leave the standing IPv6 as it was
+            StandingNetTags.NoteDiagnostics(up ? v6 : null, StandingNetTags.PortStatusOfDiagnostics(state, report, found, moved));
+        }
+        catch (Exception) { }
+        return inputs;
+    }
+
+    /// <summary>[2026-12-20 standing player list tags] Read-only UPnP question: does the router have a UDP mapping on a game port
+    /// (48001-48016, or the running cabs' ports) that points at this PC, whoever made it? A manual forward on the router shows up
+    /// here even when automatic opening failed or is off. (false, false) when UPnP isn't available or nothing is mapped.</summary>
+    internal static Func<PortMapReport?, CancellationToken, Task<(bool Found, bool Changed)>>? RouterMappingOverride;
+
+    private static async Task<(bool Found, bool Changed)> RouterMappingAsync(PortMapReport? report, CancellationToken ct)
+    {
+        if (RouterMappingOverride is { } o) return await o(report, ct);
+        try
+        {
+            var disc = new PortMapDiscovery();
+            var lan = disc.MainLanAddress();
+            var upnp = (await disc.DiscoverAsync(lan, ct)).OfType<UpnpBackend>().FirstOrDefault();
+            if (upnp is null) return (false, false);
+            var own = disc.OwnAddresses();
+            var ports = report is { Ports.Count: > 0 } ? report.Ports.Select(x => x.Port).Distinct().ToList()
+                : Enumerable.Range(PortWish.FirstSeat, PortWish.LastSeat).Select(PortWish.PortOfSeat).ToList();
+            var found = false; var changed = false;
+            foreach (var port in ports)
+            {
+                if (await upnp.MappedInternalPortAsync(port, own, ct) is not int inner) continue;
+                found = true;
+                if (inner != port) changed = true;
+            }
+            return (found, changed);
+        }
+        catch (Exception) { return (false, false); }
+    }
+
+    /// <summary>[2026-12-20 standing player list tags] One plain line: how other players see this PC on the Players list right now.</summary>
+    public static string StandingLine(bool? ipv6, string? portStatus)
+    {
+        var parts = new List<string>();
+        if (portStatus == StandingNetTags.Closed) parts.Add("Port not opened");
+        else if (portStatus == StandingNetTags.Changed) parts.Add("Port changed");
+        if (ipv6 == false) parts.Add("No IPv6");
+        return parts.Count == 0
+            ? "Players list: no connection tags are shown under your name."
+            : "Players list: other players see " + string.Join(" and ", parts.Select(x => "\"" + x + "\"")) + " under your name.";
     }
 
     public static void Map(WebApplication app, ClientRuntime rt)
@@ -158,7 +213,14 @@ public static class ClientNetDiag
             if (!rt.Security.Operator(h)) throw new ApiException(403, "operator_only", "Operator only: use this PC, or sign in with the operator password.");
             var inputs = await Gather(rt, h.RequestAborted);
             var checks = Build(inputs);
-            return Results.Json(new { checks = checks.Select(c => new { id = c.Id, name = c.Name, state = c.State, line = c.Line }), at = DateTimeOffset.UtcNow }, Json);
+            // [2026-12-20 standing player list tags] the standing status the Players list tags use, from the same shared state
+            var (standingV6, standingPort) = StandingNetTags.Current(inputs.HasPublicIpv6);
+            return Results.Json(new
+            {
+                checks = checks.Select(c => new { id = c.Id, name = c.Name, state = c.State, line = c.Line }),
+                standing = new { ipv6 = standingV6, portStatus = standingPort, line = StandingLine(standingV6, standingPort) },
+                at = DateTimeOffset.UtcNow,
+            }, Json);
         });
     }
 }

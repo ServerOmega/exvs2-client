@@ -5368,5 +5368,10 @@
  "extra.hookopt_pkpe_note": "練習の待機中にパートナー切断のエラーが出ても対戦が始まった場合、各筐体がCPUパートナーと再エントリーするのではなく、2台がペアのまま再エントリーします。初期設定はオンです。",
  "app.bars_choice_limits_ping_between_players": "選んだ設定は、プレイヤー同士の ping も制限します。",
  "app.bars_ping_to_server_brackets": "バー（サーバーまでの ping）: 5 バー = 40 ms 以下 · 4 バー = 41～80 ms · 3 バー = 81～130 ms · 2 バー = 131～200 ms · 1 バー = 200 ms 超。ジッターやパケットロスでバーが下がることがあります。",
- "app.bars_choice_ping_between_players_limits": "選んだ設定で許可されるプレイヤー同士の ping: 5 のみ = 80 ms まで · 4 以上 = 160 ms まで · 3 以上 = 260 ms まで · 指定なし = 制限なし。"
+ "app.bars_choice_ping_between_players_limits": "選んだ設定で許可されるプレイヤー同士の ping: 5 のみ = 80 ms まで · 4 以上 = 160 ms まで · 3 以上 = 260 ms まで · 指定なし = 制限なし。",
+ "extra.pl_standing_port_closed_tip": "このプレイヤーのルーターはゲームポートを自動で開きませんでした。",
+ "extra.pl_standing_port_changed_tip": "このプレイヤーのルーターはゲームポートを別のポート番号で開きました。",
+ "extra.nd_standing_none": "プレイヤー一覧：あなたの名前の下に接続タグは表示されません。",
+ "extra.nd_standing_seen": "プレイヤー一覧：他のプレイヤーには、あなたの名前の下に{0}が表示されます。",
+ "extra.nd_standing_and": "{0}と{1}"
 }
