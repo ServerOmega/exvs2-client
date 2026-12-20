@@ -723,7 +723,7 @@ public sealed class PlayerListClient
                 probeSession = Net.LinkProbeClient.ValidSession(r.ProbeSession) ? r.ProbeSession : null,
                 // [2026-11-20 quality] minimum bars (0 = any) and "never widen"; older matchmakers ignore both
                 minBars = ConnPrefs.CleanBars(r.MinBars),
-                maxP2pPingMs = P2PPingCapability.ValidChoice(r.MaxP2PPingMs) ? r.MaxP2PPingMs : 0,
+                maxP2pPingMs = P2PPingCapability.FromMinBars(r.MinBars),   // [2026-12-20] follows this card's minimum bars (for servers with the separate limit)
                 avoidLagPairs = LagAvoidCapability.ValidChoice(r.AvoidLagPairs) ? r.AvoidLagPairs : "off",
                 noWiden = r.NoWiden,
                 strictWired = r.StrictWired && ConnFilters.Clean(r.ConnFilter) == ConnFilters.WiredOnly,

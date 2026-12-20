@@ -922,7 +922,6 @@ public sealed partial class ClientParity : IAsyncDisposable
                     MinBars: prefs.MinBars, NoWiden: prefs.NoWiden, Region: Regions.Get(id), SameRegion: prefs.SameRegion,
                     MatchesDone: Here.MatchesDone(id), StrictWired: prefs.StrictWired)
                     {
-                        MaxP2PPingMs = _rt.Settings.MaxP2PPingMs,
                         AvoidLagPairs = prefs.AvoidLagPairs,
                         // [2026-12-08 profiles] every profile is shared: always say so and always send the summary
                         ShareProfile = true, Profile = ProfileSummary(ctx, id),

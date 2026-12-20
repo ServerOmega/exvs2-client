@@ -8,6 +8,9 @@ public sealed record P2PPingCapability(bool Enabled, bool PeerRtt, int MinSample
 {
     public LagAvoidCapability? AvoidLag { get; init; }
     public static bool ValidChoice(int value) => value is 0 or 80 or 120 or 160 or 200;
+    /// <summary>[2026-12-20] The separate max P2P ping a server from the earlier proposal gets for a minimum-bars choice:
+    /// 5 only = 80, 4+ = 160, 3+ = 200 ms (its loosest choice), Any = 0. Servers that follow bars ignore the field.</summary>
+    public static int FromMinBars(int minBars) => ConnPrefs.CleanBars(minBars) switch { 5 => 80, 4 => 160, 3 => 200, _ => 0 };
 
     public static P2PPingCapability? Parse(JsonNode? node)
     {

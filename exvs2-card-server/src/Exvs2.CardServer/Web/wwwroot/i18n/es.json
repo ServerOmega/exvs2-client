@@ -5365,5 +5365,6 @@
  "extra.hookopt_urm_note": "Sigue ofreciendo RETURN MATCH después de una partida, sin el límite de dos seguidas. Las salas personalizadas siguen necesitando Rematch activado, y todos los jugadores necesitan tarjeta. Activado por defecto.",
  "extra.hookopt_play_note": "Cambios opcionales en cómo se juega una sesión. La mayoría empiezan desactivados; las opciones de juego libre y las revanchas ilimitadas empiezan activadas.",
  "extra.hookopt_pkpe": "Mantener la pareja junta después de un error en la práctica",
- "extra.hookopt_pkpe_note": "Si ocurre un error de compañero perdido durante la espera de práctica pero la batalla igualmente comienza, ambas cabinas vuelven a entrar como pareja en lugar de cada una con un compañero CPU. Activado por defecto."
+ "extra.hookopt_pkpe_note": "Si ocurre un error de compañero perdido durante la espera de práctica pero la batalla igualmente comienza, ambas cabinas vuelven a entrar como pareja en lugar de cada una con un compañero CPU. Activado por defecto.",
+ "app.bars_choice_limits_ping_between_players": "Tu elección también limita el ping entre jugadores."
 }

@@ -69,30 +69,19 @@ function cardHarness({ hash = "", images = true, connection = {} } = {}) {
   return { doc, calls, writes, renders, location, open, editor, groups, items, selected, heading, clickItem, hashTo, win };
 }
 
-test("P2P preference: capability-gated operator control persists separately from the card filter", async () => {
+test("P2P ping follows Minimum connection: no separate Max player ping control", async () => {
   const h = cardHarness({ hash: "#connection", connection: {
-    maxP2PPingMs: 120, canEditMaxP2PPing: true, serverState: "off", p2pPing: { enabled: true, choicesMs: [80, 120, 160, 200] },
+    maxP2PPingMs: 120, canEditMaxP2PPing: true, serverState: "on", p2pPing: { enabled: true, choicesMs: [80, 120, 160, 200] },
   } });
   await h.open();
-  const pick = h.editor().querySelector('select[aria-label="Max player ping (P2P)"]');
-  assert.ok(pick);
-  assert.equal(pick.value, "120");
-  assert.equal(pick.disabled, false);
-  assert.deepEqual(pick.querySelectorAll("option").map(o => o.value), ["0", "80", "120", "160", "200"]);
-  pick.value = "80";
+  assert.equal(h.editor().querySelector('select[aria-label="Max player ping (P2P)"]'), null);
+  assert.doesNotMatch(h.editor().textContent, /Max player ping/);
+  assert.match(h.editor().textContent, /Your choice also limits the ping between players/);
   const save = h.editor().querySelector('button[aria-label="Save Connection"]');
   save.dispatch("click", { currentTarget: save });
   await settle();
-  assert.deepEqual(JSON.parse(JSON.stringify(h.writes.find(w => w.url === "/api/op/match-prefs/p2p").body)), { maxP2PPingMs: 80 });
   assert.ok(h.writes.some(w => w.url === "/api/card/connfilter"));
-  assert.match(h.editor().textContent, /not connection bars to the server/);
-  assert.match(h.editor().textContent, /even with Never widen/);
-  assert.match(h.editor().textContent, /P2P ping limit is separate/);
-  assert.doesNotMatch(h.editor().textContent, /Matches ignore these settings/);
-  for (const connection of [{ canEditMaxP2PPing: true }, { canEditMaxP2PPing: false, p2pPing: { enabled: true } }]) {
-    const old = cardHarness({ hash: "#connection", connection }); await old.open();
-    assert.equal(old.editor().querySelector('select[aria-label="Max player ping (P2P)"]').disabled, true);
-  }
+  assert.ok(!h.writes.some(w => w.url === "/api/op/match-prefs/p2p"));
 });
 
 test("Avoid laggy players: hidden on old servers, per-card On default and restricted Always is explained", async () => {
@@ -106,9 +95,9 @@ test("Avoid laggy players: hidden on old servers, per-card On default and restri
   const save = h.editor().querySelector('button[aria-label="Save Connection"]');
   save.dispatch("click", { currentTarget: save }); await settle();
   assert.equal(h.writes.find(w => w.url === "/api/card/connfilter").body.avoidLagPairs, "off");
-  assert.match(h.editor().textContent, /290 ms \(p50\).*60 minutes.*30 s/);
-  assert.match(h.editor().textContent, /Lag avoidance is separate/);
-  assert.doesNotMatch(h.editor().textContent, /Matches ignore these settings/);
+  assert.match(h.editor().textContent, /Keeps you away from players you lagged with in a recent battle/);
+  assert.doesNotMatch(h.editor().textContent, /separate from Max player ping/);
+  assert.match(h.editor().textContent, /Matches ignore these settings/);
   const old = cardHarness({ hash: "#connection" }); await old.open();
   assert.equal(old.editor().querySelector('select[aria-label="Avoid laggy players"]').closest(".oe-inner").hidden, true);
   connection.avoidLagPairs = "always";

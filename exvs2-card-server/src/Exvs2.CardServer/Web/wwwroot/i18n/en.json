@@ -5365,5 +5365,6 @@
  "extra.hookopt_urm_note": "Keep offering RETURN MATCH after a match, with no limit of two in a row. Custom rooms still need Rematch on, and every player needs a card. On by default.",
  "extra.hookopt_play_note": "Optional changes to how a session plays. Most start off; the free play options and unlimited return matches start on.",
  "extra.hookopt_pkpe": "Keep the pair together after a practice error",
- "extra.hookopt_pkpe_note": "After a partner-lost error in the practice wait, if the battle still starts, both cabs go back in as a pair, not each with a CPU partner. On by default."
+ "extra.hookopt_pkpe_note": "After a partner-lost error in the practice wait, if the battle still starts, both cabs go back in as a pair, not each with a CPU partner. On by default.",
+ "app.bars_choice_limits_ping_between_players": "Your choice also limits the ping between players."
 }

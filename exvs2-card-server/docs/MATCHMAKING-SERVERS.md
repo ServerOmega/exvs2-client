@@ -83,28 +83,15 @@ Each match history row stored on this card server records the matchmaking server
 - A player who played on Server A, then EU, then a third-party server, then Server A again keeps all of those matches, each tagged with the server they were played on.
 - Views in the launcher and the CLI can show that label next to each match.
 
-## Preferred maximum player-to-player ping
+## Player-to-player ping follows Minimum connection
 
-Match preferences, next to **Minimum connection**, includes **Max player ping
-(P2P)**: Any (default), 80, 120, 160 or 200 ms. This is a cab-to-cab RTT estimate,
-not the connection bars measured to the matchmaking server. A stricter limit can
-increase waits, particularly when all six human pairs in a four-player room
-must qualify. The operator's setting is saved once per Client and sent for every
-active card as `maxP2pPingMs` in presence, including explicit 0 for Any.
-
-The control is unavailable until that card's own server advertises the version-1
-`p2pPing` capability. It is independent of the minimum-bars filter: a server with
-that filter disabled can still support P2P limits. Only this Client's operator
-can change the shared setting. Private/custom and friend rooms ignore it.
-This is a preferred limit, not a hard guarantee: the server can widen it while
-searching, independently of **Never widen**, and can fall back to estimates when
-fresh measurements are unavailable. The server supplies its widening schedule;
-the Client does not invent a countdown.
-On the supporting server, each pair uses the stricter player's current limit
-and that player's own search wait. Fresh measured RTT is preferred to an
-estimate; unknown RTT does not block a match. Whether this limit survives the
-server's quality-fallback policy is also server-controlled. Search-time on/off
-comparison telemetry is server-side logging, not an additional Client collector.
+There is no separate **Max player ping (P2P)** control. The **Minimum connection**
+choice (Any, 3+, 4+, 5 only) in Match preferences also sets the limit on the ping
+between players, and it widens together with the bars (and stays with **Never
+widen my search**). The Client still restates `maxP2pPingMs` in each card's
+presence for servers from the earlier proposal that have a separate limit:
+5 only = 80, 4+ = 160, 3+ = 200 ms, Any = 0. Servers that follow bars ignore it.
+The earlier Client-wide `MaxP2PPingMs` setting is no longer sent.
 
 With `peerRtt` true and either `p2pPing.enabled` or `avoidLag.enabled` true, the Client retains a small,
 memory-only set of battle RTT snapshots from the hook's `lh.lv=1` block and sends
@@ -145,7 +132,7 @@ The server advertises its metric, threshold, hold and cooldown. Defaults:
 remember a pair whose battle p50 exceeds 290 ms for 60 minutes. If either player
 opts in, On tries other rooms first and can match the pair after 30 seconds if
 needed. Always keeps them apart during the cooldown and may time out. This
-policy is independent of Max P2P ping. If a new server disallows Always, the
+policy is independent of the Minimum connection choice. If a new server disallows Always, the
 saved choice remains Always on the wire, but the server treats it as On and the
 UI explicitly explains that downgrade; it never silently becomes Off.
 

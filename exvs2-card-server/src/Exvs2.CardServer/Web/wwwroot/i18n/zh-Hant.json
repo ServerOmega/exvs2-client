@@ -5365,5 +5365,6 @@
  "extra.hookopt_urm_note": "對戰後可持續提供 RETURN MATCH，不再限制連續兩次。自訂房間仍須開啟 Rematch，且每位玩家都需要卡片。預設為開啟。",
  "extra.hookopt_play_note": "改變遊玩方式的選用設定。大多預設為關閉；免費遊玩選項與無限回戰預設為開啟。",
  "extra.hookopt_pkpe": "練習出錯後仍保持組隊",
- "extra.hookopt_pkpe_note": "如果在練習等待期間出現搭檔遺失錯誤，但戰鬥仍然開始，兩台機台會以組隊方式重新進入，而不是各自與 CPU 搭檔進入。預設為開啟。"
+ "extra.hookopt_pkpe_note": "如果在練習等待期間出現搭檔遺失錯誤，但戰鬥仍然開始，兩台機台會以組隊方式重新進入，而不是各自與 CPU 搭檔進入。預設為開啟。",
+ "app.bars_choice_limits_ping_between_players": "你的選擇也會限制玩家之間的延遲。"
 }

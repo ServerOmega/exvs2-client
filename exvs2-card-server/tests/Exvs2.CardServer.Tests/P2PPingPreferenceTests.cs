@@ -83,17 +83,22 @@ public class P2PPingPreferenceTests
         var second = await CurrentRoomTests.MakeCard(c, 582, "SECOND");
         c.Rt.Parity.Here.Seen(first.Id);
         c.Rt.Parity.Here.Seen(second.Id);
-        c.Rt.Settings.MaxP2PPingMs = 120;
+        // [2026-12-20] the sent limit follows each card's own minimum bars: 4+ = 160 ms, Any = 0
+        c.Rt.Settings.MaxP2PPingMs = 120;   // the old Client-wide setting is no longer sent
+        c.Rt.Parity.Filters.Set(first.Id, new ConnPrefs("anyone", 4, false));
         mm.PresenceReply = Supported;
         await c.Rt.Parity.SendAsync(c.Rt.Parity.Here.Active(), CancellationToken.None);
         var reports = mm.Snapshot().Where(r => r.Path == "/tag/presence").ToArray();
         Assert.Equal(2, reports.Length);
-        Assert.All(reports, r => Assert.Equal(120, JsonNode.Parse(r.Body)!["maxP2pPingMs"]!.GetValue<int>()));
+        Assert.Equal(new[] { 0, 160 }, reports.Select(r => JsonNode.Parse(r.Body)!["maxP2pPingMs"]!.GetValue<int>()).OrderBy(x => x).ToArray());
+        Assert.Equal(80, P2PPingCapability.FromMinBars(5));
+        Assert.Equal(200, P2PPingCapability.FromMinBars(3));
+        Assert.Equal(0, P2PPingCapability.FromMinBars(0));
         var source = c.Rt.Parity.PresenceTarget(first.Id)!.Value.Url;
         Assert.True(c.Rt.Parity.P2PCapabilityFor(first.Id, source)!.Enabled);
         Assert.Null(c.Rt.Parity.P2PCapabilityFor(first.Id, "https://other.invalid"));
         Assert.False(c.Rt.Parity.ConnStatus[first.Id].Enabled); // top-level capability survives disabled bars filter
-        c.Rt.Settings.MaxP2PPingMs = 0;
+        c.Rt.Parity.Filters.Set(first.Id, new ConnPrefs("anyone", 0, false));
         mm.PresenceReply = "{\"ok\":true}";
         await c.Rt.Parity.SendAsync(c.Rt.Parity.Here.Active(), CancellationToken.None);
         Assert.Equal(4, mm.Snapshot().Count(r => r.Path == "/tag/presence"));
