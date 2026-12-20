@@ -55,9 +55,23 @@ public sealed partial class CurrentRoomWatch
                 && EmptySearchCheck(ctx, card.PilotId, result.At, Now());
     }
 
+    // Called with _relayGate held. A return match is played in the same room: once this pilot's newest communication check
+    // (after the saved result) shows peers or a found player, the room is current again and is no longer suppressed.
+    private bool ReturnedToRoom(long cardId, uint pilot, ServerContext? ctx, CompletedRoom result)
+    {
+        if (ctx?.Game.PreBattle.Of(pilot, result.At) is not { } check || check.At <= result.At) return false;
+        if (!(check.Players.Count > 0 || check.FoundPlayer == true)) return false;
+        foreach (var key in _retiredRooms.Keys.Where(k => k.Card == cardId && k.Room == result.RoomId).ToList()) _retiredRooms.Remove(key);
+        RelayLog($"Room {result.RoomId} is current again: a later communication check found players (return match)");
+        return true;
+    }
+
     private bool RetiredRoom(long cardId, uint roomId, (string Url, string Secret)? source)
     {
         if (!_retiredRooms.ContainsKey((cardId, roomId, source))) return false;
+        if (_rt.Server?.Context is { } ctx && ctx.Cards.FindById(cardId) is { PilotId: > 0 } card
+            && _completedRooms.TryGetValue(cardId, out var result) && result.RoomId == roomId
+            && ReturnedToRoom(cardId, card.PilotId, ctx, result)) return false;
         _retiredRooms[(cardId, roomId, source)] = Now();
         return true;
     }

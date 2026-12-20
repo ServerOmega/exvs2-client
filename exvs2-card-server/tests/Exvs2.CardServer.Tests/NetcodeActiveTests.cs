@@ -255,7 +255,7 @@ public class NetcodeActiveTests
     }
 
     [Fact]
-    public void Row_says_checking_right_after_a_cab_comes_up_then_unknown_without_fresh_evidence()
+    public void Row_says_checking_right_after_a_cab_comes_up_then_off_without_fresh_evidence_until_verified()
     {
         using var f = new Fixture();
         var clock = new Clock(DateTimeOffset.UtcNow);
@@ -263,10 +263,41 @@ public class NetcodeActiveTests
         Assert.Equal(CabNetStatus.CheckingLine, g.RowLine(f.Cab));
         Assert.Null(g.Check(f.Cab).NetActive);
         clock.Now += CabNetStatus.Grace + TimeSpan.FromSeconds(1);
-        Assert.Null(g.RowLine(f.Cab));
-        Assert.Null(g.Check(f.Cab).NetActive);
+        // never verified on during this boot: no fresh status is reported off, as before, so no server lets it queue
+        Assert.Equal(CabNetStatus.NoStatusLine, g.RowLine(f.Cab));
+        Assert.False(g.Check(f.Cab).NetActive);
         f.LiveNow = Snap(On);
         Assert.Null(g.RowLine(f.Cab));
+        Assert.True(g.Check(f.Cab).NetActive);
+    }
+
+    [Fact]
+    public void Never_verified_cab_with_a_stale_file_is_off_and_a_verified_cab_carries_then_becomes_unknown()
+    {
+        using var f = new Fixture();
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var gate = f.Gate(clock);
+        f.LiveNow = null;
+        Assert.Null(gate.Check(f.Cab).NetActive);   // just came up: checking
+        clock.Now += CabNetStatus.Grace + TimeSpan.FromSeconds(1);
+        Assert.False(gate.Check(f.Cab).NetActive);
+        f.LiveNow = Snap(On) with { At = clock.Now };
+        Assert.True(gate.Check(f.Cab).NetActive);
+        f.LiveNow = null;
+        clock.Now += TimeSpan.FromSeconds(60);
+        Assert.True(gate.Check(f.Cab).NetActive);   // bounded carry after a verified boot
+        clock.Now += CabNetStatus.ActiveCarry;
+        Assert.Null(gate.Check(f.Cab).NetActive);   // verified earlier this boot: unknown after the carry, never a false "off"
+    }
+
+    [Fact]
+    public void Boot_holds_a_hook_that_reports_off_even_when_its_failure_details_are_incomplete()
+    {
+        using var f = new Fixture();
+        f.LiveNow = Snap(On with { Active = false, PatchCheck = -1, DetourCheck = -1, Detours = -1, DelayPoll = -1, Build = -1 });
+        var gate = f.Gate();
+        Assert.False(gate.AllowQueue(Tag, null));
+        Assert.Equal(CabNetState.NetcodeOff, gate.Check(f.Cab).State);
     }
 
     [Fact]
@@ -324,9 +355,10 @@ public class NetcodeActiveTests
         Assert.False(gate.Check(f.Cab).NetActive);
         Assert.True(gate.Check(f.Cab).BlocksOnline);
         f.LiveNow = null;
-        Assert.Null(gate.Check(f.Cab).NetActive); // absence does not preserve a hard false forever
+        Assert.False(gate.Check(f.Cab).NetActive); // a confirmed off stays off while the file is missing or stale
+        Assert.True(gate.Check(f.Cab).BlocksOnline);
         f.LiveNow = Snap(Off) with { At = clock.Now };
-        Assert.Null(gate.Check(f.Cab).NetActive);
+        Assert.False(gate.Check(f.Cab).NetActive);
         f.Running = false;
         gate.Check(f.Cab);
         f.Running = true;

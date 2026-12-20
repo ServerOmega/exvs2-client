@@ -184,6 +184,24 @@ public sealed class PairTransportLeaseTests
     }
 
     [Fact]
+    public async Task Return_match_in_the_same_room_gets_its_transport_back_after_a_check_with_players()
+    {
+        await using var f = await Fixture.Start();
+        f.SaveResult();
+        f.Now = f.Now.AddSeconds(26);
+        f.EmptyCheck();
+        await f.Poll();
+        Assert.False(File.Exists(f.FilePath));
+        f.Now = f.Now.AddSeconds(5);
+        f.Client.Rt.Server!.Context.Game.PreBattle.Note(
+            new(f.Now, f.Pilot, 0, 0, 0, new[] { new PreBattleStore.Peer(9001, "", 0, 40, 0, 0) }, 0) { FoundPlayer = true });
+        await f.Poll(); // the server still returns the same room: the return match is played there
+        Assert.True(File.Exists(f.FilePath));
+        Assert.True(f.Watch.Cards().Single().Room.Live);
+        Assert.Null(ClientCurrentRoom.SearchingNow(f.Client.Rt, null));
+    }
+
+    [Fact]
     public async Task New_pair_room_supersedes_the_finished_room_and_its_queued_lease_still_renews()
     {
         await using var f = await Fixture.Start();

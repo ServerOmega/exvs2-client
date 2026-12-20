@@ -25,6 +25,8 @@ public sealed class CabNetGate
     readonly ConcurrentDictionary<string, Inactive> _inactive = new(StringComparer.OrdinalIgnoreCase);
     readonly ConcurrentDictionary<string, string> _logged = new(StringComparer.OrdinalIgnoreCase);
     readonly ConcurrentDictionary<string, DateTimeOffset> _lastActive = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Cabs whose hook reported its netcode off (confirmed) during this boot: missing evidence afterwards does not lift that.</summary>
+    readonly ConcurrentDictionary<string, byte> _offSeen = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>How long RegisterPcb waits for the live file (tests shorten it).</summary>
     public TimeSpan BootWait { get; set; } = CabNetStatus.BootWait;
@@ -71,7 +73,7 @@ public sealed class CabNetGate
         {
             _up.TryRemove(g.Path, out _); _held.TryRemove(g.Path, out _);
             _inactive.TryRemove(g.Path, out _); _logged.TryRemove(g.Path, out _);
-            _lastActive.TryRemove(g.Path, out _);
+            _lastActive.TryRemove(g.Path, out _); _offSeen.TryRemove(g.Path, out _);
             var exe = Exe(g);
             return CabNetStatus.Decide(exe, null, null);
         }
@@ -87,11 +89,24 @@ public sealed class CabNetGate
                 check = new(CabNetState.Unknown, null, check.ExeOk, null);
         }
         else _inactive.TryRemove(g.Path, out _);
-        if (check.State is CabNetState.NetcodeOff or CabNetState.ExeFailed) _lastActive.TryRemove(g.Path, out _);
-        else if (live?.Status is { Active: true }) _lastActive[g.Path] = now;
-        if (check.NetActive is null && _lastActive.TryGetValue(g.Path, out var confirmed)
-            && now >= confirmed && now - confirmed <= CabNetStatus.ActiveCarry)
-            check = new(CabNetState.Unknown, null, check.ExeOk, true);
+        if (check.State is CabNetState.NetcodeOff or CabNetState.ExeFailed)
+        {
+            _lastActive.TryRemove(g.Path, out _);
+            if (check.State == CabNetState.NetcodeOff) _offSeen[g.Path] = 1;
+        }
+        else if (live?.Status is { Active: true }) { _lastActive[g.Path] = now; _offSeen.TryRemove(g.Path, out _); }
+        if (check.NetActive is null && check.State != CabNetState.ExeFailed)
+        {
+            if (_offSeen.ContainsKey(g.Path))
+                // the hook said off earlier this boot: a missing or stale file afterwards is still off, not unknown
+                check = new(CabNetState.NetcodeOff, CabNetStatus.NetcodeOffLine, check.ExeOk, false);
+            else if (_lastActive.TryGetValue(g.Path, out var confirmed)
+                && now >= confirmed && now - confirmed <= CabNetStatus.ActiveCarry)
+                check = new(CabNetState.Unknown, null, check.ExeOk, true);
+            else if (live is null && check.State == CabNetState.Unknown && !_lastActive.ContainsKey(g.Path))
+                // never verified on during this boot: no fresh status stays "off", as before, on every server
+                check = new(CabNetState.NetcodeOff, CabNetStatus.NoStatusLine, check.ExeOk, false);
+        }
         var line = CabNetStatus.LogLine(_name(g.Id), check, live?.Status);
         if (!_logged.TryGetValue(g.Path, out var previous) || previous != line)
         {
@@ -109,6 +124,7 @@ public sealed class CabNetGate
         var start = _time.GetUtcNow();
         _inactive.TryRemove(g.Path, out _);
         _lastActive.TryRemove(g.Path, out _);
+        _offSeen.TryRemove(g.Path, out _);
         _up.TryAdd(g.Path, start);
         var exe = Exe(g);
         HookLiveSnap? live = null;
@@ -122,6 +138,10 @@ public sealed class CabNetGate
         if (live is null && c.State == CabNetState.Unknown)
             c = new(CabNetState.Checking, CabNetStatus.NoStatusLine, c.ExeOk, null);
         if (c.NetActive == true && !c.BlocksOnline) _lastActive[g.Path] = _time.GetUtcNow();
+        // Boot verdict: a hook that reports its netcode off is held even when its failure details are incomplete.
+        if (live?.Status is { Active: false } && c.State == CabNetState.Unknown)
+            c = new(CabNetState.NetcodeOff, CabNetStatus.NetcodeOffLine, c.ExeOk, false);
+        if (c.State == CabNetState.NetcodeOff && live?.Status is not null) _offSeen[g.Path] = 1;
         var name = _name(g.Id);
         if (c.BlocksOnline)
         {

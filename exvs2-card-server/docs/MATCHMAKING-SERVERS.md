@@ -85,8 +85,13 @@ Each match history row stored on this card server records the matchmaking server
 
 ## Netcode verification across a result and re-search
 
-A missing or stale hook live file is **unknown**, not evidence that netcode is
-off. To bridge short result/card-out/card-in transitions on strict servers, the
+After a cab's hook was positively verified active during this boot, a missing or
+stale hook live file is **unknown**, not evidence that netcode is off. A cab that
+was never verified active during this boot, or whose hook reported its netcode
+off during this boot, still reports **off** while its live file is missing or
+stale, as before. At boot, a hook that reports its netcode off is held back even
+when its failure details are incomplete. To bridge short result/card-out/card-in
+transitions on strict servers, the
 Client carries a cab's positively verified active status for at most two minutes
 from its last good reading. This is per cab, not per card or partner: a different
 cab cannot borrow it. Closing the cab, a new RegisterPcb boot, a modified exe or a
@@ -120,7 +125,10 @@ it does not parse diagnostic logs or alter the LM protocol.
 
 Stale replies for that exact card/room/server cannot reactivate it. A different
 newly assigned room is accepted normally, including genuine pending/active pair
-rooms and their authorized queued transport renewals. A missing result, a check
+rooms and their authorized queued transport renewals. A return match is played in
+the same room, so once this pilot's newest communication check after the result
+shows peers or a found player, that room is current again and is no longer
+suppressed. A missing result, a check
 from before the result, unknown flags or a timeout do not infer a leave. This is
 a local safeguard even if a server continues returning the old room after a
 refused search; it does not claim that a match was queued or alter pairing.
