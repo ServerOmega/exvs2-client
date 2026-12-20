@@ -15,7 +15,10 @@ public sealed class PreBattleStore
     /// 7 none; -1 = not sent). <paramref name="NatMapping"/> / <paramref name="NatFiltering"/>: the game's STUN NAT mapping and filtering
     /// types (0 none, 1 endpoint independent, 2 address dependent, 3 address and port dependent; -1 = not sent). No addresses.</param>
     public sealed record Report(DateTimeOffset At, uint PilotId, uint SuitId, uint ClassId, uint LevelId, IReadOnlyList<Peer> Players,
-        int UdpHp = -1, int NatMapping = -1, int NatFiltering = -1);
+        int UdpHp = -1, int NatMapping = -1, int NatFiltering = -1)
+    {
+        public bool? FoundPlayer { get; init; }
+    }
 
     /// <summary>[2026-12-13 ping limit] udp_hp_result = UDPHP_FAIL_RTT_OUT_OF_LIMIT: the game's pre-battle ping check was over its limit.</summary>
     public const int UdpHpRttOutOfLimit = 5;

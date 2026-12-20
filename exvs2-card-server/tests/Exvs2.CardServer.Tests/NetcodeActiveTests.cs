@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Exvs2.CardServer.Core.Play;
 using Exvs2.CardServer.Core.Security;
 using Exvs2.CardServer.Local.GameFiles;
+using Exvs2.CardServer.Local.Parity;
 using Exvs2.CardServer.Protocol.Game;
 using Exvs2.CardServer.Web;
 using Xunit;
@@ -93,11 +94,12 @@ public class NetcodeActiveTests
         Assert.Equal(CabNetStatus.CheckingLine, early.Message);
         Assert.True(early.BlocksOnline);
         Assert.Null(early.NetActive);
-        // after the grace period: off
+        // no fresh evidence after the grace period is unknown, not a hard netcode failure
         var late = CabNetStatus.Decide(ExeOk, null, CabNetStatus.Grace + TimeSpan.FromSeconds(1));
-        Assert.Equal(CabNetState.NetcodeOff, late.State);
-        Assert.Equal(CabNetStatus.NoStatusLine, late.Message);
-        Assert.False(late.NetActive);
+        Assert.Equal(CabNetState.Unknown, late.State);
+        Assert.Null(late.Message);
+        Assert.Null(late.NetActive);
+        Assert.False(late.BlocksOnline);
 
         // an older hook that runs (fresh file) but doesn't report: not held back
         var older = CabNetStatus.Decide(ExeOk, Snap(null), TimeSpan.FromMinutes(1));
@@ -253,7 +255,7 @@ public class NetcodeActiveTests
     }
 
     [Fact]
-    public void Row_says_checking_right_after_a_cab_comes_up_then_off_when_it_never_reports()
+    public void Row_says_checking_right_after_a_cab_comes_up_then_off_without_fresh_evidence_until_verified()
     {
         using var f = new Fixture();
         var clock = new Clock(DateTimeOffset.UtcNow);
@@ -261,10 +263,219 @@ public class NetcodeActiveTests
         Assert.Equal(CabNetStatus.CheckingLine, g.RowLine(f.Cab));
         Assert.Null(g.Check(f.Cab).NetActive);
         clock.Now += CabNetStatus.Grace + TimeSpan.FromSeconds(1);
+        // never verified on during this boot: no fresh status is reported off, as before, so no server lets it queue
         Assert.Equal(CabNetStatus.NoStatusLine, g.RowLine(f.Cab));
         Assert.False(g.Check(f.Cab).NetActive);
         f.LiveNow = Snap(On);
         Assert.Null(g.RowLine(f.Cab));
+        Assert.True(g.Check(f.Cab).NetActive);
+    }
+
+    [Fact]
+    public void Never_verified_cab_with_a_stale_file_is_off_and_a_verified_cab_carries_then_becomes_unknown()
+    {
+        using var f = new Fixture();
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var gate = f.Gate(clock);
+        f.LiveNow = null;
+        Assert.Null(gate.Check(f.Cab).NetActive);   // just came up: checking
+        clock.Now += CabNetStatus.Grace + TimeSpan.FromSeconds(1);
+        Assert.False(gate.Check(f.Cab).NetActive);
+        f.LiveNow = Snap(On) with { At = clock.Now };
+        Assert.True(gate.Check(f.Cab).NetActive);
+        f.LiveNow = null;
+        clock.Now += TimeSpan.FromSeconds(60);
+        Assert.True(gate.Check(f.Cab).NetActive);   // bounded carry after a verified boot
+        clock.Now += CabNetStatus.ActiveCarry;
+        Assert.Null(gate.Check(f.Cab).NetActive);   // verified earlier this boot: unknown after the carry, never a false "off"
+    }
+
+    [Fact]
+    public void Boot_holds_a_hook_that_reports_off_even_when_its_failure_details_are_incomplete()
+    {
+        using var f = new Fixture();
+        f.LiveNow = Snap(On with { Active = false, PatchCheck = -1, DetourCheck = -1, Detours = -1, DelayPoll = -1, Build = -1 });
+        var gate = f.Gate();
+        Assert.False(gate.AllowQueue(Tag, null));
+        Assert.Equal(CabNetState.NetcodeOff, gate.Check(f.Cab).State);
+    }
+
+    [Fact]
+    public void Post_match_stale_file_and_briefly_inactive_status_do_not_report_netcode_off()
+    {
+        using var f = new Fixture();
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var gate = f.Gate(clock);
+        gate.ReadLive = HookLiveStats.Read;
+        var path = Path.Combine(f.Cab.Path, HookLiveStats.FileName);
+        void Write(string hs) => File.WriteAllText(path, Live(hs, clock.Now.ToUnixTimeMilliseconds()));
+        Write(HsOn);
+        Assert.True(gate.Check(f.Cab).NetActive);
+        clock.Now += TimeSpan.FromMinutes(1); // saved result; old live file stops refreshing
+        Assert.True(gate.Check(f.Cab).NetActive); // bounded carry of the positively verified boot keeps strict-mode presence usable
+        Assert.False(gate.Check(f.Cab).BlocksOnline);
+        File.Delete(path);
+        clock.Now += TimeSpan.FromSeconds(30);
+        Assert.True(gate.Check(f.Cab).NetActive); // card out/in does not reset the running cab's verified boot
+        for (var i = 0; i < 2; i++)
+        {
+            clock.Now += TimeSpan.FromSeconds(2);
+            Write(HsOn.Replace("\"nc\":1", "\"nc\":0").Replace("\"poll\":1", "\"poll\":0"));
+            Assert.True(gate.Check(f.Cab).NetActive); // brief contradictory readings do not replace the confirmed boot verdict
+        }
+        Write(HsOn);
+        Assert.True(gate.Check(f.Cab).NetActive);
+        clock.Now += CabNetStatus.ActiveCarry + TimeSpan.FromSeconds(1);
+        Assert.Null(gate.Check(f.Cab).NetActive); // do not claim a fresh or indefinitely valid observation
+        Assert.Contains(f.Infos, line => line.Contains("netcode not reported", StringComparison.Ordinal));
+        Assert.Contains(f.Infos, line => line.Contains("last confirmed on (no fresh status)", StringComparison.Ordinal));
+        Assert.DoesNotContain(f.Infos, line => line.Contains("online off", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Runtime_off_needs_concrete_failure_and_advancing_samples_for_the_confirmation_window()
+    {
+        using var f = new Fixture();
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var gate = f.Gate(clock);
+        f.LiveNow = Snap(On) with { At = clock.Now };
+        Assert.True(gate.Check(f.Cab).NetActive);
+        clock.Now += TimeSpan.FromMinutes(1);
+        f.LiveNow = Snap(Off) with { At = clock.Now };
+        Assert.Equal(CabNetState.Unknown, gate.Check(f.Cab).State);
+        Assert.True(gate.Check(f.Cab).NetActive);
+        clock.Now += CabNetStatus.OffConfirmation + TimeSpan.FromSeconds(1);
+        Assert.True(gate.Check(f.Cab).NetActive); // repeatedly reading the same sample is not confirmation
+        f.LiveNow = Snap(On) with { At = clock.Now };
+        Assert.True(gate.Check(f.Cab).NetActive); // recovery cancels the tentative failure
+        f.LiveNow = Snap(Off) with { At = clock.Now };
+        Assert.True(gate.Check(f.Cab).NetActive);
+        clock.Now += CabNetStatus.OffConfirmation;
+        f.LiveNow = Snap(Off) with { At = clock.Now };
+        Assert.False(gate.Check(f.Cab).NetActive);
+        Assert.True(gate.Check(f.Cab).BlocksOnline);
+        f.LiveNow = null;
+        Assert.False(gate.Check(f.Cab).NetActive); // a confirmed off stays off while the file is missing or stale
+        Assert.True(gate.Check(f.Cab).BlocksOnline);
+        f.LiveNow = Snap(Off) with { At = clock.Now };
+        Assert.False(gate.Check(f.Cab).NetActive);
+        f.Running = false;
+        gate.Check(f.Cab);
+        f.Running = true;
+        f.LiveNow = Snap(On) with { At = clock.Now };
+        Assert.True(gate.Check(f.Cab).NetActive);
+    }
+
+    [Fact]
+    public void Confirmed_boot_carry_is_cab_scoped_and_never_survives_a_new_boot()
+    {
+        using var first = new Fixture();
+        using var other = new Fixture();
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var gate = first.Gate(clock);
+        first.LiveNow = Snap(On);
+        Assert.True(gate.Check(first.Cab).NetActive);
+        first.LiveNow = null;
+        clock.Now += TimeSpan.FromSeconds(30);
+        Assert.True(gate.Check(first.Cab).NetActive);
+        Assert.Null(gate.Check(other.Cab).NetActive);
+        gate.BootWait = TimeSpan.Zero;
+        Assert.False(gate.AllowQueue(Tag, null));
+        Assert.Null(gate.Check(first.Cab).NetActive);
+    }
+
+    [Fact]
+    public async Task First_presence_after_card_reentry_keeps_the_cabs_verified_status_in_strict_mode()
+    {
+        var (client, mm) = await ParityWebTests.Start();
+        await using var disposable = client;
+        var folder = ParityFixtures.GameFolderOnline(client.Dir, "CAB1");
+        File.AppendAllText(Path.Combine(folder, "config.ini"), "serial=" + new FakeCab().Serial + "\r\nIpAddress=127.0.0.1\r\n");
+        client.Rt.Games.Add(folder, "CAB1");
+        client.Rt.Parity.CabRunningOverride = _ => true;
+        client.Rt.Parity.NetGate.ReadLive = (_, at) => Snap(On) with { At = at };
+        var card = FakeCard.Make(891);
+        var pilot = await ParityWebTests.CardIn(client, card);
+        await ParityWebTests.Until(() => mm.Snapshot().Any(x => x.Path == "/tag/presence"));
+        Assert.All(mm.Snapshot().Where(x => x.Path == "/tag/presence"),
+            x => Assert.True(JsonNode.Parse(x.Body)!["netActive"]!.GetValue<bool>()));
+        var id = client.Rt.Server!.Context.Cards.FindByPilot(pilot)!.CardId;
+        client.Rt.Parity.NetGate.ReadLive = (_, _) => null;
+        client.Rt.Parity.Here.MatchDone(id);
+        await client.Rt.Parity.SendAsync(new[] { id }, CancellationToken.None);
+        client.Rt.Parity.Here.Drop(id);
+        var before = mm.Snapshot().Count;
+        await ParityWebTests.CardIn(client, card);
+        await ParityWebTests.Until(() => mm.Snapshot().Skip(before).Any(x => x.Path == "/tag/presence"));
+        Assert.All(mm.Snapshot().Skip(before).Where(x => x.Path == "/tag/presence"),
+            x => Assert.True(JsonNode.Parse(x.Body)!["netActive"]!.GetValue<bool>()));
+    }
+
+    private sealed class PausedLeave : HttpMessageHandler
+    {
+        public readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly List<JsonObject> _reports = new();
+        public JsonObject[] Reports() { lock (_reports) return _reports.ToArray(); }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!.AsObject();
+            if (body["leave"]?.GetValue<bool>() == true)
+            {
+                Started.TrySetResult();
+                await Resume.Task.WaitAsync(TimeSpan.FromSeconds(15)); // control simulated server completion, not the HTTP timeout
+            }
+            lock (_reports) _reports.Add(body);
+            return new(HttpStatusCode.OK) { Content = new StringContent("{\"ok\":true}") };
+        }
+    }
+
+    [Fact]
+    public async Task Delayed_card_out_cannot_delete_a_new_card_in_presence()
+    {
+        var (client, _) = await ParityWebTests.Start();
+        await using var disposable = client;
+        using var remote = new PausedLeave();
+        client.Rt.Parity.Remote = new PlayerListClient(remote);
+        var folder = ParityFixtures.GameFolderOnline(client.Dir, "CAB1");
+        File.AppendAllText(Path.Combine(folder, "config.ini"), "serial=" + new FakeCab().Serial + "\r\nIpAddress=127.0.0.1\r\n");
+        client.Rt.Games.Add(folder, "CAB1");
+        client.Rt.Parity.CabRunningOverride = _ => true;
+        client.Rt.Server!.Context.Game.TeamSync = null;
+        client.Rt.Parity.NetGate.ReadLive = (_, at) => Snap(On) with { At = at };
+        var card = FakeCard.Make(892);
+        var pilot = await ParityWebTests.CardIn(client, card);
+        var id = client.Rt.Server!.Context.Cards.FindByPilot(pilot)!.CardId;
+        await client.Rt.Parity.SendAsync(new[] { id }, CancellationToken.None);
+        await client.Rt.Server.Context.Game.HandleAsync(new FakeCab().Charge(), IPAddress.Loopback, null, CancellationToken.None);
+        await remote.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            client.Rt.Parity.NetGate.ReadLive = (_, _) => null;
+            await ParityWebTests.CardIn(client, card);
+            var report = client.Rt.Parity.SendAsync(new[] { id }, CancellationToken.None);
+            Assert.False(report.IsCompleted);
+            remote.Resume.TrySetResult();
+            await report;
+            var sent = remote.Reports();
+            var leave = Array.FindLastIndex(sent, r => r["leave"]?.GetValue<bool>() == true);
+            Assert.True(leave >= 0);
+            Assert.NotEmpty(sent.Skip(leave + 1));
+            Assert.All(sent.Skip(leave + 1), r => Assert.True(r["netActive"]!.GetValue<bool>()));
+        }
+        finally { remote.Resume.TrySetResult(); }
+    }
+
+    [Fact]
+    public void Incomplete_install_checks_are_unknown_rather_than_positive_failure()
+    {
+        var incomplete = On with { Active = false, PatchCheck = -1, Patched = -1,
+            OnDisk = -1, DetourCheck = -1, Detours = -1, DelayPoll = -1, Build = -1 };
+        Assert.Null(CabNetStatus.Decide(ExeOk, Snap(incomplete), TimeSpan.FromMinutes(1)).NetActive);
+        Assert.False(CabNetStatus.Decide(ExeOk, Snap(On with { Active = false, DelayPoll = 0 }), TimeSpan.FromMinutes(1)).NetActive);
+        Assert.False(CabNetStatus.Decide(ExeOk, Snap(On with { Active = false, DynamicDelay = -1 }), TimeSpan.FromMinutes(1)).NetActive);
+        Assert.True(CabNetStatus.Decide(ExeOk, Snap(On with { Patched = 0, OnDisk = 9 }), TimeSpan.FromMinutes(1)).NetActive);
+        Assert.False(CabNetStatus.Decide(ExeOk, Snap(On with { Active = false, Build = 0 }), TimeSpan.FromMinutes(1)).NetActive);
     }
 
     // ---------------------------------------------------------------- RegisterPcb

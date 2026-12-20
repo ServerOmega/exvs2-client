@@ -83,6 +83,56 @@ Each match history row stored on this card server records the matchmaking server
 - A player who played on Server A, then EU, then a third-party server, then Server A again keeps all of those matches, each tagged with the server they were played on.
 - Views in the launcher and the CLI can show that label next to each match.
 
+## Netcode verification across a result and re-search
+
+After a cab's hook was positively verified active during this boot, a missing or
+stale hook live file is **unknown**, not evidence that netcode is off. A cab that
+was never verified active during this boot, or whose hook reported its netcode
+off during this boot, still reports **off** while its live file is missing or
+stale, as before. At boot, a hook that reports its netcode off is held back even
+when its failure details are incomplete. To bridge short result/card-out/card-in
+transitions on strict servers, the
+Client carries a cab's positively verified active status for at most two minutes
+from its last good reading. This is per cab, not per card or partner: a different
+cab cannot borrow it. Closing the cab, a new RegisterPcb boot, a modified exe or a
+confirmed inactive report invalidates that carry. A never-verified hook remains
+unknown. Boot verification still withholds online matchmaking if the live file
+never appears; it does not invent a `netActive:false`.
+
+The hook's `hs` block is a boot-time verdict, not a per-battle activity meter.
+Fresh concrete failure/config-off evidence must persist across advancing
+snapshots for at least five seconds before the running cab reports off. Missing
+evidence resets that confirmation; patch counts alone do not prove failure
+(already-patched sites can legitimately have zero newly written sites).
+Runtime status transitions name the cab, without paths, addresses or raw card IDs.
+
+Card routing and cab identity are established before first-presence notification.
+Card-out leaves and presence uploads share ordering; a delayed leave cannot
+delete a newer card-in report. Strict matchmakers need true status in every fresh
+presence, so changing a false to null alone would not fix a short re-entry gap.
+After the two-minute carry expires without fresh evidence, status is unknown
+again and a strict server may refuse it until a new valid reading arrives.
+
+## Completed rooms are not current search rooms
+
+A saved result alone keeps its transport through the result screen. Once the
+same pilot then reports a fresh empty communication check (`foundPlayer=false`,
+`canceled-self`, no peers), the Client retires that completed room, releases its
+normal or queued relay authorization and clears old overlay metadata. It shows
+**Searching** above the **Earlier room / Finished** view rather than presenting
+the old opponents as current players. This uses the game's existing request;
+it does not parse diagnostic logs or alter the LM protocol.
+
+Stale replies for that exact card/room/server cannot reactivate it. A different
+newly assigned room is accepted normally, including genuine pending/active pair
+rooms and their authorized queued transport renewals. A return match is played in
+the same room, so once this pilot's newest communication check after the result
+shows peers or a found player, that room is current again and is no longer
+suppressed. A missing result, a check
+from before the result, unknown flags or a timeout do not infer a leave. This is
+a local safeguard even if a server continues returning the old room after a
+refused search; it does not claim that a match was queued or alter pairing.
+
 ## Saved match delay summaries
 
 ### Debug input-delay lock

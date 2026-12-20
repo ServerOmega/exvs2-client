@@ -144,6 +144,7 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
         if (ctx is null) return null;
         var row = new MatchNetStore(ctx.Db).Latest(cardId, Now().ToUnixTimeSeconds() - 3600);
         if (row is null || row.Report.RoomId == 0 || row.Report.PilotId == 0) return null;
+        NoteCompletedResult(cardId, row);
         var rep = row.Report;
         var pk = SeatKeys.Pilot(rep.RoomId, rep.PilotId);
         var snap = Snapshots.Find(rep.RoomId, row.PlayedAtUnix);
@@ -280,6 +281,7 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
         catch (Exception ex) { NoteWatchFailure("hook continuation observations", ex); }
         var ctx = _rt.Server?.Context;
         var now = Now();
+        PruneCompletedRooms(now);
         var active = _p.Here.Active().Take(MaxCards).ToList();
         foreach (var id in active)
         {
@@ -319,6 +321,7 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
         lock (_relayGate)
         {
             if (_relaySource.TryGetValue(id, out var previous) && previous != source) ForgetRelay(id);
+            if (RetireCompletedRoom(id, card.PilotId, ctx, source, now)) WriteRelayGrants();
             epoch = _relayEpoch.GetValueOrDefault(id);
         }
         (RoomAnswer Answer, RoomSnap? Room) got;
@@ -346,6 +349,10 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
                 ForgetRelay(id);
                 return;
             }
+            if (RetireCompletedRoom(id, card.PilotId, ctx, source, Now())) WriteRelayGrants();
+            if (got.Room is { } stale && RetiredRoom(id, stale.RoomId, source))
+                got = (RoomAnswer.NotInRoom, null);
+            if (relay is not null && RetiredRoom(id, relay.RoomId, source)) relay = null;
             Apply(id, got.Answer, got.Room, now);
             if (got.Answer == RoomAnswer.InRoom && relay is { PairTransport: null } && got.Room is { Ended: null } lr && lr.RoomId == relay.RoomId)
             {
@@ -464,7 +471,6 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
     {
         var rooms = new List<RoomSnap>();
         foreach (var kv in _cards) lock (kv.Value) if (kv.Value.Live && kv.Value.Room is { } r) rooms.Add(r);
-        if (rooms.Count == 0) return 0;
         var n = 0;
         foreach (var g in _rt.Games.List()) if (HookOverlayFeed.Update(g.Path, rooms, now)) n++;
         return n;
@@ -1182,6 +1188,7 @@ public static class ClientCurrentRoom
             {
                 if (onlyCard is long only && id != only) continue;
                 if (inLiveRoom.Contains(id)) continue;
+                if (watch.LocallySearching(id)) return new { state = "searching" };
                 if (p.ConnStatus.TryGetValue(id, out var r) && r.Search is not null)
                     // [2026-12-10 room outcome] the server's own count of the compatible humans waiting (older servers: none)
                     return r.Queue is { } q ? new { state = "searching", humans = q.Humans, needed = q.Needed } : new { state = "searching" };

@@ -505,7 +505,8 @@ public sealed class GameService
                 c.Players.Select(p => new PreBattleStore.Peer(p.PilotId, p.PcbSerial ?? "", p.SkillPointMobileSuitId, p.Rtt, p.ClassId, p.LevelId)).ToList(),
                 c.HasUdpHpResult ? (int)c.UdpHpResult : -1,
                 c.StunResult is { HasNatMappingType: true } sm ? (int)sm.NatMappingType : -1,
-                c.StunResult is { HasNatFilteringType: true } sf ? (int)sf.NatFilteringType : -1));
+                c.StunResult is { HasNatFilteringType: true } sf ? (int)sf.NatFilteringType : -1)
+                { FoundPlayer = c.HasFoundPlayerFlag ? c.FoundPlayerFlag : null });
             // [2026-12-13 ping limit] the game's own pre-battle verdict as a word (no addresses, no ids)
             var worst = c.Players.Where(p => p.Rtt is > 0 and < 5000).Select(p => p.Rtt).DefaultIfEmpty(0u).Max();
             _log.LogInformation("pre-battle check: {Result} (nat {Mapping}/{Filtering}, {Peers} peers, worst ping {Worst} ms, limit {Limit} ms)",
@@ -913,9 +914,9 @@ public sealed class GameService
         // [2026-12-07 integrity gate] same for a cut-off cab: no mobile_user_group (and with it no mobile_user_id) in the reply; the saved card keeps it
         if (Offline.Value) resp.LoadCard.MobileUserGroup = null;
         CardAct(card.CardId, "card_in");
-        try { CardSeen?.Invoke(card.CardId); } catch { }
         try { CardSeenRoute?.Invoke(card.CardId, Route.Value); } catch { }
         try { CardSeenAt?.Invoke(card.CardId, RemoteAddress.Value); } catch { }
+        try { CardSeen?.Invoke(card.CardId); } catch { }
         _log.LogInformation("card loaded card={Card} pilot={Pilot}", card.Uid[..6], card.PilotId);
     }
 
