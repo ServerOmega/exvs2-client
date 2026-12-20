@@ -5368,5 +5368,10 @@
  "extra.hookopt_pkpe_note": "如果在练习等待期间出现搭档丢失错误，但战斗仍然开始，两台机台会以组队方式重新进入，而不是各自与 CPU 搭档进入。默认为开启。",
  "app.bars_choice_limits_ping_between_players": "你的选择也会限制玩家之间的延迟。",
  "app.bars_ping_to_server_brackets": "格数（到服务器的 ping）：5 格 = 40 ms 或更低 · 4 格 = 41-80 ms · 3 格 = 81-130 ms · 2 格 = 131-200 ms · 1 格 = 超过 200 ms。抖动和丢包可能降低格数。",
- "app.bars_choice_ping_between_players_limits": "你的选择允许的玩家间 ping：仅 5 格 = 最多 80 ms · 4 格以上 = 最多 160 ms · 3 格以上 = 最多 260 ms · 任意 = 不限制。"
+ "app.bars_choice_ping_between_players_limits": "你的选择允许的玩家间 ping：仅 5 格 = 最多 80 ms · 4 格以上 = 最多 160 ms · 3 格以上 = 最多 260 ms · 任意 = 不限制。",
+ "extra.pl_p2p_ms": "P2P {0} ms",
+ "extra.pl_p2p_est_ms": "P2P 约 {0} ms",
+ "extra.pl_p2p_meas_tip": "在你的机台与该玩家的机台之间测得。",
+ "extra.pl_p2p_meas_ago_tip": "在你的机台与该玩家的机台之间于 {0} 分钟前测得。",
+ "extra.pl_p2p_est_tip": "根据双方到服务器的 ping 估算。一起对战一次即可测得实际值。"
 }

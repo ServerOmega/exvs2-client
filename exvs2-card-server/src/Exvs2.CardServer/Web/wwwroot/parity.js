@@ -745,6 +745,17 @@ pages.players = async () => {
     const td = el("td", { "data-label": "Connection" }, badges(p));
     const ms = p2p(seat);
     if (ms != null) td.append(" ", el("small", { class: "plp2p " + (ms < 80 ? "ping-ok" : ms < 150 ? "ping-mid" : "ping-bad"), text: `${ms} ms cab to cab`, title: "Measured by the hook in your current match" }));
+    // [2026-12-20 players list P2P ping] otherwise the P2P ping between you and this player: measured ("42 ms P2P") or
+    // estimated from both pings to the server ("~42 ms P2P"). The details are in the tooltip.
+    else if (Number.isFinite(p.p2pMs) && p.p2pMs >= 0) {
+      const v = Math.round(p.p2pMs), meas = p.p2pMeasured === true;
+      let tip;
+      if (!meas) tip = L("extra.pl_p2p_est_tip", "Estimated from both players' ping to the server. Play a match together to measure it.");
+      else if (Number.isFinite(p.p2pAgeSeconds) && p.p2pAgeSeconds >= 90) tip = L("extra.pl_p2p_meas_ago_tip", "Measured between your cab and this player's cab, {0} min ago.", Math.round(p.p2pAgeSeconds / 60));
+      else tip = L("extra.pl_p2p_meas_tip", "Measured between your cab and this player's cab.");
+      td.append(" ", el("small", { class: "plp2p " + (meas ? "" : "plp2pest ") + (v < 80 ? "ping-ok" : v < 150 ? "ping-mid" : "ping-bad"),
+        text: meas ? L("extra.pl_p2p_ms", "{0} ms P2P", v) : L("extra.pl_p2p_est_ms", "~{0} ms P2P", v), title: tip }));
+    }
     // [2026-12-15] this player has a filter on that your connection does not fit: say so, so a new player is not left wondering why they never match
     if (p.blockedByFilter) td.append(el("div", { class: "plfilternote", text: "You can't connect to this player because of a filter.",
       title: "This player has a filter on, and your connection does not meet it, so you can't be matched with them." }));
@@ -795,7 +806,7 @@ pages.players = async () => {
       [sigOf(p.state, p.activity, p.waiting, p.room, p.privateRoom, !!(p.relayed || seat?.relayed), serverId, notLinked, notLinked ? (listed.find(x => x.id === serverId)?.label || serverLabel) : null),
         () => { const td = statusCell(p, serverId, serverLabel); const rpill = relayPill(p, seat); if (rpill) td.append(" ", rpill); return td; }],
       [plModeText(p), () => el("td", { "data-label": "Mode", text: plModeText(p) })],
-      [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured, p2p(seat), p.blockedByFilter), () => connCell(p, seat)],
+      [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured, p2p(seat), p.blockedByFilter, p.p2pMs, p.p2pMeasured, p.p2pAgeSeconds), () => connCell(p, seat)],
       ...flairParts(p, labels),
       [p.clientVersion || "", () => ver(p.clientVersion, " plcli")], [p.gameVersion || "", () => ver(p.gameVersion, " plgame")],
       [sigOf(p.clientVersion, p.gameVersion), () => versCell(p)],
