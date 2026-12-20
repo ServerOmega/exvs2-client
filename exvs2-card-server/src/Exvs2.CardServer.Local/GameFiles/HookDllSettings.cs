@@ -459,7 +459,7 @@ public sealed class HookDllSettings
         var movedHpV6 = ApplyHolePunchIpv6DefaultOn(doc, out var hpV6Changes);   // [2026-12-10] HolePunch and Ipv6Direct on once, its own marker
         var movedLow = ApplyLowLatencyDefaults(doc, out var lowChanges);   // [2026-12-12] low latency defaults, its own marker
         var movedUl26 = ApplyUltraLow26(doc, out var ul26Changes);   // [2026-12-12] UltraLowDelayRttMs 20 -> 26 once, its own marker
-        var moved1212 = ApplyDefaults20261212(doc, out var d1212Changes);   // [2026-12-12] shipped netcode/latency/recovery/display defaults once, its own marker
+        var moved1212 = ApplyDefaults20261212(doc, out var d1212Changes, ExperimentalSecondSend);
         var movedLock = ApplyNetcodeLock(doc, out var lockChanges);   // [2026-12-13] netcode lock: every start, no marker
         if (!movedEarlier && !movedDelay && !movedFrf && !movedHpV6 && !movedLow && !movedUl26 && !moved1212 && !movedLock) return null;
         if (Busy(folder) is not null) return null;   // started while we read: leave it for the next chance
@@ -708,11 +708,14 @@ public sealed class HookDllSettings
     /// the Client doesn't know, comments and order. <paramref name="changes"/> lists what changed ("MicroDupSendMs 0 -> auto", or
     /// "Key added=value"). True when the document changed.
     /// </summary>
-    public static bool ApplyNetcodeReset(IniText doc, out List<string> changes)
+    public static bool ApplyNetcodeReset(IniText doc, out List<string> changes) => ApplyNetcodeReset(doc, out changes, false);
+
+    static bool ApplyNetcodeReset(IniText doc, out List<string> changes, bool experimentalSecondSend)
     {
         changes = new List<string>();
         foreach (var (key, value) in NetcodeResetDefaults)
         {
+            if (experimentalSecondSend && IsSecondSendKey(key)) continue;
             var have = doc.Get(Section, key);
             if (have is null)
             {
@@ -739,7 +742,7 @@ public sealed class HookDllSettings
         if (!File.Exists(path)) return Array.Empty<string>();
         var bytes = CabFileIo.ReadShared(path) ?? throw new IOException("The hook ini can't be read.");
         var doc = IniText.Parse(bytes);
-        ApplyNetcodeReset(doc, out var changes);
+        ApplyNetcodeReset(doc, out var changes, ExperimentalSecondSend);
         return changes.Where(c => c.Contains(" -> ", StringComparison.Ordinal)
             && !(ignoreExactMath && c.StartsWith(NetcodeFingerprint.ExactMathKey + " ", StringComparison.Ordinal))).ToList();
     }
@@ -784,6 +787,22 @@ public sealed class HookDllSettings
         }
         return list;
     }
+
+    public static bool IsSecondSendKey(string key) =>
+        string.Equals(key, "MicroDupSendMs", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(key, "MicroDupOnLossMs", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsSettingLocked(string key) => IsNetcodeLocked(key) && !(ExperimentalSecondSend && IsSecondSendKey(key));
+
+    /// <summary>The opt-in exempts valid sender-only values, never malformed settings or other netcode keys.</summary>
+    public IReadOnlyList<NetcodeMismatch> CheckNetcodeMismatches(string folder) =>
+        NetcodeMismatches(folder).Where(m =>
+        {
+            if (!ExperimentalSecondSend || !IsSecondSendKey(m.Key)) return true;
+            if (m.Current is null) return false;
+            try { Normalize(m.Key, m.Current); return false; }
+            catch (GameFolderException) { return true; }
+        }).ToList();
 
     /// <summary>[2026-12-14] How the check before a cab starts ended: Ok (nothing differs), Reset (the settings differed and were put back) or
     /// CouldNotReset (they differ and the reset couldn't run; <see cref="NetcodeStartCheck.Message"/> says why in one plain line).</summary>
@@ -898,12 +917,15 @@ public sealed class HookDllSettings
     /// other line stay as they are. <paramref name="changes"/> lists what changed ("Key old -> new", or "Key added=new").
     /// True when the document changed.
     /// </summary>
-    public static bool ApplyDefaults20261212(IniText doc, out List<string> changes)
+    public static bool ApplyDefaults20261212(IniText doc, out List<string> changes) => ApplyDefaults20261212(doc, out changes, false);
+
+    static bool ApplyDefaults20261212(IniText doc, out List<string> changes, bool experimentalSecondSend)
     {
         changes = new List<string>();
         if (doc.Get(Section, Defaults20261212Marker) is { } mark && mark.Trim() is { Length: > 0 } m && m != "0") return false;
         foreach (var (key, value) in Defaults20261212)
         {
+            if (experimentalSecondSend && IsSecondSendKey(key)) continue;
             if (IsHiddenAlwaysOn(key)) continue;   // [2026-12-13] netcode lock: never written, always on
             var have = doc.Get(Section, key);
             if (have is null)
@@ -1176,6 +1198,8 @@ public sealed class HookDllSettings
     /// <summary>[2026-12-02 item 15] True (default): the <see cref="NetcodeProfile"/> keys are written on install and can't be
     /// changed. False only when the operator ticks Advanced › Unlock netcode settings.</summary>
     public bool LockNetcode { get; set; } = true;
+    /// <summary>Client-wide opt-in; values remain per cab. Does not change the matching fingerprint.</summary>
+    public bool ExperimentalSecondSend { get; set; }
 
     public string ShippedDirectory => _shippedDir;
     public string ShippedDll => Path.Combine(_shippedDir, ExeFingerprints.HookDllName);
@@ -1292,7 +1316,7 @@ public sealed class HookDllSettings
         value = Normalize(key, value);
         if (IsHiddenAlwaysOn(key) && !Truthy(value)) throw new GameFolderException(NetcodeAlwaysOnMessage);   // [2026-12-13] netcode lock
         if (IsAlwaysOn(key)) value = "1";   // [2026-12-10] HolePunch, Ipv6Direct and FastRoomFail are always on
-        if (LockNetcode && TryLockedValue(key, out var locked) && !string.Equals(locked, value, StringComparison.OrdinalIgnoreCase))
+        if (LockNetcode && IsSettingLocked(key) && TryLockedValue(key, out var locked) && !string.Equals(locked, value, StringComparison.OrdinalIgnoreCase))
             throw new GameFolderException(NetcodeLockedMessage);
         var ini = Path.Combine(folder, IniName);
         var before = CabFileIo.ReadShared(ini);
@@ -1304,7 +1328,7 @@ public sealed class HookDllSettings
         ApplyHolePunchIpv6DefaultOn(doc, out _);   // [2026-12-10] HolePunch and Ipv6Direct: same rule
         ApplyLowLatencyDefaults(doc, out _);   // [2026-12-12] low latency defaults: same rule
         ApplyUltraLow26(doc, out _);   // [2026-12-12] UltraLowDelayRttMs 26: same rule
-        ApplyDefaults20261212(doc, out _);   // [2026-12-12] shipped defaults: same rule
+        ApplyDefaults20261212(doc, out _, ExperimentalSecondSend);   // shipped defaults: same rule
         var firstTesterMove = before is not null && doc.Get(Section, TesterDefaultsMarker) is null;
         if (before is not null) ApplyTesterDefaults(doc);   // same rule for the spike hold: the player's own value written below wins
         doc.Set(Section, key, value);
@@ -1349,7 +1373,7 @@ public sealed class HookDllSettings
         if (!IsKnownKey(key)) throw new GameFolderException($"Unknown hook setting '{key}'.");
         value = Normalize(key, value);   // a bad value is the same for every cab: refuse it before writing any
         if (IsHiddenAlwaysOn(key) && !Truthy(value)) throw new GameFolderException(NetcodeAlwaysOnMessage);   // [2026-12-13] netcode lock
-        if (LockNetcode && TryLockedValue(key, out var locked) && !string.Equals(locked, value, StringComparison.OrdinalIgnoreCase))
+        if (LockNetcode && IsSettingLocked(key) && TryLockedValue(key, out var locked) && !string.Equals(locked, value, StringComparison.OrdinalIgnoreCase))
             throw new GameFolderException(NetcodeLockedMessage);
         var list = new List<SetAllResult>();
         foreach (var (name, path) in folders)
@@ -1478,13 +1502,13 @@ public sealed class HookDllSettings
         updated |= ApplyHolePunchIpv6DefaultOn(doc, out _);   // [2026-12-10] HolePunch and Ipv6Direct on once, one-time move
         updated |= ApplyLowLatencyDefaults(doc, out _);   // [2026-12-12] low latency defaults, one-time move
         updated |= ApplyUltraLow26(doc, out _);   // [2026-12-12] UltraLowDelayRttMs 20 -> 26, one-time move
-        updated |= ApplyDefaults20261212(doc, out _);   // [2026-12-12] shipped netcode/latency/recovery/display defaults, one-time move
+        updated |= ApplyDefaults20261212(doc, out _, ExperimentalSecondSend);
         if (LockNetcode)
             foreach (var (k, v) in NetcodeProfile)
                 if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) updated |= doc.Set(Section, k, v);
         var netcodeReset = new List<string>();
         if (LockNetcode)   // [2026-12-14] every start: every other netcode key goes back to the shipped default too (an operator who unlocked netcode keeps their own values)
-            updated |= ApplyNetcodeReset(doc, out netcodeReset);
+            updated |= ApplyNetcodeReset(doc, out netcodeReset, ExperimentalSecondSend);
         LastNetcodeReset = netcodeReset;
         if (dropRetired) removed |= DropRetiredKeys(doc);
         updated |= ApplyNetcodeLock(doc, out _);   // [2026-12-13] netcode lock: the delay netcode line is removed (hook built-in on)

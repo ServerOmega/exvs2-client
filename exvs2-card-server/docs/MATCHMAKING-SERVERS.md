@@ -248,6 +248,39 @@ the legacy order remains and a cached page is not displayed.
 
 ## Netcode settings fingerprint
 
+### Experimental second-send controls
+
+Settings > Hook > Advanced has an off-by-default **Experimental: set my own
+second-send (MicroDupSendMs)** checkbox, persisted in this Client's settings.
+Close every cab before changing the opt-in. When enabled, `MicroDupSendMs`
+accepts `auto` or an integer `0` through `8` ms; the coupled
+`MicroDupOnLossMs` fallback accepts `0` through `8`. Changes are written with
+the normal per-folder backups and apply on the next cab start. The normal
+Hook screen save applies the chosen value to all listed cabs; existing
+per-cab INI differences are otherwise preserved while opted in.
+
+These are sender-only copies of existing input/acknowledgement records, not
+new frame data or a peer negotiation. They are already excluded from the
+Client's `NetcodeProfile` fingerprint. Different values therefore keep the
+same matching fingerprint; no server or hook binary change is required.
+The stock hook's duplicate-record handling accepts a second send from a peer
+using a different interval. This is a compatibility claim, not evidence that
+any chosen value improves a real match.
+
+Only these two keys are exempted from reset, lock and mismatch checks, and
+malformed values still fail the check. Input delay, ping profiles (including
+their auto second-send defaults), time sync, pacing, exact math, hook/reader
+integrity and every other netcode check remain unchanged. Disabling the
+checkbox restores `MicroDupSendMs=auto` and `MicroDupOnLossMs=2`; restoration
+errors are reported and the usual mismatch/offline checks apply.
+
+A second send uses extra upload/packets, may help an isolated packet loss,
+and is not guaranteed to reduce stalls. `0` disables all second sends,
+including the loss fallback. With a one-frame input delay, the fallback can
+shorten a configured interval; set its value deliberately rather than
+assuming the primary number is always the effective interval. The hook's
+existing stale-copy deadline and auto profile resolution are unchanged.
+
 The hook's delay netcode (SmartDelay, AgreedStartDelay, ping profiles, FramePacer, TimeSync, input redundancy and the
 rest of `HookDllSettings.NetcodeProfile`) only works when every cab in a match runs the same values. The hook protocol
 window (`netProto`/`netProtoMin`/`netProtoMax`) can't show that: an operator can unlock netcode under Advanced, and an

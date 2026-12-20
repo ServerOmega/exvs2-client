@@ -54,6 +54,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             _hooks = value ?? new();
             if (Backups is not null) _hooks.Catalog ??= Backups;
             _hooks.LockNetcode = true;   // [2026-12-15] netcode is always locked: no player or operator can change the netcode fingerprint
+            _hooks.ExperimentalSecondSend = Settings?.ExperimentalSecondSend == true;
         }
     }
     /// <summary>Set at start (and after hook installs) when the Client is already on a matchmaking server but a folder lacks an official hook. The Client is not disconnected automatically.</summary>
@@ -782,6 +783,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         // [2026-12-15] netcode is always locked (the old "Unlock netcode settings" switch is ignored), so every cab keeps the standard netcode
         Settings.NetcodeUnlocked = false;
         Hooks.LockNetcode = true;
+        Hooks.ExperimentalSecondSend = Settings.ExperimentalSecondSend;
         Lm.Folders = FolderLanHints;
         // [2026-11-20 card sign-in] the relay signs in with the chosen card's key (from this Client's card store only)
         Lm.CardKeyFor = uid => Server?.Context.Cards.FindByUid(uid)?.Key;
@@ -1535,7 +1537,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
                 {
                     if (Hooks.FolderIsRunning(g.Path))
                     {
-                        if (Exvs2.CardServer.Local.GameFiles.HookDllSettings.NetcodeMismatches(g.Path).Count > 0)
+                        if (Hooks.CheckNetcodeMismatches(g.Path).Count > 0)
                             Log.Warn("hook", name + ": netcode settings aren't the standard settings and weren't put back because the cab is running. It plays offline until it is closed and started again.");
                     }
                     else

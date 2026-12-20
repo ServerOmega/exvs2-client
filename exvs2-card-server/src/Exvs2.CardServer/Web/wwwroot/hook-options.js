@@ -74,15 +74,31 @@
         const parents = opts.filter(o => !o.parent);
         const body = [];
         for (const p of parents) {
+          if (p.key === "MicroDupSendMs" && !data.experimentalSecondSend) continue;
           body.push(row(p));
           const children = opts.filter(o => o.parent === p.key);
           if (children.length) body.push(el("div", { class: "hookopt-kids" }, ...children.map(row)));
         }
         if (g.id === "advanced") {
+          const experimental = el("input", { type: "checkbox", checked: !!data.experimentalSecondSend, disabled: !!data.anyRunning });
+          experimental.addEventListener("change", () => busy(experimental, async () => {
+            try {
+              const r = await api("/api/op/hook-options/second-send", { enabled: String(experimental.checked) });
+              if (r.view) draw(r.view);
+              status(r.message || "", r.ok ? "" : "warn");
+            } catch (e) { experimental.checked = !experimental.checked; throw e; }
+          }));
+          const experiment = el("label", { class: "hookopt", "data-second-send-experiment": "" },
+            el("span", { class: "hookopt-text" },
+              el("b", { text: "Experimental: set my own second-send (MicroDupSendMs)" }),
+              el("span", { class: "hookopt-desc", text: "Off by default. Auto or 0–8 ms. A second send uses extra upload; 0 disables it. Applies per cab on its next start; other netcode stays locked." }),
+              data.anyRunning ? el("small", { class: "muted", text: "Close every cab before changing this experimental setting." }) : null),
+            experimental);
           // [2026-12-08] Less common options sit in a collapsed Advanced section so a new player sees only the common ones.
           return el("details", { class: "hookgrp hookadv", "data-group": g.id, open: advOpen },
             el("summary", {}, el("span", { class: "hookadv-title", text: g.title })),
             g.note ? el("p", { class: "hint", text: g.note }) : null,
+            experiment,
             ...body);
         }
         return el("section", { class: "hookgrp", "data-group": g.id },
