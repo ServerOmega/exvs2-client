@@ -5378,5 +5378,10 @@
  "extra.pl_vpn_tip": "该玩家正在使用 VPN",
  "extra.conn_exclude_vpn": "排除 VPN 用户",
  "extra.conn_exclude_vpn_note": "无论搜索多长时间，都不与使用 VPN 的玩家匹配。使用 VPN 的玩家会在玩家列表中显示 VPN 标签。",
- "extra.conn_this_pc_vpn": "这台电脑的游戏流量经过 VPN"
+ "extra.conn_this_pc_vpn": "这台电脑的游戏流量经过 VPN",
+ "extra.pl_standing_port_closed_tip": "这名玩家的路由器没有自动打开游戏端口。",
+ "extra.pl_standing_port_changed_tip": "这名玩家的路由器在另一个端口号上打开了游戏端口。",
+ "extra.nd_standing_none": "玩家列表：你的名字下方不会显示连接标签。",
+ "extra.nd_standing_seen": "玩家列表：其他玩家会在你的名字下方看到{0}。",
+ "extra.nd_standing_and": "{0}和{1}"
 }

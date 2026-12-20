@@ -5378,5 +5378,10 @@
  "extra.pl_vpn_tip": "Este jugador usa una VPN",
  "extra.conn_exclude_vpn": "Excluir usuarios de VPN",
  "extra.conn_exclude_vpn_note": "No jugar con jugadores que usan una VPN, por mucho que busques. Los jugadores con VPN muestran una etiqueta VPN en la lista de jugadores.",
- "extra.conn_this_pc_vpn": "El tráfico del juego de esta PC pasa por una VPN"
+ "extra.conn_this_pc_vpn": "El tráfico del juego de esta PC pasa por una VPN",
+ "extra.pl_standing_port_closed_tip": "El router de este jugador no abrió su puerto de juego automáticamente.",
+ "extra.pl_standing_port_changed_tip": "El router de este jugador abrió su puerto de juego en otro número de puerto.",
+ "extra.nd_standing_none": "Lista de jugadores: no se muestra ninguna etiqueta de conexión bajo tu nombre.",
+ "extra.nd_standing_seen": "Lista de jugadores: otros jugadores ven {0} bajo tu nombre.",
+ "extra.nd_standing_and": "{0} y {1}"
 }

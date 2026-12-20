@@ -112,8 +112,8 @@
     if (ndRun) { ndRun.disabled = true; ndRun.textContent = "Checking…"; }
     if (ndSum) ndSum.textContent = "";
     ndList.replaceChildren(...ND_NAMES.map((n, i) => ndRow(n, null, i === 0 ? "Checking…" : "Waiting…")));
-    let checks = [];
-    try { checks = (await api("/api/op/netdiag")).checks || []; }
+    let checks = [], standingLine = "";
+    try { const nd = await api("/api/op/netdiag"); checks = nd.checks || []; standingLine = (nd.standing && nd.standing.line) || ""; }
     catch (e) { ndList.replaceChildren(ndRow("Network diagnostics", "warn", e.message || String(e))); }
     const motion = document.documentElement.getAttribute("data-motion") === "full";
     for (let i = 0; i < checks.length; i++) {
@@ -124,7 +124,9 @@
       if (motion) await new Promise(r => setTimeout(r, 180));
     }
     const warn = checks.filter(c => c.state === "warn").length;
-    if (ndSum && checks.length) ndSum.textContent = warn ? (warn === 1 ? "1 thing to check. Fix it, then run the checks again." : warn + " things to check. Fix them, then run the checks again.") : "Everything looks good for online play.";
+    // [2026-12-20 standing player list tags] the same standing status the Players list tags use
+    if (ndSum && checks.length && standingLine) ndSum.textContent = standingLine + " ";
+    if (ndSum && checks.length) ndSum.textContent += warn ? (warn === 1 ? "1 thing to check. Fix it, then run the checks again." : warn + " things to check. Fix them, then run the checks again.") : "Everything looks good for online play.";
     if (ndRun) { ndRun.disabled = false; ndRun.textContent = "Check again"; }
     ndBusy = false;
   };

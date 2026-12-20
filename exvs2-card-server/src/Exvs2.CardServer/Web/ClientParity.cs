@@ -955,6 +955,10 @@ public sealed partial class ClientParity : IAsyncDisposable
                         Level = c.User.OpenPlayerLevel == false ? 0 : more.Level, AltClassId = more.AltClassId, AltGrade = more.AltGrade,
                         // [2026-12-02 version compatibility] the hook build here, so a matchmaker can keep incompatible builds apart
                         PortMap = _rt.PortMap.Report(),
+                        // [2026-12-20 standing player list tags] read from checks already done: the adapter scan cached for a minute, and
+                        // the router port mapper's last result (kept after the cab closes). No probe is started here.
+                        Ipv6 = Local.Parity.StandingNetTags.Ipv6(ClientRoomIssues.HostHasIpv6()),
+                        PortStatus = Local.Parity.StandingNetTags.NotePortMap(_rt.PortMap.Report()),
                         HookVersion = hookNet.Version, NetProto = hookNet.Net.Proto, NetProtoMin = hookNet.Net.Min, NetProtoMax = hookNet.Net.Max, HookSha256 = hookShas,
                         // [2026-12-05 hook lock] the hook at the cab this card is in, so the matchmaker only pairs the same build
                         HookKey = hookByCard.TryGetValue(id, out var hk) ? hk : null,
@@ -1181,7 +1185,10 @@ public sealed partial class ClientParity : IAsyncDisposable
             var region = ShownRegion(id);
             rows.Add(new PlayerRow(PlayerListClient.CleanName(c.Name), "card_in", null, Shown(srv, conn), q, fl.ClassId, Core.BuildInfo.ClientVersion, game,
                 fl.Grade, fl.FavMsId, fl.BadgeId, srv?.Bars ?? 0, region, PlayerListClient.ViaOf(region, serverRegion))
-                { ProfileKey = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null, Activity = Activity.Of(id).Word, Level = more.Level, HookNote = HookWord(id) });
+                { ProfileKey = c.Key.Length == 32 ? Core.Security.CardKeys.FromKey(c.Key).ProfileKey : null, Activity = Activity.Of(id).Word, Level = more.Level, HookNote = HookWord(id),
+                  // [2026-12-20 standing player list tags] this PC's own cards show the same standing tags as the server list would
+                  Ipv6 = Local.Parity.StandingNetTags.Ipv6(ClientRoomIssues.HostHasIpv6()) == false ? false : null,
+                  PortStatus = Local.Parity.StandingNetTags.NotePortMap(_rt.PortMap.Report()) is var ownPort && ownPort is Local.Parity.StandingNetTags.Closed or Local.Parity.StandingNetTags.Changed ? ownPort : null });
         }
         return rows.Select((r, i) => rtts[i] is int ms ? r with { RttMs = ms } : r).ToList();
     }

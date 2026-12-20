@@ -128,7 +128,8 @@ public sealed class ClientAutoNetwork : IDisposable
         Kick();
     }
 
-    void OnChanged(object? s, EventArgs e) { InvalidateNetCache(); Kick(); }
+    // [2026-12-20 standing player list tags] a Network diagnostics result from before the change may be stale
+    void OnChanged(object? s, EventArgs e) { Local.Parity.StandingNetTags.NoteNetworkChanged(); InvalidateNetCache(); Kick(); }
     void OnAvail(object? s, NetworkAvailabilityEventArgs e) { InvalidateNetCache(); Kick(); }
 
     int _busy;

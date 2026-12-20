@@ -5378,5 +5378,10 @@
  "extra.pl_vpn_tip": "이 플레이어는 VPN을 사용 중입니다",
  "extra.conn_exclude_vpn": "VPN 사용자 제외",
  "extra.conn_exclude_vpn_note": "검색이 아무리 길어져도 VPN을 사용하는 플레이어와 매칭하지 않습니다. VPN을 사용하는 플레이어는 플레이어 목록에 VPN 태그가 표시됩니다.",
- "extra.conn_this_pc_vpn": "이 PC의 게임 트래픽이 VPN을 통해 나갑니다"
+ "extra.conn_this_pc_vpn": "이 PC의 게임 트래픽이 VPN을 통해 나갑니다",
+ "extra.pl_standing_port_closed_tip": "이 플레이어의 라우터가 게임 포트를 자동으로 열지 않았습니다.",
+ "extra.pl_standing_port_changed_tip": "이 플레이어의 라우터가 게임 포트를 다른 포트 번호로 열었습니다.",
+ "extra.nd_standing_none": "플레이어 목록: 이름 아래에 연결 태그가 표시되지 않습니다.",
+ "extra.nd_standing_seen": "플레이어 목록: 다른 플레이어에게는 이름 아래에 {0}이(가) 표시됩니다.",
+ "extra.nd_standing_and": "{0} 및 {1}"
 }
