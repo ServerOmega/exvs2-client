@@ -252,8 +252,9 @@ public sealed class HookDllSettings
     /// starts with ExactMath installed). Full version string is
     /// <see cref="ShippedHookVersion"/>. The first line of hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
     /// </summary>
-    public const string ShippedHookLabel = "1.3.16 delay netcode";   // [0.1.0-pre.18] 1.3.15 + UnlimitedReturnMatch default on + pkpe crash guard + packet auth (feat/default-unlimited-return-match 128f35e)
-    public const string ShippedHookVersion = "1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1-pr1-lli1-lag1-dsg1-sdup1-ncl1-fok1-pkpe1-rdg1-lease1-ptl1-pkpe2-ro1-v6c1-v6h1-gt1";
+    public const string ShippedHookLabel = "1.3.17 delay netcode";   // [0.1.0-pre.19] 1.3.16 + psd1 / pp1 + sr1 + fpo1 + ads1 (release/hook-140 f731ec6)
+    // [0.1.0-pre.18] 1.3.15 + UnlimitedReturnMatch default on + pkpe crash guard + packet auth (feat/default-unlimited-return-match 128f35e)
+    public const string ShippedHookVersion = "1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1-pr1-lli1-lag1-dsg1-sdup1-ncl1-fok1-pkpe1-rdg1-lease1-ptl1-pkpe2-ro1-v6c1-v6h1-gt1-psd1-pp1-sr1-fpo1";
 
     /// <summary>The first non-empty line of a hook VERSION.txt (a short label). Null when the file is missing or blank.</summary>
     public static string? ReadShippedVersion(string? text)
