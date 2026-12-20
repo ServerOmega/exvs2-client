@@ -429,6 +429,9 @@ public sealed class CabLauncher
                 // [2026-12-15] the dev menu input latency goes back to the standard value too (backed up first); when it can't, the cab plays offline
                 try
                 {
+                    var (lockOk, lockLine) = _games.InputDelayLockOff(g.Id);
+                    if (!lockOk && lockLine is { Length: > 0 } && netcodeWarn is null)
+                        netcodeWarn = lockLine + " This cab plays offline until it matches.";
                     var (kdOk, kdLine) = _games.KeyDelayToDefault(g.Id);
                     if (!kdOk && kdLine is { Length: > 0 } && netcodeWarn is null) netcodeWarn = kdLine + " This cab plays offline until it matches.";
                 }

@@ -1550,6 +1550,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             { Log.Warn("hook", name + ": netcode settings couldn't be put back (" + ex.GetType().Name + "). It plays offline until they match."); }
             try
             {
+                var (lockOk, lockLine) = Games.InputDelayLockOff(g.Id);
+                if (lockLine is not null) (lockOk ? (Action<string, string>)Log.Info : Log.Warn)("gamefolders", name + ": " + lockLine);
                 var (ok, line) = Games.KeyDelayToDefault(g.Id);
                 if (line is not null) (ok ? (Action<string, string>)Log.Info : Log.Warn)("gamefolders", name + ": " + line + (ok ? "" : " It plays offline until it matches."));
             }

@@ -681,6 +681,42 @@ public sealed class GameFolderService
         return tm.Ints.TryGetValue(DevMenuSupport.KeyDelayKey, out var v) ? (int)v.Value : null;
     }
 
+    public static int? ReadInputDelayLock(string folder)
+    {
+        var path = TestModePath(folder);
+        if (!File.Exists(path)) return null;
+        var bytes = CabFileIo.ReadShared(path) ?? throw new IOException("testmode_pcb.json can't be read.");
+        if (!TestModeFile.TryParse(bytes, out var tm, out var why) || tm is null)
+            throw new IOException("Input delay lock not checked: " + why);
+        return tm.Ints.TryGetValue(DevMenuSupport.InputDelayLockKey, out var value) ? (int)value.Value : null;
+    }
+
+    /// <summary>Clear debugParams[3] before launch using the checksummed, backed-up test-menu editor.
+    /// A running cab keeps its in-memory settings; never rewrite its file.</summary>
+    public (bool Ok, string? Line) InputDelayLockOff(string name)
+    {
+        var e = Find(name);
+        try
+        {
+            var current = ReadInputDelayLock(e.Path);
+            if (current is null or 0) return (true, null);
+            if (_running.RunningIn(e.Path) is { } why)
+                return (false, "Input delay lock wasn't turned off: " + why);
+            var preview = Preview(name, new GameFolderEdit
+                { TestMenu = new Dictionary<string, int> { [DevMenuSupport.InputDelayLockKey] = 0 } });
+            if (!string.IsNullOrEmpty(preview.Id))
+            {
+                var result = Apply(preview.Id);
+                if (!result.Ok) return (false, "Input delay lock wasn't turned off: " + result.Message);
+            }
+            if (ReadInputDelayLock(e.Path) != 0) return (false, "Input delay lock wasn't turned off: read-back did not match.");
+            _log?.Info("gamefolders", $"'{e.Name}': input delay lock (debugParams[3]) turned off (backup made)");
+            return (true, "Input delay lock turned off (backup made).");
+        }
+        catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException)
+        { return (false, "Input delay lock wasn't turned off: " + ex.Message); }
+    }
+
     /// <summary>
     /// [2026-12-15] Every Client start (and before Play starts a cab): put this folder's dev menu input latency (keyDelay in
     /// 29/testmode_pcb.json) back to <see cref="DevMenuSupport.KeyDelayDefault"/>. Uses the same preview + save as the Dev menu
