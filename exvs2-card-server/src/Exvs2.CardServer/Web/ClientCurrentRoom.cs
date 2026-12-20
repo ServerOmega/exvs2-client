@@ -1419,6 +1419,7 @@ public static class ClientCurrentRoom
                     loadExit = loadIssue is null ? null : (object)new { kind = loadKind, pill = loadIssue.Pill, tip = loadIssue.Tip, line = loadIssue.Line },
                     loadRepeat = loadRepeat is null ? null : (object)new { count = loadRepeat.Value.Count, pill = loadRepeat.Value.Pill, tip = loadRepeat.Value.Tip },
                     noIpv6,
+                    vpn = !s.Cpu && s.Vpn,   // [2026-12-20 VPN tag]
                     dropped = !s.Cpu && (s.Dropped || (s.Pk is not null && droppedPks.Contains(s.Pk))),
                     firstDrop = !s.Cpu && (s.Pk is not null && s.Pk == firstPk) && (s.Dropped || droppedPks.Contains(s.Pk) || s.FirstDrop),
                 };

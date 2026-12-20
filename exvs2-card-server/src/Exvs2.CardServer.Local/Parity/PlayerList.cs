@@ -110,6 +110,9 @@ public sealed partial record PlayerRow(string? Name, string State, string? Mode,
     // [2026-11-21] the matchmaking server's region, shown separately as "via TWN" when it differs from Region
     string Via = "")
 {
+    /// <summary>[2026-12-20 VPN tag] The player's Client said their game traffic goes through a VPN. False when not said (older Clients).</summary>
+    public bool Vpn { get; init; }
+
     /// <summary>[2026-11-22 profiles] Opaque profile key of a player who shares a profile (null = not sharing).</summary>
     public string? ProfileKey { get; init; }
 }
@@ -298,6 +301,11 @@ public sealed record PresenceReport(uint PilotId, string Name, bool Hidden, stri
     // [2026-11-22] "Wired only, no Wi-Fi ever": with ConnFilter wired-only, never widen it (older matchmakers ignore it)
     bool StrictWired = false)
 {
+    /// <summary>[2026-12-20 VPN tag] This PC's game traffic goes out through a VPN (only a yes / no; older matchmakers ignore it).</summary>
+    public bool Vpn { get; init; }
+    /// <summary>[2026-12-20 VPN filter] "Exclude VPN users": don't match with players on a VPN, however long the search takes.</summary>
+    public bool ExcludeVpn { get; init; }
+
     /// <summary>[2026-11-22 profiles] Always true from this build (every profile is shared since 2026-12-08); null = don't say: an older build.</summary>
     public bool? ShareProfile { get; init; }
     /// <summary>[2026-12-13] The card's player level (0 = not known or hidden by the card's "Show player level" setting). Older matchmakers ignore it.</summary>
@@ -457,11 +465,11 @@ public sealed record ConnSearch(double WaitedSeconds, int Level, int Steps, doub
 /// <remarks>[2026-11-20 player region] <paramref name="SameRegion"/>: only players of my region (theirs = None / unknown
 /// counts as any).</remarks>
 /// <remarks>[2026-11-22] <paramref name="StrictWired"/>: Wired only that never widens (only kept with Filter = wired-only).</remarks>
-public sealed record ConnPrefs(string Filter, int MinBars, bool NoWiden, bool SameRegion = false, bool StrictWired = false)
+public sealed record ConnPrefs(string Filter, int MinBars, bool NoWiden, bool SameRegion = false, bool StrictWired = false, bool ExcludeVpn = false)
 {
     public static readonly ConnPrefs Default = new(ConnFilters.Anyone, 0, false);
     public static int CleanBars(int? v) => v is 3 or 4 or 5 ? v.Value : 0;
-    public bool IsDefault => Filter == ConnFilters.Anyone && MinBars == 0 && !NoWiden && !SameRegion && !StrictWired;
+    public bool IsDefault => Filter == ConnFilters.Anyone && MinBars == 0 && !NoWiden && !SameRegion && !StrictWired && !ExcludeVpn;
 }
 
 /// <summary>[2026-11-20] Connection filter per card. [2026-11-22] Three choices in the UI: Anyone ("anyone"), Wired first
@@ -489,7 +497,7 @@ public sealed class ConnFilterStore
     private readonly object _gate = new();
     public ConnFilterStore(string dataDir) { _file = Path.Combine(dataDir, "connection-filter.json"); }
 
-    private sealed class Entry { public string? Filter { get; set; } public int MinBars { get; set; } public bool NoWiden { get; set; } public bool SameRegion { get; set; } public bool StrictWired { get; set; } }
+    private sealed class Entry { public string? Filter { get; set; } public int MinBars { get; set; } public bool NoWiden { get; set; } public bool SameRegion { get; set; } public bool StrictWired { get; set; } public bool ExcludeVpn { get; set; } }
 
     private Dictionary<long, ConnPrefs> Load()
     {
@@ -505,7 +513,7 @@ public sealed class ConnFilterStore
                 {
                     var e = v.Deserialize<Entry>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
                     if (e is not null) d[id] = new ConnPrefs(ConnFilters.Clean(e.Filter), ConnPrefs.CleanBars(e.MinBars), e.NoWiden, e.SameRegion,
-                        e.StrictWired && (e.Filter ?? "").Trim().ToLowerInvariant() == ConnFilters.WiredOnly);   // strict only ever went with wired-only
+                        e.StrictWired && (e.Filter ?? "").Trim().ToLowerInvariant() == ConnFilters.WiredOnly, e.ExcludeVpn);   // strict only ever went with wired-only
                 }
             }
         }
@@ -524,7 +532,7 @@ public sealed class ConnFilterStore
     public void Set(long cardId, ConnPrefs prefs)
     {
         var clean = ConnFilters.Clean(prefs.Filter);
-        prefs = new ConnPrefs(clean, ConnPrefs.CleanBars(prefs.MinBars), prefs.NoWiden, prefs.SameRegion, prefs.StrictWired && clean == ConnFilters.WiredOnly);
+        prefs = new ConnPrefs(clean, ConnPrefs.CleanBars(prefs.MinBars), prefs.NoWiden, prefs.SameRegion, prefs.StrictWired && clean == ConnFilters.WiredOnly, prefs.ExcludeVpn);
         lock (_gate)
         {
             var d = Load();
@@ -535,7 +543,7 @@ public sealed class ConnFilterStore
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             var tmp = _file + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(d.ToDictionary(kv => kv.Key,
-                kv => new Entry { Filter = kv.Value.Filter, MinBars = kv.Value.MinBars, NoWiden = kv.Value.NoWiden, SameRegion = kv.Value.SameRegion, StrictWired = kv.Value.StrictWired }),
+                kv => new Entry { Filter = kv.Value.Filter, MinBars = kv.Value.MinBars, NoWiden = kv.Value.NoWiden, SameRegion = kv.Value.SameRegion, StrictWired = kv.Value.StrictWired, ExcludeVpn = kv.Value.ExcludeVpn }),
                 new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             File.Move(tmp, _file, true);
         }
@@ -718,6 +726,9 @@ public sealed class PlayerListClient
                 minBars = ConnPrefs.CleanBars(r.MinBars),
                 noWiden = r.NoWiden,
                 strictWired = r.StrictWired && ConnFilters.Clean(r.ConnFilter) == ConnFilters.WiredOnly,
+                // [2026-12-20 VPN tag / filter] older matchmakers ignore both
+                vpn = r.Vpn,
+                excludeVpn = r.ExcludeVpn,
                 // [2026-11-21 player region] always sent so a change un-sets the previous pick: "auto" (default / not set),
                 // "none", or a code; nothing for a hidden player. Older matchmakers ignore unknown values.
                 region = r.Hidden ? "" : RegionCodes.CleanPlayer(r.Region) is var pr && pr == RegionCodes.None ? "none"
@@ -954,6 +965,8 @@ public sealed class PlayerListClient
             Room = PlayerRoom.Clean(o["room"]),
             PrivateRoom = PlayerRoom.CleanLocked(o["privateRoom"]),
             Waiting = row.State == "searching" && o["waiting"] is JsonValue wv && wv.TryGetValue<bool>(out var w) && w,
+            // [2026-12-20 VPN tag] true only when the matchmaker says so (older matchmakers: none)
+            Vpn = o["vpn"] is JsonValue vv && vv.TryGetValue<bool>(out var vpn) && vpn,
             Relayed = row.State == "in_match" && o["relayed"] is JsonValue rv && rv.TryGetValue<bool>(out var rl) && rl,
         };
     }

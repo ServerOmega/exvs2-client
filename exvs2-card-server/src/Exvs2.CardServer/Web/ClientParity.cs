@@ -619,6 +619,24 @@ public sealed partial class ClientParity : IAsyncDisposable
 
     /// <summary>[2026-11-22] The same for a given matchmaker (a cab routed to another server checks the route to THAT
     /// server); null = the Client's active server.</summary>
+    /// <summary>[2026-12-20 VPN tag] Per matchmaker host: whether the game's routes go out of a VPN adapter, cached 30 s.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (bool Vpn, DateTimeOffset At)> _vpn = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool Vpn(string? matchUrl)
+    {
+        var url = string.IsNullOrWhiteSpace(matchUrl) ? _rt.Config.Config.Matchmaking.MatchUrl : matchUrl;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return false;
+        if (VpnProbe is { } probe) { try { return probe(u.Host); } catch { return false; } }
+        if (_vpn.TryGetValue(u.Host, out var c) && DateTimeOffset.UtcNow - c.At < TimeSpan.FromSeconds(30)) return c.Vpn;
+        bool vpn;
+        try { vpn = Link.DetectVpn(GameTargets(u)); } catch (Exception) { vpn = false; }
+        _vpn[u.Host] = (vpn, DateTimeOffset.UtcNow);
+        return vpn;
+    }
+
+    /// <summary>Tests: replaces the VPN check (host → vpn).</summary>
+    public Func<string, bool>? VpnProbe { get; set; }
+
     public string Connection(string? matchUrl)
     {
         var url = string.IsNullOrWhiteSpace(matchUrl) ? _rt.Config.Config.Matchmaking.MatchUrl : matchUrl;
@@ -921,6 +939,8 @@ public sealed partial class ClientParity : IAsyncDisposable
                     MinBars: prefs.MinBars, NoWiden: prefs.NoWiden, Region: Regions.Get(id), SameRegion: prefs.SameRegion,
                     MatchesDone: Here.MatchesDone(id), StrictWired: prefs.StrictWired)
                     {
+                        // [2026-12-20 VPN tag / filter]
+                        Vpn = Vpn(url), ExcludeVpn = prefs.ExcludeVpn,
                         // [2026-12-08 profiles] every profile is shared: always say so and always send the summary
                         ShareProfile = true, Profile = ProfileSummary(ctx, id),
                         // [2026-12-13] player level (not when the card's own "Show player level" setting hides it) and the other class board
@@ -1750,7 +1770,7 @@ public sealed partial class ClientParity : IAsyncDisposable
     public sealed class ProfileBody { public string? Name { get; set; } public LinuxRunner? Linux { get; set; } public bool EnvEdited { get; set; } }
     public sealed class PreviewBody { public string? Name { get; set; } public LinuxRunner? Linux { get; set; } public LinuxGlobal? Global { get; set; } }
     public sealed class ParityEdit { public bool? PlayerList { get; set; } public int? CabDelaySeconds { get; set; } public string? GameVersion { get; set; } public bool? RoomAutoOpen { get; set; } }
-    public sealed class ConnFilterBody { public string? Filter { get; set; } public int? MinBars { get; set; } public bool? NoWiden { get; set; } public bool? SameRegion { get; set; } public bool? StrictWired { get; set; } }
+    public sealed class ConnFilterBody { public string? Filter { get; set; } public int? MinBars { get; set; } public bool? NoWiden { get; set; } public bool? SameRegion { get; set; } public bool? StrictWired { get; set; } public bool? ExcludeVpn { get; set; } }
     public sealed class RegionBody { public string? Region { get; set; } }
     public sealed class SeatBody { public string? Name { get; set; } public int? Seat { get; set; } public bool Save { get; set; } public string? With { get; set; } }
     /// <summary>[EXV-51]</summary>
@@ -1851,6 +1871,8 @@ public sealed partial class ClientParity : IAsyncDisposable
                 noWiden = prefs.NoWiden,
                 sameRegion = prefs.SameRegion,
                 strictWired = prefs.StrictWired,
+                excludeVpn = prefs.ExcludeVpn,
+                thisPcVpn = p.Vpn(null),
                 thisPc = here,
                 routes = p.Routes.Select(r => new { target = r.Target, kind = r.Kind }),
                 // the player's own numbers only (other players only ever see bars + wired / wifi / unknown)
@@ -1873,11 +1895,11 @@ public sealed partial class ClientParity : IAsyncDisposable
             var cur = p.Filters.Prefs(me.CardId);
             if (b.Filter is not null && !ConnFilters.Valid(b.Filter)) throw new ApiException(400, "conn_filter", "Pick Anyone, Wired first, or Wired only, no Wi-Fi ever.");
             if (b.MinBars is { } mb && mb is not (0 or 3 or 4 or 5)) throw new ApiException(400, "min_bars", "Pick Any, 3+, 4+ or 5 bars.");
-            p.Filters.Set(me.CardId, new ConnPrefs(b.Filter ?? cur.Filter, b.MinBars ?? cur.MinBars, b.NoWiden ?? cur.NoWiden, b.SameRegion ?? cur.SameRegion, b.StrictWired ?? cur.StrictWired));
+            p.Filters.Set(me.CardId, new ConnPrefs(b.Filter ?? cur.Filter, b.MinBars ?? cur.MinBars, b.NoWiden ?? cur.NoWiden, b.SameRegion ?? cur.SameRegion, b.StrictWired ?? cur.StrictWired, b.ExcludeVpn ?? cur.ExcludeVpn));
             rt.Log.Info("players", "A player changed their connection filter.");
             if (p.Here.Active().Contains(me.CardId)) _ = Task.Run(() => p.SendAsync(new[] { me.CardId }, p._cts.Token));
             var now = p.Filters.Prefs(me.CardId);
-            return Ok(new { filter = now.Filter, minBars = now.MinBars, noWiden = now.NoWiden, sameRegion = now.SameRegion, strictWired = now.StrictWired });
+            return Ok(new { filter = now.Filter, minBars = now.MinBars, noWiden = now.NoWiden, sameRegion = now.SameRegion, strictWired = now.StrictWired, excludeVpn = now.ExcludeVpn });
         });
 
         // ---- [2026-11-20 player region] the player's own region tag: the signed-in card owner only (no operator route) ----

@@ -5353,5 +5353,10 @@
  "extra.hookopt_urm_note": "對戰後可持續提供 RETURN MATCH，不再限制連續兩次。自訂房間仍須開啟 Rematch，且每位玩家都需要卡片。預設為開啟。",
  "extra.hookopt_play_note": "改變遊玩方式的選用設定。大多預設為關閉；免費遊玩選項與無限回戰預設為開啟。",
  "extra.hookopt_pkpe": "練習出錯後仍保持組隊",
- "extra.hookopt_pkpe_note": "如果在練習等待期間出現搭檔遺失錯誤，但戰鬥仍然開始，兩台機台會以組隊方式重新進入，而不是各自與 CPU 搭檔進入。預設為開啟。"
+ "extra.hookopt_pkpe_note": "如果在練習等待期間出現搭檔遺失錯誤，但戰鬥仍然開始，兩台機台會以組隊方式重新進入，而不是各自與 CPU 搭檔進入。預設為開啟。",
+ "extra.pl_vpn": "VPN",
+ "extra.pl_vpn_tip": "該玩家正在使用 VPN",
+ "extra.conn_exclude_vpn": "排除 VPN 使用者",
+ "extra.conn_exclude_vpn_note": "無論搜尋多長時間，都不與使用 VPN 的玩家配對。使用 VPN 的玩家會在玩家列表中顯示 VPN 標籤。",
+ "extra.conn_this_pc_vpn": "這台電腦的遊戲流量經過 VPN"
 }
