@@ -5373,5 +5373,10 @@
  "extra.pl_p2p_est_ms": "P2P 约 {0} ms",
  "extra.pl_p2p_meas_tip": "在你的机台与该玩家的机台之间测得。",
  "extra.pl_p2p_meas_ago_tip": "在你的机台与该玩家的机台之间于 {0} 分钟前测得。",
- "extra.pl_p2p_est_tip": "根据双方到服务器的 ping 估算。一起对战一次即可测得实际值。"
+ "extra.pl_p2p_est_tip": "根据双方到服务器的 ping 估算。一起对战一次即可测得实际值。",
+ "extra.pl_vpn": "VPN",
+ "extra.pl_vpn_tip": "该玩家正在使用 VPN",
+ "extra.conn_exclude_vpn": "排除 VPN 用户",
+ "extra.conn_exclude_vpn_note": "无论搜索多长时间，都不与使用 VPN 的玩家匹配。使用 VPN 的玩家会在玩家列表中显示 VPN 标签。",
+ "extra.conn_this_pc_vpn": "这台电脑的游戏流量经过 VPN"
 }

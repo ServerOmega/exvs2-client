@@ -736,6 +736,8 @@ pages.players = async () => {
       "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null,
       title: plRowTone(seat).title });
     td.append(n);
+    // [2026-12-20 VPN tag] always shown when the player's Client says their game traffic goes through a VPN
+    if (p.vpn) td.append(" ", el("span", { class: "pill warn plvpn", "data-pl-vpn": "1", text: "VPN", title: "This player is using a VPN" }));
     appendNameNote(td, p);
     return td;
   };
@@ -802,7 +804,7 @@ pages.players = async () => {
     // [2026-12-16 highlight] the whole row is outlined and tinted. Yellow while that other player may still be
     // connecting, blue once everyone is in the room, red if they disconnected. Your own row is not in this set.
     const cells = [
-      [sigOf(p.name, p.profileKey, plRowTone(seat).cls, nameNote(p)?.text || ""), () => nameCell(p, seat)],
+      [sigOf(p.name, p.profileKey, plRowTone(seat).cls, nameNote(p)?.text || "", !!p.vpn), () => nameCell(p, seat)],
       [sigOf(p.state, p.activity, p.waiting, p.room, p.privateRoom, !!(p.relayed || seat?.relayed), serverId, notLinked, notLinked ? (listed.find(x => x.id === serverId)?.label || serverLabel) : null),
         () => { const td = statusCell(p, serverId, serverLabel); const rpill = relayPill(p, seat); if (rpill) td.append(" ", rpill); return td; }],
       [plModeText(p), () => el("td", { "data-label": "Mode", text: plModeText(p) })],

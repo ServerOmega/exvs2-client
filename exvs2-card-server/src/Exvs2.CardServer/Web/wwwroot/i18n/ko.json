@@ -5373,5 +5373,10 @@
  "extra.pl_p2p_est_ms": "P2P 약 {0} ms",
  "extra.pl_p2p_meas_tip": "내 기체와 이 플레이어의 기체 사이에서 측정한 값입니다.",
  "extra.pl_p2p_meas_ago_tip": "내 기체와 이 플레이어의 기체 사이에서 {0}분 전에 측정한 값입니다.",
- "extra.pl_p2p_est_tip": "두 플레이어의 서버 핑으로 추정한 값입니다. 함께 대전하면 측정됩니다."
+ "extra.pl_p2p_est_tip": "두 플레이어의 서버 핑으로 추정한 값입니다. 함께 대전하면 측정됩니다.",
+ "extra.pl_vpn": "VPN",
+ "extra.pl_vpn_tip": "이 플레이어는 VPN을 사용 중입니다",
+ "extra.conn_exclude_vpn": "VPN 사용자 제외",
+ "extra.conn_exclude_vpn_note": "검색이 아무리 길어져도 VPN을 사용하는 플레이어와 매칭하지 않습니다. VPN을 사용하는 플레이어는 플레이어 목록에 VPN 태그가 표시됩니다.",
+ "extra.conn_this_pc_vpn": "이 PC의 게임 트래픽이 VPN을 통해 나갑니다"
 }

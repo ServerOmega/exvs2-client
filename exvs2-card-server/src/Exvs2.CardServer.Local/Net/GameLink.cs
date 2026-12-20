@@ -22,7 +22,9 @@ public sealed record NicFacts(NetworkInterfaceType Type, string Description, boo
 /// followed to the real NIC under it. <paramref name="Id"/> is a local key (the interface index); nothing here leaves
 /// the process. <paramref name="Members"/> are the ids of a bridge's / bond's ports when the OS says so (Linux).
 /// </summary>
-public sealed record AdapterInfo(string Id, NicFacts Facts, bool Up = true, bool HasIp = true, bool HasGateway = false, IReadOnlyList<string>? Members = null);
+public sealed record AdapterInfo(string Id, NicFacts Facts, bool Up = true, bool HasIp = true, bool HasGateway = false, IReadOnlyList<string>? Members = null,
+    // [2026-12-20 VPN tag] the adapter's IPv4 addresses, to spot a Radmin / Hamachi address on the route (never sent anywhere)
+    IReadOnlyList<IPAddress>? Addresses = null);
 
 /// <summary>One route the game uses and the kind of adapter that carries it (local display only).</summary>
 public sealed record GameRoute(string Target, string Kind);
@@ -203,6 +205,39 @@ public sealed class GameLink : IDisposable
         var one = Classify(f);
         if (one == "unknown") why = ExplainUnknown(f);
         return one;
+    }
+
+    /// <summary>[2026-12-20 VPN tag] True when any of the game's routes (matchmaker, relay hub, default internet route) goes out of a
+    /// VPN / tunnel adapter. Looks at the route's own adapter before <see cref="Follow"/> looks under it. False when it can't tell.</summary>
+    public bool DetectVpn(IEnumerable<(string Target, string? Host)> targets)
+    {
+        IReadOnlyList<AdapterInfo>? all = null;
+        if (_nics is not null) try { all = _nics(); } catch (Exception) { all = null; }
+        foreach (var (_, host) in targets)
+        {
+            if (string.IsNullOrWhiteSpace(host)) continue;
+            try
+            {
+                var h = host.Trim();
+                var ip = IPAddress.TryParse(h.Trim('[', ']'), out var a) ? a : _resolve(h);
+                if (ip is null) continue;
+                if (_routeFor is not null && all is not null)
+                {
+                    string? id;
+                    try { id = _routeFor(ip); } catch (Exception) { continue; }
+                    if (VpnDetect.RouteIsVpn(id, all)) return true;
+                    continue;
+                }
+                // no route lookup: the local address the OS would send from
+                var local = _localFor(ip);
+                if (local is null) continue;
+                if (VpnDetect.VpnAddress(local)) return true;
+                var f = _factsFor(local);
+                if (f is not null && VpnDetect.IsVpnAdapter(new AdapterInfo("local", f))) return true;
+            }
+            catch (Exception) { }
+        }
+        return false;
     }
 
     public string KindForRemote(IPAddress remote)
@@ -479,6 +514,13 @@ public static class OsNics
     private static bool Routable(IPAddress a) =>
         !IPAddress.IsLoopback(a) && !a.IsIPv6LinkLocal && !(a.AddressFamily == AddressFamily.InterNetwork && a.GetAddressBytes() is [169, 254, ..]);
 
+    private static IReadOnlyList<IPAddress>? V4Of(NetworkInterface? nic)
+    {
+        if (nic is null) return null;
+        try { return nic.GetIPProperties().UnicastAddresses.Select(u => u.Address).Where(a => a.AddressFamily == AddressFamily.InterNetwork).ToList(); }
+        catch (Exception) { return null; }
+    }
+
     private static bool Gateway(NetworkInterface nic)
     {
         try { return nic.GetIPProperties().GatewayAddresses.Any(g => !g.Address.Equals(IPAddress.Any) && !g.Address.Equals(IPAddress.IPv6Any)); }
@@ -507,7 +549,7 @@ public static class OsNics
                     try { hasIp = nic is not null && nic.GetIPProperties().UnicastAddresses.Any(u => Routable(u.Address)); } catch (Exception) { }
                     // Wine/Proton: the description is the Linux name, and bridge ports are only in sysfs
                     var members = LinuxMembers(r.Description, nic?.Name);
-                    list.Add(new AdapterInfo(r.Index.ToString(System.Globalization.CultureInfo.InvariantCulture), facts, r.Up && r.Connected, hasIp, nic is not null && Gateway(nic), members.Count > 0 ? members : null));
+                    list.Add(new AdapterInfo(r.Index.ToString(System.Globalization.CultureInfo.InvariantCulture), facts, r.Up && r.Connected, hasIp, nic is not null && Gateway(nic), members.Count > 0 ? members : null, V4Of(nic)));
                 }
                 return list;
             }
@@ -521,7 +563,7 @@ public static class OsNics
             var id = OperatingSystem.IsWindows()
                 ? IndexOf(nic)?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? nic.Name
                 : nic.Name;
-            list.Add(new AdapterInfo(id, GameLink.FactsOf(nic), nic.OperationalStatus == OperationalStatus.Up, hasIp, Gateway(nic), members));
+            list.Add(new AdapterInfo(id, GameLink.FactsOf(nic), nic.OperationalStatus == OperationalStatus.Up, hasIp, Gateway(nic), members, V4Of(nic)));
         }
         return list;
     }

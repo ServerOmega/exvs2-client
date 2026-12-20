@@ -5373,5 +5373,10 @@
  "extra.pl_p2p_est_ms": "~{0} ms P2P",
  "extra.pl_p2p_meas_tip": "Medido entre o seu gabinete e o gabinete deste jogador.",
  "extra.pl_p2p_meas_ago_tip": "Medido entre o seu gabinete e o gabinete deste jogador há {0} min.",
- "extra.pl_p2p_est_tip": "Estimado a partir do ping dos dois jogadores até o servidor. Joguem uma partida juntos para medir."
+ "extra.pl_p2p_est_tip": "Estimado a partir do ping dos dois jogadores até o servidor. Joguem uma partida juntos para medir.",
+ "extra.pl_vpn": "VPN",
+ "extra.pl_vpn_tip": "Este jogador está usando uma VPN",
+ "extra.conn_exclude_vpn": "Excluir usuários de VPN",
+ "extra.conn_exclude_vpn_note": "Não jogar com jogadores que usam VPN, por mais tempo que a busca dure. Jogadores com VPN mostram uma etiqueta VPN na lista de jogadores.",
+ "extra.conn_this_pc_vpn": "O tráfego do jogo deste PC passa por uma VPN"
 }
