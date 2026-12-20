@@ -170,6 +170,10 @@ public class CustomRoomsWebTests
         Assert.Contains("Win rate from", page);
         Assert.Contains("Unit setting rule", page);
         Assert.Contains("Experimental (cab side)", page);
+        // Return matches: the game only offers RETURN MATCH in a custom room when the room carries the rematch flag, so the
+        // checkbox is a normal option, on by default, and no longer inside the Experimental panel.
+        Assert.Contains("id=\"rrevenge\" checked", page);
+        Assert.True(page.IndexOf("id=\"rrevenge\"", StringComparison.Ordinal) < page.IndexOf("<details id=\"radv\">", StringComparison.Ordinal));
         Assert.Contains("/rooms", System.Text.Encoding.UTF8.GetString(ClientWeb.Asset("card.html")!));
         Assert.DoesNotContain("id=\"roomform\"", System.Text.Encoding.UTF8.GetString(ClientWeb.Asset("card.html")!));
         Assert.DoesNotContain("id=\"roomform\"", System.Text.Encoding.UTF8.GetString(ClientWeb.Asset("social.js")!));

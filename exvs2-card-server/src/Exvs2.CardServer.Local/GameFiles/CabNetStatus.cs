@@ -11,7 +11,7 @@ public enum CabNetState
     Checking,
     /// <summary>The game exe isn't the original.</summary>
     ExeFailed,
-    /// <summary>The hook says its netcode didn't turn on, or it never reported after the grace period.</summary>
+    /// <summary>The hook reports a concrete failure of its netcode installation.</summary>
     NetcodeOff,
 }
 
@@ -29,8 +29,10 @@ public sealed record CabNetCheck(CabNetState State, string? Message, bool? ExeOk
 /// </summary>
 public static class CabNetStatus
 {
-    /// <summary>How long after a cab comes up it may still have no live file before it counts as "netcode off".</summary>
+    /// <summary>How long a new cab without a live file is still checking, rather than unknown.</summary>
     public static readonly TimeSpan Grace = TimeSpan.FromSeconds(20);
+    public static readonly TimeSpan OffConfirmation = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan ActiveCarry = TimeSpan.FromMinutes(2);
     /// <summary>How long the cab's RegisterPcb waits for its live file before deciding (the hook writes it before the game's own
     /// network code runs, so this is normally instant).</summary>
     public static readonly TimeSpan BootWait = TimeSpan.FromSeconds(4);
@@ -55,19 +57,25 @@ public static class CabNetStatus
         {
             if (upFor is null) return new(CabNetState.Unknown, null, exeOk, null);
             if (upFor.Value < Grace) return new(CabNetState.Checking, CheckingLine, exeOk, null);
-            return new(CabNetState.NetcodeOff, NoStatusLine, exeOk, false);
+            return new(CabNetState.Unknown, null, exeOk, null);
         }
         // an older hook: its live file is fresh (so its detours and delay poll run) but it doesn't report the rest
         if (live.Status is null) return new(CabNetState.Unknown, null, exeOk, null);
+        if (!live.Status.Active && !OffEvidence(live.Status))
+            return new(CabNetState.Unknown, null, exeOk, null);
         return live.Status.Active
             ? new(CabNetState.Ok, null, exeOk, true)
             : new(CabNetState.NetcodeOff, NetcodeOffLine, exeOk, false);
     }
 
+    private static bool OffEvidence(HookLiveStatus status) =>
+        status.DynamicDelay is 0 or -1 || status.PatchCheck == 0 || status.DetourCheck == 0
+        || status.Build == 0 || status.DelayPoll == 0 || status.DetourCheck == 1 && status.Detours == 0;
+
     /// <summary>One log line for a cab's status: flags and counts only, never an address, path or byte.</summary>
     public static string LogLine(string cab, CabNetCheck c, HookLiveStatus? st) =>
         $"{cab}: online {(c.BlocksOnline ? "off" : "on")} (exe {(c.ExeOk is null ? "not checked" : c.ExeOk == true ? "ok" : "not original")}, netcode " +
-        (st is null ? (c.State == CabNetState.Unknown ? "not reported" : "no status") :
-            $"{(st.Active ? "on" : "off")}: DynamicInputDelay {st.DynamicDelay}, patch check {st.PatchCheck}, sites {st.Patched}, " +
+        (st is null ? (c.NetActive == true ? "last confirmed on (no fresh status)" : c.State == CabNetState.Unknown ? "not reported" : "no status") :
+            $"{(c.NetActive is null ? "unknown" : c.NetActive == true ? st.Active ? "on" : "last confirmed on" : "off")}: DynamicInputDelay {st.DynamicDelay}, patch check {st.PatchCheck}, sites {st.Patched}, " +
             $"already in exe {st.OnDisk}, detour check {st.DetourCheck}, detours {st.Detours}, delay poll {st.DelayPoll}, build {st.Build}") + ")";
 }

@@ -77,6 +77,8 @@ public sealed class NetcodeCabGate
                 items.Add(new NetcodeDiffItem("Input latency (dev menu)", "keyDelay",
                     k.ToString(System.Globalization.CultureInfo.InvariantCulture) + " frames",
                     DevMenuSupport.KeyDelayDefault.ToString(System.Globalization.CultureInfo.InvariantCulture) + " frames"));
+            if (GameFolderService.ReadInputDelayLock(g.Path) is int fixedDelay && fixedDelay != 0)
+                items.Add(new NetcodeDiffItem("Input delay lock (dev menu)", "debugParams[3]", "on", "off"));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { unreadable = true; }
         catch (Exception) { }

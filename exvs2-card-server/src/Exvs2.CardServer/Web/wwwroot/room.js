@@ -288,7 +288,8 @@
     const art = el("div", { class: "rsb-art" });
     const sid = s.suitId || s.favMsId;
     const sname = s.suitId ? s.suitName : s.favName;
-    if (!s.cpu && sid && pics) art.append(pics(sid, sname || "", s.suitId ? undefined : { fav: true, title: "Their favorite suit. The suit they picked shows after the match." }));
+    // showName false: the scoreboard's art box only shows the suit and pilot pictures, the player's name is beside them.
+    if (!s.cpu && sid && pics) art.append(pics(sid, sname || "", s.suitId ? { showName: false } : { fav: true, showName: false, title: "Their favorite suit. The suit they picked shows after the match." }));
     else art.append(el("span", { class: "rsb-noart", "aria-hidden": "true" }));
     const name = el("div", { class: "rsb-name" });
     if (s.cpu) name.append(el("b", { class: "muted", text: "CPU" }));

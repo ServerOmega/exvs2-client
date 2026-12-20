@@ -300,7 +300,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         Cabs.OfficialLmExePath ??= () => rt.OfficialLmExeToCheck();
         // [2026-12-06 netcode active] per cab: game exe + the hook's own netcode report decide whether it may queue online
         NetGate = new CabNetGate(() => rt.Games.List(), () => Cabs.GameExes,
-            g => { try { return !string.IsNullOrWhiteSpace(rt.Games.State(g.Id).Running); } catch (GameFolderException) { return false; } },
+            g => CabRunning(g.Path),
             ip => Match.FolderOfIp(ip), id => rt.CabName(id), warn: m => rt.Log.Warn("cabs", m), info: m => rt.Log.Info("cabs", m));
         Integrity = new CabIntegrityGate(() => rt.Games.List(), new CabIntegrity(Cabs.GameExes, Cabs.Hooks, Cabs.CardReaders),
             g => { try { return !string.IsNullOrWhiteSpace(rt.Games.State(g.Id).Running); } catch (GameFolderException) { return false; } },
@@ -431,20 +431,26 @@ public sealed partial class ClientParity : IAsyncDisposable
     /// <summary>[2026-11-21] Tell the matchmaker these cards are out, so /players and /status drop them at once.</summary>
     async Task LeaveCardsAsync(IReadOnlyList<long> ids, ServerContext ctx, CancellationToken ct)
     {
-        foreach (var id in ids.Distinct())
+        await _sendGate.WaitAsync(ct);
+        try
         {
-            var c = ctx.Cards.FindById(id);
-            if (c is null || c.PilotId == 0) continue;
-            var targets = new List<(string Url, string Secret)>();
-            if (PresenceTarget(id) is { } now) targets.Add(now);
-            if (_sentTo.TryGetValue(id, out var sent)) targets.Add(sent);
-            foreach (var t in targets.GroupBy(x => PlayerListClient.BaseUrl(x.Url) ?? x.Url, StringComparer.OrdinalIgnoreCase).Select(g => g.First()))
+            foreach (var id in ids.Distinct())
             {
-                try { await Remote.LeaveAsync(t.Url, t.Secret, c.PilotId, ct); PresenceLeft++; }
-                catch (Exception) { }
+                if (Here.Active().Contains(id)) continue; // a newer card-in superseded this queued leave
+                var c = ctx.Cards.FindById(id);
+                if (c is null || c.PilotId == 0) continue;
+                var targets = new List<(string Url, string Secret)>();
+                if (PresenceTarget(id) is { } now) targets.Add(now);
+                if (_sentTo.TryGetValue(id, out var sent)) targets.Add(sent);
+                foreach (var t in targets.GroupBy(x => PlayerListClient.BaseUrl(x.Url) ?? x.Url, StringComparer.OrdinalIgnoreCase).Select(g => g.First()))
+                {
+                    try { await Remote.LeaveAsync(t.Url, t.Secret, c.PilotId, ct); PresenceLeft++; }
+                    catch (Exception) { }
+                }
+                _sentTo.TryRemove(id, out _);
             }
-            _sentTo.TryRemove(id, out _);
         }
+        finally { _sendGate.Release(); }
     }
 
     /// <summary>Presence always goes out while a card is in, so every online Client is visible and reports
