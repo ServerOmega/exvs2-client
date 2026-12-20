@@ -5366,5 +5366,7 @@
  "extra.hookopt_play_note": "플레이 방식을 바꾸는 선택 설정입니다. 대부분은 기본값이 꺼짐이지만, 프리 플레이 옵션과 리턴 매치 횟수 제한 없음은 켜짐입니다.",
  "extra.hookopt_pkpe": "연습 중 오류 후에도 페어 유지",
  "extra.hookopt_pkpe_note": "연습 대기 중에 파트너 끊김 오류가 발생했지만 대전이 시작된 경우, 각 캐비닛이 CPU 파트너와 다시 입장하는 대신 두 캐비닛이 페어로 다시 입장합니다. 기본값은 켜짐입니다.",
- "app.bars_choice_limits_ping_between_players": "선택한 설정은 플레이어 간 핑도 제한합니다."
+ "app.bars_choice_limits_ping_between_players": "선택한 설정은 플레이어 간 핑도 제한합니다.",
+ "app.bars_ping_to_server_brackets": "칸 (서버까지의 핑): 5칸 = 40 ms 이하 · 4칸 = 41-80 ms · 3칸 = 81-130 ms · 2칸 = 131-200 ms · 1칸 = 200 ms 초과. 지터와 패킷 손실로 칸이 줄어들 수 있습니다.",
+ "app.bars_choice_ping_between_players_limits": "선택한 설정이 허용하는 플레이어 간 핑: 5만 = 최대 80 ms · 4 이상 = 최대 160 ms · 3 이상 = 최대 260 ms · 제한 없음 = 제한 없음."
 }

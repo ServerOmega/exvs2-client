@@ -5366,5 +5366,7 @@
  "extra.hookopt_play_note": "Cambios opcionales en cómo se juega una sesión. La mayoría empiezan desactivados; las opciones de juego libre y las revanchas ilimitadas empiezan activadas.",
  "extra.hookopt_pkpe": "Mantener la pareja junta después de un error en la práctica",
  "extra.hookopt_pkpe_note": "Si ocurre un error de compañero perdido durante la espera de práctica pero la batalla igualmente comienza, ambas cabinas vuelven a entrar como pareja en lugar de cada una con un compañero CPU. Activado por defecto.",
- "app.bars_choice_limits_ping_between_players": "Tu elección también limita el ping entre jugadores."
+ "app.bars_choice_limits_ping_between_players": "Tu elección también limita el ping entre jugadores.",
+ "app.bars_ping_to_server_brackets": "Barras (ping al servidor): 5 barras = 40 ms o menos · 4 barras = 41-80 ms · 3 barras = 81-130 ms · 2 barras = 131-200 ms · 1 barra = más de 200 ms. El jitter y la pérdida de paquetes pueden bajar las barras.",
+ "app.bars_choice_ping_between_players_limits": "Ping entre jugadores permitido por tu elección: 5 solo = hasta 80 ms · 4+ = hasta 160 ms · 3+ = hasta 260 ms · Cualquiera = sin límite."
 }
