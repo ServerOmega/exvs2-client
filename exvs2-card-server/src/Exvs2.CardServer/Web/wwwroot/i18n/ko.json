@@ -2070,7 +2070,7 @@
  "cardedit.pilot_image_display": "파일럿 이미지 표시",
  "cardedit.play_options": "플레이 옵션",
  "cardedit.play_options_saved": "플레이 옵션을 저장했습니다.",
- "cardedit.play_order_x_16": "재생 순서 ({0} / 16)",
+ "cardedit.play_order_x_8": "재생 순서 ({0} / 8)",
  "cardedit.play_this_suit_once_to": "이 기체로 한 번 플레이하면 설정이 열립니다",
  "cardedit.play_x": "{0} 재생",
  "cardedit.player_level": "플레이어 레벨",

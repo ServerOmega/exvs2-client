@@ -2070,7 +2070,7 @@
  "cardedit.pilot_image_display": "パイロット画像表示",
  "cardedit.play_options": "プレイ設定",
  "cardedit.play_options_saved": "プレイ設定を保存しました。",
- "cardedit.play_order_x_16": "再生順（{0} / 16）",
+ "cardedit.play_order_x_8": "再生順（{0} / 8）",
  "cardedit.play_this_suit_once_to": "この機体で1回プレイすると設定が解放されます",
  "cardedit.play_x": "{0}を再生",
  "cardedit.player_level": "プレイヤーレベル",

@@ -535,14 +535,14 @@
     let picked = [...current];
     const order = el("div");
     const rows = catRows("bgms", Object.keys(ed.labels.bgm || {}).concat(current));
-    const drawOrder = () => put(order, el("h4", { text: `Play order (${picked.length} / 16)` }), ...(picked.length ? picked.map((id, i) => el("div", { class: "row" },
+    const drawOrder = () => put(order, el("h4", { text: `Play order (${picked.length} / 8)` }), ...(picked.length ? picked.map((id, i) => el("div", { class: "row" },
       el("span", { text: `${i + 1}. ${nm("bgms", id, "BGM #" + id)}` }),
       el("button", { type: "button", class: "oe-text", text: "Up", disabled: i === 0, onclick: () => { [picked[i - 1], picked[i]] = [picked[i], picked[i - 1]]; drawOrder(); } }),
       el("button", { type: "button", class: "oe-text", text: "Down", disabled: i === picked.length - 1, onclick: () => { [picked[i + 1], picked[i]] = [picked[i], picked[i + 1]]; drawOrder(); } }),
       el("button", { type: "button", class: "oe-text", text: "Remove", onclick: () => { picked.splice(i, 1); drawOrder(); g.redraw(); } }))) : [el("p", { class: "oe-note", text: "No Entries" })]));
     const g = grid({ columns: [idCol, nameCol, { h: "Series", cell: r => r.Series || "" }, { h: "", cell: r => el("input", { type: "checkbox", "aria-label": "Play " + (r.Value || idOf(r)), checked: picked.includes(idOf(r)) }) }],
       rows: rows.filter(r => idOf(r) > 0), search: textSearch, pageSize: 10, selected: r => picked.includes(idOf(r)),
-      onRow: r => { const id = idOf(r), i = picked.indexOf(id); if (i >= 0) picked.splice(i, 1); else if (picked.length < 16) picked.push(id); drawOrder(); } });
+      onRow: r => { const id = idOf(r), i = picked.indexOf(id); if (i >= 0) picked.splice(i, 1); else if (picked.length < 8) picked.push(id); drawOrder(); } });
     drawOrder();
     return (await dialog("Edit BGM Order", el("div", {}, g.node, order))) ? picked : null;
   };
