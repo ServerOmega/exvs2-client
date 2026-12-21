@@ -677,6 +677,8 @@ public sealed class GameService
         r.AmId = card.PilotId;
         r.LoadPlayer = card.Profile.Clone();
         r.User = card.User.Clone();
+        // [2026-12-21 bgm cap] at most 8 BGM tracks per favorite suit, no 0 (the saved card keeps its list)
+        BgmReply.SanitizePreLoad(r.User);
         CardDefaults.Normalize(r.LoadPlayer, r.User, null);
         ResultApplier.SyncFavoriteUseCounts(card, r.User);
         // [2026-12-08 ranks-badges] a top-class card's place on the matchmaker's leaderboard (the user chose the matchmaker's
@@ -898,6 +900,8 @@ public sealed class GameService
             return true;
         });
         resp.LoadCard = card.LoadCard.Clone();
+        // [2026-12-21 bgm cap] at most 8 default BGM tracks, no 0 (the saved card keeps its list)
+        BgmReply.SanitizeLoad(resp.LoadCard);
         // [2026-12-17] sortie options go out only while the card has them switched on and the balance covers them.
         // A card that has never set Route Battle is left as stored (the three slots stay absent).
         RouteBattle.MaskReply(_cards.Database, card.CardId, resp.LoadCard);

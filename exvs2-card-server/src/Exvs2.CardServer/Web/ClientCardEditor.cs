@@ -27,7 +27,7 @@ namespace Exvs2.CardServer.Web;
 /// </summary>
 public static class ClientCardEditor
 {
-    public const int MaxFavorites = 10, MaxBgm = 16, KeepBackups = 20, MaxText = 24;
+    public const int MaxFavorites = 10, MaxBgm = 8, KeepBackups = 20, MaxText = 24;
     public const uint MaxId = 999_999;
     public const uint MaxNavigatorId = 999;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -331,7 +331,9 @@ public static class ClientCardEditor
             static void Bgm(List<uint>? l, string what)
             {
                 if (l is null) return;
-                if (l.Count > MaxBgm) throw new ApiException(400, "bgm", $"{what}: up to {MaxBgm} BGM.");
+                // [2026-12-21 bgm cap] a card saved earlier with 9-16 tracks can still be saved: keep its first MaxBgm
+                // tracks instead of refusing the save (Save All sends every page, so refusing would block other edits too).
+                if (l.Count > MaxBgm) l.RemoveRange(MaxBgm, l.Count - MaxBgm);
                 if (l.Any(x => x == 0)) throw new ApiException(400, "bgm", $"{what}: BGM numbers start at 1.");
             }
             static void Small(uint v, uint max, string what) { if (v > max) throw new ApiException(400, "range", $"{what} must be 0-{max}."); }

@@ -2070,7 +2070,7 @@
  "cardedit.pilot_image_display": "Mostrar imagen del piloto",
  "cardedit.play_options": "Opciones de juego",
  "cardedit.play_options_saved": "Se guardaron las opciones de juego.",
- "cardedit.play_order_x_16": "Orden de reproducción ({0} / 16)",
+ "cardedit.play_order_x_8": "Orden de reproducción ({0} / 8)",
  "cardedit.play_this_suit_once_to": "Juega una vez con este mobile suit para desbloquear su ajuste",
  "cardedit.play_x": "Jugar {0}",
  "cardedit.player_level": "Nivel de jugador",
