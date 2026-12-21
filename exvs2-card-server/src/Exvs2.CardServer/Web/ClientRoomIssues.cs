@@ -195,10 +195,10 @@ public static class ClientRoomIssues
             has = false;
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
             {
-                if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
-                foreach (var ua in nic.GetIPProperties().UnicastAddresses)
-                    if (IsGlobalV6(ua.Address)) { has = true; break; }
-                if (has == true) break;
+                if (!InterfaceHasGlobalV6(nic.NetworkInterfaceType, nic.OperationalStatus,
+                    () => nic.GetIPProperties().UnicastAddresses.Select(ua => ua.Address))) continue;
+                has = true;
+                break;
             }
         }
         catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException or InvalidOperationException) { has = null; }
@@ -206,7 +206,11 @@ public static class ClientRoomIssues
         return has;
     }
 
-    /// <summary>A routable address: 2000::/3, not a tunnel (Teredo, 6to4) address.</summary>
+    internal static bool InterfaceHasGlobalV6(NetworkInterfaceType type, OperationalStatus state,
+        Func<IEnumerable<System.Net.IPAddress>> addresses) =>
+        state == OperationalStatus.Up && type != NetworkInterfaceType.Loopback && addresses().Any(IsGlobalV6);
+
+    /// <summary>A global 2000::/3 address, excluding Teredo/6to4. Configured tunnels with ordinary global addresses count.</summary>
     public static bool IsGlobalV6(System.Net.IPAddress a)
     {
         if (a.AddressFamily != AddressFamily.InterNetworkV6 || a.IsIPv6LinkLocal || a.IsIPv6SiteLocal || a.IsIPv6Multicast || a.IsIPv6Teredo || System.Net.IPAddress.IsLoopback(a)) return false;

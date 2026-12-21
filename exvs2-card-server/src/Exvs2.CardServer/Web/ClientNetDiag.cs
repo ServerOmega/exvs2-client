@@ -78,13 +78,8 @@ public static class ClientNetDiag
         return list;
     }
 
-    /// <summary>A public (2000::/3) IPv6 address that isn't a Teredo tunnel.</summary>
-    public static bool PublicV6(IPAddress a)
-    {
-        if (a.AddressFamily != AddressFamily.InterNetworkV6 || a.IsIPv6LinkLocal || a.IsIPv6SiteLocal || a.IsIPv6Teredo) return false;
-        var b = a.GetAddressBytes();
-        return (b[0] & 0xE0) == 0x20;
-    }
+    /// <summary>The same global-address classification used by presence and room tags.</summary>
+    public static bool PublicV6(IPAddress a) => ClientRoomIssues.IsGlobalV6(a);
 
     public static async Task<Inputs> Gather(ClientRuntime rt, CancellationToken ct)
     {
@@ -99,8 +94,8 @@ public static class ClientNetDiag
                 try { props = nic.GetIPProperties(); } catch (NetworkInformationException) { continue; }
                 var addrs = props.UnicastAddresses.Select(u => u.Address).ToList();
                 var isVpn = LogExportNetwork.VpnWhy(nic.Name, nic.Description, nic.NetworkInterfaceType, addrs) is not null;
-                if (isVpn) { vpn = true; continue; }
-                if (props.GatewayAddresses.Count > 0 && addrs.Any(PublicV6)) v6 = true;
+                if (isVpn) vpn = true;
+                if (ClientRoomIssues.InterfaceHasGlobalV6(nic.NetworkInterfaceType, nic.OperationalStatus, () => addrs)) v6 = true;
             }
         }
         catch (Exception) { }

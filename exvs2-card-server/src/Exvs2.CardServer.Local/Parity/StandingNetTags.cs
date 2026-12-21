@@ -8,8 +8,8 @@ namespace Exvs2.CardServer.Local.Parity;
 /// automatic port opening off, or no cab has run yet): nothing is sent then, and the server shows no tag. Words only, never an
 /// address or a port number.
 ///
-/// Priority: a Network diagnostics run is a fresh look at this PC, so its result wins over the mapper and the adapter scan until
-/// the network changes (<see cref="NoteNetworkChanged"/>). After that the mapper and the adapter scan decide again.
+/// Priority: diagnostics overrides the port mapper until the network changes. A positive global-IPv6 adapter observation
+/// always wins over a remembered negative diagnostic, which may predate a newly configured tunnel.
 /// </summary>
 public static class StandingNetTags
 {
@@ -81,10 +81,12 @@ public static class StandingNetTags
         }
     }
 
-    /// <summary>The standing IPv6 answer: the last diagnostics result while it stands, else the adapter scan.</summary>
+    private static bool? ResolveIpv6(bool? adapterScan) => adapterScan == true ? true : _diagIpv6 ?? adapterScan;
+
+    /// <summary>A positive adapter observation, else the diagnostics result while it stands, else the adapter scan.</summary>
     public static bool? Ipv6(bool? adapterScan)
     {
-        lock (Gate) return _diagIpv6 ?? adapterScan;
+        lock (Gate) return ResolveIpv6(adapterScan);
     }
 
     /// <summary>Settings › Network diagnostics finished: its IPv6 and port results become the standing ones (null = it couldn't tell,
@@ -107,7 +109,7 @@ public static class StandingNetTags
     /// <summary>What the standing tags say now, for the diagnostics page (port: the diagnostics result while it stands, else the kept mapper result).</summary>
     public static (bool? Ipv6, string? Port) Current(bool? adapterScan)
     {
-        lock (Gate) return (_diagIpv6 ?? adapterScan, _diagPort ?? _lastPort);
+        lock (Gate) return (ResolveIpv6(adapterScan), _diagPort ?? _lastPort);
     }
 
     /// <summary>Forget everything (tests).</summary>
