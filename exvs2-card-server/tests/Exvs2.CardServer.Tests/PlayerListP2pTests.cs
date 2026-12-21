@@ -91,7 +91,7 @@ public sealed class PlayerListP2pTests
         Assert.DoesNotContain("p2p", JsonSerializer.Serialize(Row("CHAR"), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         var js = Encoding.UTF8.GetString(ClientWeb.Asset("parity.js")!);
         Assert.Contains("p.p2pMs", js);
-        Assert.Contains("~{0} ms P2P", js);
+        Assert.Contains("`~${v} ms P2P`", js);
         foreach (var loc in new[] { "en", "es", "ja", "ko", "pt", "zh-Hans", "zh-Hant" })
         {
             var t = JsonNode.Parse(Encoding.UTF8.GetString(ClientWeb.Asset($"i18n.{loc}.json")!))!.AsObject();
