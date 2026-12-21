@@ -767,11 +767,11 @@ pages.players = async () => {
     else if (Number.isFinite(p.p2pMs) && p.p2pMs >= 0) {
       const v = Math.round(p.p2pMs), meas = p.p2pMeasured === true;
       let tip;
-      if (!meas) tip = L("extra.pl_p2p_est_tip", "Estimated from both players' ping to the server. Play a match together to measure it.");
-      else if (Number.isFinite(p.p2pAgeSeconds) && p.p2pAgeSeconds >= 90) tip = L("extra.pl_p2p_meas_ago_tip", "Measured between your cab and this player's cab, {0} min ago.", Math.round(p.p2pAgeSeconds / 60));
-      else tip = L("extra.pl_p2p_meas_tip", "Measured between your cab and this player's cab.");
+      if (!meas) tip = "Estimated from both players' ping to the server. Play a match together to measure it.";
+      else if (Number.isFinite(p.p2pAgeSeconds) && p.p2pAgeSeconds >= 90) tip = `Measured between your cab and this player's cab, ${Math.round(p.p2pAgeSeconds / 60)} min ago.`;
+      else tip = "Measured between your cab and this player's cab.";
       td.append(" ", el("small", { class: "plp2p " + (meas ? "" : "plp2pest ") + (v < 80 ? "ping-ok" : v < 150 ? "ping-mid" : "ping-bad"),
-        text: meas ? L("extra.pl_p2p_ms", "{0} ms P2P", v) : L("extra.pl_p2p_est_ms", "~{0} ms P2P", v), title: tip }));
+        text: meas ? `${v} ms P2P` : `~${v} ms P2P`, title: tip }));
     }
     // [2026-12-15] this player has a filter on that your connection does not fit: say so, so a new player is not left wondering why they never match
     if (p.blockedByFilter) td.append(el("div", { class: "plfilternote", text: "You can't connect to this player because of a filter.",
