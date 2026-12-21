@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Exvs2.CardServer.Local.Parity;
+using Exvs2.CardServer.Web;
 using Xunit;
 
 namespace Exvs2.CardServer.Tests;
@@ -11,6 +13,54 @@ namespace Exvs2.CardServer.Tests;
 // [2026-12-20 standing player list tags] presence ipv6 / portStatus, GET /players parsing, and the Players page name line. Fake data only.
 public sealed class StandingPlayerListTagsTests
 {
+    [Theory]
+    [InlineData(NetworkInterfaceType.Tunnel, OperationalStatus.Up, "2001:470:1::2", true)]
+    [InlineData(NetworkInterfaceType.Ethernet, OperationalStatus.Up, "2001:db8::1", true)]
+    [InlineData(NetworkInterfaceType.Ethernet, OperationalStatus.Up, "fd12:3456::1", false)]
+    [InlineData(NetworkInterfaceType.Tunnel, OperationalStatus.Down, "2001:470:1::2", false)]
+    [InlineData(NetworkInterfaceType.Tunnel, OperationalStatus.Up, "fe80::1", false)]
+    [InlineData(NetworkInterfaceType.Tunnel, OperationalStatus.Up, "2001:0:1234::1", false)]
+    [InlineData(NetworkInterfaceType.Tunnel, OperationalStatus.Up, "2002:c633:6401::1", false)]
+    [InlineData(NetworkInterfaceType.Loopback, OperationalStatus.Up, "2001:db8::1", false)]
+    public void Global_ipv6_counts_configured_tunnels_but_not_private_or_unusable_interfaces(
+        NetworkInterfaceType type, OperationalStatus state, string address, bool expected)
+    {
+        var addresses = new[] { IPAddress.Parse(address) };
+        Assert.Equal(expected, ClientRoomIssues.InterfaceHasGlobalV6(type, state, () => addresses));
+        Assert.Equal(ClientRoomIssues.IsGlobalV6(addresses[0]), ClientNetDiag.PublicV6(addresses[0]));
+    }
+
+    [Fact]
+    public async Task Tunnel_global_ipv6_clears_the_false_standing_tag_even_after_an_older_negative_diagnostic()
+    {
+        StandingNetTags.Reset();
+        try
+        {
+            StandingNetTags.NoteDiagnostics(false, "closed");
+            var available = ClientRoomIssues.InterfaceHasGlobalV6(NetworkInterfaceType.Tunnel, OperationalStatus.Up,
+                () => new[] { IPAddress.Parse("2001:470:1::2") });
+            using var capture = new Capture();
+            var client = new PlayerListClient(capture);
+            await client.SendWithReplyAsync("http://127.0.0.1:9", "test-secret",
+                new PresenceReport(1, "Ann", false, "wired", "stable")
+                    { Ipv6 = StandingNetTags.Ipv6(available), PortStatus = StandingNetTags.NotePortMap(null) }, CancellationToken.None);
+            Assert.True(capture.Body!["ipv6"]!.GetValue<bool>());
+            Assert.Equal("closed", capture.Body["portStatus"]!.GetValue<string>()); // port mapping is independent
+            Assert.DoesNotContain("2001:", capture.Body.ToJsonString());
+            Assert.Null(PlayerListClient.Clean(capture.Body.AsObject()).Ipv6); // a positive report has no No IPv6 tag
+        }
+        finally { StandingNetTags.Reset(); }
+    }
+
+    [Fact]
+    public void Down_or_loopback_interfaces_do_not_enumerate_addresses()
+    {
+        Assert.False(ClientRoomIssues.InterfaceHasGlobalV6(NetworkInterfaceType.Tunnel, OperationalStatus.Down,
+            () => throw new InvalidOperationException("Should not inspect a down interface")));
+        Assert.False(ClientRoomIssues.InterfaceHasGlobalV6(NetworkInterfaceType.Loopback, OperationalStatus.Up,
+            () => throw new InvalidOperationException("Should not inspect loopback")));
+    }
+
     private sealed class Capture : HttpMessageHandler
     {
         public JsonNode? Body;
@@ -121,7 +171,8 @@ public sealed class StandingPlayerListTagsTests
                 say(null, "different", { name: "GU", ipv6: false });
                 console.log(out.join("\n"));
                 """);
-            var psi = new ProcessStartInfo(node) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            var psi = new ProcessStartInfo(node) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
+                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
             psi.ArgumentList.Add(f);
             using var p = Process.Start(psi)!;
             var o = p.StandardOutput.ReadToEnd();
@@ -186,10 +237,12 @@ public sealed class StandingPlayerListTagsTests
         Assert.Equal("open", StandingNetTags.NotePortMap(Pm("mapped", (48001, 48001, true))));
         StandingNetTags.NoteDiagnostics(false, "changed");
         Assert.Equal("changed", StandingNetTags.NotePortMap(null));
-        Assert.False(StandingNetTags.Ipv6(true));          // diagnostics says no IPv6, even if the adapter scan saw one
+        Assert.False(StandingNetTags.Ipv6(false));
+        Assert.True(StandingNetTags.Ipv6(true));           // a newly configured global address supersedes the older negative
+        Assert.Equal((true, "changed"), StandingNetTags.Current(true));
         StandingNetTags.NoteDiagnostics(null, null);       // couldn't tell: keeps what it knew
         Assert.Equal("changed", StandingNetTags.NotePortMap(null));
-        Assert.False(StandingNetTags.Ipv6(true));
+        Assert.True(StandingNetTags.Ipv6(true));
         StandingNetTags.Reset();
         Assert.True(StandingNetTags.Ipv6(true));
         Assert.Null(StandingNetTags.Ipv6(null));

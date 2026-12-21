@@ -190,6 +190,23 @@ from before the result, unknown flags or a timeout do not infer a leave. This is
 a local safeguard even if a server continues returning the old room after a
 refused search; it does not claim that a match was queued or alter pairing.
 
+## IPv6 availability tags
+
+The Players list's standing **No IPv6** note comes from an explicit negative
+`ipv6` presence value, not from the LM adapter or from another player's port
+mapping. The Client checks all up, non-loopback interfaces for a global
+`2000::/3` address, including configured 6in4 tunnel interfaces. Ethernet/Wi-Fi
+ULA (`fc00::/7`) and link-local addresses do not count. The existing Teredo and
+6to4 address exclusions remain.
+
+The adapter scan is cached for one minute. Settings diagnostics uses the same
+classification and does not require the interface to expose a gateway object
+or to be classified as a physical rather than tunnel/VPN interface. A positive
+adapter observation supersedes an older negative diagnostics result, even if a
+network-change notification was missed. Router-port tags remain independent.
+This reports address availability, not proof that every remote peer can reach
+the game's IPv6 UDP socket.
+
 ## Saved match delay summaries
 
 ### Debug input-delay lock
