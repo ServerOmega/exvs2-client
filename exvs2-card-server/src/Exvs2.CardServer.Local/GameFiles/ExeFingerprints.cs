@@ -38,7 +38,8 @@ public static class ExeFingerprints
 
     /// <summary>[2026-11-19] Our XINPUT9_1_0.dll hook (in-memory patches; the exe on disk stays original). Hash only.</summary>
     public const string HookDllName = "XINPUT9_1_0.dll";
-    /// <summary>[0.1.0-pre.19] The hook this Client ships: 1.3.17 = 1.3.16 + psd1 / pp1 (per-player link diagnostics and live per-player link data) + sr1 (seats of a room the game already left are ignored) + fpo1 (FastRoomFail practice wait acts on the partner seat only) + ads1 (adaptive per-player duplicate sends under MicroDupSendMs=auto) (release/hook-140 f731ec6).
+    /// <summary>[0.1.0-pre.20] The hook this Client ships: 1.3.18 = 1.3.17 + sr1v6 (an IPv6-only queued partner is kept when the game redoes its entry) + gp1 (a same-session relay grant re-read adds peers a partial first read missed) (release/hook-140 5a9e0e2).
+    /// [0.1.0-pre.19] Before that: 1.3.17 = 1.3.16 + psd1 / pp1 (per-player link diagnostics and live per-player link data) + sr1 (seats of a room the game already left are ignored) + fpo1 (FastRoomFail practice wait acts on the partner seat only) + ads1 (adaptive per-player duplicate sends under MicroDupSendMs=auto) (release/hook-140 f731ec6).
     /// [0.1.0-pre.18] Before that: 1.3.16 = 1.3.15 + UnlimitedReturnMatch on by default + PairKeepAfterPracticeError crash guard + packet auth (feat/default-unlimited-return-match 128f35e).
     /// [0.1.0-pre.16] Before that: 1.3.15 = 1.3.14 + cf1 / cf2 (connection fixes on the relay, hole punch and IPv6 paths; connection keys always on) + pkpe2 (PairKeepAfterPracticeError on by default) + ro1 (a room that can't play ends instead of waiting out the practice) + v6c1 / v6h1 (IPv6 only after game data gets through both ways) (release/hook-1315-pre16 c00eb41).
     /// [0.1.0-pre.15] Before that: 1.3.14 = 1.3.13 + lease1 (keeps a queued pair's direct connection through the room handoff; release/hook-140 b49259b, which adds the PairTransportLease ini switch, default on).
@@ -47,7 +48,10 @@ public static class ExeFingerprints
     /// + dsg1 (desync guard) + sdup1 (slim duplicate sends, REPORT-TX) + ncl1 (delay netcode always on) + fok1 (keyboard ignored while the game window is not focused).
     /// [0.1.0-pre.12] Before that: 1.3.11 (1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1). It is 1.3.10 plus lower-latency frame timing and display, a short-wait input rescue, a fix for loading stalls over mixed local and internet addresses, and native resolution on by default.
     /// A newer one comes through the signed allowed-hooks list or a newer Client.</summary>
-    public const string CurrentHookDllSha256 = "4ae4c43bbd5f14e9b666d22211e647fff18d8f9c88a88b793bc22dfb29289a96";
+    public const string CurrentHookDllSha256 = "53453e1fdae82def8125af3bc62b52c3728c4c7e6612c0aeb36c1bc202a06a98";
+    /// <summary>[0.1.0-pre.20] Hook 1.3.17 (release/hook-140 f731ec6), shipped in 0.1.0-pre.19. Still official so a cab that has it can play online;
+    /// Play replaces it with the bundled hook when the cab is closed.</summary>
+    public const string Hook1317Sha256 = "4ae4c43bbd5f14e9b666d22211e647fff18d8f9c88a88b793bc22dfb29289a96";
     /// <summary>[0.1.0-pre.19] Hook 1.3.16 (feat/default-unlimited-return-match 128f35e), shipped in 0.1.0-pre.18. Still official so a cab that has it can play online;
     /// Play replaces it with the bundled hook when the cab is closed.</summary>
     public const string Hook1316Sha256 = "59b2fdd2c82aa9a48dc624bb528827158a9a26f81123dc149b6885f27a1c8b39";
@@ -111,7 +115,7 @@ public static class ExeFingerprints
     /// <summary>[0.1.0-pre.4] Hook 1.3.1, shipped in 0.1.0-pre.3. Still official so a cab that still has it (for example one that was
     /// running when the Client updated) can play online. Play still replaces it with the bundled hook when the cab is closed.</summary>
     public const string Hook131Sha256 = "c4a4e0a47937a9251cce35cf0d0f852f4890711b3adf755c6392605317c1a641";
-    public static readonly IReadOnlyList<string> KnownHookDllSha256 = new[] { CurrentHookDllSha256, Hook1316Sha256, Hook1315Sha256, Hook1314Sha256, Hook1313Sha256, Hook1312Sha256, Hook1312PreFok1TestSha256, HookNcl1TestSha256, Hook1311Sha256, Hook1310Sha256, Hook139Sha256, Hook138Sha256, Hook137Sha256, Hook136Sha256, HookNnm1Sha256, HookAsd2TestSha256, Hook135Sha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
+    public static readonly IReadOnlyList<string> KnownHookDllSha256 = new[] { CurrentHookDllSha256, Hook1317Sha256, Hook1316Sha256, Hook1315Sha256, Hook1314Sha256, Hook1313Sha256, Hook1312Sha256, Hook1312PreFok1TestSha256, HookNcl1TestSha256, Hook1311Sha256, Hook1310Sha256, Hook139Sha256, Hook138Sha256, Hook137Sha256, Hook136Sha256, HookNnm1Sha256, HookAsd2TestSha256, Hook135Sha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
     /// <summary>[0.1.0-pre.7] Official hooks built before ExactMath existed: they always run the CPU's approximate reciprocal math, whatever
     /// their ini says, so their cabs count as ExactMath off in the netcode fingerprint and never share a match with a cab that has it on.</summary>
     public static readonly IReadOnlyList<string> HooksWithoutExactMath = new[] { Hook135Sha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
