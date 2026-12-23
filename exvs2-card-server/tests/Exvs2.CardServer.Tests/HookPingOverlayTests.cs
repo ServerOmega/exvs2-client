@@ -23,7 +23,7 @@ public class HookPingOverlayTests
         Assert.Contains("\r\nPingOverlayPos=tr\r\n", ini);
         Assert.Contains("\r\nPingOverlayWhen=battle\r\n", ini);
         Assert.Contains("\r\nPingOverlayScale=70\r\n", ini);
-        Assert.Contains("\r\nPingOverlayOpacity=35\r\n", ini);
+        Assert.Contains("\r\nPingOverlayOpacity=0\r\n", ini);
         foreach (var k in HookDllSettings.PingOverlayKeys) Assert.Contains($"; {k}: ", ini);
         Assert.Equal(11, HookDllSettings.PingOverlayKeys.Length);
         foreach (var k in HookDllSettings.Extra.Where(x => x.Kind == "choice"))
@@ -32,6 +32,47 @@ public class HookPingOverlayTests
         // the old Overlay window keys are gone (see RetiredOverlayKeysTests)
         Assert.DoesNotContain("\r\nOverlay=", ini);
         Assert.DoesNotContain("\r\nOverlayKey=", ini);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ini_upkeep_writes_minimized_transparent_defaults_only_where_missing(bool existingIni)
+    {
+        var cab = Tmp();
+        try
+        {
+            var path = Path.Combine(cab, HookDllSettings.IniName);
+            if (existingIni) File.WriteAllText(path, "[hook]\r\nEnabled=1\r\n");
+            new HookDllSettings(new Run(), cab).EnsureIniKeys(cab);
+            var text = File.ReadAllText(path);
+            Assert.Contains("\r\nPingOverlayProfile=simple\r\n", text);
+            Assert.Contains("\r\nPingOverlayOpacity=0\r\n", text);
+        }
+        finally { Directory.Delete(cab, true); }
+    }
+
+    [Theory]
+    [InlineData("simple", "35")]
+    [InlineData("fps", "0")]
+    [InlineData("all", "100")]
+    public void Ini_upkeep_and_unrelated_writes_preserve_saved_overlay_settings(string profile, string opacity)
+    {
+        var cab = Tmp();
+        try
+        {
+            var path = Path.Combine(cab, HookDllSettings.IniName);
+            File.WriteAllText(path, $"[hook]\r\nPingOverlayProfile={profile}\r\nPingOverlayOpacity={opacity}\r\n");
+            var s = new HookDllSettings(new Run(), cab);
+            s.EnsureIniKeys(cab);
+            s.SetValue(cab, "PingOverlayKey", "F9");
+            var text = File.ReadAllText(path);
+            Assert.Contains($"\r\nPingOverlayProfile={profile}\r\n", text);
+            Assert.Contains($"\r\nPingOverlayOpacity={opacity}\r\n", text);
+            Assert.Equal(profile, s.Read(cab).Settings.Single(x => x.Key == "PingOverlayProfile").Value);
+            Assert.Equal(opacity, s.Read(cab).Settings.Single(x => x.Key == "PingOverlayOpacity").Value);
+        }
+        finally { Directory.Delete(cab, true); }
     }
 
     [Fact]
