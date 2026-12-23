@@ -966,5 +966,30 @@ public class FriendsTeamsWebTests
         Assert.Contains("capabilities?.crossServer === true", js);
         Assert.Contains("Move my friends list to this server", js);
         Assert.Contains("/api/card/friends/home", js);
+        Assert.Contains("friends-home-unreachable", js);
+        Assert.Contains("Your friends server didn't answer. You can move your friends list to this server.", js);
+    }
+
+    [Fact]
+    public async Task Unreachable_friends_home_is_a_typed_list_failure()
+    {
+        var mm = new FakeMatchmaker
+        {
+            FriendsCapabilities = new JsonObject
+            {
+                ["sharedAuthority"] = false, ["autoCreateTagTeam"] = true, ["deleteTagTeams"] = true, ["cardProofRequired"] = false,
+                ["crossServer"] = true, ["presence"] = true, ["serverId"] = "srv1-synthetic", ["serverName"] = "Synthetic",
+            },
+        };
+        var (s, a, _, _, _) = await Two(mm);
+        await using var _ = s;
+        mm.FriendsErrorCode = "friends-home-unreachable";
+        mm.FriendsErrorStatus = System.Net.HttpStatusCode.ServiceUnavailable;
+        var f = new ClientFriends.Friends(s.Ctx.Cards, s.Ctx.Rooms, s.Ctx.Rooms as IFriendsRegistry);
+        var error = await Assert.ThrowsAsync<ApiException>(() => f.List(Session(a), "friends", null, 1, default));
+        Assert.Equal(503, error.Status);
+        Assert.Equal("friends-home-unreachable", error.Code);
+        Assert.Equal("Your friends server didn't answer, so nothing changed. Try again in a few minutes.", error.Message);
+        Assert.DoesNotContain("untrusted upstream detail", error.Message);
     }
 }
