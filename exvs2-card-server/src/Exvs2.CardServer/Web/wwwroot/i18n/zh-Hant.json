@@ -4337,7 +4337,7 @@
  "server.only_the_room_s_owner": "只有房主能關閉房間。",
  "server.only_the_room_s_owner_e22d": "只有房主能這樣做。",
  "server.only_usesettingfile_0_4_totalconnectionnum": "只有 useSettingFile（0–4）、totalConnectionNum 與各群組的 connectionNum（1–16）以及各群組的 freePlay（0–1）已確認。battleMode 0（線上）沿用現有的「改為線上」核取方塊；其他模式編號不是完整的列舉。",
- "server.opacity_of_the_dark_panel": "文字後方深色面板的不透明度，0-100（0 = 只顯示文字）。50 以上為不透明的面板。內建預設為 100。",
+ "server.opacity_of_the_dark_panel": "文字後方深色面板的不透明度，0-100（0 = 只顯示文字）。50 以上為不透明的面板。內建預設為 0。",
  "server.opening_screen_skip_none_skipreminder": "略過開場畫面：None、SkipReminder、SkipBrand 或 SkipAll。",
  "server.opening_the_backups_folder_only": "只有在這台電腦上才能開啟備份資料夾。",
  "server.openingscreenskip": "OpeningScreenSkip",

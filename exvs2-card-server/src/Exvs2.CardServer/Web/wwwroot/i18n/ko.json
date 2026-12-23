@@ -4337,7 +4337,7 @@
  "server.only_the_room_s_owner": "룸은 룸 주인만 닫을 수 있습니다.",
  "server.only_the_room_s_owner_e22d": "그것은 룸 주인만 할 수 있습니다.",
  "server.only_usesettingfile_0_4_totalconnectionnum": "확인된 것은 useSettingFile(0-4), totalConnectionNum과 그룹별 connectionNum(1-16), 그룹별 freePlay(0-1)뿐입니다. battleMode 0(온라인)은 기존 \"온라인으로 변경\" 체크를 그대로 쓰며, 다른 모드 번호는 완전한 열거가 아닙니다.",
- "server.opacity_of_the_dark_panel": "글자 뒤 어두운 패널의 불투명도, 0-100(0 = 글자만). 50 이상이면 불투명한 패널입니다. 기본값은 100입니다.",
+ "server.opacity_of_the_dark_panel": "글자 뒤 어두운 패널의 불투명도, 0-100(0 = 글자만). 50 이상이면 불투명한 패널입니다. 기본값은 0입니다.",
  "server.opening_screen_skip_none_skipreminder": "오프닝 화면 건너뛰기: None, SkipReminder, SkipBrand 또는 SkipAll.",
  "server.opening_the_backups_folder_only": "백업 폴더 열기는 이 PC에서만 됩니다.",
  "server.openingscreenskip": "OpeningScreenSkip",
