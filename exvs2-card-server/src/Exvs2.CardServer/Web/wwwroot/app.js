@@ -6041,14 +6041,25 @@ window.exvs2BattleSummary = battleView;
 
 function netDelayLabel(n) {
   if (!n) return "\u2014";
-  if (n.delayLabel) return n.delayLabel;
   if (n.delayMin != null && n.delayMax != null) {
-    const avg = n.delayAvg != null ? ", avg " + (Math.round(n.delayAvg * 10) / 10) : "";
+    const avg = n.delayAvg != null ? ", avg " + (Math.round(n.delayAvg * 10) / 10) : ", avg not recorded";
     const r = `${n.delayMin}\u2013${n.delayMax}f${avg}`;
-    return n.delaySource === "adaptive" ? `Adaptive (${r})` : r;   // [2026-11-22] only when the hook's DynamicInputDelay was on
+    if (n.delaySource === "adaptive" || n.delayMin !== n.delayMax) return `Adaptive (${r})`;
+    return `${n.delayMin}f${n.delaySource === "fixed" ? "" : " (reported)"}`;
   }
-  return `${n.inputDelay}f`;
+  // Old reports kept only the start and final delay: those prove change, not the full history or its average.
+  if (n.startDelay > 0 && n.inputDelay > 0 && n.startDelay !== n.inputDelay) {
+    return `Adaptive (observed ${Math.min(n.startDelay, n.inputDelay)}\u2013${Math.max(n.startDelay, n.inputDelay)}f, avg not recorded)`;
+  }
+  if (n.delaySource === "adaptive") {
+    if (n.delayLabel?.startsWith("Adaptive")) return n.delayLabel;
+    const reported = n.inputDelay > 0 ? `${n.inputDelay}f reported, ` : "";
+    return `Adaptive (${reported}range and avg not recorded)`;
+  }
+  if (n.delaySource === "fixed") return n.delayLabel || (n.inputDelay != null ? `${n.inputDelay}f` : "\u2014");
+  return n.inputDelay > 0 ? `${n.inputDelay}f (reported)` : (n.delayLabel || "\u2014");
 }
+window.exvs2DelayLabel = netDelayLabel;
 function netSummaryView(s) {
   const box = el("div", { class: "netsum" });
   const bv = s && s.hasBattle ? battleView(s) : null;

@@ -17,17 +17,16 @@ public class HookDelayStatsTests
     {
         Assert.Equal("Adaptive (4–12f, avg 8)", HookDelayStats.Label(new HookDelay(4, 12, 8, 4, 12, 12, 12, null, null, 4, true)));
         Assert.Equal("Adaptive (6–11f, avg 8.3)", HookDelayStats.Label(new HookDelay(6, 11, 8.33, 6, 11, 12, 11, null, null, null, true)));
-        Assert.Equal("Adaptive (4f, cap 12)", HookDelayStats.Label(new HookDelay(4, 4, 4, 4, 4, 12, 4, null, null, 4, true)));
+        Assert.Equal("Adaptive (4–4f, avg 4)", HookDelayStats.Label(new HookDelay(4, 4, 4, 4, 4, 12, 4, null, null, 4, true)));
         // Missing observations are not evidence that the hook was disabled.
         Assert.Equal("Not reported", HookDelayStats.Label(new HookDelay(null, null, null, null, null, 12, null, null, null, 4, true)));
         Assert.Equal("Fixed 4f (keyDelay)", HookDelayStats.Label(new HookDelay(null, null, null, null, null, null, null, null, null, 4, false)));
     }
 
     [Fact]
-    public void Label_says_Adaptive_only_when_DynamicInputDelay_was_on()
+    public void Label_says_Adaptive_when_enabled_or_the_delay_changed()
     {
-        // stock netcode (DynamicInputDelay=0) raises the delay on its own: show the numbers, not the word
-        Assert.Equal("4–12f, avg 11.5", HookDelayStats.Label(new HookDelay(4, 12, 11.5, 4, 12, null, 12, null, null, 4, false)));
+        Assert.Equal("Adaptive (4–12f, avg 11.5)", HookDelayStats.Label(new HookDelay(4, 12, 11.5, 4, 12, null, 12, null, null, 4, false)));
         Assert.Equal("12f", HookDelayStats.Label(new HookDelay(12, 12, 12, 12, 12, 12, 12, null, null, 4, false)));
         Assert.Equal("9f, avg 9.4", HookDelayStats.Label(new HookDelay(9, 9, 9.4, 9, 9, null, 9, null, null, null, false)));
         Assert.Equal("Adaptive (4–12f, avg 11.5)", HookDelayStats.Label(new HookDelay(4, 12, 11.5, 4, 12, 12, 12, null, null, 4, true)));
@@ -39,8 +38,8 @@ public class HookDelayStatsTests
             Assert.False(adaptive);
             var live = new HookDelay(4, 12, 11.5, 4, 12, null, null, null, null, null, true);
             var d = HookDelayStats.Merge(null, live, 4, adaptive, null);
-            Assert.Equal("4–12f, avg 11.5", d.Label);
-            Assert.Equal("fixed", HookDelayStats.Overlay(d).Source);
+            Assert.Equal("Adaptive (4–12f, avg 11.5)", d.Label);
+            Assert.Equal("adaptive", HookDelayStats.Overlay(d).Source);
         }
         finally { dir.Delete(true); }
     }
@@ -130,6 +129,23 @@ public class HookDelayStatsTests
         finally { try { Directory.Delete(root, true); } catch { } }
     }
 
+    [Theory]
+    [InlineData(7, 7, 9)]
+    [InlineData(10, 8, 10)]
+    public void Saved_final_delay_extends_the_observed_range_without_inventing_average_samples(int final, int min, int max)
+    {
+        var dir = Directory.CreateTempSubdirectory("hookdelay-final-");
+        try
+        {
+            var live = new HookDelay(8, 9, 8.5, null, null, null, null, null, null, null, true);
+            var actual = HookDelayStats.ForMatch(dir.FullName, final, 10, 20, live, keyDelay: 4);
+            Assert.Equal(min, actual.Min);
+            Assert.Equal(max, actual.Max);
+            Assert.Equal(8.5, actual.Avg);
+        }
+        finally { dir.Delete(true); }
+    }
+
     [Fact]
     public void Sampler_tracks_min_max_avg_during_a_match()
     {
@@ -144,6 +160,94 @@ public class HookDelayStatsTests
         Assert.Equal(12, d.Max);
         Assert.Equal(8, d.Avg);
         Assert.Null(s.ForFolder(7, @"C:\Games\other"));
+    }
+
+    [Fact]
+    public async Task Background_poll_records_own_delay_without_a_room_page_and_keeps_cabs_separate()
+    {
+        await using var c = await TestClient.Start();
+        var card = await CurrentRoomTests.MakeCard(c, 831, "Amuro");
+        const uint room = 4244, otherRoom = 4245;
+        const string serial = "28951428FAKE", otherSerial = "28951428OTHER";
+        var root = BindsFixtures.Folder(Path.Combine(c.Dir, "CabA"), "EXVS2IB_V29", snow: false);
+        var other = BindsFixtures.Folder(Path.Combine(c.Dir, "CabB"), "EXVS2IB_V29", snow: false);
+        foreach (var (folder, id) in new[] { (root, serial), (other, otherSerial) })
+        {
+            File.WriteAllText(Path.Combine(folder, "config.ini"),
+                BindsFixtures.ConfigIni.Replace("serial=FAKE", "serial=" + id, StringComparison.Ordinal));
+            File.WriteAllText(Path.Combine(folder, HookDllSettings.IniName), "[hook]\nDynamicInputDelay=1\nTrace=0\n");
+            await c.Post("api/op/games/add", new { path = folder, name = id == serial ? "Cab A" : "Cab B", devMenu = "0", hook = "0" });
+        }
+        RoomSnap Snap(uint rid, string id) => new(rid, "free", false, "Sample Arcade", 1, new[]
+        {
+            new RoomSeat(1, true, false, "self", "Sample Arcade", "Amuro", false, "NA", 5, "wired", "stable",
+                1, 0, 0, SeatKeys.Pilot(rid, card.Pilot), SeatKeys.Serial(rid, id)),
+        });
+        var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        var start = now;
+        var watch = c.Rt.Parity.Room;
+        var snap = Snap(room, serial);
+        watch.Now = () => now;
+        watch.FetchOverride = (_, _, _) => Task.FromResult((RoomAnswer.InRoom, (RoomSnap?)snap));
+        watch.ReportsOverride = (_, _) => Array.Empty<SharedReport>();
+        watch.Apply(card.Id, RoomAnswer.InRoom, snap, now);
+        watch.Apply(card.Id + 1000, RoomAnswer.InRoom, Snap(otherRoom, otherSerial), now);
+        void Live(string folder, string id, int delay, int phase = 4) =>
+            File.WriteAllText(Path.Combine(folder, HookLiveStats.FileName), JsonSerializer.Serialize(new
+            {
+                v = 1, ts = now.ToUnixTimeMilliseconds(), serial = id, phase, delay, peers = Array.Empty<object>(),
+            }));
+        foreach (var delay in new[] { 9, 8, 7 })
+        {
+            Live(root, serial, delay);
+            Live(other, otherSerial, 3);
+            await watch.PollOnceAsync(CancellationToken.None);
+            now = now.AddSeconds(5);
+        }
+        Live(root, serial, 7);
+        for (var i = 0; i < 10; i++) watch.HookPings(room);
+        Assert.Null(watch.Delays.ForFolder(room, other));
+        Assert.Null(watch.Delays.ForFolder(otherRoom, root));
+        Assert.Equal(3, watch.Delays.ForFolder(otherRoom, other)!.Avg);
+        var observed = watch.Delays.ForFolder(room, root)!;
+        Assert.Equal(7, observed.Min);
+        Assert.Equal(9, observed.Max);
+        Assert.Equal(8, observed.Avg);
+        Live(root, serial, 1, phase: 7);
+        await watch.PollOnceAsync(CancellationToken.None);
+        Assert.Equal(8, watch.Delays.ForFolder(room, root)!.Avg);
+
+        var ctx = c.Rt.Server!.Context;
+        ctx.Cards.RecordResult(card.Id, card.Uid, "vsm-on",
+            CurrentRoomTests.Payload(card.Pilot, 832, 9001, 9002, 1, true, serial,
+                Array.Empty<(string, uint, uint, float)>(), inputDelay: 7, room: room, played: (ulong)start.ToUnixTimeSeconds()),
+            now, 2, true, "Sample Arcade", apply: null);
+        var shared = watch.ShareResult(card.Id)!;
+        Assert.Equal("adaptive", shared.Net!.DelaySource);
+        Assert.Equal("Adaptive (7–9f, avg 8)", shared.Net.DelayLabel);
+        Assert.Equal(7, shared.Net.DelayMin);
+        Assert.Equal(9, shared.Net.DelayMax);
+        Assert.Equal(8, shared.Net.DelayAvg);
+        Assert.Equal("Adaptive (7–9f, avg 8)", Assert.Single(new SharedReportStore(c.Data).ForRoom(room)).Net!.DelayLabel);
+        watch.Delays.ForgetOlderThan(now.AddHours(1), TimeSpan.Zero);
+        Assert.Null(watch.ShareResult(card.Id)!.Net!.DelayAvg);
+        Assert.Equal("Adaptive (7–9f, avg 8)", Assert.Single(new SharedReportStore(c.Data).ForRoom(room)).Net!.DelayLabel);
+    }
+
+    [Fact]
+    public void Live_delay_read_shares_the_hooks_open_file()
+    {
+        var dir = Directory.CreateTempSubdirectory("hookdelay-shared-");
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var path = Path.Combine(dir.FullName, HookLiveStats.FileName);
+            File.WriteAllText(path, JsonSerializer.Serialize(new { v = 1, ts = now.ToUnixTimeMilliseconds(), phase = 4, delay = 9, serial = "FAKE" }));
+            using var writer = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+            Assert.Equal(9, HookLiveStats.Read(dir.FullName, now)!.Delay);
+            Assert.Equal("FAKE", HookLiveStats.FolderFullSerial(dir.FullName));
+        }
+        finally { dir.Delete(true); }
     }
 
     [Fact]

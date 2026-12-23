@@ -158,6 +158,8 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
         string? suitName = null;
         try { suitName = SuitNames.Of(SuitNames.All(_rt!), rep.SuitId); } catch (Exception) { }
         var report = MatchShare.Build(rep, ownSk, suitName, delay);
+        if (delay is { Min: not null, Max: not null })
+            SharedReports.Note(rep.RoomId, new[] { report }, Now());
         // keep asking for the other players' reports for a while (the room ends before they all arrive)
         _wantReports.AddOrUpdate(rep.RoomId, _ => (Now() + WantReportsFor, new List<(long, string)> { (cardId, pk) }),
             (_, old) => (Now() + WantReportsFor, old.Askers.Any(a => a.CardId == cardId) ? old.Askers : old.Askers.Append((cardId, pk)).ToList()));
@@ -297,12 +299,18 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
         }
         lock (_relayGate)
             foreach (var k in _relay.Keys) if (!active.Contains(k)) ForgetRelay(k);
+        var sampled = new HashSet<uint>();
         // [2026-12-11 room issues] remember what the hooks here say about each live room
         foreach (var kv in _cards)
         {
             RoomSnap? lr; DateTimeOffset fs; bool lv;
             lock (kv.Value) { lr = kv.Value.Room; fs = kv.Value.FirstSeen; lv = kv.Value.Live; }
-            if (lv && lr is not null) { NoteLocalHook(lr, fs, now); try { MaybeReportIpv6(lr, now); } catch (Exception) { } }
+            if (lv && lr is not null)
+            {
+                if (sampled.Add(lr.RoomId)) SampleDelays(lr.RoomId);
+                NoteLocalHook(lr, fs, now);
+                try { MaybeReportIpv6(lr, now); } catch (Exception) { }
+            }
         }
         try { UpdateRelayGrants(); } catch (Exception ex) { NoteWatchFailure("the relay grant hand-off", ex); }
         try { await PollPeerRttsAsync(ct); }
@@ -756,7 +764,6 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
     /// <summary>[2026-11-21 live ping] P2P readings from local hook files (or a test override).</summary>
     public IReadOnlyDictionary<string, LivePing> HookPings(uint roomId)
     {
-        SampleDelays(roomId);
         if (HookPingsOverride is { } f) return f(roomId);
         try { return HookLiveStats.Collect(roomId, _rt.Games.List(), Now()); }
         catch (Exception) { return new Dictionary<string, LivePing>(); }
@@ -805,24 +812,22 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
         };
     }
 
-    /// <summary>Records each local cab's current hook delay while a battle is running, for the post-match Adaptive label.</summary>
+    /// <summary>Records this room's local cabs on the background poll, independently of any open page.</summary>
     public void SampleDelays(uint roomId)
     {
         var now = Now();
         Delays.ForgetOlderThan(now, KeepFinished);
         if (roomId == 0) return;
         IReadOnlyList<GameFolderEntry> folders;
-        try { folders = _rt.Games.List(); } catch (Exception) { return; }
-        foreach (var f in folders)
+        try { folders = _rt.Games.List(); }
+        catch (Exception ex) { NoteWatchFailure("listing cabs for delay measurements", ex); return; }
+        var seats = Cards().Where(c => c.Room.Live && c.Room.Room?.RoomId == roomId)
+            .SelectMany(c => c.Room.Room!.Seats).Select(s => s.Sk);
+        foreach (var (_, folder, _) in RelaySeatMarks.LocalCabFolders(roomId, folders, seats, now))
         {
-            if (string.IsNullOrEmpty(f.Path)) continue;
-            try
-            {
-                var snap = HookLiveStats.Read(f.Path, now);
-                if (snap?.Delay is int d && HookLiveStats.InBattle(snap.Phase))
-                    Delays.Sample(roomId, f.Path, d, now);
-            }
-            catch (Exception) { }
+            var snap = HookLiveStats.Read(folder, now);
+            if (snap?.Delay is int d && HookLiveStats.InBattle(snap.Phase))
+                Delays.Sample(roomId, folder, d, now);
         }
     }
 
