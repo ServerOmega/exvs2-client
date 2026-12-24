@@ -303,6 +303,9 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
             RoomSnap? lr; DateTimeOffset fs; bool lv;
             lock (kv.Value) { lr = kv.Value.Room; fs = kv.Value.FirstSeen; lv = kv.Value.Live; }
             if (lv && lr is not null) { NoteLocalHook(lr, fs, now); try { MaybeReportIpv6(lr, now); } catch (Exception) { } }
+            // [2026-12-21 ping filters] the game's pre-battle ping goes to the matchmaker from here too, not only while a room view is open
+            if (lv && lr is not null && ctx?.Cards.FindById(kv.Key) is { PilotId: not 0 } pc)
+                try { await ReportPreBattleAsync(lr.RoomId, new[] { pc.PilotId }, fs - TimeSpan.FromMinutes(3)); } catch (Exception) { }
         }
         try { UpdateRelayGrants(); } catch (Exception ex) { NoteWatchFailure("the relay grant hand-off", ex); }
         try { await PollPeerRttsAsync(ct); }
@@ -869,10 +872,16 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
         }
     }
 
-    // [2026-12-13 ping limit] the newest pre-battle report already sent per (room, local pilot)
-    private readonly ConcurrentDictionary<(uint Room, uint Pilot), DateTimeOffset> _preSaid = new();
+    // [2026-12-13 ping limit] the newest pre-battle report already sent per (room, local pilot, matchmaker)
+    // [2026-12-21 ping filters] marked only once that matchmaker took it (or after PreBattleTries tries), not before the post
+    private readonly ConcurrentDictionary<(uint Room, uint Pilot, string Url), DateTimeOffset> _preSaid = new();
+    private readonly ConcurrentDictionary<(uint Room, uint Pilot, string Url), Task> _preBusy = new();
+    private readonly ConcurrentDictionary<(uint Room, uint Pilot, string Url, DateTimeOffset At), int> _preFails = new();
+    internal const int PreBattleTries = 3;
     /// <summary>[2026-12-13 ping limit] Tests: called instead of posting a cab's pre-battle pings (server url, room id, reporter key, seat key and ms).</summary>
     public Action<string, uint, string, IReadOnlyList<(string Sk, int RttMs)>>? PreBattleReportOverride { get; set; }
+    /// <summary>[2026-12-21 ping filters] Tests: called instead of the real post (url, secret, room id, reporter key, pings); returns whether the matchmaker took it.</summary>
+    public Func<string, string, uint, string, IReadOnlyList<(string Sk, int RttMs)>, Task<bool>>? PreBattlePostOverride { get; set; }
     /// <summary>Tests: the pre-battle store to read instead of the running card server's.</summary>
     public PreBattleStore? PreBattleOverride { get; set; }
 
@@ -881,39 +890,76 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
     /// pilot's cab to the other seats, once per new check, so the matchmaker can keep players whose ping can never pass the game's limit
     /// out of the same room. Per-room keys and milliseconds only. Older matchmakers take it as an ordinary ping sample. Never throws.
     /// </summary>
-    internal void MaybeReportPreBattle(uint roomId, IReadOnlyList<uint> pilots, DateTimeOffset since)
+    internal void MaybeReportPreBattle(uint roomId, IReadOnlyList<uint> pilots, DateTimeOffset since) => _ = ReportPreBattleAsync(roomId, pilots, since);
+
+    /// <summary>[2026-12-21 ping filters] <see cref="MaybeReportPreBattle"/>, finishing when this round's posts are done. Called from the
+    /// background room check too (not only while a room view is open); a post a matchmaker did not take is tried again next round.</summary>
+    internal Task ReportPreBattleAsync(uint roomId, IReadOnlyList<uint> pilots, DateTimeOffset since)
     {
+        var posts = new List<Task>();
         try
         {
             var store = PreBattleOverride ?? _rt?.Server?.Context?.Game.PreBattle;
-            if (store is null || roomId == 0) return;
+            if (store is null || roomId == 0) return Task.CompletedTask;
             var targets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var kv in _cards)
             {
                 if (kv.Value.Room?.RoomId is uint rid && rid != roomId) continue;
                 if (_p?.PresenceTarget(kv.Key) is { } t) targets.TryAdd(t.Url, t.Secret);
             }
-            if (targets.Count == 0 && PreBattleReportOverride is null) return;
+            if (targets.Count == 0 && PreBattleReportOverride is null) return Task.CompletedTask;
             foreach (var pid in pilots.Distinct())
             {
                 if (store.Of(pid, since) is not { } rep) continue;
-                if (_preSaid.TryGetValue((roomId, pid), out var at) && at >= rep.At) continue;
-                var rtts = store.PeerRtts(roomId, pid, since);
-                if (rtts is null || rtts.Count == 0) continue;
-                _preSaid[(roomId, pid)] = rep.At;
                 var pk = SeatKeys.Pilot(roomId, pid);
-                if (PreBattleReportOverride is { } o) { o("", roomId, pk, rtts); continue; }
+                if (PreBattleReportOverride is { } o)
+                {
+                    if (_preSaid.TryGetValue((roomId, pid, ""), out var seen) && seen >= rep.At) continue;
+                    var r = store.PeerRtts(roomId, pid, since);
+                    if (r is null || r.Count == 0) continue;
+                    _preSaid[(roomId, pid, "")] = rep.At;
+                    o("", roomId, pk, r);
+                    continue;
+                }
                 foreach (var (url, secret) in targets)
+                {
+                    var key = (roomId, pid, url);
+                    if (_preSaid.TryGetValue(key, out var at) && at >= rep.At) continue;
+                    var rtts = store.PeerRtts(roomId, pid, since);
+                    if (rtts is null || rtts.Count == 0) break;
+                    // a post already on its way (from the background round or a room view) is waited for, not sent twice
+                    if (_preBusy.TryGetValue(key, out var going)) { posts.Add(going); continue; }
+                    var checkAt = rep.At;
+                    var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    if (!_preBusy.TryAdd(key, gate.Task)) { if (_preBusy.TryGetValue(key, out going)) posts.Add(going); continue; }
+                    posts.Add(gate.Task);
                     _ = Task.Run(async () =>
                     {
-                        try { await Client.ReportPingsAsync(url, secret, roomId, Array.Empty<(string, int, int?)>(), CancellationToken.None, pk: pk, preBattle: rtts); }
-                        catch (Exception) { }
+                        try
+                        {
+                            var ok = false;
+                            try
+                            {
+                                ok = PreBattlePostOverride is { } post ? await post(url, secret, roomId, pk, rtts)
+                                    : await Client.ReportPingsAsync(url, secret, roomId, Array.Empty<(string, int, int?)>(), CancellationToken.None, pk: pk, preBattle: rtts);
+                            }
+                            catch (Exception) { }
+                            if (ok || _preFails.AddOrUpdate((roomId, pid, url, checkAt), 1, (_, n) => n + 1) >= PreBattleTries)
+                            {
+                                _preSaid[key] = checkAt;
+                                _preFails.TryRemove((roomId, pid, url, checkAt), out _);
+                            }
+                        }
+                        finally { _preBusy.TryRemove(key, out _); gate.TrySetResult(); }
                     });
+                }
             }
             var now = Now();
             foreach (var old in _preSaid.Where(x => now - x.Value > KeepFinished).Select(x => x.Key).ToList()) _preSaid.TryRemove(old, out _);
+            foreach (var old in _preFails.Keys.Where(x => now - x.At > KeepFinished).ToList()) _preFails.TryRemove(old, out _);
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { }
+        return Task.WhenAll(posts);
     }
 
     /// <summary>[2026-12-06 room data] This Client's own cabs' live numbers (serial key → delay, start delay, stalls).</summary>
