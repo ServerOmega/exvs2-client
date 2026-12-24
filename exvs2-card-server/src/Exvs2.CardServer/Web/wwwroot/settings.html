@@ -94,6 +94,9 @@
 <label class="inline">LM-to-cab delay (seconds) <input autocomplete="off" id="lmtocab" type="number" min="0" max="60"></label>
 <label class="inline">Hub bind IP <input autocomplete="off" id="hubbindip" placeholder="any"></label></div>
 <p class="hint">Look for another LM on this LAN before starting (default 800 ms; 0 = skip). The Client sends a short probe so a running official LM can answer immediately; 800 ms is enough when it does. Saved setups that still use 5500 ms keep that value until you change it. Wait this many seconds after Official, Lite or Custom LM is up before starting cabs (default 3; 0–60; not applied to the built-in stand-in). Hub bind IP is the local IPv4 used to connect to a hub on a multi-homed PC; blank = any.</p>
+<label class="check"><input type="checkbox" id="ignoreotherlms"> Keep the built-in LM on even if another LM is on this network</label>
+<p class="hint">Off by default. When this is on, the Client does not look for other LMs before starting the built-in LM, and it does not stop the built-in LM if another LM appears. Two LMs on one LAN can still make a cab show error 21-11 if the cab hears both.</p>
+<p class="hint" id="ignoreotherlmsnow" hidden>This setting is on. The built-in LM will start and stay on even if another LM is announcing.</p>
 <div class="row"><label class="inline grow">Relay ID (blank = this PC's name) <input autocomplete="off" id="relayid" placeholder="this PC's name"></label>
 <label class="inline">Hub join retry (seconds) <input autocomplete="off" id="joinretry" type="number" min="1" max="600"></label>
 <label class="inline">Hub quiet timeout (seconds) <input autocomplete="off" id="deadafter" type="number" min="1" max="600"></label></div>

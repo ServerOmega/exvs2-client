@@ -4046,6 +4046,12 @@ pages.settings = async () => {
   lmPathHint($("#officialhint"), s.lm.officialExePath, s.suggestedOfficialExe, "Type or browse to vsac29_Release_LM.exe, or add a game folder that has it.");
   lmPathHint($("#litehint"), s.lm.liteExePath, s.suggestedLiteExe, "Type or browse to LiteMonitor.exe (its lmnfig.ini must sit next to it).");
   if ($("#detectms")) $("#detectms").value = s.lm.detectMs ?? 800;
+  if ($("#ignoreotherlms")) {
+    $("#ignoreotherlms").checked = !!s.lm.ignoreOtherLms;
+    const paintIgnore = () => { if ($("#ignoreotherlmsnow")) $("#ignoreotherlmsnow").hidden = !$("#ignoreotherlms").checked; };
+    paintIgnore();
+    if (!$("#ignoreotherlms").dataset.bound) { $("#ignoreotherlms").dataset.bound = "1"; $("#ignoreotherlms").addEventListener("change", paintIgnore); }
+  }
   if ($("#lmseats")) $("#lmseats").value = s.lm.seats ?? 16;
   if ($("#lmtocab")) $("#lmtocab").value = s.lm.lmToCabDelaySeconds ?? 3;
   if ($("#discport")) $("#discport").value = s.lm.discoveryPort ?? 49000;
@@ -4107,7 +4113,7 @@ pages.settings = async () => {
   $("#save").addEventListener("click", e => busy(e.target, async () => {
     const body = { name: val("name"), lm: { ...s.lm, mode: $("#lmmode").value, lanIp: $("#lanip") ? ipPickerValue($("#lanip")) : s.lm.lanIp, hubHost: val("hub"), hubPort: +$("#hubport").value || 48100, lm: val("hublm") || null,
         officialExePath: val("officialexe") || "", liteExePath: val("liteexe") || "", customExePath: val("customexe") || "", customExeArgs: val("customargs") || "", customExeWorkDir: val("customworkdir") || "", liteSubLmMode: !!$("#litesub")?.checked, liteCpuExclusion: !!$("#litecpu")?.checked, liteDeferShutdown: !!$("#litedefer")?.checked,
-        detectMs: $("#detectms") ? +$("#detectms").value : s.lm.detectMs, seats: $("#lmseats") ? +$("#lmseats").value : s.lm.seats, lmToCabDelaySeconds: $("#lmtocab") ? +$("#lmtocab").value : s.lm.lmToCabDelaySeconds,
+        detectMs: $("#detectms") ? +$("#detectms").value : s.lm.detectMs, ignoreOtherLms: $("#ignoreotherlms") ? $("#ignoreotherlms").checked : !!s.lm.ignoreOtherLms, seats: $("#lmseats") ? +$("#lmseats").value : s.lm.seats, lmToCabDelaySeconds: $("#lmtocab") ? +$("#lmtocab").value : s.lm.lmToCabDelaySeconds,
         discoveryPort: $("#discport") ? +$("#discport").value : s.lm.discoveryPort, sessionPort: $("#sessport") ? +$("#sessport").value : s.lm.sessionPort, group: $("#lmgroup") ? +$("#lmgroup").value : s.lm.group,
         relayId: $("#relayid") ? val("relayid") : s.lm.relayId, idleSeconds: $("#idleseconds") ? +$("#idleseconds").value : s.lm.idleSeconds, seatConflict: $("#seatconflict") ? $("#seatconflict").value : s.lm.seatConflict,
         allowCabs: $("#allowcabs") ? csvIps($("#allowcabs").value) : (s.lm.allowCabs || []), localFallback: $("#localfallback") ? $("#localfallback").checked : s.lm.localFallback,

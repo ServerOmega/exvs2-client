@@ -43,7 +43,8 @@ public sealed record LmHealthSnapshot(
     IReadOnlyCollection<int>? GamePorts = null,
     string? CabOnlineProblem = null,
     DateTimeOffset? CabRegisteredAt = null,
-    bool CabRegisteredKnown = false);
+    bool CabRegisteredKnown = false,
+    bool IgnoreOtherLms = false);
 
 public static class LmHealthCheck
 {
@@ -94,7 +95,7 @@ public static class LmHealthCheck
         var standIn = snap.LmMode is LmMode.Local or LmMode.Relay;
         if (snap.LmMode == LmMode.Off)
             items.Add(new("lm_running", LmHealthLevel.Warn, "The built-in LM is Off. Cabs will have no LM unless one is running elsewhere.", FixStartLm));
-        else if (snap.OtherLmOnLan || snap.LmState == LmState.Blocked)
+        else if (!snap.IgnoreOtherLms && (snap.OtherLmOnLan || snap.LmState == LmState.Blocked))
             items.Add(new("other_lm", LmHealthLevel.Bad, "Another LM is already running on this network, so the built-in LM stays off (two LMs make cabs show 21-11). Close the other one, or keep using it.", FixRecheck));
         else if (!standIn && snap.LmState != LmState.Running)
             items.Add(new("lm_running", LmHealthLevel.Warn, "The built-in stand-in LM isn't the one in use. Start it, or keep the LM you picked in Settings.", FixStartLm));
@@ -237,7 +238,9 @@ public static class LmHealthCheck
         else
             items.Add(new("firewall", LmHealthLevel.Ok, "The firewall does not look like it will block the LM's UDP ports."));
 
-        if (snap.OtherLmOnLan && items.All(i => i.Id != "other_lm"))
+        if (snap.IgnoreOtherLms && items.All(i => i.Id != "other_lm"))
+            items.Add(new("other_lm", LmHealthLevel.Ok, "Other LMs on this network are ignored. The built-in LM stays on. A cab that hears two LMs can still show 21-11."));
+        else if (snap.OtherLmOnLan && items.All(i => i.Id != "other_lm"))
             items.Add(new("other_lm", LmHealthLevel.Bad, "Another LM is already running on this network (two LMs make cabs show 21-11). Close the other one, or keep using it.", FixRecheck));
         else if (!snap.OtherLmOnLan && snap.LmState != LmState.Blocked)
             items.Add(new("other_lm", LmHealthLevel.Ok, "No other LM is answering on this network."));

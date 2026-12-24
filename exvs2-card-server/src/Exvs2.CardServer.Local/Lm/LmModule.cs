@@ -39,6 +39,11 @@ public sealed class LmSettings
     /// when it does. The old 5500 ms default was one announce interval plus a margin, used when we only listened.
     /// </summary>
     public int DetectMs { get; set; } = 800;
+    /// <summary>
+    /// Off by default. When on, the built-in LM starts even if another LM is announcing on this LAN, and it
+    /// stays running if another LM appears later. Two LMs that a cab can hear still make that cab show 21-11.
+    /// </summary>
+    public bool IgnoreOtherLms { get; set; }
     /// <summary>Private LM join code. Not written to client.json; see <see cref="JsonIgnoreAttribute"/>.</summary>
     [JsonIgnore]
     public string? LmCode { get; set; }
@@ -898,7 +903,9 @@ public sealed partial class LmModule : IAsyncDisposable
                 : (ushort)(s.DiscoveryPort is > 0 and <= 65535 ? s.DiscoveryPort : DiscoveryPort);
             var sessPort = SessionPort != 48000 ? SessionPort
                 : (ushort)(s.SessionPort is >= 0 and <= 65535 ? s.SessionPort : SessionPort);
-            if (s.DetectMs > 0 && Discovery)
+            if (s.IgnoreOtherLms)
+                _log.Info("lm", "Other LMs on this network are ignored. The built-in LM will start even if another LM is announcing.");
+            else if (s.DetectMs > 0 && Discovery)
             {
                 Set(LmState.Checking, "Checking for another LM on this network…");
                 var detectAt = System.Diagnostics.Stopwatch.StartNew();
@@ -1000,9 +1007,10 @@ public sealed partial class LmModule : IAsyncDisposable
                 : $"LM mode: separate address - the LM uses {lan}, not a cab's address.");
             var why = string.IsNullOrWhiteSpace(pick.StatusWhy) ? "" : $" Chosen because {pick.StatusWhy}.";
             var share = shared ? " It shares this PC's address with the cab." : "";
+            var ignore = s.IgnoreOtherLms ? " Other LMs on this network are ignored." : "";
             Set(LmState.Running, s.Mode == LmMode.Relay
-                ? $"Stand-in LM running on {lan}, relaying to the hub (port {s.HubPort}). Cabs use LM IP {lan}.{share}{why}"
-                : $"Stand-in LM running on {lan} (local). Cabs use LM IP {lan}.{share}{why}");
+                ? $"Stand-in LM running on {lan}, relaying to the hub (port {s.HubPort}). Cabs use LM IP {lan}.{share}{why}{ignore}"
+                : $"Stand-in LM running on {lan} (local). Cabs use LM IP {lan}.{share}{why}{ignore}");
         }
         finally { _switch.Release(); }
     }
@@ -1245,7 +1253,12 @@ public sealed partial class LmModule : IAsyncDisposable
         }
     }
 
-    public bool OtherLmSeenWhileRunning => Volatile.Read(ref _otherLmSeen) == 1;
+    public bool OtherLmSeenWhileRunning => Volatile.Read(ref _otherLmSeen) == 1
+        || _fleet.Any(m => m.Lm.OtherLmSeenWhileRunning);
+
+    /// <summary>True when another LM appeared and the built-in LM should switch off. False when Ignore other LMs is on.</summary>
+    public bool ShouldStopForOtherLm => OtherLmSeenWhileRunning && !_settings.IgnoreOtherLms
+        && _fleet.All(m => !m.Lm._settings.IgnoreOtherLms);
 
     public async ValueTask DisposeAsync() { StopLanWatch(); await StopNodeAsync(); _switch.Dispose(); }
 }

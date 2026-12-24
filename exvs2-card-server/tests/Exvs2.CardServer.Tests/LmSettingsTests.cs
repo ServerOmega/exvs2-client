@@ -64,6 +64,7 @@ public class LmSettingsTests
         Assert.Equal("auto", s.LanIp);
         Assert.Equal(48100, s.HubPort);
         Assert.Equal(800, s.DetectMs);
+        Assert.False(s.IgnoreOtherLms);
         Assert.Equal(16, s.Seats);
         Assert.Equal(49000, s.DiscoveryPort);
         Assert.Equal(48000, s.SessionPort);
@@ -131,6 +132,7 @@ public class LmSettingsTests
                     LocalFallback = false,
                     LmToCabDelaySeconds = 5,
                     DetectMs = 1000,
+                    IgnoreOtherLms = true,
                     LmCode = "secret-join-code",
                 }
             };
@@ -157,6 +159,8 @@ public class LmSettingsTests
             Assert.False(loaded.Lm.LocalFallback);
             Assert.Equal(5, loaded.Lm.LmToCabDelaySeconds);
             Assert.Equal(1000, loaded.Lm.DetectMs);
+            Assert.True(loaded.Lm.IgnoreOtherLms);
+            Assert.Contains("ignoreOtherLms", raw);
             Assert.Null(loaded.Lm.LmCode);
             Assert.Null(s.Lm.PublicView().LmCode);
         }
