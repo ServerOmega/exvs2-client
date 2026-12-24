@@ -106,6 +106,7 @@ public static class LmSettingsPreview
         Add("data/client.json", "LM group", now.Group.ToString(), next.Group.ToString());
         Add("data/client.json", "Announce every (ms)", Announce(now.AnnounceIntervalMs), Announce(next.AnnounceIntervalMs));
         Add("data/client.json", "Detect other LMs (ms)", now.DetectMs.ToString(), next.DetectMs.ToString());
+        Add("data/client.json", "Ignore other LMs", OnOff(now.IgnoreOtherLms), OnOff(next.IgnoreOtherLms));
         Add("data/client.json", "Relay ID", Blank(now.RelayId, "this PC's name"), Blank(next.RelayId, "this PC's name"));
         Add("data/client.json", "Idle timeout (seconds)", now.IdleSeconds.ToString(), next.IdleSeconds.ToString());
         Add("data/client.json", "Seat hold after drop (seconds)", now.IdleHoldSeconds.ToString(), next.IdleHoldSeconds.ToString());
