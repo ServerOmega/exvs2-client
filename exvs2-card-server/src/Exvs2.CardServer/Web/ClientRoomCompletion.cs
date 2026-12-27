@@ -21,7 +21,8 @@ public sealed partial class CurrentRoomWatch
     }
 
     // Called with _relayGate held. A result alone is not a leave: keep transport through the result screen.
-    private bool RetireCompletedRoom(long cardId, uint pilot, ServerContext? ctx, (string Url, string Secret)? source, DateTimeOffset now)
+    private bool RetireCompletedRoom(long cardId, uint pilot, ServerContext? ctx, (string Url, string Secret)? source, DateTimeOffset now,
+        bool awaitPairLease = false, bool keepPairLease = false)
     {
         if (ctx is null || !_cards.TryGetValue(cardId, out var state)) return false;
         lock (state)
@@ -35,9 +36,15 @@ public sealed partial class CurrentRoomWatch
                 || !EmptySearchCheck(ctx, pilot, result.At, now)) return false;
             state.Room = room with { EndReason = room.EndReason ?? "played" };
             Apply(cardId, RoomAnswer.NotInRoom, null, now);
-            ForgetRelay(cardId);
+            long originalExpiry = 0;
+            var pending = awaitPairLease && _pairCandidates.TryGetValue(cardId, out var pair) && pair.Original.RoomId == room.RoomId
+                && GrantBinding(pair.Original.Grant, out originalExpiry, out _) && DateTimeOffset.FromUnixTimeSeconds(originalExpiry) > now
+                && (_relay.ContainsKey(cardId) || _pairLeases.ContainsKey(cardId));
+            if (pending)
+                _pairRetirements.TryAdd(cardId, new(new[] { now.AddSeconds(3), DateTimeOffset.FromUnixTimeSeconds(originalExpiry) }.Min()));
+            else if (!keepPairLease) ForgetRelay(cardId, "result saved followed by fresh empty communication check");
             _retiredRooms[(cardId, room.RoomId, source)] = now;
-            RelayLog($"Room {room.RoomId} finished locally: result saved, then a new empty communication check; old transport released");
+            RelayLog($"Room {room.RoomId} finished locally: result saved, then a new empty communication check; transport {(pending ? "awaits the bounded fresh pair reply" : keepPairLease ? "kept by fresh pair authorization" : "released")}");
             return true;
         }
     }
