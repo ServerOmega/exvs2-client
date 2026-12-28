@@ -23,8 +23,8 @@ public class EventModeTests
     // ---------------------------------------------------------------- event window
 
     [Theory]
-    [InlineData(16)] [InlineData(17)] [InlineData(18)] [InlineData(19)] [InlineData(20)] [InlineData(21)] [InlineData(22)]
-    public void Default_event_is_one_on_one_all_day_every_day(int novDay)
+    [InlineData(16, 1u)] [InlineData(17, 2u)] [InlineData(18, 4u)] [InlineData(19, 5u)] [InlineData(20, 10u)] [InlineData(21, 7u)] [InlineData(22, 6u)]
+    public void Default_event_follows_the_weekday_rotation(int novDay, uint rule)
     {
         var noonPt = new DateTimeOffset(2026, 11, novDay, 20, 0, 0, TimeSpan.Zero);
         var configs = new[]
@@ -36,9 +36,9 @@ public class EventModeTests
         var (start, end, _) = EventSchedule.LocalDay(noonPt, Pt);
         foreach (var cfg in configs)
         {
+            Assert.Equal("weekly", cfg.Mode);
             var fes = EventSchedule.Build(cfg, noonPt, Pt)!;
-            Assert.Equal(10u, fes.RuleType);
-            Assert.Equal(new uint[] { 24, 235, 199, 133, 252 }, fes.MobileSuitBlocklist);
+            Assert.Equal(rule, fes.RuleType);
             Assert.Equal((ulong)start, fes.StartDate);
             Assert.Equal((ulong)end, fes.EndDate);
             Assert.Equal(fes.StartDate, fes.PlayableStartDate);
@@ -65,9 +65,7 @@ public class EventModeTests
     public void Weekly_rules_match_the_numbers_seen_on_the_wire(int novDay, uint rule)
     {
         var noonPt = new DateTimeOffset(2026, 11, novDay, 20, 0, 0, TimeSpan.Zero);
-        var cfg = JsonSerializer.Deserialize<ServerConfig>(
-            """{"event":{"mode":"weekly","fixedRule":"attackScoreBattle"}}""", ServerConfig.JsonOptions)!.Event;
-        Assert.Equal(rule, EventSchedule.Build(cfg, noonPt, Pt)!.RuleType);
+        Assert.Equal(rule, EventSchedule.Build(new EventConfig(), noonPt, Pt)!.RuleType);
     }
 
     [Fact]
@@ -91,7 +89,25 @@ public class EventModeTests
 
     // ---------------------------------------------------------------- default-event migration
 
-    static EventConfig LegacyWeeklyDefault() => new()
+    static EventConfig DailyOneOnOneDefault(int version = 1) => new()
+    {
+        Enabled = true,
+        Mode = "fixed",
+        FixedRule = "oneOnOneAllCost",
+        Monday = "dualSelect",
+        Tuesday = "scoreBattle",
+        Wednesday = "attackScoreBattle",
+        Thursday = "attackBoost",
+        Friday = "oneOnOneAllCost",
+        Saturday = "exMugenShooting",
+        Sunday = "unlimitedExBurst",
+        TimerSeconds = 210,
+        BurstXross = true,
+        MatchingBorder = 0,
+        EventDefaultsVersion = version,
+    };
+
+    static EventConfig WeeklyDefault() => new()
     {
         Enabled = true,
         Mode = "weekly",
@@ -108,13 +124,15 @@ public class EventModeTests
         MatchingBorder = 0,
     };
 
-    [Fact]
-    public void Untouched_old_default_migrates_to_daily_one_on_one()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Untouched_daily_one_on_one_default_migrates_to_the_weekday_rotation(int version)
     {
-        var c = LegacyWeeklyDefault();
+        var c = DailyOneOnOneDefault(version);
         Assert.True(EventConfig.ApplyDefaultMigration(c));
-        Assert.Equal("fixed", c.Mode);
-        Assert.Equal("oneOnOneAllCost", c.FixedRule);
+        Assert.Equal("weekly", c.Mode);
+        Assert.Equal("attackScoreBattle", c.FixedRule);
         Assert.Equal(EventConfig.CurrentDefaultsVersion, c.EventDefaultsVersion);
         Assert.Equal("dualSelect", c.Monday);
         Assert.Equal("scoreBattle", c.Tuesday);
@@ -129,6 +147,17 @@ public class EventModeTests
         Assert.Equal(0u, c.MatchingBorder);
     }
 
+    [Fact]
+    public void Untouched_weekly_default_stays_weekly()
+    {
+        var c = WeeklyDefault();
+        Assert.True(EventConfig.ApplyDefaultMigration(c));
+        Assert.Equal("weekly", c.Mode);
+        Assert.Equal("attackScoreBattle", c.FixedRule);
+        Assert.Equal(EventConfig.CurrentDefaultsVersion, c.EventDefaultsVersion);
+        Assert.True(EventConfig.MatchesWeeklyDefault(c));
+    }
+
     [Theory]
     [InlineData("timer")]
     [InlineData("off")]
@@ -137,39 +166,40 @@ public class EventModeTests
     [InlineData("mode")]
     public void Customized_event_config_is_left_alone_but_gets_the_marker(string what)
     {
-        var c = LegacyWeeklyDefault();
+        var c = DailyOneOnOneDefault();
         switch (what)
         {
             case "timer": c.TimerSeconds = 180; break;
             case "off": c.Enabled = false; break;
             case "friday": c.Friday = "dualSelect"; break;
             case "fixedRule": c.FixedRule = "scoreBattle"; break;
-            case "mode": c.Mode = "fixed"; break;
+            case "mode": c.Mode = "weekly"; c.FixedRule = "attackScoreBattle"; break;
         }
         Assert.True(EventConfig.ApplyDefaultMigration(c));
         Assert.Equal(EventConfig.CurrentDefaultsVersion, c.EventDefaultsVersion);
         switch (what)
         {
             case "timer":
-                Assert.Equal("weekly", c.Mode);
-                Assert.Equal("attackScoreBattle", c.FixedRule);
+                Assert.Equal("fixed", c.Mode);
+                Assert.Equal("oneOnOneAllCost", c.FixedRule);
                 Assert.Equal(180u, c.TimerSeconds);
                 break;
             case "off":
                 Assert.False(c.Enabled);
-                Assert.Equal("weekly", c.Mode);
-                Assert.Equal("attackScoreBattle", c.FixedRule);
+                Assert.Equal("fixed", c.Mode);
+                Assert.Equal("oneOnOneAllCost", c.FixedRule);
                 break;
             case "friday":
-                Assert.Equal("weekly", c.Mode);
+                Assert.Equal("fixed", c.Mode);
+                Assert.Equal("oneOnOneAllCost", c.FixedRule);
                 Assert.Equal("dualSelect", c.Friday);
                 break;
             case "fixedRule":
-                Assert.Equal("weekly", c.Mode);
+                Assert.Equal("fixed", c.Mode);
                 Assert.Equal("scoreBattle", c.FixedRule);
                 break;
             case "mode":
-                Assert.Equal("fixed", c.Mode);
+                Assert.Equal("weekly", c.Mode);
                 Assert.Equal("attackScoreBattle", c.FixedRule);
                 break;
         }
@@ -178,23 +208,8 @@ public class EventModeTests
     [Fact]
     public void Marker_stops_a_second_migration()
     {
-        var c = LegacyWeeklyDefault();
+        var c = DailyOneOnOneDefault();
         Assert.True(EventConfig.ApplyDefaultMigration(c));
-        Assert.False(EventConfig.ApplyDefaultMigration(c));
-        Assert.Equal("fixed", c.Mode);
-        Assert.Equal("oneOnOneAllCost", c.FixedRule);
-        Assert.Equal(EventConfig.CurrentDefaultsVersion, c.EventDefaultsVersion);
-    }
-
-    [Fact]
-    public void User_who_chooses_weekly_after_migration_stays_weekly()
-    {
-        var c = new EventConfig();
-        Assert.True(EventConfig.ApplyDefaultMigration(c));
-        Assert.Equal("fixed", c.Mode);
-        Assert.Equal("oneOnOneAllCost", c.FixedRule);
-        c.Mode = "weekly";
-        c.FixedRule = "attackScoreBattle";
         Assert.False(EventConfig.ApplyDefaultMigration(c));
         Assert.Equal("weekly", c.Mode);
         Assert.Equal("attackScoreBattle", c.FixedRule);
@@ -202,26 +217,41 @@ public class EventModeTests
     }
 
     [Fact]
-    public void Fresh_install_uses_the_new_defaults()
+    public void User_who_chooses_daily_one_on_one_after_migration_stays_daily_one_on_one()
+    {
+        var c = DailyOneOnOneDefault();
+        Assert.True(EventConfig.ApplyDefaultMigration(c));
+        Assert.Equal("weekly", c.Mode);
+        Assert.Equal("attackScoreBattle", c.FixedRule);
+        c.Mode = "fixed";
+        c.FixedRule = "oneOnOneAllCost";
+        Assert.False(EventConfig.ApplyDefaultMigration(c));
+        Assert.Equal("fixed", c.Mode);
+        Assert.Equal("oneOnOneAllCost", c.FixedRule);
+        Assert.Equal(EventConfig.CurrentDefaultsVersion, c.EventDefaultsVersion);
+    }
+
+    [Fact]
+    public void Fresh_install_uses_the_weekday_rotation()
     {
         var fresh = new EventConfig();
-        Assert.Equal("fixed", fresh.Mode);
-        Assert.Equal("oneOnOneAllCost", fresh.FixedRule);
+        Assert.Equal("weekly", fresh.Mode);
+        Assert.Equal("attackScoreBattle", fresh.FixedRule);
         Assert.Equal(0, fresh.EventDefaultsVersion);
         Assert.True(EventConfig.ApplyDefaultMigration(fresh));
-        Assert.Equal("fixed", fresh.Mode);
-        Assert.Equal("oneOnOneAllCost", fresh.FixedRule);
+        Assert.Equal("weekly", fresh.Mode);
+        Assert.Equal("attackScoreBattle", fresh.FixedRule);
         Assert.Equal(EventConfig.CurrentDefaultsVersion, fresh.EventDefaultsVersion);
 
         var fromStarter = JsonSerializer.Deserialize<ServerConfig>(ConfigLoader.StarterJson(), ServerConfig.JsonOptions)!.Event;
-        Assert.Equal("fixed", fromStarter.Mode);
-        Assert.Equal("oneOnOneAllCost", fromStarter.FixedRule);
+        Assert.Equal("weekly", fromStarter.Mode);
+        Assert.Equal("attackScoreBattle", fromStarter.FixedRule);
         Assert.Equal(EventConfig.CurrentDefaultsVersion, fromStarter.EventDefaultsVersion);
         Assert.False(EventConfig.ApplyDefaultMigration(fromStarter));
     }
 
     [Fact]
-    public void Load_migrates_an_untouched_old_default_and_saves_the_marker()
+    public void Load_migrates_an_untouched_daily_one_on_one_default_and_saves_the_marker()
     {
         var dir = Directory.CreateTempSubdirectory("exvs2ev-mig-");
         try
@@ -229,17 +259,17 @@ public class EventModeTests
             var path = Path.Combine(dir.FullName, "cardserver.json");
             File.WriteAllText(path, """
                 { "matchmaking": { "label": "local" },
-                  "event": { "enabled": true, "mode": "weekly", "fixedRule": "attackScoreBattle", "timerSeconds": 210 } }
+                  "event": { "enabled": true, "mode": "fixed", "fixedRule": "oneOnOneAllCost", "timerSeconds": 210, "eventDefaultsVersion": 1 } }
                 """);
             var lc = ConfigLoader.Load(path);
-            Assert.Equal("fixed", lc.Config.Event.Mode);
-            Assert.Equal("oneOnOneAllCost", lc.Config.Event.FixedRule);
+            Assert.Equal("weekly", lc.Config.Event.Mode);
+            Assert.Equal("attackScoreBattle", lc.Config.Event.FixedRule);
             Assert.Equal(EventConfig.CurrentDefaultsVersion, lc.Config.Event.EventDefaultsVersion);
             Assert.Equal("local", lc.Config.Matchmaking.Label);
             var saved = File.ReadAllText(path);
-            Assert.Contains("oneOnOneAllCost", saved, StringComparison.Ordinal);
+            Assert.Contains("attackScoreBattle", saved, StringComparison.Ordinal);
             Assert.Contains("eventDefaultsVersion", saved, StringComparison.Ordinal);
-            Assert.Contains("\"mode\": \"fixed\"", saved, StringComparison.Ordinal);
+            Assert.Contains("\"mode\": \"weekly\"", saved, StringComparison.Ordinal);
             var first = saved;
             ConfigLoader.Load(path);
             Assert.Equal(first, File.ReadAllText(path));
@@ -255,31 +285,31 @@ public class EventModeTests
         {
             var path = Path.Combine(dir.FullName, "cardserver.json");
             File.WriteAllText(path, """
-                { "event": { "enabled": true, "mode": "weekly", "fixedRule": "attackScoreBattle",
-                             "friday": "dualSelect", "timerSeconds": 210 } }
+                { "event": { "enabled": true, "mode": "fixed", "fixedRule": "oneOnOneAllCost",
+                             "friday": "dualSelect", "timerSeconds": 210, "eventDefaultsVersion": 1 } }
                 """);
             var lc = ConfigLoader.Load(path);
-            Assert.Equal("weekly", lc.Config.Event.Mode);
-            Assert.Equal("attackScoreBattle", lc.Config.Event.FixedRule);
+            Assert.Equal("fixed", lc.Config.Event.Mode);
+            Assert.Equal("oneOnOneAllCost", lc.Config.Event.FixedRule);
             Assert.Equal("dualSelect", lc.Config.Event.Friday);
             Assert.Equal(EventConfig.CurrentDefaultsVersion, lc.Config.Event.EventDefaultsVersion);
             var again = ConfigLoader.Load(path);
-            Assert.Equal("weekly", again.Config.Event.Mode);
+            Assert.Equal("fixed", again.Config.Event.Mode);
             Assert.Equal("dualSelect", again.Config.Event.Friday);
         }
         finally { dir.Delete(true); }
     }
 
     [Fact]
-    public void LoadOrCreate_fresh_file_keeps_the_new_defaults()
+    public void LoadOrCreate_fresh_file_keeps_the_weekday_rotation()
     {
         var dir = Directory.CreateTempSubdirectory("exvs2ev-fresh-");
         try
         {
             var path = Path.Combine(dir.FullName, "cardserver.json");
             var lc = ConfigLoader.LoadOrCreate(path);
-            Assert.Equal("fixed", lc.Config.Event.Mode);
-            Assert.Equal("oneOnOneAllCost", lc.Config.Event.FixedRule);
+            Assert.Equal("weekly", lc.Config.Event.Mode);
+            Assert.Equal("attackScoreBattle", lc.Config.Event.FixedRule);
             Assert.Equal(EventConfig.CurrentDefaultsVersion, lc.Config.Event.EventDefaultsVersion);
             var first = File.ReadAllText(path);
             ConfigLoader.LoadOrCreate(path);

@@ -77,10 +77,10 @@ public static class ConfigLoader
     }
 
     /// <summary>
-    /// One-time Event default migration (docs/EVENT-MODE.md). Untouched old weekly defaults become daily 1 on 1;
-    /// customized settings are kept. The version marker is saved into the <c>event</c> section when a config file
-    /// path is known, so this never runs again. A write failure is ignored: the in-memory config is still migrated
-    /// for this run.
+    /// One-time Event default migration (docs/EVENT-MODE.md). Untouched daily 1-on-1 defaults become the weekday
+    /// rotation again; customized settings are kept. The version marker is saved into the <c>event</c> section when a
+    /// config file path is known, so this never runs again. A write failure is ignored: the in-memory config is still
+    /// migrated for this run.
     /// </summary>
     static void MigrateEventDefaults(ServerConfig cfg, string? path)
     {
