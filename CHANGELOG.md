@@ -14,11 +14,31 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ### Added
 
-- **Keep the built-in LM on when another LM is on the LAN:** Settings → LM has a switch, off by default, that lets the built-in stand-in LM start and stay running even if another LM is announcing on the same local network. A cab that hears two LMs can still show error 21-11.
-
 - **Keep a pair connected after practice:** Settings > Hook, under Fixes, has a switch that keeps a paired team's connection while they search again after practice. It is on by default, and a missing key in the cab's xinput-hook.ini means on. Turning it off is kept.
 
 - **Players page: filter note:** when another player has a filter on and your connection does not meet it (for example they only match wired players and you are on Wi-Fi), their row now says "You can't connect to this player because of a filter." The Client asks the matchmaking server about your own players with your server key, so it only shows on servers that support this; the filter itself is never shown and is not on the public player list.
+
+## [0.1.0-pre.21] - 2026-12-28
+
+### Added
+
+- **Hook 1.3.19:** bundled in place of 1.3.18. Official LM replay playback uses the same ExactMath as online recordings when LmExactMath is on (the default), so a replay no longer finishes early or names the wrong winner. Pair post-results diagnostics tell the original session check apart from a later replay and snapshot mediator shutdown. A new ping overlay with no saved background setting uses a transparent background. Play replaces 1.3.18 with 1.3.19 when the cab is closed.
+- **Keep the built-in LM on when another LM is on the LAN:** Settings → LM has a switch, off by default, that lets the built-in stand-in LM start and stay running even if another LM is announcing on the same local network. A cab that hears two LMs can still show error 21-11.
+- **Friends: move the list when the home server is unreachable:** when Friends cannot load because the friends home server does not answer, the page keeps one plain line and the existing Move my friends list to this server button.
+
+### Changed
+
+- **Transparent ping overlay by default:** new ping overlay settings use a fully transparent background (`PingOverlayOpacity=0`). Text keeps its shadow. Saved overlay settings stay as they are.
+- **Pre-battle pings from the background room check:** the Client now sends the game's pre-battle ping report to the matchmaker from the background room check, so the report no longer needs Current room open. A report counts as sent only after the matchmaker accepts it, and a failed post is tried again a limited number of times.
+
+### Fixed
+
+- **Pair lease handoff after a finished two-human room:** when a two-human room finishes, the Client can still accept a fresh server-authorized queued-pair lease for the next search, instead of dropping that handoff because the old room view was already retired.
+- **Adaptive delay results without Current room open:** results and Current room now keep adaptive delay samples from the background room check, so a finished match can show Adaptive delay even when the room page was closed.
+
+### Compatibility
+
+- Hook **1.3.18** (from 0.1.0-pre.20) and older official hooks remain official, so players on earlier Clients can still play online together.
 
 ## [0.1.0-pre.14] - 2026-12-14
 
