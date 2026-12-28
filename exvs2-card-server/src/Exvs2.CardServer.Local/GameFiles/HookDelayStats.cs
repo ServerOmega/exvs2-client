@@ -18,7 +18,7 @@ public sealed record HookDelay(
     public string Label => HookDelayStats.Label(this);
 }
 
-/// <summary>Live delay samples taken while a match is in progress (Current room polls).</summary>
+/// <summary>Live delay samples taken by the background room watcher while a match is in progress.</summary>
 public sealed class HookDelaySampler
 {
     private readonly Dictionary<string, Acc> _by = new(StringComparer.Ordinal);
@@ -84,24 +84,20 @@ public static class HookDelayStats
         @"^(?<t>\d{2}:\d{2}:\d{2}\.\d+)\s+PING start delay set to (?<want>-?\d+) \(was (?<was>-?\d+)\)",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    /// <summary>Human-readable delay cell. "Adaptive (min–max frames, avg)" only when the hook's DynamicInputDelay was on
-    /// for this cab; with it off the same numbers show without the word (the game's own netcode also raises the delay,
-    /// so a changing delay alone does not mean the hook adapted it). No samples: keyDelay, labeled honestly.</summary>
+    /// <summary>Human-readable delay cell: adaptive when enabled or when observations prove that delay changed.
+    /// Missing historical observations never become an invented range or average.</summary>
     public static string Label(HookDelay d)
     {
         if (d.Min is int min && d.Max is int max)
         {
-            string Wrap(string inner) => d.Adaptive ? "Adaptive (" + inner + ")" : inner;
-            if (min == max)
+            if (d.Adaptive || min != max)
             {
-                if (d.Avg is double a && Math.Abs(a - min) >= 0.05)
-                    return Wrap(min.ToString(CultureInfo.InvariantCulture) + "f, avg " + AvgWord(a));
-                return d.Adaptive && d.Cap is int cap && cap > max
-                    ? Wrap(min.ToString(CultureInfo.InvariantCulture) + "f, cap " + cap.ToString(CultureInfo.InvariantCulture))
-                    : Wrap(min.ToString(CultureInfo.InvariantCulture) + "f");
+                var range = min.ToString(CultureInfo.InvariantCulture) + "\u2013" + max.ToString(CultureInfo.InvariantCulture) + "f";
+                return "Adaptive (" + range + (d.Avg is double avg ? ", avg " + AvgWord(avg) : ", avg not recorded") + ")";
             }
-            var range = min.ToString(CultureInfo.InvariantCulture) + "\u2013" + max.ToString(CultureInfo.InvariantCulture) + "f";
-            return Wrap(d.Avg is double avg ? range + ", avg " + AvgWord(avg) : range);
+            if (d.Avg is double a && Math.Abs(a - min) >= 0.05)
+                return min.ToString(CultureInfo.InvariantCulture) + "f, avg " + AvgWord(a);
+            return min.ToString(CultureInfo.InvariantCulture) + "f";
         }
         if (!d.Adaptive && d.KeyDelay is int k2) return "Fixed " + k2.ToString(CultureInfo.InvariantCulture) + "f (keyDelay)";
         return d.Reported is > 0 and <= 32 ? MatchNet.ReportedDelayLabel((uint)d.Reported.Value) : "Not reported";
@@ -185,6 +181,8 @@ public static class HookDelayStats
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         var merged = Merge(trace, live, keyDelay, adaptive, cap) with { Reported = reportedDelay ?? trace?.Reported };
+        if (merged.Min is not null && merged.Max is not null && merged.Reported is > 0 and <= 32)
+            merged = merged with { Min = MinOf(merged.Min, merged.Reported), Max = MaxOf(merged.Max, merged.Reported) };
         try
         {
             var log = Path.Combine(folder, "xinput-hook.log");
@@ -297,7 +295,8 @@ public static class HookDelayStats
         if (netActive == false || (d.Adaptive && d.Min is null && d.Max is null))
             return new(null, null, null, d.Reported is > 0 ? MatchNet.ReportedDelayLabel((uint)d.Reported.Value) : "Not reported",
                 "reported", d.Reported, d.WaitsRescued, d.WaitsUnrescued);
-        return new(d.Min, d.Max, d.Avg, d.Label, d.Adaptive ? "adaptive" : "fixed", d.Reported ?? d.Max ?? d.Last ?? d.Min, d.WaitsRescued, d.WaitsUnrescued);
+        var adaptive = d.Adaptive || (d.Min is int min && d.Max is int max && min != max);
+        return new(d.Min, d.Max, d.Avg, d.Label, adaptive ? "adaptive" : "fixed", d.Reported ?? d.Max ?? d.Last ?? d.Min, d.WaitsRescued, d.WaitsUnrescued);
     }
 
     internal static string ReadTail(string path, int maxBytes = 3_000_000)

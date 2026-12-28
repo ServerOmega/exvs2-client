@@ -98,6 +98,11 @@ A button that runs the existing `import-legacy` on a **copy** of the old databas
   server-side; values never sent to the browser).
 - Pages: overview (name, pilot id, last played, total plays/wins), recent results, rename (1-12 characters, the
   game's name rules), the "show me on the matchmaking player list" switch.
+- Match-result **Delay** uses hook samples collected by the background room watcher (every 5 seconds),
+  without requiring Current room to be open. Only cabs belonging to that room contribute. Adaptive mode,
+  or a changing observed delay, shows `Adaptive (min-max f, avg)`; a measured fixed delay stays a plain value.
+  Older results with only different start/final values show their **observed** range and `avg not recorded`,
+  not an invented average. A lone game reading with no adaptive/fixed history is marked `reported`.
 
 ## 8. P2b: launcher basics
 
