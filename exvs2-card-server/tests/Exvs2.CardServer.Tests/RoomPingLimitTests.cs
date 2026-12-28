@@ -181,4 +181,56 @@ public class RoomPingLimitTests
         watch.MaybeReportPreBattle(Room, new uint[] { 7 }, since);   // the game redid the entry: a new check
         Assert.Equal(2, sent.Count);
     }
+
+    // the post override goes in before the room and the check exist: the watch's own loop may poll at any time
+    private static async Task<(TestClient C, CurrentRoomWatch Watch, PreBattleStore Store, uint Pilot, long CardId)> Background(int n,
+        Func<string, string, uint, string, IReadOnlyList<(string Sk, int RttMs)>, Task<bool>> post)
+    {
+        var (c, _) = await ParityWebTests.Start();
+        var watch = c.Rt.Parity.Room;
+        watch.PreBattlePostOverride = post;
+        var store = new PreBattleStore();
+        watch.PreBattleOverride = store;
+        var card = await CurrentRoomTests.MakeCard(c, n, "KIRA");
+        watch.FetchOverride = (_, _, _) => Task.FromResult((RoomAnswer.InRoom, (RoomSnap?)Snap(Seat(card.Pilot, "KIRA", you: true), Seat(8, "FAR"))));
+        store.Note(Pre(card.Pilot, PreBattleStore.UdpHpRttOutOfLimit, (8, 312)));
+        c.Rt.Parity.Here.Seen(card.Id);
+        return (c, watch, store, card.Pilot, card.Id);
+    }
+
+    [Fact]
+    public async Task Pre_battle_pings_reach_the_matchmaker_without_a_room_view_open()
+    {
+        // [2026-12-21 ping filters] they were only sent while someone had the full Current room view open
+        var sent = new List<(string Url, string Pk, int N)>();
+        var (c, watch, _, pilot, cardId) = await Background(594, (url, _, _, pk, rtts) => { lock (sent) sent.Add((url, pk, rtts.Count)); return Task.FromResult(true); });
+        await using var d = c;
+        await watch.PollOnceAsync(CancellationToken.None);
+        await watch.PollOnceAsync(CancellationToken.None);   // same check: not again
+        var s = Assert.Single(sent);
+        Assert.Equal(c.Rt.Parity.PresenceTarget(cardId)!.Value.Url, s.Url);
+        Assert.Equal((SeatKeys.Pilot(Room, pilot), 1), (s.Pk, s.N));
+    }
+
+    [Fact]
+    public async Task A_pre_battle_report_the_matchmaker_did_not_take_is_sent_again_a_bounded_number_of_times()
+    {
+        // [2026-12-21 ping filters] it was marked as sent before the post, so one lost post lost the check for good
+        var answers = new Queue<bool>(new[] { false, true });
+        var never = false;
+        var calls = 0;
+        var (c, watch, store, pilot, _) = await Background(595, (_, _, _, _, _) =>
+        {
+            Interlocked.Increment(ref calls);
+            lock (answers) return Task.FromResult(!Volatile.Read(ref never) && (answers.Count == 0 || answers.Dequeue()));
+        });
+        await using var d = c;
+        for (var i = 0; i < 4; i++) await watch.PollOnceAsync(CancellationToken.None);
+        Assert.Equal(2, Volatile.Read(ref calls));                // lost once, taken on the next round, then not again
+        // a matchmaker that never takes it (an older one answering 404) is not asked forever
+        Volatile.Write(ref never, true);
+        store.Note(Pre(pilot, PreBattleStore.UdpHpRttOutOfLimit, (8, 330)) with { At = DateTimeOffset.UtcNow.AddSeconds(1) });
+        for (var i = 0; i < CurrentRoomWatch.PreBattleTries + 3; i++) await watch.PollOnceAsync(CancellationToken.None);
+        Assert.Equal(2 + CurrentRoomWatch.PreBattleTries, Volatile.Read(ref calls));
+    }
 }
