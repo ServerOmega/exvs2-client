@@ -4337,7 +4337,7 @@
  "server.only_the_room_s_owner": "Solo el dueño de la sala puede cerrarla.",
  "server.only_the_room_s_owner_e22d": "Solo el dueño de la sala puede hacer eso.",
  "server.only_usesettingfile_0_4_totalconnectionnum": "Solo están confirmados useSettingFile (0-4), totalConnectionNum y connectionNum de cada grupo (1-16) y freePlay de cada grupo (0-1). battleMode 0 (en línea) sigue en la casilla existente “cambiar a en línea”; los demás números de modo no son un enum completo.",
- "server.opacity_of_the_dark_panel": "Opacidad del panel oscuro detrás del texto, 0-100 (0 = solo texto). De 50 en adelante es un panel sólido. El valor integrado es 35.",
+ "server.opacity_of_the_dark_panel": "Opacidad del panel oscuro detrás del texto, 0-100 (0 = solo texto). De 50 en adelante es un panel sólido. El valor integrado es 0.",
  "server.opening_screen_skip_none_skipreminder": "Salto de pantalla de apertura: None, SkipReminder, SkipBrand o SkipAll.",
  "server.opening_the_backups_folder_only": "Abrir la carpeta de copias de seguridad solo funciona en este PC.",
  "server.openingscreenskip": "OpeningScreenSkip",

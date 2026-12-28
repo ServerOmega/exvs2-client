@@ -125,7 +125,7 @@ public static class HookPlayerOptions
         new("PingOverlayScale", "overlay", "Size (%)",
             "Text size in percent of the automatic size, 50–300.", "int", "70", Parent: "PingOverlay"),
         new("PingOverlayOpacity", "overlay", "Background (%)",
-            "Opacity of the dark panel behind the text, 0–100 (0 = text only). 50 and up is a solid panel.", "int", "35", Parent: "PingOverlay"),
+            "Opacity of the dark panel behind the text, 0–100 (0 = text only). 50 and up is a solid panel.", "int", "0", Parent: "PingOverlay"),
 
         new("Log", "advanced", "Write xinput-hook.log",
             "Writes xinput-hook.log in the cab folder when the cab starts.", "onoff", "1"),

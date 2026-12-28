@@ -31,6 +31,9 @@ Join the [EXVS2 matchmaking Discord](https://discord.gg/YENXAmjkYX) for help, gu
   - Player profiles can be shared across linked servers. Friends require the same social registry or an operator-configured shared friends service; tag teams remain regional.
 - **Rooms and lobbies**: browse rooms and see who's online.
 - **Friends, player profiles and player lookup.**
+- **In-game ping overlay**: new setups use the minimized two-line Simple profile
+  (ping, then delay and stalls) with a fully transparent background (`PingOverlayOpacity=0`).
+  Text keeps its shadow; existing saved overlay settings are preserved.
 
 ### Your card and progress
 - **Card editor** with a familiar Customize and Player settings layout.
