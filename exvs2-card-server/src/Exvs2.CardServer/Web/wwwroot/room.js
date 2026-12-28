@@ -5,9 +5,7 @@
   // [2026-11-22] Connection = bars + the wired / Wi-Fi icon only. No link-quality word (that was the
   // LM relay's hub-ping verdict, "Unknown" for everyone without a relay, and read as "wired/Wi-Fi unknown").
   const age = s => { s = Math.max(0, Math.round(s || 0)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`; };
-  const delayLabel = n => n ? (n.delayLabel || (n.delayMin != null && n.delayMax != null
-    ? ((r => n.delaySource === "adaptive" ? `Adaptive (${r})` : r)(`${n.delayMin}–${n.delayMax}f${n.delayAvg != null ? ", avg " + (Math.round(n.delayAvg * 10) / 10) : ""}`))
-    : `${n.inputDelay}f`)) : "—";
+  const delayLabel = n => window.exvs2DelayLabel(n);
   const modeWord = m => ({ class: "Ranked", ranked: "Ranked", free: "Casual", casual: "Casual", fes: "Fes", shuffle: "Shuffle", private: "Private", team: "Team" })[String(m || "").toLowerCase()] || (m || "Online");
 
   // [2026-11-22] Polls change ageSeconds / live ping / hook stats every 1–3 s. Those must update in place so

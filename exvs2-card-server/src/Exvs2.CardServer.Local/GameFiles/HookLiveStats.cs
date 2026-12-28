@@ -73,7 +73,9 @@ public static class HookLiveStats
         {
             var path = Path.Combine(folder, FileName);
             if (!File.Exists(path)) return null;
-            return Parse(File.ReadAllText(path), now);
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return Parse(reader.ReadToEnd(), now);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
@@ -294,7 +296,8 @@ public static class HookLiveStats
         try
         {
             var path = Path.Combine(folder, FileName);
-            if (File.Exists(path) && JsonNode.Parse(File.ReadAllText(path)) is JsonObject o) hook = Str(o["serial"]);
+            if (CabFileIo.ReadShared(path) is { } bytes
+                && JsonNode.Parse(System.Text.Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF')) is JsonObject o) hook = Str(o["serial"]);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException) { }
         return OwnSerial(hook, FolderSerial(folder));
