@@ -7,8 +7,8 @@ const path = require("node:path");
 
 const source = fs.readFileSync(path.join(__dirname, "..", "src", "Exvs2.CardServer", "Web", "wwwroot", "social.js"), "utf8");
 
-function harness(responses, ownerPilot = 7) {
-  const nodes = [], calls = [], message = {};
+function harness(responses, ownerPilot = 7, opts = {}) {
+  const nodes = [], calls = [], message = { hidden: true };
   function el(tag, attrs = {}, ...kids) {
     const node = { tag, ...attrs, kids, append(...items) { this.kids.push(...items); }, after(...items) { this.kids.push(...items); },
       addEventListener() {}, remove() {} };
@@ -16,13 +16,16 @@ function harness(responses, ownerPilot = 7) {
   }
   const O = { put(n, ...kids) { n.kids = kids; }, iconBtn() { return null; }, svg() { return null; }, ICON: { search: "" } };
   const context = {
-    window: { exvs2Oe: O }, document: { body: { dataset: { page: "friends" } } },
+    window: { exvs2Oe: O, confirm: () => opts.confirm !== false }, document: { body: { dataset: { page: "friends" } } },
     location: { search: "", hash: "", pathname: "/friends" }, URLSearchParams, el,
     $: selector => selector === "#friendsmsg" ? message : selector === "#friends-signin" ? null : el("main"),
     navigator: {}, history: {}, banner() {}, busy: (_, action) => action(),
     api: async (url, body) => {
       calls.push({ url, body });
-      if (body) throw new Error("Unexpected mutation from cached UI");
+      if (body) {
+        if (opts.allowHome && url === "/api/card/friends/home") return opts.homeReply || { ok: true, message: "Your friends list now lives on this server." };
+        throw new Error("Unexpected mutation from cached UI");
+      }
       if (url === "/api/card/me") return { pilotId: ownerPilot };
       if (url === "/api/card/teams") return { teams: [] };
       return responses.shift()();
@@ -143,6 +146,69 @@ test("callbacks captured before the outage cannot mutate during cache display or
   oldForm.onsubmit({ preventDefault() {} });
   await h.act("accept", [777], undefined, 1);
   assert.equal(h.calls.filter(c => c.body).length, 0);
+});
+
+function homeUnreachable(message = "Your friends server didn't answer, so nothing changed. Try again in a few minutes.") {
+  return Object.assign(new Error(message), {
+    status: 503, code: "friends-home-unreachable",
+    payload: { error: "friends-home-unreachable", message },
+  });
+}
+
+test("an unreachable friends home keeps the move button and a plain recovery line", async () => {
+  const h = harness([fail(homeUnreachable())]);
+  await h.loadFriends();
+  assert.equal(h.section.hidden, false);
+  assert.match(h.text(), /Your friends server didn't answer\. You can move your friends list to this server\./);
+  assert.doesNotMatch(h.text(), /friends-home-unreachable|503|nothing changed/);
+  assert.equal(h.message.hidden, true);
+  assert.equal(h.isReadOnly(), true);
+  assert.deepEqual(h.visibleNodes().filter(n => n.tag === "button").map(n => n.text), ["Move my friends list to this server"]);
+  assert.equal(h.visibleNodes().filter(n => n.tag === "form" || n.type === "checkbox").length, 0);
+});
+
+test("moving from the unreachable-home view asks once, then posts the existing home move", async () => {
+  const h = harness([fail(homeUnreachable()), fresh], 7, { allowHome: true });
+  await h.loadFriends();
+  const btn = h.visibleNodes().find(n => n.tag === "button" && n.text === "Move my friends list to this server");
+  assert.ok(btn);
+  await btn.onclick({ currentTarget: btn });
+  assert.deepEqual(h.calls.filter(c => c.body).map(c => c.url), ["/api/card/friends/home"]);
+  assert.equal(h.isReadOnly(), false);
+  assert.match(h.text(), /Send a friend request/);
+});
+
+test("cancelling the unreachable-home move leaves the list unmoved", async () => {
+  const h = harness([fail(homeUnreachable())], 7, { allowHome: true, confirm: false });
+  await h.loadFriends();
+  const btn = h.visibleNodes().find(n => n.tag === "button" && n.text === "Move my friends list to this server");
+  await btn.onclick({ currentTarget: btn });
+  assert.equal(h.calls.filter(c => c.body).length, 0);
+  assert.match(h.text(), /You can move your friends list to this server/);
+});
+
+test("other list failures still hide the Friends section", async () => {
+  const h = harness([fail(Object.assign(new Error("Your friends list couldn't be moved right now. Try again in a few minutes."),
+    { status: 409, code: "friends-home-refused" }))]);
+  await h.loadFriends();
+  assert.equal(h.section.hidden, true);
+  assert.equal(h.message.textContent, "Your friends list couldn't be moved right now. Try again in a few minutes.");
+  assert.doesNotMatch(h.text(), /Move my friends list to this server/);
+});
+
+test("a saved copy for an unreachable home offers the same move and drops the can't-change wording", async () => {
+  const error = outage();
+  error.status = 503;
+  error.code = "friends-home-unreachable";
+  error.message = "Your friends server didn't answer, so nothing changed. Try again in a few minutes.";
+  const h = harness([fail(error)]);
+  await h.loadFriends();
+  assert.match(h.text(), /Saved friends: view only/);
+  assert.match(h.text(), /Your friends server didn't answer\. This is a saved copy and may be out of date\. You can move your friends list to this server\./);
+  assert.doesNotMatch(h.text(), /You can't change friends until it's back/);
+  assert.equal(h.message.hidden, true);
+  assert.deepEqual(h.visibleNodes().filter(n => n.tag === "button").map(n => n.text).sort(),
+    ["Copy", "Move my friends list to this server", "Refresh"]);
 });
 
 test("the actual API helper preserves failure status and envelope without retrying", async () => {

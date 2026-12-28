@@ -127,6 +127,27 @@
     banner(r.message || "Done.", r.ok ? undefined : "warn");
     await loadFriends();
   });
+  // [2026-12-23] When this player's friends home is unreachable, keep the existing move so they can bring the list here.
+  const homeUnreachableLine = "Your friends server didn't answer. You can move your friends list to this server.";
+  const homeUnreachableSaved = "Your friends server didn't answer. This is a saved copy and may be out of date. You can move your friends list to this server.";
+  const moveHomeBtn = () => el("button", { type: "button", class: "oe-text", text: "Move my friends list to this server", onclick: e => moveHome(e.currentTarget) });
+  const showHomeUnreachable = version => {
+    if (version !== loadVersion) return;
+    selected.clear();
+    hideSignInPanel();
+    const msg = $("#friendsmsg");
+    if (msg) msg.hidden = true;
+    if (!O || !O.put) {
+      fsec.hidden = true;
+      if (msg) { msg.hidden = false; msg.textContent = homeUnreachableLine; }
+      else banner(homeUnreachableLine, "warn");
+      return;
+    }
+    O.put(fsec,
+      el("p", { class: "banner warn", role: "status", text: homeUnreachableLine }),
+      el("p", { class: "oe-note ft-home" }, moveHomeBtn()));
+    fsec.hidden = false;
+  };
 
   const personCard = (x, kind, cached = false) => {
     const pub = x;
@@ -177,8 +198,9 @@
     if (version !== loadVersion) return true;
     const receivedAt = Date.now();
     const d = err.payload;
-    if ((err.status !== 502 && err.status !== 504) || d?.ok !== false || d.stale !== true || d.readOnly !== true
-      || (err.code !== "friends-authority-unavailable" && err.code !== "friends-authority-timeout")
+    const homeGone = err.code === "friends-home-unreachable";
+    if (((err.status !== 502 && err.status !== 504) && !(homeGone && err.status === 503)) || d?.ok !== false || d.stale !== true || d.readOnly !== true
+      || (err.code !== "friends-authority-unavailable" && err.code !== "friends-authority-timeout" && !homeGone)
       || !d.me?.friendId || !d.cachedPage || !Array.isArray(d.cachedPage.items)
       || d.cachedFor?.pilotId !== d.me.friendId || d.cachedFor.tab !== err.requestedTab
       || d.cachedPage.tab !== err.requestedTab || d.cachedFor.q !== err.requestedQuery
@@ -194,15 +216,20 @@
     readOnly = true; selected.clear();
     hideSignInPanel();
     const msg = $("#friendsmsg");
-    if (msg) { msg.hidden = false; msg.textContent = err.message; }
+    if (msg) {
+      if (homeGone) msg.hidden = true;
+      else { msg.hidden = false; msg.textContent = err.message; }
+    }
     const p = d.cachedPage;
     O.put(fsec,
       el("h2", { text: "Saved friends: view only" }),
-      el("p", { class: "banner warn", role: "status", text: "We can't reach the friends service right now. This is a saved copy and may be out of date. You can't change friends until it's back." }),
+      el("p", { class: "banner warn", role: "status", text: homeGone ? homeUnreachableSaved
+        : "We can't reach the friends service right now. This is a saved copy and may be out of date. You can't change friends until it's back." }),
       el("p", { text: "Saved at: " + new Date(d.cachedAtUtc).toLocaleString() }),
       el("p", { text: "Saved list: " + ({ friends: "Friends", incoming: "Incoming", outgoing: "Outgoing", requests: "Requests", blocked: "Blocked" }[p.tab] || p.tab) }),
       el("p", { text: `Page ${p.page} of ${p.totalPages}` }),
       el("p", {}, el("span", { text: "Friend ID" }), ": ", el("code", { text: String(d.me.friendId), translate: "no" })),
+      homeGone ? el("p", { class: "oe-note ft-home" }, moveHomeBtn()) : null,
       el("button", { type: "button", text: "Refresh", onclick: () => loadFriends() }),
       el("div", { class: "ft-list" }, ...(p.items.length
         ? p.items.map(x => personCard(x, p.tab, true))
@@ -227,6 +254,7 @@
         return;
       }
       if (version !== loadVersion) return;
+      if (err.code === "friends-home-unreachable") { showHomeUnreachable(version); return; }
       hideSignInPanel();
       if (msg) { msg.hidden = false; msg.textContent = err.message || String(err); }
       else banner(err.message || String(err), "warn");
@@ -258,7 +286,7 @@
       d.capabilities?.sharedAuthority === true ? el("p", { class: "oe-note", text: "Shared friends are enabled. Tag teams remain on each server." }) : null,
       d.capabilities?.crossServer === true ? el("p", { class: "oe-note ft-home" },
         el("span", { text: "Friends work across servers. " }),
-        el("button", { type: "button", class: "oe-text", text: "Move my friends list to this server", onclick: e => moveHome(e.currentTarget) })) : null,
+        moveHomeBtn()) : null,
       note ? el("div", { class: "banner warn oe-incab", text: note }) : null,
       d.me.inCab ? el("div", { class: "banner warn oe-incab", text: "Your card is in a cab. New friends and teams reach the game the next time you put your card in." }) : null,
       el("div", { class: "tabs ft-tabs", role: "tablist" }, ...tabs.map(([k, t]) => el("button", { type: "button", role: "tab", class: "tab" + (k === ftab ? " on" : ""), "aria-selected": String(k === ftab), text: t,
@@ -320,6 +348,7 @@
       if (await cachedView(err, version)) return;
       selected.clear();
       fsec.hidden = true;
+      if (err.code === "friends-home-unreachable") { showHomeUnreachable(version); return; }
       const m = $("#friendsmsg");
       if (m) { m.hidden = false; m.textContent = err.message || String(err); }
       else banner(err.message || String(err), "warn");
