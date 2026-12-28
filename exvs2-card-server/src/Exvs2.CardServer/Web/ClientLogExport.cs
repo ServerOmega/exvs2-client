@@ -258,6 +258,12 @@ public static class ClientLogExport
             kind = "official";
             return;
         }
+        if (sha.Equals(ExeFingerprints.Hook1319Sha256, StringComparison.OrdinalIgnoreCase) && trust?.Official(sha) != false)
+        {
+            label = "1.3.19";   // [0.1.0-pre.22] the pre.21 hook keeps its own public version
+            kind = "official";
+            return;
+        }
         if (sha.Equals(ExeFingerprints.Hook1318Sha256, StringComparison.OrdinalIgnoreCase) && trust?.Official(sha) != false)
         {
             label = "1.3.18";   // [0.1.0-pre.21] the pre.20 hook keeps its own public version

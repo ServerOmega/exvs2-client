@@ -252,7 +252,8 @@ public sealed class HookDllSettings
     /// starts with ExactMath installed). Full version string is
     /// <see cref="ShippedHookVersion"/>. The first line of hook/VERSION.txt is shown in the UI (<see cref="ShippedHookLabel"/>).
     /// </summary>
-    public const string ShippedHookLabel = "1.3.19 delay netcode";   // [0.1.0-pre.21] 1.3.18 + lmexm1 + psd2 + transparent overlay default (release/hook-140 b79b49d)
+    public const string ShippedHookLabel = "1.3.20 delay netcode";   // [0.1.0-pre.22] 1.3.19 + Mix 1v1 results-screen fix + Mix in-session recall (release/hook-141 adcbfed)
+    // [0.1.0-pre.21] 1.3.18 + lmexm1 + psd2 + transparent overlay default (release/hook-140 b79b49d)
     // [0.1.0-pre.20] 1.3.17 + sr1v6 + gp1 (release/hook-140 5a9e0e2)
     // [0.1.0-pre.19] 1.3.16 + psd1 / pp1 + sr1 + fpo1 + ads1 (release/hook-140 f731ec6)
     // [0.1.0-pre.18] 1.3.15 + UnlimitedReturnMatch default on + pkpe crash guard + packet auth (feat/default-unlimited-return-match 128f35e)

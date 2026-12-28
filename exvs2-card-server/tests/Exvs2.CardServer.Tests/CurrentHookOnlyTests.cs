@@ -12,7 +12,7 @@ public class CurrentHookOnlyTests
     [Fact]
     public void Only_the_current_hook_134_133_132_and_131_are_built_in_official()
     {
-        Assert.Equal(new[] { ExeFingerprints.CurrentHookDllSha256, ExeFingerprints.Hook1318Sha256, ExeFingerprints.Hook1317Sha256, ExeFingerprints.Hook1316Sha256, ExeFingerprints.Hook1315Sha256, ExeFingerprints.Hook1314Sha256, ExeFingerprints.Hook1313Sha256, ExeFingerprints.Hook1312Sha256, ExeFingerprints.Hook1312PreFok1TestSha256, ExeFingerprints.HookNcl1TestSha256, ExeFingerprints.Hook1311Sha256, ExeFingerprints.Hook1310Sha256, ExeFingerprints.Hook139Sha256, ExeFingerprints.Hook138Sha256, ExeFingerprints.Hook137Sha256, ExeFingerprints.Hook136Sha256, ExeFingerprints.HookNnm1Sha256, ExeFingerprints.HookAsd2TestSha256, ExeFingerprints.Hook135Sha256, ExeFingerprints.Hook134Hold1Sha256, ExeFingerprints.Hook134Sha256, ExeFingerprints.Hook133Sha256, ExeFingerprints.Hook132Sha256, ExeFingerprints.Hook131Sha256 }, ExeFingerprints.KnownHookDllSha256);
+        Assert.Equal(new[] { ExeFingerprints.CurrentHookDllSha256, ExeFingerprints.Hook1319Sha256, ExeFingerprints.Hook1318Sha256, ExeFingerprints.Hook1317Sha256, ExeFingerprints.Hook1316Sha256, ExeFingerprints.Hook1315Sha256, ExeFingerprints.Hook1314Sha256, ExeFingerprints.Hook1313Sha256, ExeFingerprints.Hook1312Sha256, ExeFingerprints.Hook1312PreFok1TestSha256, ExeFingerprints.HookNcl1TestSha256, ExeFingerprints.Hook1311Sha256, ExeFingerprints.Hook1310Sha256, ExeFingerprints.Hook139Sha256, ExeFingerprints.Hook138Sha256, ExeFingerprints.Hook137Sha256, ExeFingerprints.Hook136Sha256, ExeFingerprints.HookNnm1Sha256, ExeFingerprints.HookAsd2TestSha256, ExeFingerprints.Hook135Sha256, ExeFingerprints.Hook134Hold1Sha256, ExeFingerprints.Hook134Sha256, ExeFingerprints.Hook133Sha256, ExeFingerprints.Hook132Sha256, ExeFingerprints.Hook131Sha256 }, ExeFingerprints.KnownHookDllSha256);
         var dir = Path.Combine(Path.GetTempPath(), "hookonly-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
@@ -54,7 +54,7 @@ public class CurrentHookOnlyTests
     public void Shipped_version_names_the_136_release_build()
     {
         Assert.Equal("1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1-pr1-lli1-lag1-dsg1-sdup1-ncl1-fok1-pkpe1-rdg1-lease1-ptl1-pkpe2-ro1-v6c1-v6h1-gt1-psd1-pp1-sr1-fpo1-sr1v6-gp1-lmexm1", HookDllSettings.ShippedHookVersion);   // the version the DLL reports
-        Assert.Equal("1.3.19 delay netcode", HookDllSettings.ShippedHookLabel);
+        Assert.Equal("1.3.20 delay netcode", HookDllSettings.ShippedHookLabel);
         Assert.DoesNotContain("test", HookDllSettings.ShippedHookLabel, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -62,7 +62,8 @@ public class CurrentHookOnlyTests
     public void The_130_hook_is_retired_and_135_is_the_shipped_hook()
     {
         const string v130 = "8da80c2b7f6f1ea63280ef354c80e93cb4aa340f9db76efc81d54fed5469b650";
-        Assert.Equal("17c514e2d0d5cc8179ba6d4ade0abac502bac92fa79b4637754901286b4f76dc", ExeFingerprints.CurrentHookDllSha256);   // [0.1.0-pre.21] hook 1.3.19 (lmexm1 + psd2 + transparent overlay default, release/hook-140 b79b49d)
+        Assert.Equal("74ff583c27c19da46cf8f3252137894e46eb181ce1db0448f753bcbab88018ee", ExeFingerprints.CurrentHookDllSha256);   // [0.1.0-pre.22] hook 1.3.20 (Mix 1v1 results-screen fix + Mix in-session recall, release/hook-141 adcbfed)
+        Assert.Equal("17c514e2d0d5cc8179ba6d4ade0abac502bac92fa79b4637754901286b4f76dc", ExeFingerprints.Hook1319Sha256);   // [0.1.0-pre.21] hook 1.3.19, shipped in 0.1.0-pre.21, stays official   // [0.1.0-pre.21] hook 1.3.19 (lmexm1 + psd2 + transparent overlay default, release/hook-140 b79b49d)
         Assert.Equal("53453e1fdae82def8125af3bc62b52c3728c4c7e6612c0aeb36c1bc202a06a98", ExeFingerprints.Hook1318Sha256);   // [0.1.0-pre.20] hook 1.3.18, shipped in 0.1.0-pre.20, stays official
         Assert.Equal("4ae4c43bbd5f14e9b666d22211e647fff18d8f9c88a88b793bc22dfb29289a96", ExeFingerprints.Hook1317Sha256);   // [0.1.0-pre.19] hook 1.3.17, shipped in 0.1.0-pre.19, stays official
         Assert.Equal("59b2fdd2c82aa9a48dc624bb528827158a9a26f81123dc149b6885f27a1c8b39", ExeFingerprints.Hook1316Sha256);   // [0.1.0-pre.18] hook 1.3.16 (UnlimitedReturnMatch=1 default + pkpe crash guard + packet auth, feat/default-unlimited-return-match 128f35e)

@@ -18,6 +18,16 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 - **Players page: filter note:** when another player has a filter on and your connection does not meet it (for example they only match wired players and you are on Wi-Fi), their row now says "You can't connect to this player because of a filter." The Client asks the matchmaking server about your own players with your server key, so it only shows on servers that support this; the filter itself is never shown and is not on the public player list.
 
+## [0.1.0-pre.22] - 2026-12-28
+
+### Added
+
+- **Hook 1.3.20:** bundled in place of 1.3.19. A 2-human Mix results screen can finish when the local team has no listed human teammate. When the matchmaking server asks, a cab in a Mix 1v1 can leave that room and search again; this is on by default. Play replaces 1.3.19 with 1.3.20 when the cab is closed.
+
+### Compatibility
+
+- Hook **1.3.19** (from 0.1.0-pre.21) and older official hooks remain official, so players on earlier Clients can still play online together.
+
 ## [0.1.0-pre.21] - 2026-12-28
 
 ### Added
