@@ -98,7 +98,9 @@ public sealed partial class LmModule
         var bindings = s.CabLms ?? new();
         if (CabLmFleet.Validate(bindings, s.Mode == LmMode.Relay) is { } bad) { Set(LmState.Error, bad, "warn"); return; }
 
-        if (s.DetectMs > 0 && Discovery)
+        if (s.IgnoreOtherLms)
+            _log.Info("lm", "Other LMs on this network are ignored. The per-cab LMs will start even if another LM is announcing.");
+        else if (s.DetectMs > 0 && Discovery)
         {
             var probe = bindings.Select(b => LmLanPick.ParseV4(b.LmIp)).FirstOrDefault(ip => ip is not null && local.Contains(ip.ToString()));
             if (probe is not null)
@@ -158,8 +160,9 @@ public sealed partial class LmModule
         _lan = LmLanPick.ParseV4(states.FirstOrDefault(x => x.State == LmState.Running)?.LmIp);
         var unmapped = folders.Where(x => !string.IsNullOrWhiteSpace(x.Name) && !bindings.Any(b => string.Equals(b.Folder.Trim(), x.Name!.Trim(), StringComparison.OrdinalIgnoreCase))).Select(x => x.Name!).ToList();
         var tail = unmapped.Count > 0 ? $" No LM for: {string.Join(", ", unmapped)}." : "";
-        if (up == states.Count) Set(LmState.Running, $"One LM per cab: {up} LMs running, each serving only its own cab.{tail}");
-        else if (up > 0) Set(LmState.Running, $"One LM per cab: {up} of {states.Count} LMs running. See the per-cab list for the others.{tail}", "warn");
+        var ignore = s.IgnoreOtherLms ? " Other LMs on this network are ignored." : "";
+        if (up == states.Count) Set(LmState.Running, $"One LM per cab: {up} LMs running, each serving only its own cab.{tail}{ignore}");
+        else if (up > 0) Set(LmState.Running, $"One LM per cab: {up} of {states.Count} LMs running. See the per-cab list for the others.{tail}{ignore}", "warn");
         else Set(LmState.Error, $"One LM per cab: none of the {states.Count} LMs started. See the per-cab list.{tail}", "warn");
     }
 

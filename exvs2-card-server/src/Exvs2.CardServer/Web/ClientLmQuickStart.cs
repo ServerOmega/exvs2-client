@@ -95,7 +95,8 @@ public static class ClientLmQuickStart
             GamePorts: ExtraGamePorts(rt),
             CabOnlineProblem: rt.CabLink.Line,
             CabRegisteredAt: reg.At,
-            CabRegisteredKnown: reg.Known);
+            CabRegisteredKnown: reg.Known,
+            IgnoreOtherLms: rt.Settings.Lm.IgnoreOtherLms);
         return LmHealthCheck.Run(folders, adapters, snap, thisPcOnly, OperatingSystem.IsWindows());
     }
 
