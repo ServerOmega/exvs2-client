@@ -2,20 +2,21 @@ namespace Exvs2.CardServer.Core.Config;
 
 /// <summary>
 /// The cab's EVENT mode (Xross Fes) on the VERSUS MODE select screen. The cab shows it only when LoadGameData carries
-/// an open event window (<c>fes_setting</c>). Default: 1 on 1 (all costs), open every day.
-/// The previous card server's weekday rotation remains available in weekly mode. docs/EVENT-MODE.md.
+/// an open event window (<c>fes_setting</c>). Default: open every day, with the rule changing by weekday like the
+/// previous card server. docs/EVENT-MODE.md.
 /// </summary>
 public sealed class EventConfig
 {
     /// <summary>Stamped after the one-time default-event migration. Keep the property default at 0 so existing files
-    /// without this field are considered once.</summary>
-    public const int CurrentDefaultsVersion = 1;
+    /// without this field are considered once. Version 1 was the daily 1-on-1 default; version 2 restores the weekday
+    /// rotation.</summary>
+    public const int CurrentDefaultsVersion = 2;
 
     /// <summary>Off: no event window is sent, and EVENT mode is hidden on the cab.</summary>
     public bool Enabled { get; set; } = true;
     /// <summary><c>weekly</c>: the rule for the local weekday below. <c>fixed</c>: <see cref="FixedRule"/> every day.</summary>
-    public string Mode { get; set; } = "fixed";
-    public string FixedRule { get; set; } = "oneOnOneAllCost";
+    public string Mode { get; set; } = "weekly";
+    public string FixedRule { get; set; } = "attackScoreBattle";
     public string Monday { get; set; } = "dualSelect";
     public string Tuesday { get; set; } = "scoreBattle";
     public string Wednesday { get; set; } = "attackScoreBattle";
@@ -37,29 +38,39 @@ public sealed class EventConfig
     };
 
     /// <summary>
-    /// One-time: if this config still has the old first-run default (weekly Attack Score Battle and the default
-    /// weekday schedule, timer and flags), switch it to daily 1 on 1 (all costs). Always stamps
+    /// One-time: if this config still has the daily 1-on-1 default (fixed 1 on 1 all costs, the default weekday
+    /// schedule, timer and flags), switch it back to the weekday rotation. Always stamps
     /// <see cref="EventDefaultsVersion"/> so this never runs again, including for customized configs and for a
-    /// player who later chooses weekly. Returns whether anything changed.
+    /// player who later chooses daily 1-on-1. Returns whether anything changed.
     /// </summary>
     public static bool ApplyDefaultMigration(EventConfig c)
     {
         if (c.EventDefaultsVersion >= CurrentDefaultsVersion) return false;
-        if (MatchesLegacyWeeklyDefault(c))
+        if (MatchesDailyOneOnOneDefault(c))
         {
-            c.Mode = "fixed";
-            c.FixedRule = "oneOnOneAllCost";
+            c.Mode = "weekly";
+            c.FixedRule = "attackScoreBattle";
         }
         c.EventDefaultsVersion = CurrentDefaultsVersion;
         return true;
     }
 
-    /// <summary>True when every field still matches the old untouched first-run default.</summary>
-    public static bool MatchesLegacyWeeklyDefault(EventConfig c) =>
+    /// <summary>True when every field still matches the daily 1-on-1 first-run default.</summary>
+    public static bool MatchesDailyOneOnOneDefault(EventConfig c) =>
+        c.Enabled
+        && Same(c.Mode, "fixed")
+        && Same(c.FixedRule, "oneOnOneAllCost")
+        && MatchesDefaultWeekAndFlags(c);
+
+    /// <summary>True when every field still matches the weekday-rotation first-run default.</summary>
+    public static bool MatchesWeeklyDefault(EventConfig c) =>
         c.Enabled
         && Same(c.Mode, "weekly")
         && Same(c.FixedRule, "attackScoreBattle")
-        && Same(c.Monday, "dualSelect")
+        && MatchesDefaultWeekAndFlags(c);
+
+    static bool MatchesDefaultWeekAndFlags(EventConfig c) =>
+        Same(c.Monday, "dualSelect")
         && Same(c.Tuesday, "scoreBattle")
         && Same(c.Wednesday, "attackScoreBattle")
         && Same(c.Thursday, "attackBoost")
