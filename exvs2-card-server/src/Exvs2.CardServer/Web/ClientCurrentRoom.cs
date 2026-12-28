@@ -69,8 +69,10 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
     private readonly Dictionary<long, (string Url, string Secret)?> _relaySource = new();
     private sealed record PairCandidate(RelayGrantInfo Original, string SelfPk, string PartnerPk);
     private sealed record PairLease(string Id, DateTimeOffset Until, DateTimeOffset HardUntil);
+    private sealed record PairRetirement(DateTimeOffset Until);
     private readonly Dictionary<long, PairCandidate> _pairCandidates = new();
     private readonly Dictionary<long, PairLease> _pairLeases = new();
+    private readonly Dictionary<long, PairRetirement> _pairRetirements = new();
     /// <summary>Longest single queued-pair renewal the server sends (it checks every ~5 s, so a few missed checks are survived).</summary>
     internal static readonly TimeSpan PairLeaseDuration = TimeSpan.FromSeconds(30);
     /// <summary>Allowance for this PC's clock running behind the matchmaker's when checking a renewal's expiry.</summary>
@@ -296,7 +298,7 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
             catch (Exception ex) when (ex is not OperationCanceledException) { NoteWatchFailure("asking about a card's room", ex); }
         }
         lock (_relayGate)
-            foreach (var k in _relay.Keys) if (!active.Contains(k)) ForgetRelay(k);
+            foreach (var k in _relay.Keys) if (!active.Contains(k)) ForgetRelay(k, "card no longer active");
         // [2026-12-11 room issues] remember what the hooks here say about each live room
         foreach (var kv in _cards)
         {
@@ -323,84 +325,147 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
         if (card is null || card.PilotId == 0) return;
         var source = _p.PresenceTarget(id);
         long epoch;
+        PairRetirement? pending;
         lock (_relayGate)
         {
-            if (_relaySource.TryGetValue(id, out var previous) && previous != source) ForgetRelay(id);
-            if (RetireCompletedRoom(id, card.PilotId, ctx, source, now)) WriteRelayGrants();
+            now = Now();
+            if (_relaySource.TryGetValue(id, out var previous) && previous != source) ForgetRelay(id, "issuer changed");
+            if (RetireCompletedRoom(id, card.PilotId, ctx, source, now, awaitPairLease: true)) WriteRelayGrants();
             epoch = _relayEpoch.GetValueOrDefault(id);
+            pending = _pairRetirements.GetValueOrDefault(id);
         }
-        (RoomAnswer Answer, RoomSnap? Room) got;
-        RelayGrantInfo? relay = null;
-        if (FetchOverride is { } f) { got = await f(id, card.PilotId, ct); relay = RelayOverride?.Invoke(id); }
-        else
+        using var stopExpiry = new CancellationTokenSource();
+        async Task ExpirePendingAsync()
         {
-            if (source is not { } t)
-            {
-                lock (_relayGate) ForgetRelay(id);
-                return;
-            }
-            if (_unsupported.TryGetValue(t.Url, out var until) && until > now) return;
-            var full = await Client.FetchWithRelayAsync(t.Url, t.Secret, card.PilotId, ct);
-            got = (full.Answer, full.Room); relay = full.Relay;
-            if (got.Answer == RoomAnswer.Refused) _rt.TagKeys.NoteTagRefused(t.Url);
-            if (got.Answer == RoomAnswer.Unsupported) _unsupported[t.Url] = now + UnsupportedBackoff;
-            else if (got.Answer != RoomAnswer.Refused) _unsupported.TryRemove(t.Url, out _);
+            if (pending is null) return;
+            var left = pending.Until - Now();
+            await Task.Delay(left > TimeSpan.Zero ? left : TimeSpan.Zero, stopExpiry.Token);
+            lock (_relayGate)
+                if (_relayEpoch.GetValueOrDefault(id) == epoch && ReferenceEquals(_pairRetirements.GetValueOrDefault(id), pending))
+                {
+                    ForgetRelay(id, "completed pair handoff deadline expired", invalidateFetch: false);
+                    WriteRelayGrants();
+                }
         }
-        lock (_relayGate)
+        var expiryTask = ExpirePendingAsync();
+        try
         {
-            if (_relayEpoch.GetValueOrDefault(id) != epoch) return;
-            if (_p.PresenceTarget(id) != source)
+            async Task<T> WaitForRoom<T>(Task<T> task)
             {
-                ForgetRelay(id);
-                return;
+                if (pending is null) return await task;
+                return await task.WaitAsync(TimeSpan.FromSeconds(3), ct);
             }
-            if (RetireCompletedRoom(id, card.PilotId, ctx, source, Now())) WriteRelayGrants();
-            if (got.Room is { } stale && RetiredRoom(id, stale.RoomId, source))
-                got = (RoomAnswer.NotInRoom, null);
-            if (relay is not null && RetiredRoom(id, relay.RoomId, source)) relay = null;
-            Apply(id, got.Answer, got.Room, now);
-            if (got.Answer == RoomAnswer.InRoom && got.Room is { } observed && _cards.TryGetValue(id, out var cardRoom))
-                lock (cardRoom) if (cardRoom.Room?.RoomId == observed.RoomId) cardRoom.SourceUrl = source?.Url;
-            if (got.Answer == RoomAnswer.InRoom && relay is { PairTransport: null } && got.Room is { Ended: null } lr && lr.RoomId == relay.RoomId)
+            (RoomAnswer Answer, RoomSnap? Room) got;
+            RelayGrantInfo? relay = null;
+            if (FetchOverride is { } f) { got = await WaitForRoom(f(id, card.PilotId, ct)); relay = RelayOverride?.Invoke(id); }
+            else
             {
-                _relay[id] = relay;
-                _relaySource[id] = source;
-                _pairLeases.Remove(id);
-                _pairCandidates.Remove(id);
-                var self = lr.Seats.FirstOrDefault(s => s.Sk == relay.Sk);
-                var other = lr.Seats.Where(s => s.Sk != relay.Sk).ToList();
-                if (self is { Cpu: false, Pk: { } pk } && MatchShare.IsKey(pk) &&
-                    other is [{ Cpu: false, Pk: { } partner }] && MatchShare.IsKey(partner) && pk != partner &&
-                    self.Side == other[0].Side)
-                    _pairCandidates[id] = new(relay, pk, partner);
+                if (source is not { } t)
+                {
+                    lock (_relayGate) ForgetRelay(id, "no issuer");
+                    return;
+                }
+                if (_unsupported.TryGetValue(t.Url, out var until) && until > now) return;
+                var full = await WaitForRoom(Client.FetchWithRelayAsync(t.Url, t.Secret, card.PilotId, ct));
+                got = (full.Answer, full.Room); relay = full.Relay;
+                if (got.Answer == RoomAnswer.Refused) _rt.TagKeys.NoteTagRefused(t.Url);
+                if (got.Answer == RoomAnswer.Unsupported) _unsupported[t.Url] = now + UnsupportedBackoff;
+                else if (got.Answer != RoomAnswer.Refused) _unsupported.TryRemove(t.Url, out _);
             }
-            else if (got.Answer == RoomAnswer.NotInRoom && relay?.PairTransport is not null && KeepPairTransport(id, relay, Now()))
-                _relay[id] = relay;
-            else if (got.Answer is RoomAnswer.InRoom or RoomAnswer.NotInRoom or RoomAnswer.Unsupported or RoomAnswer.Refused)
-                ForgetRelay(id);
+            lock (_relayGate)
+            {
+                if (_relayEpoch.GetValueOrDefault(id) != epoch) return;
+                if (_p.PresenceTarget(id) != source)
+                {
+                    ForgetRelay(id, "issuer changed during fetch");
+                    return;
+                }
+                if (pending is not null) ct.ThrowIfCancellationRequested();
+                var received = Now();
+                if (pending is not null && received >= pending.Until && ReferenceEquals(_pairRetirements.GetValueOrDefault(id), pending))
+                {
+                    ForgetRelay(id, "completed pair handoff deadline expired", invalidateFetch: false);
+                }
+                var keepPair = got.Answer == RoomAnswer.NotInRoom && relay?.PairTransport is not null && KeepPairTransport(id, relay, received);
+                if (RetireCompletedRoom(id, card.PilotId, ctx, source, received, keepPairLease: keepPair) && !keepPair) WriteRelayGrants();
+                if (got.Room is { } stale && RetiredRoom(id, stale.RoomId, source))
+                    got = (RoomAnswer.NotInRoom, null);
+                if (!keepPair && relay is not null && RetiredRoom(id, relay.RoomId, source)) relay = null;
+                Apply(id, got.Answer, got.Room, received);
+                if (got.Answer == RoomAnswer.InRoom && got.Room is { } observed && _cards.TryGetValue(id, out var cardRoom))
+                    lock (cardRoom) if (cardRoom.Room?.RoomId == observed.RoomId) cardRoom.SourceUrl = source?.Url;
+                if (got.Answer == RoomAnswer.InRoom && relay is { PairTransport: null } && got.Room is { Ended: null } lr && lr.RoomId == relay.RoomId)
+                {
+                    _relay[id] = relay;
+                    _relaySource[id] = source;
+                    _pairRetirements.Remove(id);
+                    _relayEpoch[id] = epoch + 1;
+                    _pairLeases.Remove(id);
+                    _pairCandidates.Remove(id);
+                    var self = lr.Seats.FirstOrDefault(s => s.Sk == relay.Sk);
+                    var other = lr.Seats.Where(s => s.Sk != relay.Sk).ToList();
+                    if (self is { Cpu: false, Pk: { } pk } && MatchShare.IsKey(pk) &&
+                        other is [{ Cpu: false, Pk: { } partner }] && MatchShare.IsKey(partner) && pk != partner &&
+                        self.Side == other[0].Side)
+                        _pairCandidates[id] = new(relay, pk, partner);
+                }
+                else if (keepPair && relay is not null)
+                {
+                    _relay[id] = relay;
+                    _pairRetirements.Remove(id);
+                    _relayEpoch[id] = epoch + 1;
+                    RelayLog($"Pair transport accepted: fresh queued lease; generation {epoch + 1}; remaining {(_pairLeases[id].Until - Now()).TotalSeconds:F1}s");
+                }
+                else if (got.Answer is RoomAnswer.InRoom or RoomAnswer.NotInRoom or RoomAnswer.Unsupported or RoomAnswer.Refused)
+                    ForgetRelay(id, $"room reply {got.Answer}, no accepted transport");
+            }
+        }
+        finally
+        {
+            stopExpiry.Cancel();
+            try { await expiryTask; }
+            catch (OperationCanceledException) when (stopExpiry.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { NoteWatchFailure("releasing an expired completed pair", ex); }
+            finally
+            {
+                if (pending is not null)
+                    lock (_relayGate)
+                        if (_relayEpoch.GetValueOrDefault(id) == epoch && ReferenceEquals(_pairRetirements.GetValueOrDefault(id), pending))
+                        {
+                            ForgetRelay(id, "completed pair fetch ended without fresh authorization");
+                            WriteRelayGrants();
+                        }
+            }
         }
     }
 
     // Called with _relayGate held. Require a narrowed grant, not just an expiry the hook cannot see in metadata.
     private bool KeepPairTransport(long id, RelayGrantInfo grant, DateTimeOffset now)
     {
-        if (grant.PairTransport is not { } auth || !_pairCandidates.TryGetValue(id, out var pair) ||
-            grant.RoomId != pair.Original.RoomId || grant.Sk != pair.Original.Sk ||
-            auth.SelfPk != pair.SelfPk || auth.PartnerPk != pair.PartnerPk ||
-            !GrantBinding(pair.Original.Grant, out var originalExpiry, out var originalBinding) ||
-            !GrantBinding(grant.Grant, out var expiry, out var binding) || binding != originalBinding || expiry > originalExpiry)
+        bool Reject(string reason)
+        {
+            RelayLog($"Pair transport rejected: {reason}; generation {_relayEpoch.GetValueOrDefault(id)}");
             return false;
+        }
+        if (grant.PairTransport is not { } auth || !_pairCandidates.TryGetValue(id, out var pair))
+            return Reject("no original two-human candidate");
+        if (grant.RoomId != pair.Original.RoomId || grant.Sk != pair.Original.Sk ||
+            auth.SelfPk != pair.SelfPk || auth.PartnerPk != pair.PartnerPk)
+            return Reject("room, seat or partner changed");
+        if (!GrantBinding(pair.Original.Grant, out var originalExpiry, out var originalBinding) ||
+            !GrantBinding(grant.Grant, out var expiry, out var binding) || binding != originalBinding || expiry > originalExpiry)
+            return Reject("grant binding changed or expiry widened");
         var prior = _pairLeases.GetValueOrDefault(id);
         // The first lease must follow the live room's own grant. After that, the same lease may be renewed even when its short
         // expiry already ran out (a missed check or a slow reply), as long as the server still authorizes that lease for the
         // same pair. A different lease id is never accepted. No fixed ceiling: the server ends the lease with the search, and
         // it can never outlast the original room's grant.
-        if (prior is null ? !_relay.ContainsKey(id) : prior.Id != auth.LeaseId) return false;
+        if (prior is null ? !_relay.ContainsKey(id) : prior.Id != auth.LeaseId) return Reject("no live original grant or lease identity changed");
         var hardUntil = DateTimeOffset.FromUnixTimeSeconds(originalExpiry);
         var until = DateTimeOffset.FromUnixTimeSeconds(expiry);
         if (now >= hardUntil || until <= now || until > now + PairLeaseDuration + PairLeaseClockSlack || until > hardUntil ||
             until.ToUnixTimeMilliseconds() > auth.ExpiresAtUnixMs)
-            return false;
+            return Reject("expired or outside original and renewal bounds");
         _pairLeases[id] = new(auth.LeaseId, until, hardUntil);
         return true;
     }
@@ -417,20 +482,23 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
         return true;
     }
 
-    private void ForgetRelay(long id)
+    private void ForgetRelay(long id, string reason, bool invalidateFetch = true)
     {
+        if (_relay.ContainsKey(id) || _pairCandidates.ContainsKey(id) || _pairLeases.ContainsKey(id))
+            RelayLog($"Transport released: {reason}; generation {_relayEpoch.GetValueOrDefault(id)}; queued lease {_pairLeases.ContainsKey(id)}");
         _relay.TryRemove(id, out _);
         _pairCandidates.Remove(id);
         _pairLeases.Remove(id);
         _relaySource.Remove(id);
-        _relayEpoch[id] = _relayEpoch.GetValueOrDefault(id) + 1;
+        _pairRetirements.Remove(id);
+        if (invalidateFetch) _relayEpoch[id] = _relayEpoch.GetValueOrDefault(id) + 1;
     }
 
     internal void CabClosed(IReadOnlyCollection<long> ids)
     {
         lock (_relayGate)
         {
-            foreach (var id in ids) ForgetRelay(id);
+            foreach (var id in ids) ForgetRelay(id, "cab closed");
             UpdateRelayGrants();
         }
     }
@@ -446,13 +514,16 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
         lock (_relayGate)
         {
             var now = Now();
+            foreach (var (id, retirement) in _pairRetirements.ToList())
+                if (now >= retirement.Until) ForgetRelay(id, "completed pair handoff deadline expired", invalidateFetch: false);
             foreach (var (id, lease) in _pairLeases.ToList())
             {
                 // past the original room's grant: the pair is over for good
-                if (now >= lease.HardUntil) ForgetRelay(id);
+                if (now >= lease.HardUntil) ForgetRelay(id, "original authorization expired");
                 // a short lease ran out: stop writing it (the hook drops it too) but remember the pair, so the next reply that still
                 // authorizes the same lease puts it back instead of splitting the pair for good
-                else if (now >= lease.Until) _relay.TryRemove(id, out _);
+                else if (now >= lease.Until && _relay.TryRemove(id, out _))
+                    RelayLog($"Transport released: short queued lease expired; generation {_relayEpoch.GetValueOrDefault(id)}; renewal metadata retained");
             }
             return WriteRelayGrants();
         }
@@ -950,7 +1021,7 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
         if (_loop is not null) try { await _loop; } catch (OperationCanceledException) { }
         lock (_relayGate)
         {
-            foreach (var id in _pairLeases.Keys.ToList()) ForgetRelay(id);
+            foreach (var id in _pairLeases.Keys.ToList()) ForgetRelay(id, "room watch stopped");
             UpdateRelayGrants();
         }
         _cts.Dispose();

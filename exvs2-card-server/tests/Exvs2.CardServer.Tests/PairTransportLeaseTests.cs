@@ -66,7 +66,7 @@ public sealed class PairTransportLeaseTests
         public string FilePath => Path.Combine(Folder, HookRelayGrant.FileName);
         public uint Pilot => Client.Rt.Server!.Context.Cards.FindById(Card)!.PilotId;
 
-        public void SaveResult(uint room = 42)
+        public void SaveResult(uint room = 42, bool notify = true)
         {
             var ctx = Client.Rt.Server!.Context;
             var card = ctx.Cards.FindById(Card)!;
@@ -75,7 +75,8 @@ public sealed class PairTransportLeaseTests
             ctx.Cards.RecordResult(Card, card.Uid, "vsm-on", payload, Now, 2, true, "Server A", apply: null);
             Watch.ShareOverride = (_, _, _) => { };
             Watch.ReportsOverride = (_, _) => Array.Empty<SharedReport>();
-            Watch.ResultSaved(Card);
+            if (notify) Watch.ResultSaved(Card);
+            else Watch.ShareResult(Card);
         }
 
         public void EmptyCheck(bool? found = false, int udp = 1, uint? pilot = null) =>
@@ -118,6 +119,200 @@ public sealed class PairTransportLeaseTests
         }
         public Task Poll() => Watch.PollOnceAsync(default);
         public ValueTask DisposeAsync() => Client.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Completed_pair_hands_off_to_fresh_lease_without_deleting_the_grant()
+    {
+        await using var f = await Fixture.Start();
+        f.SaveResult(notify: false);
+        f.Now = f.Now.AddSeconds(1);
+        f.EmptyCheck();
+        f.Queue();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reply = new TaskCompletionSource<(RoomAnswer, RoomSnap?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Watch.FetchOverride = (_, _, ct) => { entered.SetResult(); return reply.Task.WaitAsync(ct); };
+        var poll = f.Poll();
+        await entered.Task;
+        var presentDuringFetch = File.Exists(f.FilePath);
+        var liveDuringFetch = f.Watch.Cards().Single().Room.Live;
+        reply.SetResult((f.Answer, f.Room));
+        await poll;
+        Assert.True(presentDuringFetch);
+        Assert.False(liveDuringFetch);
+        Assert.Equal(f.Grant!.Grant, File.ReadAllText(f.FilePath));
+        Assert.False(f.Watch.Cards().Single().Room.Live);
+        f.Now = f.Now.AddSeconds(5);
+        f.Queue();
+        f.Watch.FetchOverride = (_, _, _) => Task.FromResult<(RoomAnswer, RoomSnap?)>((f.Answer, f.Room));
+        await f.Poll();
+        Assert.Equal(f.Grant!.Grant, File.ReadAllText(f.FilePath));
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("wrong-partner")]
+    [InlineData("wrong-room")]
+    [InlineData("expired")]
+    [InlineData("failed")]
+    [InlineData("stale-room")]
+    public async Task Completed_pair_without_fresh_authorization_releases_transport(string reason)
+    {
+        await using var f = await Fixture.Start();
+        var originalRoom = f.Room;
+        f.SaveResult(notify: false);
+        f.Now = f.Now.AddSeconds(1);
+        f.EmptyCheck();
+        f.Queue();
+        if (reason == "missing") f.Grant = null;
+        if (reason == "wrong-partner") f.Grant = f.Grant! with { PairTransport = f.Grant.PairTransport! with { PartnerPk = "3333333333333333" } };
+        if (reason == "wrong-room") f.Grant = f.Grant! with { RoomId = 43 };
+        if (reason == "expired") f.Grant = f.Grant! with { Grant = Text(f.Now.ToUnixTimeSeconds()) };
+        if (reason == "failed") f.Answer = RoomAnswer.Failed;
+        if (reason == "stale-room") { f.Answer = RoomAnswer.InRoom; f.Room = originalRoom; f.Grant = f.Original; }
+        await f.Poll();
+        Assert.False(File.Exists(f.FilePath));
+        Assert.False(f.Watch.Cards().Single().Room.Live);
+        f.Queue();
+        await f.Poll();
+        Assert.False(File.Exists(f.FilePath)); // a rejected handoff cannot be restarted
+    }
+
+    [Theory]
+    [InlineData("close")]
+    [InlineData("cancel")]
+    [InlineData("expire")]
+    [InlineData("timeout")]
+    public async Task Pending_completed_pair_never_survives_close_cancellation_expiry_or_timeout(string reason)
+    {
+        await using var f = await Fixture.Start();
+        f.SaveResult(notify: false);
+        f.Now = f.Now.AddSeconds(1);
+        f.EmptyCheck();
+        f.Queue();
+        using var cancel = new CancellationTokenSource();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reply = new TaskCompletionSource<(RoomAnswer, RoomSnap?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Watch.FetchOverride = (_, _, ct) => { entered.SetResult(); return reply.Task.WaitAsync(ct); };
+        var poll = f.Watch.PollOnceAsync(cancel.Token);
+        await entered.Task;
+        if (reason == "close") f.Watch.CabClosed(new[] { f.Card });
+        if (reason == "cancel") cancel.Cancel();
+        if (reason == "expire") f.Now = f.Now.AddMinutes(11);
+        if (reason != "timeout") reply.TrySetResult((f.Answer, f.Room));
+        if (reason == "cancel") await Assert.ThrowsAnyAsync<OperationCanceledException>(() => poll);
+        else await poll;
+        reply.TrySetResult((f.Answer, f.Room));
+        Assert.False(File.Exists(f.FilePath));
+        f.Queue();
+        f.Watch.FetchOverride = (_, _, _) => Task.FromResult<(RoomAnswer, RoomSnap?)>((f.Answer, f.Room));
+        await f.Poll();
+        Assert.False(File.Exists(f.FilePath));
+    }
+
+    [Fact]
+    public async Task New_room_wins_over_an_older_pending_pair_handoff()
+    {
+        await using var f = await Fixture.Start();
+        f.SaveResult(notify: false);
+        f.Now = f.Now.AddSeconds(1);
+        f.EmptyCheck();
+        f.Queue();
+        var oldLease = f.Grant;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reply = new TaskCompletionSource<(RoomAnswer, RoomSnap?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Watch.FetchOverride = (_, _, ct) => { entered.SetResult(); return reply.Task.WaitAsync(ct); };
+        var pending = f.Poll();
+        await entered.Task;
+        f.Answer = RoomAnswer.InRoom;
+        f.Room = CurrentRoomTests.Snap(43, ("self", f.SelfPk), ("partner", f.PartnerPk)) with
+        {
+            Seats = CurrentRoomTests.Snap(43, ("self", f.SelfPk), ("partner", f.PartnerPk)).Seats
+                .Select((s, i) => s with { Sk = i == 0 ? SelfSk : PartnerSk }).ToArray(),
+        };
+        var newGrant = f.Original with { RoomId = 43 };
+        f.Grant = newGrant;
+        f.Watch.FetchOverride = (_, _, _) => Task.FromResult<(RoomAnswer, RoomSnap?)>((f.Answer, f.Room));
+        await f.Poll();
+        f.Grant = oldLease;
+        reply.SetResult((RoomAnswer.NotInRoom, null));
+        await pending;
+        Assert.Equal(newGrant.Grant, File.ReadAllText(f.FilePath));
+        Assert.Equal(43u, f.Watch.Cards().Single().Room.Room!.RoomId);
+        Assert.True(f.Watch.Cards().Single().Room.Live);
+    }
+
+    [Fact]
+    public async Task Elapsed_round_time_does_not_consume_a_cards_handoff_deadline()
+    {
+        await using var f = await Fixture.Start();
+        f.SaveResult(notify: false);
+        f.Now = f.Now.AddSeconds(1);
+        f.EmptyCheck();
+        var roundStarted = f.Now;
+        f.Now = f.Now.AddSeconds(5);
+        f.Queue();
+        var reads = 0;
+        f.Watch.Now = () => reads++ == 0 ? roundStarted : f.Now;
+        await f.Poll();
+        Assert.Equal(f.Grant!.Grant, File.ReadAllText(f.FilePath));
+        Assert.False(f.Watch.Cards().Single().Room.Live);
+    }
+
+    [Fact]
+    public async Task Pending_expiry_runs_during_fetch_even_if_the_wall_clock_moves_back()
+    {
+        await using var f = await Fixture.Start();
+        f.Original = f.Original with { Grant = Text(f.Now.AddSeconds(2).ToUnixTimeSeconds()) };
+        f.Grant = f.Original;
+        await f.Poll();
+        f.SaveResult(notify: false);
+        f.Now = f.Now.AddSeconds(1);
+        f.EmptyCheck();
+        f.Queue();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reply = new TaskCompletionSource<(RoomAnswer, RoomSnap?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Watch.FetchOverride = (_, _, ct) => { entered.SetResult(); return reply.Task.WaitAsync(ct); };
+        var pending = f.Poll();
+        await entered.Task;
+        f.Now = f.Now.AddMinutes(-1);
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        while (File.Exists(f.FilePath) && elapsed.Elapsed < TimeSpan.FromSeconds(2))
+            await Task.Delay(10);
+        var removedWhileBlocked = !File.Exists(f.FilePath) && !pending.IsCompleted;
+        f.Grant = f.Original with { RoomId = 43, Grant = Text(f.Now.AddMinutes(10).ToUnixTimeSeconds()) };
+        reply.SetResult((RoomAnswer.InRoom, CurrentRoomTests.Snap(43, ("self", f.SelfPk), ("partner", f.PartnerPk))));
+        await pending;
+        Assert.True(removedWhileBlocked);
+        Assert.Equal(f.Grant.Grant, File.ReadAllText(f.FilePath));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Expiring_pending_transport_does_not_reject_an_independent_new_room(bool originalExpired)
+    {
+        await using var f = await Fixture.Start();
+        f.SaveResult(notify: false);
+        f.Now = f.Now.AddSeconds(1);
+        f.EmptyCheck();
+        f.Queue();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reply = new TaskCompletionSource<(RoomAnswer, RoomSnap?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Watch.FetchOverride = (_, _, ct) => { entered.SetResult(); return reply.Task.WaitAsync(ct); };
+        var pending = f.Poll();
+        await entered.Task;
+        f.Now = originalExpired ? f.Now.AddMinutes(11) : f.Now.AddSeconds(4);
+        f.Watch.UpdateRelayGrants();
+        var removedAtDeadline = !File.Exists(f.FilePath);
+        var next = CurrentRoomTests.Snap(43, ("self", f.SelfPk), ("partner", f.PartnerPk));
+        f.Grant = f.Original with { RoomId = 43, Grant = Text(f.Now.AddMinutes(10).ToUnixTimeSeconds()) };
+        reply.SetResult((RoomAnswer.InRoom, next));
+        await pending;
+        Assert.True(removedAtDeadline);
+        Assert.Equal(f.Grant.Grant, File.ReadAllText(f.FilePath));
+        Assert.True(f.Watch.Cards().Single().Room.Live);
+        Assert.Equal(43u, f.Watch.Cards().Single().Room.Room!.RoomId);
     }
 
     [Fact]

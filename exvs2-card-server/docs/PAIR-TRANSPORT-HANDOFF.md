@@ -164,3 +164,31 @@ reproduction was performed as part of this PR.
 
 This note intentionally omits player names, pilot/card/serial identifiers,
 addresses, grant credentials and raw log payloads.
+
+## Completed two-human room handoff
+
+Local result retirement previously removed the original grant and pair
+validation candidate before fetching the next room reply. That discarded even
+a fresh, explicitly authorized queued-pair lease for the same two-human room.
+
+The room view now retires immediately, but an already known pair gets one
+bounded handoff attempt: the existing three-second room-request deadline,
+never later than the original authorization. The deadline cannot restart.
+It starts from this card's fresh poll time, not the beginning of a multi-card
+round. Expiring the old pending credentials does not invalidate an independently
+authorized new-room reply; cab close, issuer changes and newer publications do.
+The fresh lease must pass all existing issuer, cab generation, pair, grant
+binding and expiry checks. Only that validated lease bypasses the retired
+room's transport filter; it does not restore the live room view. Publication
+advances the generation, so an older reply or cleanup cannot overwrite a new
+room or grant. Missing/invalid authorization, timeout, cancellation, cab close
+and issuer change release the pending transport and validation metadata.
+
+Relay logs distinguish local retirement, absent or rejected authorization,
+issuer/cab changes, handoff deadlines, original expiry and short renewal expiry.
+They do not print card identifiers, pair keys or grant credentials.
+
+This requires the server's explicit pair-transport feature to be enabled and a
+hook enforcing expiry. It does not enable that feature, authorize leases from
+four-player rooms, or change four-player retirement. It is a reproduced Client
+correctness fix, not proof of the cause of any reported post-match disband.
