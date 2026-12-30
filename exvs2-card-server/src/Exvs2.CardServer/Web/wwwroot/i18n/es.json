@@ -37,7 +37,7 @@
  "app.a_pin_is_set_access": "Hay un PIN configurado: el inicio de sesión con código de acceso también lo pide.",
  "app.a_popular_launcher_s_unused": "Los valores predeterminados sin usar de un launcher popular, o una carpeta de juego copiada, pueden dar la misma tarjeta a muchas personas. La primera en jugar reclama a ese jugador en el servidor de emparejamiento. Una tarjeta única lo evita; no reemplaza la fila existente del ranking público.",
  "app.accept_new_key": "Aceptar la nueva clave",
- "app.across_x_servers_that_answered": "En {0} servidores que respondieron. Los jugadores en menús o en práctica no cuentan.",
+ "app.across_x_servers_that_answered": "En {0} servidores que respondieron.",
  "app.active": "Activo",
  "app.add_a_card": "Agregar una tarjeta",
  "app.add_a_game_folder_first": "Agrega primero una carpeta del juego (paso 1 del asistente, o Ajustes › Carpetas del juego).",
@@ -732,7 +732,7 @@
  "app.on_hook_settings": "en Ajustes del Hook.",
  "app.on_my_card_or_cabs": "en Mi tarjeta o Cabinas.",
  "app.on_servers": "en Servidores.",
- "app.on_the_1_server_that": "En el 1 servidor que respondió. Los jugadores en menús o en práctica no cuentan.",
+ "app.on_the_1_server_that": "En el 1 servidor que respondió.",
  "app.on_the_master_server_list": "en la lista maestra de servidores",
  "app.once": "una vez.",
  "app.one_on_one": "Uno contra uno",
@@ -5386,5 +5386,8 @@
  "extra.pl_standing_port_changed_tip": "El router de este jugador abrió su puerto de juego en otro número de puerto.",
  "extra.nd_standing_none": "Lista de jugadores: no se muestra ninguna etiqueta de conexión bajo tu nombre.",
  "extra.nd_standing_seen": "Lista de jugadores: otros jugadores ven {0} bajo tu nombre.",
- "extra.nd_standing_and": "{0} y {1}"
+ "extra.nd_standing_and": "{0} y {1}",
+ "parity.matched": "Emparejado",
+ "parity.matched_custom": "Emparejado en una sala personalizada",
+ "parity.matched_tip": "El servidor asignó una sala. Los jugadores aún pueden estar conectándose o en práctica; esto no confirma que haya empezado el combate."
 }

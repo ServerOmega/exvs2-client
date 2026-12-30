@@ -2443,11 +2443,11 @@ window.exvs2MountPlayerCounts = function (host, opt = {}) {
     ["inCustom", "In custom rooms", ""],
     ["atMenu", "At the main menu", ""],
     ["searching", "Searching (all modes)", "muted"],
-    ["inMatch", "In a match", "muted"],
+    ["inMatch", "Matched", "muted"],
   ];
   const noteFor = (answered) => !answered ? "No server is answering right now."
-    : answered === 1 ? "On the 1 server that answered. Players in menus or practice don't count."
-    : `Across ${answered} servers that answered. Players in menus or practice don't count.`;
+    : answered === 1 ? "On the 1 server that answered."
+    : `Across ${answered} servers that answered.`;
   const ensure = () => {
     if (host.dataset.ready === "1") return;
     host.dataset.ready = "1";
@@ -2457,7 +2457,8 @@ window.exvs2MountPlayerCounts = function (host, opt = {}) {
         const kids = [el("b", { "data-mo-count": "srvsum-" + label, text: "—" }), el("span", { text: label })];
         return pick
           ? el("button", { type: "button", class: "srvsum-tile pick" + (cls ? " " + cls : ""), "data-sum": key, "data-filter": pick, title: "Show only these players", onclick: () => opt.onPick(pick) }, ...kids)
-          : el("div", { class: "srvsum-tile" + (cls ? " " + cls : ""), "data-sum": key }, ...kids);
+          : el("div", { class: "srvsum-tile" + (cls ? " " + cls : ""), "data-sum": key,
+            title: key === "inMatch" ? "The server assigned a room. Players may still be connecting or in practice; this does not confirm that a battle has started." : null }, ...kids);
       }),
       el("span", { class: "muted srvsum-note", "data-sum-note": "", text: "" }));
   };

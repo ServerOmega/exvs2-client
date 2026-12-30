@@ -99,9 +99,9 @@ test("Medium cards: rows say their state so the status pill can be colored; At t
   assert.equal(f.plStateKey({ state: "searching", activity: "menu" }), "searching");
   assert.equal(f.plStateKey({ state: "idle", activity: "weird stuff!" }), "idle");
   assert.equal(f.plStateKey({ state: "Weird State!" }), "weirdstate");
-  assert.deepEqual(f.plRowData({ state: "in_match" }), { inmatch: "1", "inmatch-label": "In match", state: "in_match" });
+  assert.deepEqual(f.plRowData({ state: "in_match" }), { inmatch: "1", "inmatch-label": "Matched", state: "in_match" });
   assert.deepEqual(f.plRowData({ state: "searching" }), { inmatch: null, "inmatch-label": null, state: "searching" });
-  assert.match(js, /el\("td", \{ "data-label": "Status" \}, el\("span", \{ text: plActivityWord\(p\)/);
+  assert.match(js, /el\("td", \{ "data-label": "Status", title: plInMatch\(p\) \? PL_MATCHED_TIP : null \}, el\("span", \{ text: plActivityWord\(p\)/);
   const css = fs.readFileSync(path.join(www, "parity.css"), "utf8");
   assert.match(css, /tr\[data-state="in_match"\] td\[data-label="Status"\] > span:first-child/);
 });

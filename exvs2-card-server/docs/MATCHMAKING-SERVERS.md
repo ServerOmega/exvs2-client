@@ -45,6 +45,20 @@ If the operator adds a master server (Players and Servers, Master list tab), the
 - A row that only a master listed follows that master (its name, region and address). When every master answers and none lists it any more for ten minutes, the row is hidden, not deleted: it comes back, with the same id and favorite star, if a master lists it again. A master that doesn't answer never hides anything.
 - Removing an auto-listed row keeps it off the list until the operator adds it again.
 
+## Player status and counts
+
+The Players page calls a server-reported room assignment **Matched**, including
+the total above the list. The matchmaker's `/players` state `inMatch` and
+`/status` count `inMatch` mean that it recently assigned a room, not that it
+observed a battle start. Players can still be connecting, in waiting practice,
+playing, or viewing results. The server keeps this estimate until a new search,
+room cleanup, or its status expiry. The Client does not change those counts or
+the matchmaking state.
+
+Yellow player rows mean they may be connecting to your current room; they do
+not prove that everyone joined. A **Lost connection** note describes a reported
+setup failure, not an active battle.
+
 ## Leaderboards
 
 There are two kinds of board, and they are not mixed.

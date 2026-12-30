@@ -92,3 +92,50 @@ test("legacy rows without P2P estimates still render", async () => {
   assert.match(body.textContent, /Legacy/);
   assert.equal(body.querySelectorAll(".plp2p").length, 0);
 });
+
+test("a server room assignment does not claim that a battle has started", async () => {
+  const { body } = await render("large", "", 1, [
+    { name: "Assigned", state: "in_match", mode: "mix-match" },
+    { name: "Custom", state: "in_match", room: { kind: "private" } },
+    { name: "Queued", state: "searching" },
+  ]);
+  const cells = body.querySelectorAll('[data-label="Status"]');
+  assert.equal(cells[0].textContent, "Matched");
+  assert.match(cells[1].textContent, /^Matched in a custom room/);
+  assert.equal(cells[2].textContent, "Searching");
+  for (const cell of cells.slice(0, 2)) {
+    assert.match(cell.getAttribute("title"), /assigned a room/i);
+    assert.match(cell.getAttribute("title"), /does not confirm.*battle/i);
+  }
+  assert.equal(body.children[0].getAttribute("data-inmatch-label"), "Matched");
+  assert.doesNotMatch(body.textContent, /In a match|In a custom room match/);
+});
+
+test("the shared counter keeps the server total without calling it a battle count", async () => {
+  const app = fs.readFileSync(path.join(__dirname, "..", "src", "Exvs2.CardServer", "Web", "wwwroot", "app.js"), "utf8");
+  const start = app.indexOf("const COUNT_FILTER = ");
+  const end = app.indexOf("\n};", start) + "\n};".length;
+  assert.ok(start >= 0 && end > start);
+  const document = makeDocument("players"), el = elFactory(document);
+  const host = document.add("div", "srvsum");
+  const query = host.querySelector.bind(host);
+  host.querySelector = selector => {
+    const child = selector.match(/^(\[data-sum="[^"]+"\]) b$/);
+    return child ? query(child[1])?.querySelector("b") : query(selector);
+  };
+  const context = {
+    window: {}, el, clearInterval() {}, pollVisible() {},
+    api: async () => ({ answered: 1, online: 8, searching: 2, inMatch: 6 }),
+  };
+  vm.createContext(context);
+  vm.runInContext(app.slice(start, end), context);
+  const counts = context.window.exvs2MountPlayerCounts(host);
+  await counts.refresh();
+  const tile = query('[data-sum="inMatch"]');
+  assert.equal(tile.querySelector("b").textContent, "6");
+  assert.equal(tile.querySelector("span").textContent, "Matched");
+  assert.match(tile.getAttribute("title"), /assigned a room/i);
+  assert.match(tile.getAttribute("title"), /does not confirm.*battle/i);
+  assert.equal(query('[data-sum="searching"]').querySelector("b").textContent, "2");
+  assert.equal(query("[data-sum-note]").textContent, "On the 1 server that answered.");
+});
