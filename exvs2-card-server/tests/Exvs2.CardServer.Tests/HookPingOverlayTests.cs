@@ -18,6 +18,7 @@ public class HookPingOverlayTests
         var ini = HookDllSettings.DefaultIni();
         Assert.Contains("\r\nPingOverlay=1\r\n", ini);   // [2026-12-06] the in-game ping overlay is on by default
         Assert.Contains($"\r\n{HookDllSettings.PingOverlayDefaultMarker}=1\r\n", ini);   // a new ini never needs the one-time move
+        Assert.Contains($"\r\n{HookDllSettings.PingOverlayPosMigratedMarker}=1\r\n", ini);   // a new ini never needs the position move
         Assert.Contains("\r\nPingOverlayKey=F10\r\n", ini);
         Assert.Contains("\r\nPingOverlayProfile=simple\r\n", ini);
         Assert.Contains("\r\nPingOverlayKeyMode=cycle\r\n", ini);
@@ -232,8 +233,7 @@ public class HookPingOverlayTests
             File.WriteAllText(path, "[hook]\r\nEnabled=1\r\nPingOverlayPos=tr\r\n");
             var s = new HookDllSettings(new Run(), Tmp());
             s.EnsureIniKeys(cab);
-            Assert.Contains("PingOverlayPos=tr\r\n", File.ReadAllText(path));   // saved choice kept; Client cannot tell old default from a player pick
-            s.SetValue(cab, "PingOverlayPos", "bottomleft");
+            Assert.Contains("PingOverlayPos=bottomleft\r\n", File.ReadAllText(path));   // old default tr is moved once
             s.SetValue(cab, "PingOverlayPos", "bc");
             Assert.Contains("PingOverlayPos=bc\r\n", File.ReadAllText(path));
             s.EnsureIniKeys(cab);
