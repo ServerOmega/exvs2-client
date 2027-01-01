@@ -242,8 +242,10 @@ public class BanOfflineTests
     /// <summary>A newly chosen matchmaker holds boots until its first ban check finishes. The background poll may already have finished that check.</summary>
     static void AssertHeldUntilChecked(TestClient c, GameService game, string serial)
     {
-        if (c.Rt.Moderation.HoldBoot)
-            Assert.False(game.CabIntegrityBoot!(Redact.Serial(serial), IPAddress.Loopback));
+        var boot = game.CabIntegrityBoot!(Redact.Serial(serial), IPAddress.Loopback);
+        if (!boot) return;
+        // Boot is allowed only after that first check has finished. Re-read HoldBoot after the boot check so a poll that finishes between the two reads does not fail the test.
+        Assert.False(c.Rt.Moderation.HoldBoot);
     }
 
     sealed class StickyHandler : HttpMessageHandler
