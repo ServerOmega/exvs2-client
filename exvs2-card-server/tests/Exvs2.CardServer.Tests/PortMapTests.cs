@@ -758,6 +758,27 @@ public sealed class PortMapTests
     }
 
     [Fact]
+    public async Task Adding_an_alias_on_the_same_route_does_not_discard_a_working_router_lease()
+    {
+        await using var c = await TestClient.Start();
+        var adapters = new List<LmLanCandidate> { new("Ethernet", Pc, 24, true, true, false, 0, "Ethernet") };
+        c.Rt.AutoNetwork.Adapters = () => adapters;
+        c.Rt.AutoNetwork.Gateways = () => new Dictionary<string, IPAddress> { ["Ethernet"] = IPAddress.Parse("192.168.1.1") };
+        var up = new FakeBackend("PCP");
+        var discovery = new FakeDiscovery(up);
+        await using var map = new ClientPortMap(c.Rt, discovery)
+        {
+            RunningCabs = () => new[] { new RunningCab("a", 100, 1, Pc.ToString()) },
+            UdpBindings = () => new[] { new ClientPortMap.UdpBind(100, 48001, Pc) },
+        };
+        await map.TickAsync();
+        adapters.Add(new("Ethernet", IPAddress.Parse("192.168.1.51"), 24, true, true, false, 1, "Ethernet"));
+        await map.TickAsync();
+        Assert.Equal(1, discovery.Discoveries);
+        Assert.Single(up.Calls, s => s.StartsWith("map "));
+    }
+
+    [Fact]
     public async Task The_client_opens_ports_for_running_cabs_by_seat_skips_unknown_seats_and_closes_them_when_the_setting_goes_off()
     {
         var (c, _) = await ParityWebTests.Start();

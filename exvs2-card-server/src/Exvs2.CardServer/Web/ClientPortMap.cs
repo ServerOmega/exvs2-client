@@ -77,8 +77,9 @@ public sealed class ClientPortMap : IAsyncDisposable
         var cabs = RunningCabs();
         var adapters = _rt.AutoNetwork.PlanningAdapters();
         var gateways = _rt.AutoNetwork.Gateways();
-        var routeKey = string.Join("|", adapters.Select(c => c.Interface + ":" + c.Address + ":"
-            + (gateways.TryGetValue(c.Interface, out var gateway) ? gateway.ToString() : "")).OrderBy(s => s, StringComparer.Ordinal));
+        var primary = adapters.OrderBy(c => c.Order).FirstOrDefault();
+        var routeKey = primary is null ? "" : primary.Interface + ":" + primary.Address + ":"
+            + (gateways.TryGetValue(primary.Interface, out var gateway) ? gateway.ToString() : "");
         if (_routeKey is not null && _routeKey != routeKey) _mapper.NoteNetworkChanged();
         _routeKey = routeKey;
         var routed = adapters.Where(c => Local.Lm.LmLanPick.Usable(c)
@@ -115,6 +116,7 @@ public sealed class ClientPortMap : IAsyncDisposable
     }
 
     [DllImport("iphlpapi.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     static extern uint GetExtendedUdpTable(IntPtr table, ref uint size, [MarshalAs(UnmanagedType.Bool)] bool sorted, uint family, uint tableClass, uint reserved);
 
     internal static IReadOnlyList<UdpBind> ReadWindowsUdpBindings()

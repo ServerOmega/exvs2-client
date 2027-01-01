@@ -129,8 +129,19 @@ public sealed class ClientAutoNetwork : IDisposable
     }
 
     // [2026-12-20 standing player list tags] a Network diagnostics result from before the change may be stale
-    void OnChanged(object? s, EventArgs e) { Local.Parity.StandingNetTags.NoteNetworkChanged(); InvalidateNetCache(); _rt.PortMap.NoteNetworkChanged(); Kick(); }
-    void OnAvail(object? s, NetworkAvailabilityEventArgs e) => OnChanged(s, e);
+    void OnChanged(object? s, EventArgs e)
+    {
+        Local.Parity.StandingNetTags.NoteNetworkChanged();
+        InvalidateNetCache();
+        if (SafeAdapters().Count == 0) _rt.PortMap.NoteNetworkChanged();
+        else _rt.PortMap.Poke();
+        Kick();
+    }
+    void OnAvail(object? s, NetworkAvailabilityEventArgs e)
+    {
+        if (!e.IsAvailable) _rt.PortMap.NoteNetworkChanged();
+        OnChanged(s, e);
+    }
 
     int _busy;
     volatile bool _again;
