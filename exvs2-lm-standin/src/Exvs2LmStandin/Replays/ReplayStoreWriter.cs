@@ -260,6 +260,177 @@ public sealed class ReplayStoreWriter
         return Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bytes).Replace("\r\n", "\n"));
     }
 
+    /// <summary>What placing one replay for Watch did.</summary>
+    public sealed record ReplayPlaceResult(bool Ok, string? File, bool WroteFile, bool ListUpdated, string Message);
+
+    /// <summary>True for names like <c>20261025_085524_00000000.bin</c>.</summary>
+    public static bool IsReplayName(string? f) =>
+        f is { Length: > 4 and <= 64 } && f.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)
+        && f[..^4].All(c => char.IsAsciiHexDigit(c) || c == '_');
+
+    /// <summary>
+    /// Places one verified replay into this folder's <c>29/replay_store</c> and puts it first in
+    /// <c>replay_list.json</c>, so the official LM and the cab's Replay → Local menu list that match first.
+    /// The list is read and checked before anything is written. A list that fails its checks is left
+    /// unchanged and nothing is placed. An existing file with the same bytes is reused. A different file
+    /// with the preferred name is kept; the new copy gets the next free counter. The old list is copied
+    /// to <see cref="BackupDir"/> first. Nothing is deleted.
+    /// </summary>
+    public ReplayPlaceResult PlaceForWatch(byte[] fileOrBody, string? preferredName = null)
+    {
+        byte[] body;
+        try
+        {
+            try { body = Svd1.Unwrap(fileOrBody); }
+            catch (Svd1Exception) { body = fileOrBody; }
+            _ = Svd1.Json(body);
+        }
+        catch (Svd1Exception ex) { return new(false, null, false, false, "That replay couldn't be read (" + ex.Message + "). Nothing was changed."); }
+
+        ReplayPayload? parsed;
+        try { parsed = ReplayPayload.Parse(Svd1.Json(body)); }
+        catch (Exception ex) when (ex is Svd1Exception or JsonException)
+        { return new(false, null, false, false, "That replay couldn't be read. Nothing was changed."); }
+        if (parsed is null) return new(false, null, false, false, "That file isn't a replay. Nothing was changed.");
+        var data = parsed.Data;
+        if (parsed.Wrapped) body = Svd1.Body(ReplayPayload.SerializeReplay(parsed.FormatVersion, parsed.Data));
+        var file = Svd1.Wrap(body);
+        var saved = SaveTime(data) ?? Now().ToUniversalTime();
+        var want = IsReplayName(preferredName) ? preferredName : null;
+
+        lock (Gate)
+        {
+            Directory.CreateDirectory(StoreDir);
+            if (!TryReadList(out var formatVersion, out var old, out var oldBytes, out var why))
+                return new(false, null, false, false, "The replay list couldn't be updated (" + why + "). Nothing was changed.");
+
+            string? name = null;
+            var wrote = false;
+            if (want is not null)
+            {
+                var path = Path.Combine(StoreDir, want);
+                if (File.Exists(path) && SameBytes(path, file)) name = want;
+            }
+            if (name is null)
+            {
+                foreach (var existing in Directory.EnumerateFiles(StoreDir, "*.bin"))
+                {
+                    var n = Path.GetFileName(existing);
+                    if (IsReplayName(n) && SameBytes(existing, file)) { name = n; break; }
+                }
+            }
+            if (name is null)
+            {
+                for (uint n = 0; n < 4096; n++)
+                {
+                    var candidate = want is not null && n == 0 ? want : $"{saved:yyyyMMdd_HHmmss}_{n:x8}.bin";
+                    if (want is not null && n == 0 && File.Exists(Path.Combine(StoreDir, candidate))) continue;
+                    var path = Path.Combine(StoreDir, candidate);
+                    if (File.Exists(path)) continue;
+                    WriteAtomic(path, file, overwrite: false);
+                    name = candidate;
+                    wrote = true;
+                    break;
+                }
+            }
+            if (name is null) return new(false, null, false, false, "No free replay file name for that second. Nothing was changed.");
+
+            var listed = ListedName(old, name);
+            if (listed && old.Count > 0 && FileNameOf(old[0]) == name)
+                return new(true, name, wrote, false, wrote ? $"replay saved as {name}" : $"replay {name} is already first in the list");
+
+            try
+            {
+                WriteListFront(name, saved, data, formatVersion, old, oldBytes);
+                return new(true, name, wrote, true, $"replay {name} is first in the replay list");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return new(false, name, wrote, false, "The replay list couldn't be written (" + ex.Message + ").");
+            }
+        }
+    }
+
+    private static bool ListedName(List<Dictionary<string, JsonElement>> entries, string name) =>
+        entries.Any(e => string.Equals(FileNameOf(e), name, StringComparison.OrdinalIgnoreCase));
+
+    private static string FileNameOf(Dictionary<string, JsonElement> entry)
+    {
+        if (!entry.TryGetValue("m_FileName", out var f) || !f.TryGetProperty("value", out var v)) return "";
+        try
+        {
+            var raw = Convert.FromBase64String(v.GetString() ?? "");
+            var end = Array.IndexOf(raw, (byte)0);
+            return Path.GetFileName(Encoding.UTF8.GetString(raw, 0, end < 0 ? raw.Length : end).Replace('\\', '/'));
+        }
+        catch (FormatException) { return ""; }
+    }
+
+    private bool TryReadList(out int formatVersion, out List<Dictionary<string, JsonElement>> old, out byte[]? oldBytes, out string? why)
+    {
+        formatVersion = 1;
+        old = new List<Dictionary<string, JsonElement>>();
+        oldBytes = null;
+        why = null;
+        var listPath = Path.Combine(StoreDir, ListFile);
+        if (!File.Exists(listPath)) return true;
+        try
+        {
+            using (var fs = new FileStream(listPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                if (fs.Length > MaxListFileBytes) { why = "the replay list is too large"; return false; }
+                oldBytes = new byte[fs.Length];
+                fs.ReadExactly(oldBytes);
+            }
+            using var doc = JsonDocument.Parse(Svd1.Json(Svd1.Unwrap(oldBytes)), new JsonDocumentOptions { MaxDepth = 16 });
+            if (doc.RootElement.TryGetProperty("format_version", out var fv) && fv.TryGetInt32(out var fvi)) formatVersion = fvi;
+            if (!doc.RootElement.TryGetProperty("storage", out var st) || st.ValueKind != JsonValueKind.Object) { why = "the replay list has no storage"; return false; }
+            var count = 0;
+            if (st.TryGetProperty(ListPrefix + "size", out var sz) && sz.TryGetProperty("value", out var szv) && szv.TryGetInt32(out var c)) count = c;
+            if (count < 0 || count > 100_000) { why = "the replay list size is wrong"; return false; }
+            for (var i = 0; i < count; i++) old.Add(new Dictionary<string, JsonElement>(StringComparer.Ordinal));
+            foreach (var p in st.EnumerateObject())
+            {
+                if (!p.Name.StartsWith(ListPrefix + "[", StringComparison.Ordinal)) continue;
+                var close = p.Name.IndexOf(']', ListPrefix.Length);
+                if (close < 0 || !int.TryParse(p.Name.AsSpan(ListPrefix.Length + 1, close - ListPrefix.Length - 1), out var idx) || idx < 0 || idx >= count) continue;
+                if (close + 2 > p.Name.Length || p.Name[close + 1] != '.') continue;
+                old[idx][p.Name[(close + 2)..]] = p.Value.Clone();
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is Svd1Exception or JsonException or InvalidOperationException or FormatException)
+        {
+            why = "the existing replay list didn't pass its checks, so it was left alone: " + ex.Message;
+            return false;
+        }
+    }
+
+    private void WriteListFront(string name, DateTimeOffset saved, Dictionary<string, JsonElement> data, int formatVersion,
+        List<Dictionary<string, JsonElement>> old, byte[]? oldBytes)
+    {
+        var entry = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+        {
+            ["m_FileName"] = Typed(7, Convert.ToBase64String(FixedText($"./{RelativeDir}/{name}", FileNameBytes))),
+            ["m_SaveTimePosixUTC"] = U64Pair((ulong)saved.ToUnixTimeSeconds()),
+        };
+        foreach (var (k, v) in data)
+            if (k.StartsWith("m_GameVersion.", StringComparison.Ordinal) || k.StartsWith("m_BattleInfo.", StringComparison.Ordinal)) entry[k] = v;
+        if (data.TryGetValue("m_SaveTimeUTC", out var st0)) entry["m_SaveTimePosixUTC"] = st0;
+
+        var entries = new List<Dictionary<string, JsonElement>> { entry };
+        foreach (var e in old)
+        {
+            if (string.Equals(FileNameOf(e), name, StringComparison.OrdinalIgnoreCase)) continue;
+            entries.Add(e);
+            if (entries.Count >= MaxListEntries) break;
+        }
+        var json = Serialize(formatVersion, entries);
+        var file = Svd1.Wrap(Svd1.Body(json));
+        if (oldBytes is not null) Backup(oldBytes);
+        WriteAtomic(Path.Combine(StoreDir, ListFile), file, overwrite: true);
+    }
+
     /// <summary>Reads the list's file names, newest first (tests and the Client).</summary>
     public static IReadOnlyList<string> ListedFiles(string gameFolder)
     {

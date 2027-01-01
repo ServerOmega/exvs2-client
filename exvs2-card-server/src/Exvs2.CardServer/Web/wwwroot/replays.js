@@ -87,11 +87,11 @@
       : el("p", { class: "hint", text: "No match history found for this replay. Only results saved on this Client can be linked, matched by time and suit." }));
     box.append(el("p", { class: "hint", text: `${x.file}${x.size ? " · " + Math.round(x.size / 1024) + " KB" : ""}${x.spot ? " · store " + x.spot : ""} ${x.stage > 0 ? " · stage #" + x.stage : ""}${x.gameVersion ? " · game " + x.gameVersion : ""}` }));
     if (x.onDisk && window.exvs2ReplayActs) box.append(window.exvs2ReplayActs(folder, x.file, data.folders.map(o => o.folder).filter(n => n !== folder)));
-    // [EXV-51] Watch: the built-in LM offers this replay to the next cab that boots. One button; the line above the list says what to do next.
+    // Watch: place this replay first in the official LM list and start vsac29_Release_LM.exe. The LM plays it.
     if (x.onDisk) {
       const on = isWatched(folder, x.file);
       box.append(el("div", { class: "row rwatch" }, el("button", { type: "button", class: on ? "ghost" : "", text: on ? "Stop watching" : "Watch",
-        title: on ? "Stop offering this replay. The built-in LM goes back to normal." : "Watch this replay in the game. Close any running cab first.",
+        title: on ? "Stop watching. The previous LM setting comes back." : "Watch this replay with the official LM. Close any running cab first.",
         onclick: e => busy(e.target, async () => {
           const r = on ? await api("/api/op/replays/watch/stop", {}) : await api("/api/op/replays/watch", { folder, file: x.file });
           data.watch = r.watch; drawWatch(); banner(r.message || "");
@@ -109,7 +109,7 @@
     if (!w) { box.replaceChildren(); return; }
     box.replaceChildren(el("p", { class: "banner" },
       el("b", { text: "Watching a replay. " }),
-      el("span", { text: w.message || "Start one cab with Play, then in the game open Replay → Local and pick the replay." }), " ",
+      el("span", { text: w.message || "Official LM is running. The replay should start automatically in the LM window. If it doesn't, open Replay → Local in the LM and pick the first entry." }), " ",
       el("button", { type: "button", class: "ghost", text: "Stop watching", onclick: e => busy(e.target, async () => {
         const r = await api("/api/op/replays/watch/stop", {}); data.watch = r.watch; drawWatch(); banner(r.message || ""); redraw();
       }) })));
@@ -210,7 +210,12 @@
         el("tbody", {}, ...items.map(x => el("tr", {}, el("td", { text: w(x.playedAt) }), el("td", { text: x.kind === "replays" ? "Replay" : "Screenshot" }),
           mineOnly ? null : el("td", { text: x.card || (x.fromLm ? "LM auto upload" : "") }),
           el("td", { text: (x.pilots || []).join(" · ") + (x.stageId ? ` (${stageLabel(x.stageId)})` : "") }),
-          el("td", {}, el("a", { href: `/api/uploads/file?kind=${encodeURIComponent(x.kind)}&file=${encodeURIComponent(x.file)}`, download: x.file, text: "Download" })))))))
+          el("td", {}, el("a", { href: `/api/uploads/file?kind=${encodeURIComponent(x.kind)}&file=${encodeURIComponent(x.file)}`, download: x.file, text: "Download" }),
+            x.kind === "replays" && !mineOnly ? el("button", { type: "button", text: "Watch", title: "Watch this replay with the official LM. Close any running cab first.",
+              onclick: e => busy(e.target, async () => {
+                const r = await api("/api/op/replays/watch", { upload: x.file });
+                if (data) data.watch = r.watch; drawWatch(); banner(r.message || "");
+              }) }) : null))))))
         : el("p", { class: "muted", text: "Nothing uploaded yet." }));
   }
 

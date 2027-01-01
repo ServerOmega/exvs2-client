@@ -31,14 +31,49 @@ public sealed class LmExeHost : ILmExeHost
 
     public int Start(string exePath, string workDir, string arguments = "")
     {
-        var psi = new ProcessStartInfo(exePath)
+        var work = string.IsNullOrWhiteSpace(workDir) ? (Path.GetDirectoryName(exePath) ?? "") : workDir;
+        ProcessStartInfo psi;
+        if (!OperatingSystem.IsWindows() && exePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
         {
-            WorkingDirectory = string.IsNullOrWhiteSpace(workDir) ? (Path.GetDirectoryName(exePath) ?? "") : workDir,
-            Arguments = arguments ?? "",
-            UseShellExecute = false,
-        };
+            var wine = FindWine() ?? throw new InvalidOperationException("Wine wasn't found, so the official LM can't start on this Linux PC.");
+            psi = new ProcessStartInfo(wine)
+            {
+                WorkingDirectory = work,
+                UseShellExecute = false,
+            };
+            psi.ArgumentList.Add(exePath);
+            if (!string.IsNullOrWhiteSpace(arguments))
+                foreach (var a in arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries)) psi.ArgumentList.Add(a);
+        }
+        else
+        {
+            psi = new ProcessStartInfo(exePath)
+            {
+                WorkingDirectory = work,
+                Arguments = arguments ?? "",
+                UseShellExecute = false,
+            };
+        }
         var p = Process.Start(psi) ?? throw new InvalidOperationException("The LM program didn't start.");
         return p.Id;
+    }
+
+    private static string? FindWine()
+    {
+        foreach (var name in new[] { "wine", "wine64" })
+        {
+            var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+            foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                try
+                {
+                    var candidate = Path.Combine(dir, name);
+                    if (File.Exists(candidate)) return candidate;
+                }
+                catch (Exception ex) when (ex is ArgumentException or IOException) { }
+            }
+        }
+        return null;
     }
 
     public void Stop(int pid)
