@@ -6,8 +6,8 @@ using Xunit;
 
 namespace Exvs2.CardServer.Tests;
 
-/// <summary>Players can turn shared input delay off in Settings &gt; Hook. That choice stays: every start writes
-/// SharedInputDelay=0, every other netcode key is still reset, and the cab stays online.</summary>
+/// <summary>Players can turn shared input delay on in Settings &gt; Hook. That choice stays: every start writes
+/// SharedInputDelay=1, every other netcode key is still reset, and the cab stays online.</summary>
 public sealed class SharedInputDelayToggleTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "exvs2-shareddelay-" + Guid.NewGuid().ToString("N"));
@@ -31,21 +31,21 @@ public sealed class SharedInputDelayToggleTests : IDisposable
     }
 
     [Fact]
-    public void Shown_as_an_on_toggle_in_hook_settings()
+    public void Shown_as_an_off_toggle_in_hook_settings()
     {
         var o = HookPlayerOptions.All.Single(x => x.Key == "SharedInputDelay");
         Assert.Equal("advanced", o.Group);
         Assert.Equal("onoff", o.Kind);
-        Assert.Equal("1", o.Default);
-        Assert.Equal("1", HookPlayerOptions.EffectiveDefault(o.Key, o.Default));
+        Assert.Equal("0", o.Default);
+        Assert.Equal("0", HookPlayerOptions.EffectiveDefault(o.Key, o.Default));
         Assert.Equal("Shared input delay", o.Label);
         Assert.False(o.Locked);
         Assert.True(HookPlayerOptions.IsPlayerFacing(o.Key));
         Assert.False(HookPlayerOptions.IsExcluded(o.Key));
         Assert.True(HookDllSettings.IsNetcodeResetKey(o.Key));
-        Assert.True(new ClientSettings().SharedInputDelay);
-        Assert.Contains("\r\nSharedInputDelay=1\r\n", Template());
-        Assert.Equal("1", HookDllSettings.Extra.Single(k => k.Key == "SharedInputDelay").Default);
+        Assert.False(new ClientSettings().SharedInputDelay);
+        Assert.Contains("\r\nSharedInputDelay=0\r\n", Template());
+        Assert.Equal("0", HookDllSettings.Extra.Single(k => k.Key == "SharedInputDelay").Default);
         Assert.DoesNotContain("roll" + "back", o.Note, StringComparison.OrdinalIgnoreCase);
         Assert.True(o.Note.Length <= 160);
         Assert.Contains("highest input delay", o.Note, StringComparison.OrdinalIgnoreCase);
@@ -53,19 +53,19 @@ public sealed class SharedInputDelayToggleTests : IDisposable
     }
 
     [Fact]
-    public void Off_writes_zero_on_every_start_and_still_resets_the_other_netcode_keys()
+    public void On_writes_one_on_every_start_and_still_resets_the_other_netcode_keys()
     {
         var stale = Template()
-            .Replace("\nSharedInputDelay=1\r\n", "\nSharedInputDelay=0\r\n")
+            .Replace("\nSharedInputDelay=0\r\n", "\nSharedInputDelay=1\r\n")
             .Replace("\nStallTrigger=4\r\n", "\nStallTrigger=8\r\n")
             .Replace("\nHolePunch=1\r\n", "\nHolePunch=0\r\n")
             .Replace("\nIpv6Direct=1\r\n", "\nIpv6Direct=0\r\n")
             .Replace("\nFastRoomFail=1\r\n", "\nFastRoomFail=0\r\n")
             .Replace("\nMicroDupSendMs=auto\r\n", "\nMicroDupSendMs=3\r\n");
-        var cab = Cab("off", stale);
-        var s = new HookDllSettings(new Run(), Dir("ship")) { SharedInputDelay = false };
+        var cab = Cab("on", stale);
+        var s = new HookDllSettings(new Run(), Dir("ship")) { SharedInputDelay = true };
         s.EnsureIniKeys(cab, dropRetired: false);
-        Assert.Equal("0", Get(cab, "SharedInputDelay"));
+        Assert.Equal("1", Get(cab, "SharedInputDelay"));
         Assert.Equal("4", Get(cab, "StallTrigger"));
         Assert.Equal("1", Get(cab, "HolePunch"));
         Assert.Equal("1", Get(cab, "Ipv6Direct"));
@@ -73,19 +73,19 @@ public sealed class SharedInputDelayToggleTests : IDisposable
         Assert.Equal("auto", Get(cab, "MicroDupSendMs"));
         Assert.Equal("1", Get(cab, "SmartDelay"));
         Assert.Empty(s.FolderNetcodeMismatches(cab));
-        Assert.Empty(HookDllSettings.NetcodeMismatches(cab, microDupSend: true, sharedInputDelay: false));
-        Assert.Contains(HookDllSettings.NetcodeMismatches(cab), m => m.Key == "SharedInputDelay");   // default-on check still wants 1
+        Assert.Empty(HookDllSettings.NetcodeMismatches(cab, microDupSend: true, sharedInputDelay: true));
+        Assert.Contains(HookDllSettings.NetcodeMismatches(cab), m => m.Key == "SharedInputDelay");   // default-off check still wants 0
         s.EnsureIniKeys(cab, dropRetired: false);
-        Assert.Equal("0", Get(cab, "SharedInputDelay"));
+        Assert.Equal("1", Get(cab, "SharedInputDelay"));
         Assert.Equal(NetcodeFingerprint.Shared, NetcodeFingerprint.OfFolder(cab));
     }
 
     [Fact]
-    public void Turning_shared_input_delay_off_does_not_change_the_matchmaking_fingerprint()
+    public void Turning_shared_input_delay_on_or_off_does_not_change_the_matchmaking_fingerprint()
     {
         Assert.DoesNotContain("SharedInputDelay", HookDllSettings.NetcodeProfile.Keys);
-        var on = Template();
-        var off = on.Replace("\nSharedInputDelay=1\r\n", "\nSharedInputDelay=0\r\n");
+        var off = Template();
+        var on = off.Replace("\nSharedInputDelay=0\r\n", "\nSharedInputDelay=1\r\n");
         Assert.Contains("\nSharedInputDelay=0\r\n", off);
         Assert.Contains("\nSharedInputDelay=1\r\n", on);
         Assert.Equal(NetcodeFingerprint.Shared, NetcodeFingerprint.Of(IniText.Parse(Encoding.UTF8.GetBytes(on))));
@@ -94,29 +94,32 @@ public sealed class SharedInputDelayToggleTests : IDisposable
             NetcodeFingerprint.Of(IniText.Parse(Encoding.UTF8.GetBytes(on))),
             NetcodeFingerprint.Of(IniText.Parse(Encoding.UTF8.GetBytes(off))));
         // a real delay-setting change still changes the fingerprint, so incompatible cabs stay apart
-        var delay = on.Replace("\nStallTrigger=4\r\n", "\nStallTrigger=8\r\n");
+        var delay = off.Replace("\nStallTrigger=4\r\n", "\nStallTrigger=8\r\n");
         Assert.NotEqual(NetcodeFingerprint.Shared, NetcodeFingerprint.Of(IniText.Parse(Encoding.UTF8.GetBytes(delay))));
     }
 
     [Fact]
-    public void A_leftover_zero_without_the_toggle_is_still_put_back_to_one()
+    public void A_leftover_one_without_the_toggle_is_still_put_back_to_zero()
     {
-        var cab = Cab("leftover", Template().Replace("\nSharedInputDelay=1\r\n", "\nSharedInputDelay=0\r\n"));
+        var cab = Cab("leftover", Template().Replace("\nSharedInputDelay=0\r\n", "\nSharedInputDelay=1\r\n"));
         var s = new HookDllSettings(new Run(), Dir("ship"));
-        Assert.True(s.SharedInputDelay);
+        Assert.False(s.SharedInputDelay);
         s.EnsureIniKeys(cab, dropRetired: false);
-        Assert.Equal("1", Get(cab, "SharedInputDelay"));
+        Assert.Equal("0", Get(cab, "SharedInputDelay"));
         Assert.Empty(s.FolderNetcodeMismatches(cab));
     }
 
     [Fact]
-    public void Off_is_not_an_offline_mismatch_and_turning_it_back_on_writes_one()
+    public void Neither_value_is_an_offline_mismatch_when_it_matches_the_toggle()
     {
-        var cab = Cab("gate", Template().Replace("\nSharedInputDelay=1\r\n", "\nSharedInputDelay=0\r\n"));
-        var s = new HookDllSettings(new Run(), Dir("ship")) { SharedInputDelay = false };
+        var cab = Cab("gate", Template().Replace("\nSharedInputDelay=0\r\n", "\nSharedInputDelay=1\r\n"));
+        var s = new HookDllSettings(new Run(), Dir("ship"));
         var entry = new GameFolderEntry { Id = "cab1", Name = "Cab 1", Path = cab };
         var gate = new NetcodeCabGate(() => new[] { entry }, _ => false, id => "Cab 1")
         { HookMismatches = s.FolderNetcodeMismatches, KeyDelay = _ => null };
+        Assert.False(gate.AllowBoot(entry));   // leftover 1 is a mismatch while the toggle is off
+        s.EnsureIniKeys(cab, dropRetired: false);
+        Assert.Equal("0", Get(cab, "SharedInputDelay"));
         Assert.True(gate.AllowBoot(entry));
         Assert.False(gate.Blocked(entry));
         Assert.Empty(gate.View().Cabs);
@@ -126,6 +129,9 @@ public sealed class SharedInputDelayToggleTests : IDisposable
         s.EnsureIniKeys(cab, dropRetired: false);
         Assert.Equal("1", Get(cab, "SharedInputDelay"));
         Assert.True(gate.AllowBoot(entry));
+        Assert.False(gate.Blocked(entry));
+        Assert.Empty(gate.View().Cabs);
+        Assert.Equal(NetcodeFingerprint.Shared, NetcodeFingerprint.OfFolder(cab));
     }
 
     [Fact]
@@ -142,51 +148,53 @@ public sealed class SharedInputDelayToggleTests : IDisposable
         Assert.Equal("onoff", opt["kind"]!.GetValue<string>());
         Assert.Equal("Shared input delay", opt["label"]!.GetValue<string>());
         Assert.False(opt["locked"]!.GetValue<bool>());
-        Assert.Equal("1", listed["values"]!.AsArray().Single(x => x!["key"]!.GetValue<string>() == "SharedInputDelay")!["value"]!.GetValue<string>());
+        Assert.Equal("0", listed["values"]!.AsArray().Single(x => x!["key"]!.GetValue<string>() == "SharedInputDelay")!["value"]!.GetValue<string>());
 
-        var off = await c.Post("api/op/hook-options", new { key = "SharedInputDelay", value = "0" });
-        Assert.True(off["ok"]!.GetValue<bool>());
-        Assert.False(c.Rt.Settings.SharedInputDelay);
-        Assert.False(c.Rt.Hooks.SharedInputDelay);
-        Assert.Equal("0", Get(dir, "SharedInputDelay"));
-        Assert.Contains("\"sharedInputDelay\": false", File.ReadAllText(Path.Combine(c.Data, "client.json")), StringComparison.OrdinalIgnoreCase);
+        var on = await c.Post("api/op/hook-options", new { key = "SharedInputDelay", value = "1" });
+        Assert.True(on["ok"]!.GetValue<bool>());
+        Assert.True(c.Rt.Settings.SharedInputDelay);
+        Assert.True(c.Rt.Hooks.SharedInputDelay);
+        Assert.Equal("1", Get(dir, "SharedInputDelay"));
+        Assert.Contains("\"sharedInputDelay\": true", File.ReadAllText(Path.Combine(c.Data, "client.json")), StringComparison.OrdinalIgnoreCase);
         Assert.Empty(c.Rt.Hooks.FolderNetcodeMismatches(dir));
         Assert.Empty((await c.Get("api/op/netcode"))["cabs"]!.AsArray());
         Assert.Equal(NetcodeFingerprint.Shared, NetcodeFingerprint.OfFolder(dir));
 
         File.WriteAllText(Ini(dir), File.ReadAllText(Ini(dir)).Replace("\r\nStallTrigger=4\r\n", "\r\nStallTrigger=8\r\n").Replace("\r\nHolePunch=1\r\n", "\r\nHolePunch=0\r\n"));
         c.Rt.ResetNetcodeOnLaunch();
-        Assert.Equal("0", Get(dir, "SharedInputDelay"));
+        Assert.Equal("1", Get(dir, "SharedInputDelay"));
         Assert.Equal("4", Get(dir, "StallTrigger"));
         Assert.Equal("1", Get(dir, "HolePunch"));
         Assert.Empty((await c.Get("api/op/netcode"))["cabs"]!.AsArray());
 
         var saved = ClientSettings.Load(c.Data);
-        Assert.False(saved.SharedInputDelay);
+        Assert.True(saved.SharedInputDelay);
 
-        var on = await c.Post("api/op/hook-options", new { key = "SharedInputDelay", value = "1" });
-        Assert.True(on["ok"]!.GetValue<bool>());
-        Assert.True(c.Rt.Settings.SharedInputDelay);
-        Assert.Equal("1", Get(dir, "SharedInputDelay"));
+        var off = await c.Post("api/op/hook-options", new { key = "SharedInputDelay", value = "0" });
+        Assert.True(off["ok"]!.GetValue<bool>());
+        Assert.False(c.Rt.Settings.SharedInputDelay);
+        Assert.Equal("0", Get(dir, "SharedInputDelay"));
         Assert.Empty(c.Rt.Hooks.FolderNetcodeMismatches(dir));
+        Assert.Empty((await c.Get("api/op/netcode"))["cabs"]!.AsArray());
     }
 
     [Fact]
-    public async Task A_saved_off_choice_is_applied_on_the_next_Client_start()
+    public async Task A_saved_on_choice_is_applied_on_the_next_Client_start()
     {
         await using var c = await TestClient.Start(prepare: dir =>
-            File.WriteAllText(Path.Combine(dir, "data", "client.json"), "{\"lm\":{\"mode\":\"off\"},\"sharedInputDelay\":false}"));
-        Assert.False(c.Rt.Settings.SharedInputDelay);
-        Assert.False(c.Rt.Hooks.SharedInputDelay);
+            File.WriteAllText(Path.Combine(dir, "data", "client.json"), "{\"lm\":{\"mode\":\"off\"},\"sharedInputDelay\":true}"));
+        Assert.True(c.Rt.Settings.SharedInputDelay);
+        Assert.True(c.Rt.Hooks.SharedInputDelay);
         var cab = ParityFixtures.GameFolderOnline(c.Dir, "CAB1");
         File.AppendAllText(Path.Combine(cab, "config.ini"), "IpAddress=127.0.0.1\r\n");
         File.WriteAllText(Ini(cab), Template().Replace("\nStallTrigger=4\r\n", "\nStallTrigger=8\r\n"));
         c.Rt.Games.Add(cab, "CAB1");
         c.Rt.ResetNetcodeOnLaunch();
-        Assert.Equal("0", Get(cab, "SharedInputDelay"));
+        Assert.Equal("1", Get(cab, "SharedInputDelay"));
         Assert.Equal("4", Get(cab, "StallTrigger"));
         Assert.Empty(c.Rt.Hooks.FolderNetcodeMismatches(cab));
         Assert.Empty(c.Rt.Parity.NetcodeView().Cabs);
+        Assert.Equal(NetcodeFingerprint.Shared, NetcodeFingerprint.OfFolder(cab));
     }
 
     [Fact]

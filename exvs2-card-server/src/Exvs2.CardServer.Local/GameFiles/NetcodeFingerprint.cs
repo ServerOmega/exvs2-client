@@ -10,7 +10,7 @@ namespace Exvs2.CardServer.Local.GameFiles;
 /// Two cabs only agree on input delay, start delay, frame pacing and time sync when these match, and the hook protocol
 /// window alone can't tell (an operator can unlock netcode under Advanced, or an ini can be hand-edited).
 /// MicroDupSendMs is not in this hash: turning micro duplicate sends off is a sender-side choice, so on and off cabs still match.
-/// SharedInputDelay is not in this hash either: turning shared input delay off is a per-cab choice, so on and off cabs still match.
+/// SharedInputDelay is not in this hash either: turning shared input delay on or off is a per-cab choice, so on and off cabs still match.
 /// The fingerprint is <c>n1-</c> + 16 hex digits of a SHA-256 over sorted <c>key=value</c> lines; values are normalized
 /// (on/off as 1/0, numbers in plain form) so spelling differences that the DLL reads the same way don't change it.
 /// </summary>

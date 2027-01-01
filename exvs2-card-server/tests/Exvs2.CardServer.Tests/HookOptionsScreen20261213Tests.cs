@@ -18,7 +18,7 @@ public class HookOptionsScreen20261213Tests
         ("FocusOnlyKeyboard", "controls", "1"), ("TapLatch", "controls", "1"), ("RawInputPump", "controls", "1"), ("JvsFreshInput", "controls", "1"),
         ("PostResultsRescueMs", "fixes", "8000"), ("StuckResultsRescueMs", "fixes", "4000"), ("DesyncGuard", "fixes", "1"),
         ("LateFrameStart", "advanced", "1"), ("LowLatencyPresent", "advanced", "1"), ("ShortWaitRescueMs", "advanced", "auto"),
-        ("MicroDupSendMs", "advanced", "1"), ("SharedInputDelay", "advanced", "1"), ("SmartDelayLossMargin", "advanced", "1"), ("UltraLowDelayRttMs", "advanced", "26"),
+        ("MicroDupSendMs", "advanced", "1"), ("SharedInputDelay", "advanced", "0"), ("SmartDelayLossMargin", "advanced", "1"), ("UltraLowDelayRttMs", "advanced", "26"),
         ("SmartDelayLowerRttFloor", "advanced", "1"), ("SubFrameTimeSync", "advanced", "1"),
         ("PeerStallReport", "advanced", "1"), ("LatencyProbe", "advanced", "0"),
     };

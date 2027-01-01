@@ -171,7 +171,7 @@ public static class HookPlayerOptions
         new("MicroDupSendMs", "advanced", "Micro duplicate sends",
             "Sends each input twice so one lost packet is less likely to freeze the match. Uses a little more upload. On by default.", "onoff", "1"),
         new("SharedInputDelay", "advanced", "Shared input delay",
-            "On, every cab in the match plays at the highest input delay any of them picked. Off, this cab keeps its own delay. Needs smart delay, already on.", "onoff", "1"),
+            "On, every cab in the match plays at the highest input delay any of them picked. Off, this cab keeps its own delay. Needs smart delay, already on.", "onoff", "0"),
         new("SmartDelayLossMargin", "advanced", "Extra delay while packets are lost",
             "For 5 s after a lost packet, low-ping matches add up to this many frames of input delay. 1 frame by default.", "choice", "1",
             Options: new[] { "0", "1", "2" },
