@@ -18,7 +18,7 @@ public class HookOptionsScreen20261213Tests
         ("FocusOnlyKeyboard", "controls", "1"), ("TapLatch", "controls", "1"), ("RawInputPump", "controls", "1"), ("JvsFreshInput", "controls", "1"),
         ("PostResultsRescueMs", "fixes", "8000"), ("StuckResultsRescueMs", "fixes", "4000"), ("DesyncGuard", "fixes", "1"),
         ("LateFrameStart", "advanced", "1"), ("LowLatencyPresent", "advanced", "1"), ("ShortWaitRescueMs", "advanced", "auto"),
-        ("MicroDupSendMs", "advanced", "1"), ("SmartDelayLossMargin", "advanced", "1"), ("UltraLowDelayRttMs", "advanced", "26"),
+        ("MicroDupSendMs", "advanced", "1"), ("SharedInputDelay", "advanced", "1"), ("SmartDelayLossMargin", "advanced", "1"), ("UltraLowDelayRttMs", "advanced", "26"),
         ("SmartDelayLowerRttFloor", "advanced", "1"), ("SubFrameTimeSync", "advanced", "1"),
         ("PeerStallReport", "advanced", "1"), ("LatencyProbe", "advanced", "0"),
     };
@@ -65,7 +65,7 @@ public class HookOptionsScreen20261213Tests
         Assert.Equal(new[] { "FocusOnlyKeyboard", "TapLatch", "RawInputPump", "JvsFreshInput" },
             HookPlayerOptions.All.Where(o => o.Group == "controls").Select(o => o.Key));
         var adv = HookPlayerOptions.All.Where(o => o.Group == "advanced").Select(o => o.Key).ToList();
-        foreach (var k in new[] { "ShortWaitRescueMs", "MicroDupSendMs", "SmartDelayLossMargin", "UltraLowDelayRttMs", "SmartDelayLowerRttFloor", "SubFrameTimeSync", "PeerStallReport", "LatencyProbe" })
+        foreach (var k in new[] { "ShortWaitRescueMs", "MicroDupSendMs", "SharedInputDelay", "SmartDelayLossMargin", "UltraLowDelayRttMs", "SmartDelayLowerRttFloor", "SubFrameTimeSync", "PeerStallReport", "LatencyProbe" })
             Assert.Contains(k, adv);
         Assert.Equal("LatencyProbe", adv[^1]);
         Assert.True(HookDllSettings.NetcodeProfile.ContainsKey("SubFrameTimeSync"));   // shared: read-only on the screen while netcode is locked

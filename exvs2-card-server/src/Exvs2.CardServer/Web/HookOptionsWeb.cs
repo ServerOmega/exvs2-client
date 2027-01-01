@@ -60,6 +60,7 @@ public static class HookOptionsWeb
                     }
                 }
                 if (HookDllSettings.IsMicroDupSendKey(opt.Key)) val = rt.Hooks.MicroDupSend ? "1" : "0";
+                if (HookDllSettings.IsSharedInputDelayKey(opt.Key)) val = rt.Hooks.SharedInputDelay ? "1" : "0";
                 perKey[opt.Key].Add(val);
             }
         }
@@ -83,7 +84,7 @@ public static class HookOptionsWeb
             HookPlayerOptions.All.Select(o =>
             {
                 var shared = HookDllSettings.IsNetcodeLocked(o.Key);   // [2026-12-14] the shared profile and every other netcode key the Client resets on each start
-                var locked = o.Locked || (shared && netcodeLocked && !HookDllSettings.IsMicroDupSendKey(o.Key));
+                var locked = o.Locked || (shared && netcodeLocked && !HookDllSettings.IsPlayerNetcodeToggleKey(o.Key));
                 var note = o.LockedNote ?? (locked ? NetcodeSharedNote : null);
                 return new CatalogOption(o.Key, o.Group, o.Label, o.Note, o.Kind,
                     HookPlayerOptions.EffectiveDefault(o.Key, o.Default), o.Options, o.OptionLabels, locked, note, o.Parent,
@@ -106,6 +107,16 @@ public static class HookOptionsWeb
             rt.Settings.Save(rt.Config.DataDir);
             rt.Hooks.MicroDupSend = on;
             value = on ? "auto" : "0";
+        }
+        if (HookDllSettings.IsSharedInputDelayKey(key))
+        {
+            var on = value is not ("0" or "off" or "false" or "no");
+            if (value is not ("0" or "1" or "off" or "on" or "false" or "true" or "no" or "yes"))
+                throw new ApiException(400, "hook_option", "Shared input delay is on or off.");
+            rt.Settings.SharedInputDelay = on;
+            rt.Settings.Save(rt.Config.DataDir);
+            rt.Hooks.SharedInputDelay = on;
+            value = on ? "1" : "0";
         }
         IReadOnlyList<HookDllSettings.SetAllResult> res;
         try { res = rt.Hooks.SetEverywhere(games.Select(g => (g.Name, g.Path)), key, value); }

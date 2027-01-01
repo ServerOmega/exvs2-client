@@ -2885,6 +2885,8 @@
  "extra.hookopt_s5": "5 segundos",
  "extra.hookopt_s6": "6 segundos",
  "extra.hookopt_s8": "8 segundos",
+ "extra.hookopt_sid": "Retraso de entrada compartido",
+ "extra.hookopt_sid_note": "Activado: cada cabina de la partida juega con el retraso de entrada más alto que cualquiera eligió. Desactivado: esta cabina mantiene su propio retraso. Necesita el retraso inteligente, que ya está activado.",
  "extra.hookopt_sfts": "Sincronización de tiempo por debajo del fotograma",
  "extra.hookopt_sfts_note": "Las cabinas de una partida online alinean suavemente su ritmo de fotogramas para que las entradas lleguen con margen. Activado por defecto.",
  "extra.hookopt_slm": "Retraso extra mientras se pierden paquetes",

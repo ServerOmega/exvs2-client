@@ -19,6 +19,8 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 - **Keep a pair connected after practice:** Settings > Hook, under Fixes, has a switch that keeps a paired team's connection while they search again after practice. It is on by default, and a missing key in the cab's xinput-hook.ini means on. Turning it off is kept.
 
+- **Shared input delay:** Settings > Hook, under Advanced, has a switch that is on by default. On, every cab in the match plays at the highest input delay any of them picked. Off, this cab keeps its own delay. Players with it on and players with it off can still match each other.
+
 - **Players page: filter note:** when another player has a filter on and your connection does not meet it (for example they only match wired players and you are on Wi-Fi), their row now says "You can't connect to this player because of a filter." The Client asks the matchmaking server about your own players with your server key, so it only shows on servers that support this; the filter itself is never shown and is not on the public player list.
 
 ## [0.1.0-pre.14] - 2026-12-14

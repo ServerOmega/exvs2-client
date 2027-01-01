@@ -2885,6 +2885,8 @@
  "extra.hookopt_s5": "5 segundos",
  "extra.hookopt_s6": "6 segundos",
  "extra.hookopt_s8": "8 segundos",
+ "extra.hookopt_sid": "Atraso de entrada compartilhado",
+ "extra.hookopt_sid_note": "Ligado: cada cabine da partida joga com o maior atraso de entrada que qualquer uma escolheu. Desligado: esta cabine mantém o próprio atraso. Precisa do atraso inteligente, que já está ligado.",
  "extra.hookopt_sfts": "Sincronização de tempo abaixo do quadro",
  "extra.hookopt_sfts_note": "As cabines de uma partida online alinham suavemente o tempo dos quadros para que as entradas cheguem com folga. Ativado por padrão.",
  "extra.hookopt_slm": "Atraso extra enquanto pacotes se perdem",

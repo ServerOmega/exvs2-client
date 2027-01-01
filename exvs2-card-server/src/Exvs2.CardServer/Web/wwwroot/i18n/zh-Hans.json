@@ -2885,6 +2885,8 @@
  "extra.hookopt_s5": "5 秒",
  "extra.hookopt_s6": "6 秒",
  "extra.hookopt_s8": "8 秒",
+ "extra.hookopt_sid": "共享输入延迟",
+ "extra.hookopt_sid_note": "开启时，对战中的每台机台都会使用其中最高的输入延迟。关闭时，这台机台保持自己的延迟。需要智能延迟，且已强制开启。",
  "extra.hookopt_sfts": "子帧时间同步",
  "extra.hookopt_sfts_note": "在线对战中的机台会慢慢同步帧时序，让输入提前到达。默认开启。",
  "extra.hookopt_slm": "丢包时额外延迟",

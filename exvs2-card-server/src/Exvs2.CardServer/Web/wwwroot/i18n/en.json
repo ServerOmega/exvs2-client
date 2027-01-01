@@ -2885,6 +2885,8 @@
  "extra.hookopt_s5": "5 seconds",
  "extra.hookopt_s6": "6 seconds",
  "extra.hookopt_s8": "8 seconds",
+ "extra.hookopt_sid": "Shared input delay",
+ "extra.hookopt_sid_note": "On, every cab in the match plays at the highest input delay any of them picked. Off, this cab keeps its own delay. Needs smart delay, already on.",
  "extra.hookopt_sfts": "Sub-frame time sync",
  "extra.hookopt_sfts_note": "Cabs in an online match gently line up their frame timing so inputs arrive with room to spare. On by default.",
  "extra.hookopt_slm": "Extra delay while packets are lost",
