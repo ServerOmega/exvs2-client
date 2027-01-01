@@ -91,6 +91,8 @@ public sealed partial class ClientParity : IAsyncDisposable
         var line = CardReaderCheck.RowLine(refusal, CardReaderCheck.Inspect(g.Path), tags.Any(t => CardWatch.NoCardSeen(t, running)));
         // [2026-12-06 integrity gate] a game exe, hook DLL or bngrw.dll that fails the check: online play is off for this cab, whether or not a server is picked
         if (IntegrityLine(g) is { } off) return off;
+        // Ban offline cab mode is independent of the netcode fingerprint check: show it when this PC is banned.
+        if (_rt.Moderation?.OfflineLine is { } banned) return banned;
         // [2026-12-15] offline cab mode: netcode settings that still aren't the standard ones
         if (NetcodeLine(g) is { } netOff) return netOff;
         // [2026-12-13] a Client that is out of date plays offline until it is updated
@@ -297,6 +299,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         Cabs.Installer ??= rt.Hooks;
         Cabs.OfficialHookRequiredFor ??= name => Match.FolderGoesOnline(name);
         Cabs.OutdatedNote ??= () => _rt.Outdated.RowLine();   // [2026-12-13] an out-of-date Client starts cabs for offline play only
+        Cabs.BanNote ??= () => _rt.Moderation?.OfflineLine;   // a ban starts cabs for offline play only
         Cabs.OfficialLmExePath ??= () => rt.OfficialLmExeToCheck();
         // [2026-12-06 netcode active] per cab: game exe + the hook's own netcode report decide whether it may queue online
         NetGate = new CabNetGate(() => rt.Games.List(), () => Cabs.GameExes,
@@ -511,9 +514,12 @@ public sealed partial class ClientParity : IAsyncDisposable
             try { entry = Integrity.FolderFor(pcb, ip); } catch (Exception) { }
             // [2026-12-15] offline cab mode: a cab whose netcode settings still aren't the standard ones gets no matchmaker this boot
             var netcodeOk = NetcodeGate.AllowBoot(entry);
-            return !_rt.Outdated.CutBoot(entry?.Path) && passed && netcodeOk;
+            // A ban puts every cab offline, including one started later while the ban is in effect. The netcode verdict is still recorded.
+            return !_rt.Outdated.CutBoot(entry?.Path) && passed && netcodeOk && _rt.Moderation?.CabsOffline != true;
         };
-        ctx.Game.CabIntegrityBlocked = pcb => Integrity.BlockedForPcb(pcb) || _rt.Outdated.Active || NetcodeGate.Blocked(Integrity.FolderOfPcb(pcb));
+        ctx.Game.CabIntegrityBlocked = pcb => Integrity.BlockedForPcb(pcb) || _rt.Outdated.Active || NetcodeGate.Blocked(Integrity.FolderOfPcb(pcb))
+            || (_rt.Moderation?.CabsOffline == true && Integrity.FolderOfPcb(pcb) is not null);
+        ctx.Game.CabLiveOffline = _ => _rt.Moderation?.CabsOffline == true;
         ctx.Game.CardEvent += (pcb, kind) => CardWatch.Note(pcb, kind);
         ctx.Game.CabinetRegistered += ip =>
         {
@@ -841,7 +847,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         try
         {
             foreach (var g in _rt.Games.List())
-                if ((Integrity.Check(g).Blocks || NetcodeGate.Check(g).Blocks || (_rt.Outdated.Holds(g.Path) && CabRunning(g.Path))) && CardsInFolder(g.Path).Contains(cardId)) return true;
+                if ((Integrity.Check(g).Blocks || NetcodeGate.Check(g).Blocks || _rt.Moderation?.CabsOffline == true || (_rt.Outdated.Holds(g.Path) && CabRunning(g.Path))) && CardsInFolder(g.Path).Contains(cardId)) return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { }
         return false;

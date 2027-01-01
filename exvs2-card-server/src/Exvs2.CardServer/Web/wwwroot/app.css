@@ -877,6 +877,7 @@ html.embed .moderation-banner{display:none}
 .integrity-banner .cab-hash{color:#fff;font-size:13px;user-select:all;background:rgba(0,0,0,.2);padding:0 3px;border-radius:3px}
 html.embed .integrity-banner{display:none}
 /* [2026-12-15] netcode offline cab mode: same big red banner, with a plain list of each setting, the cab's value and the standard value */
+.ban-offline-banner{display:block;top:auto;position:relative}
 .netcode-banner{display:block;top:auto;position:relative}
 .netcode-banner p.netcode-heading{font:800 19px/1.4 "M PLUS 1p",system-ui,sans-serif;margin:4px 0}
 .netcode-banner ul.netcode-list{margin:4px 0 6px 22px;padding:0;font:600 16px/1.5 "M PLUS 1p",system-ui,sans-serif}
