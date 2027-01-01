@@ -1,93 +1,115 @@
 using System.Net;
-using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Exvs2.CardServer.Local.Lm;
-using Exvs2.CardServer.Local.Logging;
+using Exvs2.CardServer.Local.Parity;
 using Exvs2LmStandin.Replays;
 using Xunit;
 
 namespace Exvs2.CardServer.Tests;
 
-/// <summary>[EXV-51] Watch a replay: the Replays page's Watch button makes the built-in stand-in LM offer one replay.
-/// The choice is in memory only, survives a restart of the built-in LM, and never writes into a game folder.</summary>
+/// <summary>Watch a replay: place it first in the official LM list and start vsac29_Release_LM.exe.</summary>
 public class ReplayWatchClientTests
 {
-    static string TempDir(string tag)
-    {
-        var d = Path.Combine(Path.GetTempPath(), $"exvs2-{tag}-" + Guid.NewGuid().ToString("n")[..10]);
-        Directory.CreateDirectory(d);
-        return d;
-    }
+    private const string File1 = "20261124_185151_00000000.bin";
 
-    static ushort FreeUdpPort()
+    sealed class FakeLmExeHost : ILmExeHost
     {
-        using var u = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
-        return (ushort)((IPEndPoint)u.Client.LocalEndPoint!).Port;
-    }
-
-    static byte[] ReplayJson(string name) => JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object>
-    {
-        ["format_version"] = 1,
-        ["storage"] = new Dictionary<string, object>
+        public readonly List<(string Exe, string Work, string Args)> Starts = new();
+        public readonly List<int> Stops = new();
+        public readonly HashSet<int> Live = new();
+        int _next = 5000;
+        public IReadOnlyList<int> Find(string exePath) => Live.Count == 0 ? Array.Empty<int>() : Live.ToList();
+        public int Start(string exePath, string workDir, string arguments = "")
         {
-            [".data.m_SaveTimeUTC"] = new { type = 4, value = new[] { 1795546311u, 0u } },
-            [".data.m_BattleInfo.m_PlayerInfo.[0].m_Name"] = new { type = 7, value = Convert.ToBase64String(Encoding.UTF8.GetBytes(name + "\0\0")) },
-        },
-    });
+            Starts.Add((Path.GetFullPath(exePath), workDir, arguments ?? ""));
+            var id = ++_next;
+            Live.Add(id);
+            return id;
+        }
+        public void Stop(int pid) { Stops.Add(pid); Live.Remove(pid); }
+        public bool IsRunning(int pid) => Live.Contains(pid);
+    }
 
-    static LmModule NewLm(string data, string locks) => new(data, new LogFeed())
-    {
-        Folders = () => new[] { new LmFolderLan("127.0.0.9", "127.0.0.9") },
-        LockDir = locks,
-        Discovery = false,
-        RelayId = "watch-test",
-    };
+    static byte[] ReplayFile(string name = "WATCH-A") =>
+        Svd1.Wrap(Svd1.Body(JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object>
+        {
+            ["format_version"] = 1,
+            ["storage"] = new Dictionary<string, object>
+            {
+                [".data.m_SaveTimeUTC"] = new { type = 4, value = new[] { 1795546311u, 0u } },
+                [".data.m_GameVersion.m_Major"] = new { type = 1, value = 13 },
+                [".data.m_GameVersion.m_Minor"] = new { type = 1, value = 30 },
+                [".data.m_GameVersion.m_Micro"] = new { type = 1, value = 1 },
+                [".data.m_BattleInfo.m_StageNetowrkId"] = new { type = 2, value = 25 },
+                [".data.m_BattleInfo.m_WinTeamId"] = new { type = 1, value = 0 },
+                [".data.m_BattleInfo.m_PlayerInfo.[0].m_Name"] = new { type = 7, value = Convert.ToBase64String(Encoding.UTF8.GetBytes(name + "\0\0")) },
+                [".data.m_BattleInfo.m_PlayerInfo.[0].m_IsHuman"] = new { type = 1, value = 1 },
+            },
+        })));
 
     [Fact]
-    public async Task Watch_puts_the_replay_on_the_built_in_lm_keeps_it_across_a_restart_and_stop_clears_it()
+    public async Task Watch_places_the_replay_first_starts_the_official_lm_and_stop_restores_the_previous_lm()
     {
-        var data = TempDir("watch-data");
-        var locks = Path.Combine(data, "locks");
-        Directory.CreateDirectory(locks);
-        try
-        {
-            var body = Svd1.Body(ReplayJson("WATCH-A"));
-            await using var lm = NewLm(data, locks);
-            var s = new LmSettings { Mode = LmMode.Local, LanIp = "127.0.0.9", DetectMs = 0, DiscoveryPort = FreeUdpPort(), SessionPort = FreeUdpPort() };
-            await lm.ApplyAsync(s);
-            Assert.Equal(LmState.Running, lm.Status().State);
-            Assert.Null(lm.LastRelayOptions!.WatchReplayBody);
+        await using var c = await TestClient.Start();
+        var game = ParityFixtures.GameFolder(c.Dir, "EXVS2IB_V29");
+        var store = Path.Combine(game, "29", "replay_store");
+        Directory.CreateDirectory(store);
+        File.WriteAllBytes(Path.Combine(store, File1), ReplayFile());
+        File.WriteAllBytes(Path.Combine(game, LmSettings.OfficialExeName), "stub-lm"u8.ToArray());
+        await c.Post("api/op/games/add", new { path = game, name = "V29" });
 
-            Assert.Null(await lm.SetWatchReplayAsync(body));
-            Assert.Equal(LmState.Running, lm.Status().State);
-            Assert.Equal(body, lm.LastRelayOptions!.WatchReplayBody);
+        var host = new FakeLmExeHost();
+        c.Rt.Lm.ExeHost = host;
+        c.Rt.Lm.OfficialFolders = () => new[] { game };
 
-            // the built-in LM restarts (for example to follow the cabs' LM address): still offering
-            await lm.ApplyAsync(s.Clone());
-            Assert.Equal(body, lm.LastRelayOptions!.WatchReplayBody);
+        var r = await c.Post("api/op/replays/watch", new { folder = "V29", file = File1 });
+        Assert.Contains("Official LM is running", r["message"]!.GetValue<string>());
+        Assert.Equal(File1, r["watch"]!["file"]!.GetValue<string>());
+        Assert.Equal(LmMode.Official, c.Rt.Lm.Status().Mode);
+        Assert.Equal(LmState.Running, c.Rt.Lm.Status().State);
+        Assert.Single(host.Starts);
+        Assert.Equal(Path.GetFullPath(Path.Combine(game, LmSettings.OfficialExeName)), host.Starts[0].Exe);
+        Assert.Equal(new[] { File1 }, ReplayStoreWriter.ListedFiles(game));
+        Assert.Equal("off", JsonDocument.Parse(File.ReadAllText(Path.Combine(c.Data, "client.json"))).RootElement.GetProperty("lm").GetProperty("mode").GetString());
 
-            Assert.Null(await lm.SetWatchReplayAsync(null));
-            Assert.Null(lm.LastRelayOptions!.WatchReplayBody);
-            Assert.Null(lm.WatchReplayBody);
-        }
-        finally { Directory.Delete(data, true); }
+        var listed = await c.Get("api/op/replays");
+        Assert.Equal(File1, listed["watch"]!["file"]!.GetValue<string>());
+
+        var stop = await c.Post("api/op/replays/watch/stop", new { });
+        Assert.Contains("previous LM", stop["message"]!.GetValue<string>());
+        Assert.Equal(LmMode.Off, c.Rt.Lm.Status().Mode);
+        Assert.True(File.Exists(Path.Combine(store, File1)));
     }
 
     [Fact]
-    public async Task Watch_says_why_when_the_built_in_lm_is_off()
+    public async Task Watch_refuses_a_running_cab_a_missing_official_lm_and_a_bad_replay()
     {
-        var data = TempDir("watch-off");
-        try
-        {
-            await using var lm = NewLm(data, data);
-            await lm.ApplyAsync(new LmSettings { Mode = LmMode.Off });
-            var why = await lm.SetWatchReplayAsync(Svd1.Body(ReplayJson("WATCH-B")));
-            Assert.NotNull(why);
-            Assert.Contains("built-in stand-in LM is off", why);
-            Assert.Null(lm.WatchReplayBody);
-        }
-        finally { Directory.Delete(data, true); }
+        await using var c = await TestClient.Start();
+        var game = ParityFixtures.GameFolder(c.Dir, "EXVS2IB_V29");
+        var store = Path.Combine(game, "29", "replay_store");
+        Directory.CreateDirectory(store);
+        File.WriteAllBytes(Path.Combine(store, File1), ReplayFile());
+        await c.Post("api/op/games/add", new { path = game, name = "V29" });
+
+        var missing = await c.PostRaw("api/op/replays/watch", new { folder = "V29", file = File1 });
+        Assert.Equal(HttpStatusCode.Conflict, missing.StatusCode);
+        Assert.Contains("vsac29_Release_LM.exe", await missing.Content.ReadAsStringAsync());
+
+        File.WriteAllBytes(Path.Combine(game, LmSettings.OfficialExeName), "stub-lm"u8.ToArray());
+        File.WriteAllBytes(Path.Combine(store, File1), "not a replay"u8.ToArray());
+        var bad = await c.PostRaw("api/op/replays/watch", new { folder = "V29", file = File1 });
+        Assert.Equal(HttpStatusCode.Conflict, bad.StatusCode);
+        Assert.Contains("Nothing was changed", await bad.Content.ReadAsStringAsync());
+        Assert.False(File.Exists(Path.Combine(store, "replay_list.json")));
+
+        File.WriteAllBytes(Path.Combine(store, File1), ReplayFile());
+        var junk = "not an svd1 list"u8.ToArray();
+        File.WriteAllBytes(Path.Combine(store, "replay_list.json"), junk);
+        c.Rt.Lm.ExeHost = new FakeLmExeHost();
+        var list = await c.PostRaw("api/op/replays/watch", new { folder = "V29", file = File1 });
+        Assert.Equal(HttpStatusCode.Conflict, list.StatusCode);
+        Assert.Equal(junk, File.ReadAllBytes(Path.Combine(store, "replay_list.json")));
     }
 
     [Fact]
@@ -97,6 +119,8 @@ public class ReplayWatchClientTests
         Assert.Contains("/api/op/replays/watch", js);
         Assert.Contains("text: on ? \"Stop watching\" : \"Watch\"", js);
         Assert.Contains("Replay → Local", js);
+        Assert.Contains("official LM", js);
+        Assert.Contains("upload: x.file", js);
     }
 
     static string Root()
