@@ -189,7 +189,7 @@ public sealed class HookDllSettings
         ("PingOverlayKeyMode", "Ping overlay: hotkey mode", "cycle: each press goes Simple > Ping+FPS > All > hidden > Simple. toggle: each press hides or shows the start profile. Built-in default is cycle.", "cycle", "choice"),
         ("PingOverlayShow", "Ping overlay: visible at start", "1 shows the start profile as soon as the cab starts; 0 keeps it hidden until the hotkey. Built-in default is 1.", "1", "onoff"),
         ("PingOverlayWhen", "Ping overlay: when", "battle: only from battle sync to the result (when there is a ping to show). always: also in menus and while searching. Built-in default is battle.", "battle", "choice"),
-        ("PingOverlayPos", "Ping overlay: corner", "Corner of the game picture: tl, tr, bl or br. Built-in default is tr.", "tr", "choice"),
+        ("PingOverlayPos", "Ping overlay: corner", "Where the overlay sits: bottomleft (next to FREE PLAY), tl, tr, bl, br or bc. Built-in default is bottomleft.", "bottomleft", "choice"),
         ("PingOverlayScale", "Ping overlay: size (%)", "Text size in percent of the automatic size (which follows the game resolution), 50-300. Built-in default is 70.", "70", "int"),
         ("PingOverlayOpacity", "Ping overlay: background (%)", "Opacity of the dark panel behind the text, 0-100 (0 = text only). 50 and up is a solid panel. Built-in default is 0.", "0", "int"),
         ("PingOverlayGoodMs", "Ping overlay: green up to (ms)", "Ping at or below this is green. Built-in default is 60.", "60", "int"),
@@ -343,7 +343,7 @@ public sealed class HookDllSettings
         ["PingOverlayKeyMode"] = "cycle",
         ["PingOverlayShow"] = "1",
         ["PingOverlayWhen"] = "battle",
-        ["PingOverlayPos"] = "tr",
+        ["PingOverlayPos"] = "bottomleft",
         ["PingOverlayScale"] = "70",
         ["PingOverlayOpacity"] = "0",
         ["PingOverlayGoodMs"] = "60",
@@ -363,7 +363,7 @@ public sealed class HookDllSettings
         ["PingOverlayKey"] = new[] { "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Insert", "Home", "End", "PageUp", "PageDown", "Pause", "ScrollLock" },
         ["PingOverlayKeyMode"] = new[] { "cycle", "toggle" },
         ["PingOverlayWhen"] = new[] { "battle", "always" },
-        ["PingOverlayPos"] = new[] { "tl", "tr", "bl", "br" },
+        ["PingOverlayPos"] = new[] { "bottomleft", "tl", "tr", "bl", "br", "bc" },
         ["CleanQuit"] = new[] { "0", "1", "2" },
     };
 

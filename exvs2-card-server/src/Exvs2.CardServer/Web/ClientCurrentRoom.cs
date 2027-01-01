@@ -516,7 +516,7 @@ public sealed partial class CurrentRoomWatch : IAsyncDisposable
 
     /// <summary>
     /// [2026-11-27 ping overlay] For every cab whose xinput-hook.ini has PingOverlay=1 and that sits in a live room here, leave
-    /// xinput-hook-overlay.ini (teammate / opponent labels and the matchmaker's ping) for the hook's in-game overlay. Cabs with
+    /// xinput-hook-overlay.ini (teammate / opponent labels, display names and the matchmaker's ping) for the hook's in-game overlay. Cabs with
     /// the overlay off get nothing written. Returns how many files were written.
     /// </summary>
     /// <summary>[2026-12-09 relay fallback] Writes / clears each cab's relay grant (HookRelayFeed). Returns files changed.</summary>

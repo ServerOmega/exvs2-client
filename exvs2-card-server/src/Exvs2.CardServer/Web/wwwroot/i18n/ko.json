@@ -4024,7 +4024,7 @@
  "server.content_world_replay_battle": "내용: 전국 리플레이 대전",
  "server.controller_x_value_not_allowed": "컨트롤러 {0}: 허용되지 않는 값입니다.",
  "server.copies_the_replay_file_only": "리플레이 파일만 복사합니다. 게임의 리플레이 목록(replay_list.json)은 다시 만들 수 없는 검사값이 있어 편집하지 않으므로, 게임이 직접 리플레이 목록을 저장할 때까지 사본이 목록에 안 보일 수 있습니다.",
- "server.corner_of_the_game_picture": "게임 화면의 모서리: tl, tr, bl 또는 br. 기본값은 tr입니다.",
+ "server.corner_of_the_game_picture": "오버레이 위치: bottomleft(FREE PLAY 옆), tl, tr, bl, br 또는 bc. 기본값은 bottomleft입니다.",
  "server.costume_numbers_go_up_to": "코스튬 번호는 최대 {0}입니다.",
  "server.couldn_t_end_it": "종료하지 못했습니다:",
  "server.couldn_t_find_a_free": "이 네트워크에서 LM용 빈 주소를 찾지 못했습니다.",

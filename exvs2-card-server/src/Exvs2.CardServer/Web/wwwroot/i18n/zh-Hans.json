@@ -4024,7 +4024,7 @@
  "server.content_world_replay_battle": "内容：全球回放对战",
  "server.controller_x_value_not_allowed": "手柄 {0}：不允许该值。",
  "server.copies_the_replay_file_only": "只会复制回放文件。游戏的回放列表（replay_list.json）永远不会编辑，因为它带有我们无法重建的检查码，所以在游戏自己保存回放列表前，可能不会列出这份副本。",
- "server.corner_of_the_game_picture": "游戏画面的角落：tl、tr、bl 或 br。内置默认为 tr。",
+ "server.corner_of_the_game_picture": "覆盖层位置：bottomleft（FREE PLAY 旁）、tl、tr、bl、br 或 bc。内置默认为 bottomleft。",
  "server.costume_numbers_go_up_to": "服装编号最多到 {0}。",
  "server.couldn_t_end_it": "无法结束：",
  "server.couldn_t_find_a_free": "在这个网络上找不到可给LM使用的空闲地址。",
