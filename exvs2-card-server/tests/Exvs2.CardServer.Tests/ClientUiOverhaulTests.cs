@@ -114,7 +114,10 @@ public class ClientUiOverhaulTests
         Assert.Equal(new[] { "Internet connection", "Matchmaking server", "Wired or Wi-Fi", "Other players can reach you", "IPv6", "VPN", "Game frame rate" }, c.Select(x => x.Name));
         Assert.All(c, x => Assert.Equal(ClientNetDiag.Ok, x.State));
         Assert.Equal("Reached Server A in 38 ms.", c[1].Line);
+        Assert.Equal("Wired connection.", c[2].Line);
         Assert.Equal("Running at 60 FPS.", c[6].Line);
+        Assert.Equal("Wired connection (vEthernet (External) bound to Ethernet).",
+            ClientNetDiag.Build(Good() with { LinkDetail = "vEthernet (External) bound to Ethernet" })[2].Line);
         // one line each, no addresses
         Assert.All(c, x => { Assert.DoesNotContain("\n", x.Line); Assert.DoesNotMatch(@"\d+\.\d+\.\d+\.\d+", x.Line); });
     }

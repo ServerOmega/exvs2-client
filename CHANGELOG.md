@@ -6,6 +6,10 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ## [Unreleased]
 
+### Fixed
+
+- **Wired Ethernet with Hyper-V is no longer reported as Wi-Fi:** a PC on a cable, with Wi-Fi switched off and Hyper-V virtual adapters installed, was shown as Wi-Fi in Network diagnostics and sent to the matchmaker as Wi-Fi, so wired-only searches skipped it. The Client now follows a Hyper-V switch to the network card actually bound to it. A switched-off Wi-Fi adapter, or a Wi-Fi Direct virtual adapter, is not treated as that card. A Default Switch or internal switch uses the adapter that carries this PC's default route. Network diagnostics names the switch and the card it judged by, so you can check the result.
+
 ### Changed
 
 - **Event mode defaults to the weekday rotation again:** new installs, and configs with no event section, use a different EVENT rule each day (Monday Dual Select, Tuesday Score Battle, Wednesday Attack Score Battle, Thursday Attack Boost, Friday 1 on 1 all costs, Saturday EX Mugen Shooting, Sunday Unlimited EX Burst). Existing installs that still have the untouched daily 1-on-1 default are switched back to that rotation once. Custom event settings are kept, and Settings > Event mode can still choose the same rule every day, including daily 1-on-1.

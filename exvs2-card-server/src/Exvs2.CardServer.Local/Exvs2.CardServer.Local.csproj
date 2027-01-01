@@ -50,6 +50,8 @@
   <ItemGroup>
     <ProjectReference Include="../Exvs2.CardServer.Core/Exvs2.CardServer.Core.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- Windows Hyper-V switch bindings (MSFT_NetAdapter); unused on Linux / macOS. -->
+    <PackageReference Include="System.Management" Version="8.0.0" />
     <ProjectReference Include="$(LmStandinDir)/src/Exvs2LmStandin/Exvs2LmStandin.csproj" />
     <InternalsVisibleTo Include="Exvs2.CardServer.Tests" />
     <!-- [2026-11-28] the Linux socket shim's source, so a Client that wasn't packaged with the .so can build it on first use -->
