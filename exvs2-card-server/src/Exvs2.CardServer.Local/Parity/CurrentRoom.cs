@@ -49,8 +49,8 @@ public sealed partial record RoomSeat(
     public SeatLiveShared? LiveShared { get; init; }
 
     public MatchNet.SeatInfo Info() => new(Pk, Sk, Name, Hidden, Server, Region, Bars, Connection, Quality, Home);
-    /// <summary>[2026-11-21 live ping] Snapshot copies drop live numbers so a later view doesn't show a stale ping.</summary>
-    public RoomSeat WithoutLive() => this with { PingMs = null, PingMaxMs = null, PingSource = null, ServerRttMs = null, Shared = null, LiveShared = null, Relayed = false, RelaySlot = null };
+    /// <summary>Snapshot copies drop live numbers, but keep the room's relay slot to identify later connection-failure reports.</summary>
+    public RoomSeat WithoutLive() => this with { PingMs = null, PingMaxMs = null, PingSource = null, ServerRttMs = null, Shared = null, LiveShared = null, Relayed = false };
 }
 
 public sealed partial record RoomSnap(
@@ -510,7 +510,7 @@ public sealed class RoomSnapshotStore
             {
                 var old = s.Pk is null ? null : e.Seats.FirstOrDefault(o => o.Pk == s.Pk);
                 // "you" is per asking card: not kept
-                merged.Add(((old is not null && s.Name is null && !s.Hidden ? s with { Name = old.Name } : s) with { You = false, Sk = s.Sk ?? old?.Sk, ProfileKey = s.ProfileKey ?? (s.Hidden ? null : old?.ProfileKey),
+                merged.Add(((old is not null && s.Name is null && !s.Hidden ? s with { Name = old.Name } : s) with { You = false, Sk = s.Sk ?? old?.Sk, RelaySlot = s.RelaySlot ?? old?.RelaySlot, ProfileKey = s.ProfileKey ?? (s.Hidden ? null : old?.ProfileKey),
                     PilotId = s.PilotId != 0 ? s.PilotId : s.Hidden ? 0 : old?.PilotId ?? 0 }).WithoutLive());
             }
             // seats seen earlier but missing now (another card's view) stay

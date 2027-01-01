@@ -96,3 +96,26 @@ diagnostics are local to this Client; no new server upload is added.
 
 - Cabs at other Clients: their verdicts are not shared. Each player sees the warning from their own cab.
 - A desync shown after the match from the results is not part of this change.
+
+## Named setup failures
+
+When a match never starts, Current room names players supported by the
+server's per-seat issue reports and marks their scoreboard rows, even when
+Network stats is hidden. A reported pair gets a neutral **Pair connection
+failed** label on both rows, not an accusation against either player.
+
+A mapped failure from this PC's hook says **Your game couldn't connect to
+NAME** and uses an amber **Not reached by your game** label. This is a local
+observation, not proof that the other player caused the failure. Relay slots
+are retained with the remembered room so a later hook report can still be
+matched to its player. Duplicate or missing slot identities are not guessed;
+reports outside the room's observation interval are excluded, allowing five
+seconds after its last view for the final failure report.
+
+If the server names nobody and the hook has no usable player-specific
+failure, the banner says that the server did not identify the failed
+connection. The detail below it distinguishes a missing hook report from a
+hook peer that could not be matched to the server roster. Signal bars, RTT,
+or a missing report alone never become a named connection-failure verdict.
+Hidden players remain **Hidden player**. No addresses, card IDs or serials
+are sent to the page.

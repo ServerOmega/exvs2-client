@@ -1431,6 +1431,12 @@ public static class ClientCurrentRoom
             // [2026-12-11 room issues] who had trouble and why: the matchmaker's per-seat words (every view of the room), plus what the
             // hooks here saw (kept after the room is gone, so an older matchmaker still gets an answer). IPv6 of this PC for the advice line.
             var memos = watch.HookMemos(snap.RoomId, first, refresh: !live);
+            // The final report may follow the last poll, but later rooms' failures must not be attached here.
+            var hookUntil = live ? watch.Now() : g.Max(x => x.Room.LastSeen).AddSeconds(5);
+            memos = memos.Select(m => m with
+            {
+                Fails = m.Fails.Where(f => f.At >= first.LocalDateTime && f.At <= hookUntil.LocalDateTime).ToList(),
+            }).ToList();
             var v6 = ClientRoomIssues.V6State(memos);
             var (localIssues, unmatchedLocal) = ClientRoomIssues.LocalIssues(snap, memos);
             var serverIssues = g.SelectMany(x => x.Room.Room!.Seats).Where(x => x.Pk is not null && x.Issues is { Count: > 0 }).GroupBy(x => x.Pk!)
@@ -1505,11 +1511,11 @@ public static class ClientCurrentRoom
                 var portIssue = loadKind is null && own && ClientRoomIssues.PortEvidence(codes, deadKind, ClientRoomIssues.ReachedDirectly(memos, s.Sk), v6)
                     ? ClientRoomIssues.DescribePort(you, codes) : null;
                 var loadIssue = loadKind is null ? null : ClientRoomIssues.LoadExitIssue(shownName, you, loadKind);
+                if (issue is null && loadKind is null && issuesOn && !s.Cpu && s.Pk is not null
+                    && !codes.Contains(RoomIssueWire.Pair) && localIssues.ContainsKey(s.Pk))
+                    issue = ClientRoomIssues.LocalLine(shownName);
                 if (loadIssue is not null) loadLines.Add(loadIssue);
                 else if (issue is not null) issueLines.Add(issue);
-                // one cab here couldn't hear this player: said as this PC's view, never as a word on the player for the whole room
-                else if (issuesOn && !s.Cpu && s.Pk is not null && !codes.Contains(RoomIssueWire.Pair) && localIssues.ContainsKey(s.Pk))
-                    issueLines.Add(ClientRoomIssues.LocalLine(shownName));
                 if (loadKind is null && issuesOn && codes.Contains(RoomIssueWire.Pair) && s.Pk is not null) pairSeen.Add((s.Pk, pairWith, shownName, you));
                 if (loadKind is null && own && s.Pk is not null && ownCause is not null && codes.Contains(RoomIssueWire.Pair)) pairCause[s.Pk] = ownCause;
                 // [2026-12-13 room ipv6 tag] "No IPv6" for a seat that had trouble, when its PC has none: what its own Client said (everyone sees it); for
@@ -1518,6 +1524,11 @@ public static class ClientCurrentRoom
                 var noIpv6 = loadKind is null && troubled && (s.Ipv6 == false || s.Ipv6 is null && own && v6 == "none");
                 if (portIssue is not null) ownPortIssue = true;
                 if (you && relayedNow) ownRelayed = true;
+                var rowIssue = issue;
+                if (rowIssue is null && loadKind is null && issuesOn && codes.Contains(RoomIssueWire.Pair)
+                    && pairWith is not null && snap.Seats.FirstOrDefault(x => !x.Cpu && x.Pk == pairWith) is { } other)
+                    rowIssue = ClientRoomIssues.PairLine(shownName, you,
+                        other.Hidden ? "Hidden player" : other.Name ?? "A player", false) with { Pill = "Pair connection failed" };
                 return new
                 {
                     team = gameTeam is not null && gameTeam.TryGetValue(SeatId(snap.Seats, s), out var gt) ? gt : sides.IndexOf(s.Side) + 1,
@@ -1545,7 +1556,7 @@ public static class ClientCurrentRoom
                     relayed = relayedNow,
                     // [2026-12-11 room issues] was on the relay when the room ended (a finished room keeps its last relay state)
                     relayedLast = !live && !s.Cpu && s.Sk is not null && lastRelayMarks.Contains(s.Sk),
-                    issue = issue is null ? null : (object)new { code = issue.Code, pill = issue.Pill, tip = issue.Tip, line = issue.Line },
+                    issue = rowIssue is null ? null : (object)new { code = rowIssue.Code, pill = rowIssue.Pill, tip = rowIssue.Tip, line = rowIssue.Line },
                     portIssue = portIssue is null ? null : (object)new { code = portIssue.Code, pill = portIssue.Pill, tip = portIssue.Tip, line = portIssue.Line },
                     loadExit = loadIssue is null ? null : (object)new { kind = loadKind, pill = loadIssue.Pill, tip = loadIssue.Tip, line = loadIssue.Line },
                     loadRepeat = loadRepeat is null ? null : (object)new { count = loadRepeat.Value.Count, pill = loadRepeat.Value.Pill, tip = loadRepeat.Value.Tip },
@@ -1563,7 +1574,8 @@ public static class ClientCurrentRoom
                 issueLines.Add(ClientRoomIssues.PairLine(p.Name, p.You, other.Name, other.You, pairCause.TryGetValue(p.Pk, out var pc) ? pc : pairCause.TryGetValue(other.Pk, out var oc) ? oc : null));
             }
             // a failed room nobody can be named for (or a cab here heard a seat drop that can't be matched)
-            if (issuesOn && issueLines.Count == 0 && (unmatchedLocal || !live && endReason == "failed")) issueLines.Add(ClientRoomIssues.Unnamed());
+            var missingEvidence = issuesOn && issueLines.Count == 0 && (unmatchedLocal || !live && (endReason is "failed" or "noshow"));
+            if (missingEvidence) issueLines.Add(ClientRoomIssues.MissingFailureEvidence(unmatchedLocal));
             // [2026-12-14 prepare check] the game's own check while preparing the match failed.
             // [2026-12-16] A drop before any battle is the same failed connection. When no line already names a cause, say the check
             // (timed out, no packets, and the rest) instead of only "lost connection". A saved battle keeps its own result.
@@ -1585,6 +1597,8 @@ public static class ClientCurrentRoom
                 issueLines = issueLines.Select(l => l.Line).Distinct().ToList(),
                 // [2026-12-13] the banner body ("Match didn't start: " + this): every affected seat once, no router lines
                 issueText = ClientRoomIssues.Banner(issueLines),
+                failureDetails = issuesOn && loadLines.Count == 0 && (missingEvidence || unmatchedLocal)
+                    ? ClientRoomIssues.MissingFailureEvidence(unmatchedLocal).Tip : null,
                 // [2026-12-16 load exit] sentences for seats whose game quit or ended during loading (not lower-cased)
                 loadExitText = loadLines.Count == 0 ? null : string.Join(" ", loadLines.Select(l => l.Line).Distinct()),
                 selfHint,

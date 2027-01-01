@@ -90,9 +90,11 @@ public static class ClientRoomIssues
             youA ? $"You and {nameB} couldn't connect to each other{because}." : $"{nameA} and {nameB} couldn't connect to each other{because}.", youA);
     }
 
-    /// <summary>[2026-12-13] What only a cab here saw (one cab's report names nobody for the room): no pill on that player.</summary>
+    /// <summary>What only a cab here saw, explicitly labelled as a local observation rather than a room-wide verdict.</summary>
     public static SeatIssue LocalLine(string name) =>
-        new("local", null, "Only your game reported this.", $"Your game couldn't connect to {name}.", true);
+        new("local", "Not reached by your game",
+            "Your hook reported this connection failure. This is your game's observation, not proof that this player caused the match to fail.",
+            $"Your game couldn't connect to {name}.", true);
 
     /// <summary>The router word of the player's own seat as a pill and line, else null.</summary>
     public static SeatIssue? DescribePort(bool you, IEnumerable<string> codes)
@@ -223,7 +225,7 @@ public static class ClientRoomIssues
     /// What the hooks here say about a room's seats: the seats a cab here could not hear, by per-room pilot key, with the hook's kind
     /// ("unreachable", "never", "silent", "left"). A FastRoomFail line names seats by relay slot + 1; they are matched by the room view's
     /// <c>RelaySlot</c>. [2026-12-13] A seat a cab here only heard about from another cab ("peer") is left out, and these are never
-    /// shown as a word on that seat for the room (one cab's view): only as "Your game couldn't connect to X". Also returns whether some
+    /// shown as a room-wide verdict: only as "Your game couldn't connect to X" and a local-observation label. Also returns whether some
     /// named seat could not be matched (an older matchmaker sends no slots).
     /// </summary>
     public static (Dictionary<string, string> BySeat, bool Unmatched) LocalIssues(RoomSnap room, IEnumerable<HookRoomMemo> memos)
@@ -237,8 +239,10 @@ public static class ClientRoomIssues
                 if (f.Unmapped) { unmatched = true; continue; }   // [2026-12-13] direct path, no relay grant: no seat number to match
                 foreach (var n in f.Seats)
                 {
-                    var seat = room.Seats.FirstOrDefault(s => !s.Cpu && !s.You && s.RelaySlot == n - 1 && s.Pk is not null && s.Sk != m.OwnSk);
-                    if (seat?.Pk is not { } pk) { unmatched = true; continue; }
+                    var candidates = room.Seats.Where(s => !s.Cpu && s.RelaySlot == n - 1).Take(2).ToList();
+                    if (candidates.Count != 1 || candidates[0].You || candidates[0].Sk == m.OwnSk
+                        || candidates[0].Pk is not { } pk || room.Seats.Count(s => s.Pk == pk) != 1)
+                    { unmatched = true; continue; }
                     map.TryAdd(pk, f.Kind);
                 }
             }
@@ -273,6 +277,13 @@ public static class ClientRoomIssues
     /// <summary>The line for a room that failed when nobody can be named.</summary>
     public const string UnnamedLine = "A player's game couldn't connect.";
     public static SeatIssue Unnamed() => new("unnamed", null, "", UnnamedLine, true);
+
+    internal static SeatIssue MissingFailureEvidence(bool unmatchedLocal) =>
+        new("unnamed", null,
+            unmatchedLocal
+                ? "Your hook reported a failure, but its peer or relay seat could not be matched to the server's player roster."
+                : "Your hook has no player-specific connection-failure report for this room. Signal bars and missing reports do not establish who caused the failure.",
+            "The server did not identify which player's connection failed.", true);
 
     /// <summary>[2026-12-16 load exit] What this Client, or a Client the server forwarded, saw for this match. Not a connection failure.</summary>
     public static SeatIssue LoadExitIssue(string name, bool you, string kind) => kind switch

@@ -417,7 +417,8 @@ dialog.privroomdlg .roomcode-in { flex: 1 1 160px; min-width: 0; text-transform:
 .rsb-total { margin-left: auto; font-size: 20px; font-variant-numeric: tabular-nums; }
 .rsb-seat { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
 .rsb-head + .rsb-seat { border-top: 0; }
-.rsb-seat.dropped { outline: 2px solid var(--bad); outline-offset: -2px; border-radius: 6px; padding-left: 4px; padding-right: 4px; }
+.rsb-seat.dropped, .rsb-seat.connection-issue { outline: 2px solid var(--bad); outline-offset: -2px; border-radius: 6px; padding-left: 4px; padding-right: 4px; }
+.rsb-seat.connection-issue[data-room-issue="local"], .rsb-seat.connection-issue[data-room-issue="pair"] { outline-color: var(--warn); }
 /* The suit + pilot pair (exvs2SuitPics) is wider than one thumbnail: size the art box to its contents so neither
    picture is clipped or squeezed. Suit 72x44 and pilot 36x48 keep their usual aspect ratios. */
 .rsb-art { min-width: 64px; min-height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 6px; }

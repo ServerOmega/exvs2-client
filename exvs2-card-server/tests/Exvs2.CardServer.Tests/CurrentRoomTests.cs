@@ -268,13 +268,21 @@ public class CurrentRoomTests
         {
             var t0 = DateTimeOffset.FromUnixTimeSeconds(Played);
             var a = new RoomSnapshotStore(dir);
-            a.Note(Snap(Room, ("ALPHA", SeatKeys.Pilot(Room, 1)), ("BRAVO", SeatKeys.Pilot(Room, 2))), t0);
+            var initial = Snap(Room, ("ALPHA", SeatKeys.Pilot(Room, 1)), ("BRAVO", SeatKeys.Pilot(Room, 2)));
+            a.Note(initial with { Seats = initial.Seats.Select((s, i) => s with { RelaySlot = i, Relayed = true, PingMs = 88 }).ToList() }, t0);
             a.Note(Snap(Room, (null, SeatKeys.Pilot(Room, 1)), ("BRAVO", SeatKeys.Pilot(Room, 2))), t0.AddSeconds(30));
             var b = new RoomSnapshotStore(dir);
             var e = b.Find(Room, Played);
             Assert.NotNull(e);
             Assert.Equal("ALPHA", e!.Seats.Single(s => s.Pk == SeatKeys.Pilot(Room, 1)).Name);
             Assert.All(e.Seats, s => Assert.False(s.You));
+            Assert.Equal(new int?[] { 0, 1 }, e.Seats.Select(s => s.RelaySlot));
+            Assert.All(e.Seats, s => { Assert.Null(s.PingMs); Assert.False(s.Relayed); });
+            var memo = new HookRoomMemo(t0, "own", "folder", null,
+                new[] { new HookRoomLog.Fail(t0.LocalDateTime, new[] { 2 }, "silent") }, null);
+            var (issues, unmatched) = ClientRoomIssues.LocalIssues(initial with { Seats = e.Seats }, new[] { memo });
+            Assert.False(unmatched);
+            Assert.Equal("silent", issues[SeatKeys.Pilot(Room, 2)]);
             Assert.Null(b.Find(Room + 1, Played));
             Assert.DoesNotContain("SERIAL", File.ReadAllText(Path.Combine(dir, "room-snapshots.json")));
         }
