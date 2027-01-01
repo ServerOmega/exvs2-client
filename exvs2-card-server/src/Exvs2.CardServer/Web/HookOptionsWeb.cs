@@ -59,6 +59,7 @@ public static class HookOptionsWeb
                         val = set is not null ? (set.Value ?? set.Default ?? def) : def;
                     }
                 }
+                if (HookDllSettings.IsMicroDupSendKey(opt.Key)) val = rt.Hooks.MicroDupSend ? "1" : "0";
                 perKey[opt.Key].Add(val);
             }
         }
@@ -82,7 +83,7 @@ public static class HookOptionsWeb
             HookPlayerOptions.All.Select(o =>
             {
                 var shared = HookDllSettings.IsNetcodeLocked(o.Key);   // [2026-12-14] the shared profile and every other netcode key the Client resets on each start
-                var locked = o.Locked || (shared && netcodeLocked);
+                var locked = o.Locked || (shared && netcodeLocked && !HookDllSettings.IsMicroDupSendKey(o.Key));
                 var note = o.LockedNote ?? (locked ? NetcodeSharedNote : null);
                 return new CatalogOption(o.Key, o.Group, o.Label, o.Note, o.Kind,
                     HookPlayerOptions.EffectiveDefault(o.Key, o.Default), o.Options, o.OptionLabels, locked, note, o.Parent,
@@ -96,6 +97,16 @@ public static class HookOptionsWeb
         if (!HookDllSettings.IsKnownKey(key)) throw new ApiException(400, "unknown_key", $"Unknown hook setting '{key}'.");
         var games = rt.Games.List();
         if (games.Count == 0) throw new ApiException(400, "no_folder", "Add a game folder first (Setup step 1, or Settings › Game folders).");
+        if (HookDllSettings.IsMicroDupSendKey(key))
+        {
+            var on = value is not ("0" or "off" or "false" or "no");
+            if (value is not ("0" or "1" or "off" or "on" or "false" or "true" or "no" or "yes" or "auto"))
+                throw new ApiException(400, "hook_option", "Micro duplicate sends is on or off.");
+            rt.Settings.MicroDupSend = on;
+            rt.Settings.Save(rt.Config.DataDir);
+            rt.Hooks.MicroDupSend = on;
+            value = on ? "auto" : "0";
+        }
         IReadOnlyList<HookDllSettings.SetAllResult> res;
         try { res = rt.Hooks.SetEverywhere(games.Select(g => (g.Name, g.Path)), key, value); }
         catch (GameFolderException ex) { throw new ApiException(400, "hook_option", ex.Message); }

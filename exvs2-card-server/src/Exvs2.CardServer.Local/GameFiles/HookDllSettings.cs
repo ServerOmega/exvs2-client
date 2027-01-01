@@ -708,13 +708,18 @@ public sealed class HookDllSettings
     /// [2026-12-14] Puts every <see cref="NetcodeKeys"/> key back to its shipped default (<see cref="NetcodeResetDefaults"/>), whatever the
     /// ini had (a missing key is added with its comment). Every other line stays as it is: display, overlay, controller and card keys, keys
     /// the Client doesn't know, comments and order. <paramref name="changes"/> lists what changed ("MicroDupSendMs 0 -> auto", or
-    /// "Key added=value"). True when the document changed.
+    /// "Key added=value"). True when the document changed. <paramref name="microDupSend"/> false writes MicroDupSendMs=0 and still
+    /// resets every other netcode key.
     /// </summary>
-    public static bool ApplyNetcodeReset(IniText doc, out List<string> changes)
+    public static bool ApplyNetcodeReset(IniText doc, out List<string> changes) => ApplyNetcodeReset(doc, out changes, microDupSend: true);
+
+    /// <summary>Like <see cref="ApplyNetcodeReset(IniText, out List{string})"/>, with the player's micro duplicate send choice.</summary>
+    public static bool ApplyNetcodeReset(IniText doc, out List<string> changes, bool microDupSend)
     {
         changes = new List<string>();
-        foreach (var (key, value) in NetcodeResetDefaults)
+        foreach (var (key, shipped) in NetcodeResetDefaults)
         {
+            var value = IsMicroDupSendKey(key) && !microDupSend ? "0" : shipped;
             var have = doc.Get(Section, key);
             if (have is null)
             {
@@ -741,7 +746,7 @@ public sealed class HookDllSettings
         if (!File.Exists(path)) return Array.Empty<string>();
         var bytes = CabFileIo.ReadShared(path) ?? throw new IOException("The hook ini can't be read.");
         var doc = IniText.Parse(bytes);
-        ApplyNetcodeReset(doc, out var changes);
+        ApplyNetcodeReset(doc, out var changes, MicroDupSend);
         return changes.Where(c => c.Contains(" -> ", StringComparison.Ordinal)
             && !(ignoreExactMath && c.StartsWith(NetcodeFingerprint.ExactMathKey + " ", StringComparison.Ordinal))).ToList();
     }
@@ -766,26 +771,36 @@ public sealed class HookDllSettings
     /// The always-on keys (<see cref="HiddenAlwaysOnKeys"/>) are left out: the hook ignores any value for them. Empty when there is no ini
     /// (no hook in that folder). Throws <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/> when the file can't be read.
     /// </summary>
-    public static IReadOnlyList<NetcodeMismatch> NetcodeMismatches(string folder)
+    public static IReadOnlyList<NetcodeMismatch> NetcodeMismatches(string folder) => NetcodeMismatches(folder, microDupSend: true);
+
+    /// <summary>Like <see cref="NetcodeMismatches(string)"/>, with the player's micro duplicate send choice (off expects MicroDupSendMs=0).</summary>
+    public static IReadOnlyList<NetcodeMismatch> NetcodeMismatches(string folder, bool microDupSend)
     {
         var path = Path.Combine(Path.GetFullPath(folder), IniName);
         if (!File.Exists(path)) return Array.Empty<NetcodeMismatch>();
         var bytes = CabFileIo.ReadShared(path) ?? throw new IOException("The hook ini can't be read.");
-        return NetcodeMismatches(IniText.Parse(bytes));
+        return NetcodeMismatches(IniText.Parse(bytes), microDupSend);
     }
 
     /// <summary>[2026-12-15] <see cref="NetcodeMismatches(string)"/> for an ini document already read.</summary>
-    public static IReadOnlyList<NetcodeMismatch> NetcodeMismatches(IniText doc)
+    public static IReadOnlyList<NetcodeMismatch> NetcodeMismatches(IniText doc) => NetcodeMismatches(doc, microDupSend: true);
+
+    /// <summary>Like <see cref="NetcodeMismatches(IniText)"/>, with the player's micro duplicate send choice.</summary>
+    public static IReadOnlyList<NetcodeMismatch> NetcodeMismatches(IniText doc, bool microDupSend)
     {
         var list = new List<NetcodeMismatch>();
-        foreach (var (key, value) in NetcodeResetDefaults)
+        foreach (var (key, shipped) in NetcodeResetDefaults)
         {
+            var value = IsMicroDupSendKey(key) && !microDupSend ? "0" : shipped;
             var have = doc.Get(Section, key)?.Trim();
             if (have is not null && string.Equals(have, value, StringComparison.OrdinalIgnoreCase)) continue;
             list.Add(new NetcodeMismatch(key, SettingName(key), have, value));
         }
         return list;
     }
+
+    /// <summary>This Client's mismatch list for <paramref name="folder"/>, using <see cref="MicroDupSend"/>.</summary>
+    public IReadOnlyList<NetcodeMismatch> FolderNetcodeMismatches(string folder) => NetcodeMismatches(folder, MicroDupSend);
 
     /// <summary>[2026-12-14] How the check before a cab starts ended: Ok (nothing differs), Reset (the settings differed and were put back) or
     /// CouldNotReset (they differ and the reset couldn't run; <see cref="NetcodeStartCheck.Message"/> says why in one plain line).</summary>
@@ -1179,6 +1194,23 @@ public sealed class HookDllSettings
     /// changed. False only when the operator ticks Advanced › Unlock netcode settings.</summary>
     public bool LockNetcode { get; set; } = true;
 
+    /// <summary>Hook ini key for the second send of each input. The hook treats 0 as off.</summary>
+    public const string MicroDupSendKey = "MicroDupSendMs";
+
+    /// <summary>True (default): every start writes <see cref="MicroDupSendKey"/>=auto. False: every start writes 0, and the
+    /// netcode check accepts that off value. Every other netcode key is still reset.</summary>
+    public bool MicroDupSend { get; set; } = true;
+
+    /// <summary>The ini value for the current <see cref="MicroDupSend"/> choice: auto when on, 0 when off.</summary>
+    public string MicroDupSendIniValue => MicroDupSend ? "auto" : "0";
+
+    /// <summary>True when <paramref name="key"/> is the micro duplicate send switch.</summary>
+    public static bool IsMicroDupSendKey(string key) => string.Equals(key, MicroDupSendKey, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The reset table for this Client: shipped defaults, except <see cref="MicroDupSendKey"/> is 0 when the player turned it off.</summary>
+    public IReadOnlyList<(string Key, string Value)> ResetDefaults =>
+        NetcodeResetDefaults.Select(d => IsMicroDupSendKey(d.Key) ? (d.Key, MicroDupSendIniValue) : d).ToList();
+
     public string ShippedDirectory => _shippedDir;
     public string ShippedDll => Path.Combine(_shippedDir, ExeFingerprints.HookDllName);
     public bool HasShipped => File.Exists(ShippedDll);
@@ -1294,11 +1326,17 @@ public sealed class HookDllSettings
         value = Normalize(key, value);
         if (IsHiddenAlwaysOn(key) && !Truthy(value)) throw new GameFolderException(NetcodeAlwaysOnMessage);   // [2026-12-13] netcode lock
         if (IsAlwaysOn(key)) value = "1";   // [2026-12-10] HolePunch, Ipv6Direct and FastRoomFail are always on
-        if (LockNetcode && TryLockedValue(key, out var locked) && !string.Equals(locked, value, StringComparison.OrdinalIgnoreCase))
+        if (LockNetcode && IsMicroDupSendKey(key))
+        {
+            if (!string.Equals(MicroDupSendIniValue, value, StringComparison.OrdinalIgnoreCase))
+                throw new GameFolderException(NetcodeLockedMessage);
+        }
+        else if (LockNetcode && TryLockedValue(key, out var locked) && !string.Equals(locked, value, StringComparison.OrdinalIgnoreCase))
             throw new GameFolderException(NetcodeLockedMessage);
         var ini = Path.Combine(folder, IniName);
         var before = CabFileIo.ReadShared(ini);
         var doc = before is null ? IniText.Parse(Encoding.ASCII.GetBytes(DefaultIni(lockNetcode: LockNetcode))) : IniText.Parse(before);
+        if (before is null && LockNetcode && !MicroDupSend) doc.Set(Section, MicroDupSendKey, "0");
         ApplyPingOverlayDefaultOn(doc);   // before the player's own value, so turning the overlay off here stays off
         ApplyDefaults20261208(doc, out _);   // [2026-12-08] same rule: the one-time move first, then the player's own value below wins
         ApplyInputDelayDefaults(doc, out _);   // [2026-12-08] input delay defaults: same rule
@@ -1351,7 +1389,12 @@ public sealed class HookDllSettings
         if (!IsKnownKey(key)) throw new GameFolderException($"Unknown hook setting '{key}'.");
         value = Normalize(key, value);   // a bad value is the same for every cab: refuse it before writing any
         if (IsHiddenAlwaysOn(key) && !Truthy(value)) throw new GameFolderException(NetcodeAlwaysOnMessage);   // [2026-12-13] netcode lock
-        if (LockNetcode && TryLockedValue(key, out var locked) && !string.Equals(locked, value, StringComparison.OrdinalIgnoreCase))
+        if (LockNetcode && IsMicroDupSendKey(key))
+        {
+            if (!string.Equals(MicroDupSendIniValue, value, StringComparison.OrdinalIgnoreCase))
+                throw new GameFolderException(NetcodeLockedMessage);
+        }
+        else if (LockNetcode && TryLockedValue(key, out var locked) && !string.Equals(locked, value, StringComparison.OrdinalIgnoreCase))
             throw new GameFolderException(NetcodeLockedMessage);
         var list = new List<SetAllResult>();
         foreach (var (name, path) in folders)
@@ -1403,6 +1446,7 @@ public sealed class HookDllSettings
         if (!File.Exists(ini))
         {
             File.WriteAllText(ini, DefaultIni(switches, LockNetcode), Encoding.ASCII);
+            ApplyMicroDupSendToIni(folder);
             notes.Add(switches is null || switches.Values.All(v => v) ? $"Wrote {IniName} with every patch on." : $"Wrote {IniName} with {OnText(switches)}.");
         }
         else if (EnsureIniKeys(folder, out var iniChange) && IniKeysChangeText(iniChange) is { Length: > 0 } iniNote)
@@ -1458,6 +1502,7 @@ public sealed class HookDllSettings
         if (!File.Exists(path))
         {
             File.WriteAllText(path, DefaultIni(lockNetcode: LockNetcode), Encoding.ASCII);
+            ApplyMicroDupSendToIni(folder);
             MoveFrametimingToParticleSafeDefaults(folder);
             change = IniKeysChange.Written;
             return true;
@@ -1486,7 +1531,7 @@ public sealed class HookDllSettings
                 if (doc.Get(Section, k) is { } have && !string.Equals(have.Trim(), v, StringComparison.Ordinal)) updated |= doc.Set(Section, k, v);
         var netcodeReset = new List<string>();
         if (LockNetcode)   // [2026-12-14] every start: every other netcode key goes back to the shipped default too (an operator who unlocked netcode keeps their own values)
-            updated |= ApplyNetcodeReset(doc, out netcodeReset);
+            updated |= ApplyNetcodeReset(doc, out netcodeReset, MicroDupSend);
         LastNetcodeReset = netcodeReset;
         if (dropRetired) removed |= DropRetiredKeys(doc);
         updated |= ApplyNetcodeLock(doc, out _);   // [2026-12-13] netcode lock: the delay netcode line is removed (hook built-in on)
@@ -1503,6 +1548,18 @@ public sealed class HookDllSettings
         if (firstTesterMove) MoveFrametimingToTesterDefaults(folder);
         MoveFrametimingToParticleSafeDefaults(folder);
         return true;
+    }
+
+    /// <summary>Writes MicroDupSendMs=0 into a newly created ini when the player turned micro duplicate sends off. No-op when it is on.</summary>
+    void ApplyMicroDupSendToIni(string folder)
+    {
+        if (!LockNetcode || MicroDupSend) return;
+        var path = Path.Combine(folder, IniName);
+        if (!File.Exists(path)) return;
+        var doc = IniText.Parse(File.ReadAllBytes(path));
+        if (string.Equals(doc.Get(Section, MicroDupSendKey)?.Trim(), "0", StringComparison.OrdinalIgnoreCase)) return;
+        doc.Set(Section, MicroDupSendKey, "0");
+        File.WriteAllBytes(path, CrlfNoBom(doc.ToBytes()));
     }
 
     /// <summary>Removes <see cref="RetiredKeys"/> and the "; Key: ..." comment above each. True when the document changed.</summary>
@@ -1563,6 +1620,7 @@ public sealed class HookDllSettings
                     if (!hadIni)
                     {
                         File.WriteAllText(Path.Combine(folder, IniName), DefaultIni(switches, LockNetcode), Encoding.ASCII);
+                        ApplyMicroDupSendToIni(folder);
                         tail = switches is null || switches.Values.All(v => v) ? $" Wrote {IniName} with every patch on." : $" Wrote {IniName} with {OnText(switches)}.";
                     }
                     else

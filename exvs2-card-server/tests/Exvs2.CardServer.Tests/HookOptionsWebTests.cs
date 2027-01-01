@@ -103,7 +103,7 @@ public class HookOptionsWebTests
         // [2026-12-14] the credit is a netcode key the Client resets to the shipped value on every start, so it is locked too
         var credit = cat.Single(x => x!["key"]!.GetValue<string>() == "EarlySendDelayCredit")!;
         Assert.True(credit["locked"]!.GetValue<bool>());
-        Assert.True(cat.Single(x => x!["key"]!.GetValue<string>() == "MicroDupSendMs")!["locked"]!.GetValue<bool>());
+        Assert.False(cat.Single(x => x!["key"]!.GetValue<string>() == "MicroDupSendMs")!["locked"]!.GetValue<bool>());   // player can turn micro duplicate sends off
         Assert.False(cat.Single(x => x!["key"]!.GetValue<string>() == "TapLatch")!["locked"]!.GetValue<bool>());   // controller keys stay free
         Assert.Equal("EarlyInputSend", credit["parent"]!.GetValue<string>());
         // debug and held timing keys stay out ([2026-12-13] LatencyProbe and LateFrameStart are listed under Advanced now)
