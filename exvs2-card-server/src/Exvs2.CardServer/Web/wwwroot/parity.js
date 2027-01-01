@@ -810,7 +810,7 @@ pages.players = async () => {
   const sigOf = (...a) => JSON.stringify(a);
   // [2026-12-13 server tags] the server's name, then its tag (if the Client knows how it relates to your server)
   const plServerCell = (label, tag) => {
-    const td = el("td", { "data-label": "Server" }, el("span", { class: "plsrvname", text: label }));
+    const td = el("td", { "data-label": "Server" }, el("span", { class: "plsrvname", text: label, title: label }));
     if (tag) td.append(" ", el("span", { class: "pill pl-srvtag pl-srv-" + tag, text: PL_SERVER_TAGS[tag].text, title: PL_SERVER_TAGS[tag].title }));
     return td;
   };
@@ -823,7 +823,7 @@ pages.players = async () => {
       [sigOf(p.name, p.profileKey, plRowTone(seat).cls, nameNote(p)?.text || "", !!p.vpn), () => nameCell(p, seat)],
       [sigOf(p.state, p.activity, p.waiting, p.room, p.privateRoom, !!(p.relayed || seat?.relayed), serverId, notLinked, notLinked ? (listed.find(x => x.id === serverId)?.label || serverLabel) : null),
         () => { const td = statusCell(p, serverId, serverLabel); const rpill = relayPill(p, seat); if (rpill) td.append(" ", rpill); return td; }],
-      [plModeText(p), () => el("td", { "data-label": "Mode", text: plModeText(p) })],
+      [plModeText(p), () => el("td", { class: "plmode", "data-label": "Mode", text: plModeText(p) })],
       [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured, p2p(seat), p.blockedByFilter, p.p2pMs, p.p2pMeasured, p.p2pAgeSeconds), () => connCell(p, seat)],
       ...flairParts(p, labels),
       [p.clientVersion || "", () => ver(p.clientVersion, " plcli")], [p.gameVersion || "", () => ver(p.gameVersion, " plgame")],

@@ -77,15 +77,16 @@ test("Medium cards: two-panel layout with the name bar and the suit panel on the
   const css = fs.readFileSync(path.join(www, "parity.css"), "utf8");
   assert.match(css, /\.plfit table\.plmode-medium > tbody \{ display: grid; grid-template-columns: repeat\(auto-fill/);
   assert.match(css, /\.plfit table\.plmode-medium td\[data-label="Player"\] \{ grid-column: 1 \/ 4; grid-row: 1;[^}]*background: #01080d/);
-  assert.match(css, /\.plfit table\.plmode-medium td\.plsuit \{ grid-column: 4; grid-row: 1 \/ span 3;/);
-  assert.match(css, /\.plfit table\.plmode-medium td\[data-label="Mode"\] \{ grid-column: 1; grid-row: 3;/);
-  assert.doesNotMatch(css, /plmode-medium td\[data-label="Match type"\]/);
+  assert.match(css, /\.plfit table\.plmode-medium > tbody > tr > td\.plsuit \{ grid-column: 4; grid-row: 1 \/ span 4;/);
+  assert.match(css, /\.plfit table\.plmode-medium td\.plmode, .*td\[data-label="Mode"\].*grid-column: 1; grid-row: 4;/);
+  assert.match(css, /\.plfit table\.plmode-medium > tbody \{[^}]*grid-auto-rows: 1fr;/);
+  assert.match(js, /class: "plmode", "data-label": "Mode"/);
 });
 
 test("Medium cards: no favorite suit means no right panel and no placeholder", () => {
   const css = fs.readFileSync(path.join(www, "parity.css"), "utf8");
   assert.match(css, /\.plfit table\.plmode-medium td\.plsuit\.plsuit-none \{ display: none; \}/);
-  assert.match(css, /\.plfit table\.plmode-medium > tbody > tr:has\(> td\.plsuit-none\) \{ grid-template-columns: auto auto minmax\(0, 1fr\); \}/);
+  assert.match(css, /\.plfit table\.plmode-medium > tbody > tr:has\(> td\.plsuit-none\) \{ grid-template-columns: auto minmax\(0, 1fr\) auto; \}/);
   const block = css.slice(css.indexOf("[2026-12-17 medium cards]"));
   assert.doesNotMatch(block, /svg|silhouette|placeholder/i);
 });
@@ -104,6 +105,13 @@ test("Medium cards: rows say their state so the status pill can be colored; At t
   assert.match(js, /el\("td", \{ "data-label": "Status", title: plInMatch\(p\) \? PL_MATCHED_TIP : null \}, el\("span", \{ text: plActivityWord\(p\)/);
   const css = fs.readFileSync(path.join(www, "parity.css"), "utf8");
   assert.match(css, /tr\[data-state="in_match"\] td\[data-label="Status"\] > span:first-child/);
+});
+
+test("Medium cards: long server names ellipsize with a tooltip, and the class badge keeps a fixed width", () => {
+  const css = fs.readFileSync(path.join(www, "parity.css"), "utf8");
+  assert.match(css, /\.plfit table\.plmode-medium td\[data-label="Server"\] \.plsrvname \{[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;/);
+  assert.match(css, /\.plfit table\.plmode-medium td\.plclass \.plplate, .*\.clschip \{ flex: 0 0 76px; width: 76px;/);
+  assert.match(js, /class: "plsrvname", text: label, title: label/);
 });
 
 test("Medium cards: in-match cards slide as a whole, cells stay in place; narrow panels keep the card layout", () => {

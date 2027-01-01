@@ -78,7 +78,7 @@ test("plServerTag: yours / cross-server / not linked, and no tag when the Client
 
 test("the Server cell shows the name then the tag; the tag is part of the cell signature; Connection badges are untouched", () => {
   assert.match(js, /const tag = plServerTag\(plCrossRel, serverId, listed\.find\(x => x\.active\)\?\.id\);\s*cells\.push\(\[sigOf\(serverLabel, tag\), \(\) => plServerCell\(serverLabel, tag\)\]\);/);
-  assert.match(js, /el\("td", \{ "data-label": "Server" \}, el\("span", \{ class: "plsrvname", text: label \}\)\)/);
+  assert.match(js, /el\("td", \{ "data-label": "Server" \}, el\("span", \{ class: "plsrvname", text: label, title: label \}\)\)/);
   assert.match(js, /class: "pill pl-srvtag pl-srv-" \+ tag/);
   // the via / NA / EU badges still come from the shared badges() in the Connection cell
   assert.match(js, /const td = el\("td", \{ "data-label": "Connection" \}, badges\(p\)\);/);
