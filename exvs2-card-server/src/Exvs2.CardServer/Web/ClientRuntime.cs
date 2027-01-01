@@ -969,6 +969,137 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
     /// <summary>[2026-11-24 security audit M8] The running game/web port answers on 127.0.0.1 only.</summary>
     public bool WebLoopbackOnly { get; private set; }
 
+    /// <summary>The stand-in LM is identified by a known LM address, or on this PC by a PCB that is not a managed cab.
+    /// A PCB that belongs to a managed cab is always a cab. Request PcbType is never the test.</summary>
+    public bool IsLmPeer(string pcb, System.Net.IPAddress? ip)
+    {
+        var foldersHaveSerials = true;
+        try
+        {
+            foreach (var g in Games.List())
+            {
+                if (GameFolderService.IsPcbOf(g.Path, pcb)) return false;
+                if (GameFolderService.PcbTags(g.Path).Count == 0) foldersHaveSerials = false;
+                try
+                {
+                    var cabIp = Games.State(g.Id).PcbIp;
+                    if (ip is not null && System.Net.IPAddress.TryParse(cabIp, out var cab))
+                    {
+                        if (cab.IsIPv4MappedToIPv6) cab = cab.MapToIPv4();
+                        var peer = ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip;
+                        if (cab.Equals(peer)) return false;
+                    }
+                }
+                catch (Exception) { }
+            }
+        }
+        catch (Exception) { return false; }
+        if (ip is null) return false;
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        foreach (var known in KnownLmAddresses())
+            if (known.Equals(ip)) return true;
+        // Same-PC LM often reaches the card server on loopback. Only treat that as the LM when every
+        // managed cab has a serial, so a cab whose serial is not written yet stays a cab.
+        if (foldersHaveSerials && (System.Net.IPAddress.IsLoopback(ip) || IsThisPc(ip)))
+        {
+            try { return Games.List().Count > 0; } catch (Exception) { return false; }
+        }
+        return false;
+    }
+
+    static bool IsThisPc(System.Net.IPAddress ip)
+    {
+        try
+        {
+            foreach (var a in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (a.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                foreach (var u in a.GetIPProperties().UnicastAddresses)
+                {
+                    var addr = u.Address;
+                    if (addr.IsIPv4MappedToIPv6) addr = addr.MapToIPv4();
+                    if (addr.Equals(ip)) return true;
+                }
+            }
+        }
+        catch (Exception) { }
+        return false;
+    }
+
+    /// <summary>Game-protocol peers: loopback always; when the port is LAN-open, this PC, managed cabs, and LM addresses.
+    /// The .245 / .246 / .250 multi-cab layout stays allowed because those addresses are this PC or cab IpAddress values.</summary>
+    public bool GamePeerAllowed(System.Net.IPAddress? ip, bool loopbackOnly)
+    {
+        if (ip is null) return false;
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (System.Net.IPAddress.IsLoopback(ip)) return true;
+        if (loopbackOnly) return false;
+        foreach (var known in KnownGamePeers())
+            if (known.Equals(ip)) return true;
+        return false;
+    }
+
+    IEnumerable<System.Net.IPAddress> KnownLmAddresses()
+    {
+        var set = new HashSet<System.Net.IPAddress>();
+        void Add(string? raw)
+        {
+            if (System.Net.IPAddress.TryParse((raw ?? "").Trim(), out var a))
+            {
+                if (a.IsIPv4MappedToIPv6) a = a.MapToIPv4();
+                set.Add(a);
+            }
+        }
+        try { Add(Lm.Status().LanIp); } catch (Exception) { }
+        try { Add(Settings.Lm.HubBindIp); Add(Settings.Lm.LanIp == "auto" ? null : Settings.Lm.LanIp); } catch (Exception) { }
+        try
+        {
+            foreach (var g in Games.List())
+            {
+                try { Add(Games.State(g.Id).LmIp); } catch (Exception) { }
+            }
+        }
+        catch (Exception) { }
+        return set;
+    }
+
+    IEnumerable<System.Net.IPAddress> KnownGamePeers()
+    {
+        var set = new HashSet<System.Net.IPAddress>(KnownLmAddresses());
+        try
+        {
+            foreach (var a in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (a.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                foreach (var u in a.GetIPProperties().UnicastAddresses)
+                {
+                    var ip = u.Address;
+                    if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+                    set.Add(ip);
+                }
+            }
+        }
+        catch (Exception) { }
+        try
+        {
+            foreach (var g in Games.List())
+            {
+                try
+                {
+                    var st = Games.State(g.Id);
+                    if (System.Net.IPAddress.TryParse(st.PcbIp, out var cab))
+                    {
+                        if (cab.IsIPv4MappedToIPv6) cab = cab.MapToIPv4();
+                        set.Add(cab);
+                    }
+                }
+                catch (Exception) { }
+            }
+        }
+        catch (Exception) { }
+        return set;
+    }
+
     private async Task StartServerAsync()
     {
         // [2026-11-22] heal closed cabs before the listen ports are read: a stale this-PC Server= port (from an older
@@ -979,8 +1110,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         // [2026-11-24 security audit M8] this PC only while every cab is local and LAN access is off
         bool loopbackOnly;
         if (ServerProfile) loopbackOnly = false;
-        else try { loopbackOnly = ListenScope.LoopbackOnly(Settings.LanWebAccess, Games.List().Select(g => Games.State(g.Id).Server)); }
-        catch (Exception ex) when (ex is not OperationCanceledException) { loopbackOnly = false; Log.Warn("web", "Couldn't read the cabs' Server= addresses, so the game port stays open to the LAN: " + ex.Message); }
+        else try { loopbackOnly = ListenScope.LoopbackOnly(Settings.LanWebAccess && Security.PasswordSet, Games.List().Select(g => Games.State(g.Id).Server)); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { loopbackOnly = true; Log.Warn("web", "Couldn't read the cabs' Server= addresses, so the game port stays on this PC only: " + ex.Message); }
         WebLoopbackOnly = loopbackOnly;
         Log.Info("web", loopbackOnly
             ? "The game and web port answers on this PC only (every cab uses 127.0.0.1). Settings › This PC › Allow other devices on the LAN opens it to your network."
@@ -989,6 +1120,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         Server = ServerHost.Build(Config, consoleLog: false, ext: new HostExtensions
         {
             GameLoopbackOnly = () => loopbackOnly,
+            GamePeerAllowed = ip => GamePeerAllowed(ip, loopbackOnly),
             Logging = b => b.AddProvider(new LogFeedProvider(Log)),
             Map = (app, ctx, _) => ClientWeb.Map(app, this, ctx),
         });
@@ -1216,7 +1348,18 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         Games.HasLocalStats = CardTakenOnServer;
         if (Server?.Context.Game is { } g)
         {
-            g.ClientCardForPcb = pcb => Games.CabCards.OverrideForPcb(pcb, Games.List());
+            g.ClientCardForPcb = pcb =>
+            {
+                var o = Games.CabCards.OverrideForPcb(pcb, Games.List());
+                if (o is null) return null;
+                try
+                {
+                    var folder = Games.List().FirstOrDefault(f => GameFolderService.IsPcbOf(f.Path, pcb));
+                    if (folder is not null && !Games.HookCard.On(folder.Id)) return null;
+                }
+                catch (Exception) { return null; }
+                return o;
+            };
             g.ClientCardMissingForPcb = pcb => Games.CabCards.ClientCardMissingForPcb(pcb, Games.List());
             // [2026-12-05] "Last used" in Your cards = when the card last signed in on a cab (not when it was handed over)
             // [2026-12-07] a card the player named in the Client but that the card server doesn't have yet gets that name when the game registers it
@@ -1691,6 +1834,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         Settings.Save(Config.DataDir);
         Log.Info("settings", $"Matchmaking server chosen: {e.Label} (tag secret {(Servers.HasSecret(id) ? "saved for it" : "not saved for it: asking it for this Client's own key")}).");
         RequestLiveSwitch();
+        try { await Moderation.OnceAsync(ct); } catch (OperationCanceledException) { throw; } catch (Exception) { }
         // [2026-11-22 tag keys] no secret saved: get this Client's own key in the background (the page shows the status)
         if (!Servers.HasSecret(id)) _ = Task.Run(async () => { try { await TagKeys.EnsureAsync(id); } catch (Exception ex) { Log.Warn("settings", "Couldn't get a key: " + ex.GetType().Name); } });
     }
@@ -1940,7 +2084,11 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         if (edit.CabUploads is bool cu) Settings.CabUploads = cu;
         if (edit.ContinueHookDiagnostics is bool cd) Settings.ContinueHookDiagnostics = cd;
         // [2026-12-17] edit.ClassProgression is ignored: class promotion and demotion is always on.
-        if (edit.LanWebAccess is bool lan && lan != Settings.LanWebAccess) { Settings.LanWebAccess = lan; Settings.RestartNeeded = true; }
+        if (edit.LanWebAccess is bool lan && lan != Settings.LanWebAccess)
+        {
+            if (lan && !Security.PasswordSet) throw new ApiException(400, "lan_password", "Set an operator password before allowing other devices on the LAN.");
+            Settings.LanWebAccess = lan; Settings.RestartNeeded = true;
+        }
         if (edit.RouterPortMap is bool rpm && rpm != Settings.RouterPortMap)
         {
             Settings.RouterPortMap = rpm;

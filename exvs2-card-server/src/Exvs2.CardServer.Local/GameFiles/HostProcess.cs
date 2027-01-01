@@ -30,13 +30,11 @@ public static class HostProcess
     {
         if (command.IndexOfAny(['/', Path.DirectorySeparatorChar]) >= 0)
             return File.Exists(command) ? command : null;
-        var outp = Run(Spawn, new[] { "--host", "sh", "-c", "command -v -- " + ShQuote(command) }, 2000);
+        var outp = Run(Spawn, new[] { "--host", "which", "--", command }, 2000);
         if (string.IsNullOrWhiteSpace(outp)) return null;
         var line = outp.Trim().Split('\n')[0].Trim();
         return line.StartsWith('/') ? line : null;
     }
-
-    static string ShQuote(string s) => "'" + s.Replace("'", "'\\''") + "'";
 
     /// <summary>
     /// Wrap a launch so it runs on the host: <c>flatpak-spawn --host --directory=… --env=K=V command args</c>.

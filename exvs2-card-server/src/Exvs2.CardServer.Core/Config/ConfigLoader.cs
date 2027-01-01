@@ -190,7 +190,12 @@ public static class ConfigLoader
         Url("game", c.Listen.Game);
         var admin = Url("admin", c.Listen.Admin);
         if (!IsLoopbackHost(admin.Host)) throw new ConfigException("listen.admin must be a loopback address (127.0.0.1, ::1 or localhost). Manage a remote server over SSH with the CLI.");
-        if (c.Listen.OwnerEnabled) Url("owner", c.Listen.Owner);
+        if (c.Listen.OwnerEnabled)
+        {
+            var owner = Url("owner", c.Listen.Owner);
+            if (!IsLoopbackHost(owner.Host) && owner.Scheme != "https")
+                throw new ConfigException("listen.owner must be loopback, or https when it is not loopback.");
+        }
         if (c.Matchmaking.MatchUrl.Length > 0 && !Uri.TryCreate(c.Matchmaking.MatchUrl, UriKind.Absolute, out _))
             throw new ConfigException("matchmaking.matchUrl must be an absolute URL (or empty).");
         if (c.Cards.PilotIdMax <= c.Cards.PilotIdMin) throw new ConfigException("cards.pilotIdMax must be above cards.pilotIdMin.");

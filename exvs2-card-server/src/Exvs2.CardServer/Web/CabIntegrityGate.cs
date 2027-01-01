@@ -89,6 +89,11 @@ public sealed class CabIntegrityGate
     {
         var g = FolderFor(pcb, ip);
         if (g is null) return true;
+        if (!CabIntegrity.Judged(g.Path))
+        {
+            _held[g.Path] = new IntegrityVerdict(new[] { new IntegrityProblem(IntegrityPart.Exe, IntegrityState.Missing) });
+            return false;
+        }
         var v = Fresh(g);
         _held[g.Path] = v;
         Reshow(g);   // a boot is a fresh check: a dismissed banner line for this cab comes back if the file is still bad

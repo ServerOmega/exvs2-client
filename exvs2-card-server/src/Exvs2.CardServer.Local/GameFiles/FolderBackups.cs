@@ -185,9 +185,16 @@ public sealed class FolderBackups
         {
             var all = Load(folder);
             var entry = all.FirstOrDefault(e => e.Id == id) ?? throw new GameFolderException("That backup isn't in this folder's catalog.");
-            var src = Path.Combine(BackupRoot(folder), entry.RelPath.Replace('/', Path.DirectorySeparatorChar));
+            var src = Path.GetFullPath(Path.Combine(BackupRoot(folder), entry.RelPath.Replace('/', Path.DirectorySeparatorChar)));
+            var backupRoot = Path.GetFullPath(BackupRoot(folder)).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (!src.StartsWith(backupRoot, StringComparison.OrdinalIgnoreCase) || entry.RelPath.Split('/', '\\').Any(p => p is "." or ".."))
+                throw new GameFolderException("That backup path is not valid.");
             if (!File.Exists(src)) throw new GameFolderException("The backup file is missing; nothing was changed.");
-            var dest = Path.Combine(folder, entry.OriginalName);
+            var destName = Path.GetFileName(entry.OriginalName);
+            if (string.IsNullOrEmpty(destName) || destName != entry.OriginalName) throw new GameFolderException("That backup path is not valid.");
+            var dest = Path.GetFullPath(Path.Combine(folder, destName));
+            var folderRoot = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (!dest.StartsWith(folderRoot, StringComparison.OrdinalIgnoreCase)) throw new GameFolderException("That backup path is not valid.");
             if (File.Exists(dest))
                 SnapshotLocked(folder, dest, force: true, move: entry.Kind == KindHook, note: "Replaced by restore");
             // After a hook move, dest is gone; write the restored copy.
@@ -234,7 +241,7 @@ public sealed class FolderBackups
         {
             if (OperatingSystem.IsWindows())
             {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = "explorer.exe", Arguments = "\"" + dir + "\"", UseShellExecute = true });
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = "explorer.exe", UseShellExecute = false, ArgumentList = { dir } });
                 return null;
             }
             var psi = new System.Diagnostics.ProcessStartInfo { FileName = "xdg-open", UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
@@ -311,7 +318,9 @@ public sealed class FolderBackups
             {
                 try
                 {
-                    var p = Path.Combine(BackupRoot(folder), e.RelPath.Replace('/', Path.DirectorySeparatorChar));
+                    var p = Path.GetFullPath(Path.Combine(BackupRoot(folder), e.RelPath.Replace('/', Path.DirectorySeparatorChar)));
+                    var root = Path.GetFullPath(BackupRoot(folder)).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                    if (!p.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
                     if (File.Exists(p)) File.Delete(p);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }

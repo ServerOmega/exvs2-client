@@ -484,6 +484,8 @@ public sealed partial class OldDbImport
                 CopyShared(original, path);
                 var hasWal = File.Exists(original + "-wal") && new FileInfo(original + "-wal").Length > 0;
                 if (hasWal) CopyShared(original + "-wal", path + "-wal");
+                var keySrc = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(original)) ?? ".", CardKeyAtRest.KeyFileName);
+                if (File.Exists(keySrc)) CopyShared(keySrc, System.IO.Path.Combine(dir, CardKeyAtRest.KeyFileName));
                 var pc = new PrivateCopy(original, dir, path, before);
                 using (var fs = File.OpenRead(path))
                 {

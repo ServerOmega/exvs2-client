@@ -87,7 +87,9 @@ public static class CardExchange
                     results.Add(new ResultLine(rr.GetString(0), rr.GetString(1), rr.GetInt64(2), rr.IsDBNull(3) ? null : rr.GetInt32(3),
                         rr.IsDBNull(4) ? null : rr.GetInt32(4) == 1, rr.GetString(5), rr.GetInt32(6) == 1, Convert.ToBase64String((byte[])rr[7]), rr.GetInt64(8)));
             }
-            var line = new CardLine(r.GetString(1), Convert.ToBase64String((byte[])r[2]), (uint)r.GetInt64(3), r.GetString(4), r.GetString(5),
+            var rawKey = (byte[])r[2];
+            try { rawKey = CardKeyAtRest.Unprotect(Path.GetDirectoryName(Path.GetFullPath(c.DataSource)) ?? ".", rawKey); } catch (Exception) { }
+            var line = new CardLine(r.GetString(1), Convert.ToBase64String(rawKey), (uint)r.GetInt64(3), r.GetString(4), r.GetString(5),
                 r.GetInt64(6), r.GetInt64(7), r.IsDBNull(8) ? null : r.GetInt64(8), r.GetInt64(9),
                 Convert.ToBase64String((byte[])r[10]), Convert.ToBase64String((byte[])r[11]), Convert.ToBase64String((byte[])r[12]),
                 r.IsDBNull(13) ? null : (uint)r.GetInt64(13), r.IsDBNull(14) ? null : r.GetInt64(14), results)

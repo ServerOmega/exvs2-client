@@ -173,15 +173,15 @@ public class ModerationNoticeTests
         handler.Add(HttpStatusCode.OK, """{"blocked":true,"error":"card_timeout","reason":"Griefing","until":"2026-12-16T18:00:00Z","scope":"local","kind":"card-timeout"}""",
             ("X-Exvs2-Moderation", "card_timeout"), ("X-Exvs2-Moderation-Reason", "Griefing"), ("X-Exvs2-Moderation-Until", Until));
         using var http = new HttpClient(handler);
-        var blocked = await ModerationCheck.PostAsync(http, "http://mm.example:28090/match", "12345678901234567890", 42, CancellationToken.None);
+        var blocked = await ModerationCheck.PostAsync(http, "https://mm.example:28090/match", "12345678901234567890", 42, CancellationToken.None);
         Assert.Equal(ModerationReadKind.Blocked, blocked.Kind);
-        Assert.Equal("http://mm.example:28090/moderation/v1/check", handler.Urls[0]);
+        Assert.Equal("https://mm.example:28090/moderation/v1/check", handler.Urls[0]);
         Assert.Contains("\"accessCode\":\"12345678901234567890\"", handler.Bodies[0]);
         Assert.Contains("\"pilotId\":42", handler.Bodies[0]);
         Assert.Contains(When, ModerationText.Line(blocked.Hit!, East));
 
         handler.Add(HttpStatusCode.NotFound, "no such path");
-        var old = await ModerationCheck.PostAsync(http, "http://mm.example:28090/match", null, 0, CancellationToken.None);
+        var old = await ModerationCheck.PostAsync(http, "https://mm.example:28090/match", null, 0, CancellationToken.None);
         Assert.Equal(ModerationReadKind.Unsupported, old.Kind);
         Assert.Null(old.Hit);
         Assert.Equal("{}", handler.Bodies[1]);

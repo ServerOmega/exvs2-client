@@ -57,8 +57,8 @@ public class BanOfflineTests
         PointAtMatchmaker(c);
 
         var game = c.Rt.Server!.Context.Game;
-        Assert.True(game.CabIntegrityBoot!(Redact.Serial("FAKEPCB00001"), IPAddress.Loopback));
-        Assert.True(game.CabIntegrityBoot!(Redact.Serial("FAKEPCB00002"), IPAddress.Loopback));
+        Assert.False(game.CabIntegrityBoot!(Redact.Serial("FAKEPCB00001"), IPAddress.Loopback));
+        Assert.False(game.CabIntegrityBoot!(Redact.Serial("FAKEPCB00002"), IPAddress.Loopback));
 
         await c.Rt.Moderation.OnceAsync(CancellationToken.None);
 
@@ -90,7 +90,7 @@ public class BanOfflineTests
         Cab(c, "CAB1", "FAKEPCB00001");
         PointAtMatchmaker(c);
         var game = c.Rt.Server!.Context.Game;
-        Assert.True(game.CabIntegrityBoot!(Redact.Serial("FAKEPCB00001"), IPAddress.Loopback));
+        Assert.False(game.CabIntegrityBoot!(Redact.Serial("FAKEPCB00001"), IPAddress.Loopback));
 
         await c.Rt.Moderation.OnceAsync(CancellationToken.None);
 
@@ -130,7 +130,7 @@ public class BanOfflineTests
         Cab(c, "CAB1", "FAKEPCB00001");
         PointAtMatchmaker(c);
         var game = c.Rt.Server!.Context.Game;
-        Assert.True(game.CabIntegrityBoot!(Redact.Serial("FAKEPCB00001"), IPAddress.Loopback));
+        Assert.False(game.CabIntegrityBoot!(Redact.Serial("FAKEPCB00001"), IPAddress.Loopback));
 
         await c.Rt.Moderation.OnceAsync(CancellationToken.None);
         Assert.True(c.Rt.Moderation.CabsOffline);

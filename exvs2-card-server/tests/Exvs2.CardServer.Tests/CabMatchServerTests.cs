@@ -227,6 +227,7 @@ public class CabMatchServerTests
         File.WriteAllText(Path.Combine(dir, "config.ini"), "[config]\r\nServer=" + server + "\r\n");
         var f = c.Rt.Games.Add(dir, name);
         c.Rt.Games.SetMatchServer(f.Id, serverId);
+        c.Rt.Moderation.OnceAsync(CancellationToken.None).GetAwaiter().GetResult();
         return c.Rt.Games.Find(f.Id);
     }
 

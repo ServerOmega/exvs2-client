@@ -201,8 +201,12 @@ public sealed class HookUpdater
     private string? InstallCore()
     {
         var rv = ReadyVersion();
-        if (rv is null) return "No verified hook update is downloaded.";
-        var staged = Path.Combine(_work, rv, "staged");
+        if (rv is null || !AppVersion.TryParse(rv, out _)) return "No verified hook update is downloaded.";
+        var staged = Path.GetFullPath(Path.Combine(_work, rv, "staged"));
+        var workFull = Path.GetFullPath(_work);
+        if (!staged.StartsWith(workFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+            !staged.StartsWith(workFull + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            return "The downloaded hook update is missing; check again.";
         if (!Directory.Exists(staged)) return "The downloaded hook update is missing; check again.";
         if (StagedChanged(staged) is { } changed)
         {
@@ -252,12 +256,18 @@ public sealed class HookUpdater
         try
         {
             Directory.CreateDirectory(backup);
+            var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var n in FileNames)
             {
                 var t = Path.Combine(_shipped, n);
-                if (File.Exists(t)) File.Copy(t, Path.Combine(backup, n), true);
+                if (File.Exists(t))
+                {
+                    File.Copy(t, Path.Combine(backup, n), true);
+                    hashes[n] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(t))).ToLowerInvariant();
+                }
             }
             File.WriteAllText(Path.Combine(backup, "backup.txt"), $"hook {oldLabel}\n");
+            File.WriteAllText(Path.Combine(backup, "files.sha256"), System.Text.Json.JsonSerializer.Serialize(hashes));
             foreach (var n in names) File.Copy(Path.Combine(incoming, n), Path.Combine(_shipped, n + ".new"), true);   // same folder: the rename below can't cross a drive
             // the DLL goes in last, so a failure before it leaves the old DLL with its old files
             foreach (var n in names.OrderBy(x => x == ExeFingerprints.HookDllName ? 1 : 0))
@@ -325,6 +335,8 @@ public sealed class HookUpdater
             var root = Path.Combine(_shipped, PreviousDir);
             var d = Directory.Exists(root) ? new DirectoryInfo(root).GetDirectories().OrderByDescending(x => x.CreationTimeUtc).FirstOrDefault() : null;
             if (d is null) return "There is no previous hook to go back to.";
+            if (PreviousHookChanged(d.FullName) is { } badHook)
+                return "The earlier hook's files couldn't be checked (" + badHook + "), so nothing was changed.";
             var hold = Path.Combine(_work, "revert-" + Guid.NewGuid().ToString("N")[..8]);
             Directory.CreateDirectory(hold);
             foreach (var f in d.GetFiles()) if (FileNames.Contains(f.Name)) f.CopyTo(Path.Combine(hold, f.Name), true);
@@ -342,5 +354,22 @@ public sealed class HookUpdater
             return null;
         }
         finally { _gate.Release(); }
+    }
+
+    static string? PreviousHookChanged(string dir)
+    {
+        try
+        {
+            var f = Path.Combine(dir, "files.sha256");
+            if (!File.Exists(f)) return "files.sha256";
+            var want = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(f)) ?? new();
+            foreach (var (n, sha) in want)
+            {
+                var p = Path.Combine(dir, n);
+                if (!File.Exists(p) || Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(p))).ToLowerInvariant() != sha) return n;
+            }
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return "unreadable"; }
     }
 }

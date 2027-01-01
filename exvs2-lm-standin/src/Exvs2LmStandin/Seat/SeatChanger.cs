@@ -78,6 +78,7 @@ public static class SeatPairCode
         var code = New();
         File.WriteAllText(path, Show(code) + Environment.NewLine);
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        else Exvs2LmStandin.Relay.CardSignin.RestrictWindowsOwner(path);
         return code;
     }
 }

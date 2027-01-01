@@ -19,18 +19,19 @@ static class CardSigninCli
                 throw new ArgumentException($"--card-signin: issuer URL {uri.Host} must be https, or put that matchmaker's publicKey in the file");
         }
         if (keys.IsEmpty && urls.Count == 0) throw new ArgumentException("--card-signin: the file lists no issuers (matchmakers whose passes this hub accepts)");
+        var pinDir = Path.GetDirectoryName(Path.GetFullPath(file))!;
         var hubKey = CardSignin.LoadOrCreateKey(hubKeyFile ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, "hub-identity.key"));
         if (urls.Count > 0)
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-            FetchAll(http, urls, keys, info, warn).GetAwaiter().GetResult();
+            using var http = IssuerHttp();
+            FetchAll(http, urls, keys, pinDir, info, warn).GetAwaiter().GetResult();
             _ = Task.Run(async () =>
             {
-                using var h = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+                using var h = IssuerHttp();
                 while (!stop.IsCancellationRequested)
                 {
                     try { await Task.Delay(TimeSpan.FromMinutes(10), stop); } catch (OperationCanceledException) { return; }
-                    await FetchAll(h, urls, keys, info, warn);
+                    await FetchAll(h, urls, keys, pinDir, info, warn);
                 }
             });
         }
@@ -50,7 +51,9 @@ static class CardSigninCli
         return opts;
     }
 
-    static async Task FetchAll(HttpClient http, List<(string? Iss, string Url)> urls, ConcurrentDictionary<string, ECDsa> keys, Action<string> info, Action<string> warn)
+    static HttpClient IssuerHttp() => new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(10) };
+
+    static async Task FetchAll(HttpClient http, List<(string? Iss, string Url)> urls, ConcurrentDictionary<string, ECDsa> keys, string pinDir, Action<string> info, Action<string> warn)
     {
         foreach (var (iss, url) in urls)
         {
@@ -61,11 +64,13 @@ static class CardSigninCli
                 if (iss is not null && iss != k.Iss) { warn($"card sign-in: {SafeHost(url)} says it is '{k.Iss}', the file says '{iss}'; not trusted"); continue; }
                 var pub = CardSignin.ImportPublic(CardSignin.FromB64(k.PublicKey));
                 if (pub is null) { warn($"card sign-in: {SafeHost(url)} gave a bad key"); continue; }
+                var spki = Convert.ToBase64String(pub.ExportSubjectPublicKeyInfo());
+                if (!IssuerPinOk(pinDir, k.Iss, spki)) { pub.Dispose(); warn($"card sign-in: {SafeHost(url)} pass key does not match the pinned key"); continue; }
                 var had = keys.TryGetValue(k.Iss, out var old);
                 if (had && old!.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(pub.ExportSubjectPublicKeyInfo())) { pub.Dispose(); continue; }
+                if (had) { pub.Dispose(); warn($"card sign-in: {SafeHost(url)} offered a different pass key; keeping the pinned one"); continue; }
                 keys[k.Iss] = pub;
-                if (had) old!.Dispose();
-                info($"card sign-in: {(had ? "new" : "got")} pass key for '{k.Iss}'");
+                info($"card sign-in: got pass key for '{k.Iss}'");
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
             {
@@ -75,6 +80,19 @@ static class CardSigninCli
     }
 
     static string SafeHost(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : "the issuer URL";
+
+    static bool IssuerPinOk(string dir, string iss, string spki)
+    {
+        var path = Path.Combine(dir, "issuer-pins.json");
+        Dictionary<string, string> pins;
+        try { pins = File.Exists(path) ? System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path)) ?? new() : new(); }
+        catch (Exception) { return false; }
+        if (pins.TryGetValue(iss, out var held)) return string.Equals(held, spki, StringComparison.Ordinal);
+        pins[iss] = spki;
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(pins));
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        return true;
+    }
 
     static HashSet<string> ParseBanned(IEnumerable<string> raw)
     {

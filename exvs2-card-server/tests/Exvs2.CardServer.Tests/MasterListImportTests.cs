@@ -117,7 +117,7 @@ public sealed class MasterListImportTests : IDisposable
         var hub = Hub("hub.example.net");
         var rows = new[]
         {
-            Row("Alpha", "http://a.example.net:28090/match", "NA", hub),
+            Row("Alpha", "https://a.example.net:28090/match", "NA", hub),
             Row("NoHub", "http://b.example.net:28090/match", "EU"),
         };
         var none = MasterListImport.Run(book, rows, hasCard: false, "", null);

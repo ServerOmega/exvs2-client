@@ -221,8 +221,9 @@ public sealed class LmSettings
     {
         var t = (raw ?? "").Trim();
         if (t.Length is 0 or > 200) return null;
-        if (!t.Contains("://", StringComparison.Ordinal)) t = "http://" + t;
+        if (!t.Contains("://", StringComparison.Ordinal)) t = "https://" + t;
         if (!Uri.TryCreate(t, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https") || u.UserInfo.Length > 0 || u.Query.Length > 0 || u.Fragment.Length > 0) return null;
+        if (u.Scheme == "http" && !u.IsLoopback) return null;
         var path = u.AbsolutePath.TrimEnd('/');
         if (path.EndsWith("/match", StringComparison.OrdinalIgnoreCase)) path = path[..^6];
         if (path.Length > 0) return null;

@@ -139,6 +139,7 @@ public static class RelayCli
         if (File.Exists(path)) throw new ArgumentException($"{path} already exists; delete it first if you want a new token");
         File.WriteAllText(path, TunnelCrypto.NewToken() + Environment.NewLine);
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        else CardSignin.RestrictWindowsOwner(path);
         Console.WriteLine($"Wrote a new relay token to {path}. Keep it private; copy it to the hub and the relay.");
         return 0;
     }

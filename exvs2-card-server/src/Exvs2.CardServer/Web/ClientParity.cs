@@ -520,6 +520,8 @@ public sealed partial class ClientParity : IAsyncDisposable
         ctx.Game.CabIntegrityBlocked = pcb => Integrity.BlockedForPcb(pcb) || _rt.Outdated.Active || NetcodeGate.Blocked(Integrity.FolderOfPcb(pcb))
             || _rt.Moderation?.CabsOffline == true;
         ctx.Game.CabLiveOffline = _ => _rt.Moderation?.CabsOffline == true;
+        ctx.Game.CabBanCut = () => _rt.Moderation?.HoldBoot == true || _rt.Moderation?.CabsOffline == true;
+        ctx.Game.IsLmPeer = (pcb, ip) => _rt.IsLmPeer(pcb, ip);
         ctx.Game.CardEvent += (pcb, kind) => CardWatch.Note(pcb, kind);
         ctx.Game.CabinetRegistered += ip =>
         {
@@ -2280,7 +2282,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         });
         app.MapPost("/api/op/cabs/launch-preview", async (HttpContext h) =>
         {
-            Op(h);
+            Op(h); Write(h);
             var b = await Body<PreviewBody>(h);
             if (OperatingSystem.IsWindows()) return Ok(new { windows = true });
             return Ok(G(() =>

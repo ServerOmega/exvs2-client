@@ -98,6 +98,10 @@ public static class UpdateApply
             !staged.StartsWith(workFull + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             return "The downloaded update is missing, so nothing was installed. Check for updates again.";
         if (!Directory.Exists(staged)) return "The downloaded update is missing, so nothing was installed. Check for updates again.";
+        if (!ReadyVersionMatches(work, plan.Version))
+            return "The downloaded update is missing, so nothing was installed. Check for updates again.";
+        if (VerifiedMaterialBad(work) is { } badSig)
+            return "The downloaded update's signature couldn't be checked again (" + badSig + "), so nothing was installed.";
         if (StagedFilesChanged(work, staged) is { } changed)
         {
             try { File.Delete(Path.Combine(work, "ready.json")); Directory.Delete(Path.Combine(work, plan.Version), true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -132,6 +136,8 @@ public static class UpdateApply
         var verFile = Path.Combine(prev, "version.txt");
         if (!Directory.Exists(prev) || !File.Exists(verFile)) return "There is no earlier version to go back to.";
         var pv = File.ReadAllText(verFile).Trim();
+        if (PreviousHashesChanged(prev) is { } badPrev)
+            return "The earlier version's files couldn't be checked (" + badPrev + "), so nothing was changed.";
         // same folder (same volume) as the program, so the folder rename can't cross drives
         var hold = Path.Combine(appDir, Updater.PreviousDir + ".back");
         if (Directory.Exists(hold)) UpdateRecovery.Retry(() => Directory.Delete(hold, true));
@@ -164,10 +170,12 @@ public static class UpdateApply
             if (!doc.RootElement.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Object) return "ready.json";
             var want = files.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString() ?? "");
             var have = Directory.GetFiles(staged).Select(Path.GetFileName).Cast<string>().ToHashSet();
+            var shim = Path.Combine(staged, "native", "libexvs2reuse.so");
+            if (File.Exists(shim)) have.Add("native/libexvs2reuse.so");
             foreach (var n in have) if (!want.ContainsKey(n)) return n;
             foreach (var (n, sha) in want)
             {
-                var path = Path.Combine(staged, n);
+                var path = n.Contains('/') || n.Contains('\\') ? Path.Combine(staged, n.Replace('/', Path.DirectorySeparatorChar)) : Path.Combine(staged, n);
                 if (!File.Exists(path) || UpdateRecovery.Sha(path) != sha) return n;
             }
             return null;
@@ -211,6 +219,7 @@ public static class UpdateApply
                 else Move(Path.Combine(incoming, n), dst);
             }
             File.WriteAllText(Path.Combine(fresh, "version.txt"), currentVersion);
+            WritePreviousHashes(fresh);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -230,5 +239,68 @@ public static class UpdateApply
             if (dataDir is not null) Log(dataDir, "the new files are in place; the earlier version's folder will be tidied on the next start (" + ex.Message + ")");
         }
         return null;
+    }
+
+    static bool ReadyVersionMatches(string work, string planVersion)
+    {
+        try
+        {
+            var f = Path.Combine(work, "ready.json");
+            if (!File.Exists(f)) return false;
+            using var doc = JsonDocument.Parse(File.ReadAllText(f));
+            var v = doc.RootElement.TryGetProperty("version", out var e) ? e.GetString() : null;
+            return v == planVersion;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return false; }
+    }
+
+    static string? VerifiedMaterialBad(string work)
+    {
+        try
+        {
+            var sumsPath = Path.Combine(work, "verified.sums");
+            var sigPath = Path.Combine(work, "verified.sig");
+            if (File.Exists(sumsPath) && File.Exists(sigPath))
+            {
+                var keysPath = Path.Combine(work, "verified.keys");
+                IEnumerable<string>? keys = File.Exists(keysPath) ? File.ReadAllLines(keysPath) : null;
+                return UpdateSignature.Verify(File.ReadAllBytes(sumsPath), File.ReadAllText(sigPath), keys) ? null : "signature";
+            }
+            var msha = Path.Combine(work, "verified.manifest.sha");
+            var mbody = Path.Combine(work, "verified.manifest");
+            var msig = Path.Combine(work, "verified.manifest.sig");
+            if (!File.Exists(msha) || !File.Exists(mbody) || !File.Exists(msig)) return "signature";
+            IEnumerable<string>? manifestKeys = File.Exists(Path.Combine(work, "verified.keys")) ? File.ReadAllLines(Path.Combine(work, "verified.keys")) : null;
+            return ReleaseManifest.Read(File.ReadAllBytes(mbody), File.ReadAllText(msig), manifestKeys) is null ? "signature" : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "unreadable"; }
+    }
+
+    static void WritePreviousHashes(string prev)
+    {
+        try
+        {
+            var map = Directory.GetFiles(prev).Where(f => Updater.IsProgramFile(Path.GetFileName(f)))
+                .ToDictionary(f => Path.GetFileName(f)!, UpdateRecovery.Sha);
+            File.WriteAllText(Path.Combine(prev, "files.sha256"), JsonSerializer.Serialize(map));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    static string? PreviousHashesChanged(string prev)
+    {
+        try
+        {
+            var f = Path.Combine(prev, "files.sha256");
+            if (!File.Exists(f)) return "files.sha256";
+            var want = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(f)) ?? new();
+            foreach (var (n, sha) in want)
+            {
+                var p = Path.Combine(prev, n);
+                if (!File.Exists(p) || UpdateRecovery.Sha(p) != sha) return n;
+            }
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return "unreadable"; }
     }
 }

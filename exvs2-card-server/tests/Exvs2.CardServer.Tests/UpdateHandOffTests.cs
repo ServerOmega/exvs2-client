@@ -232,6 +232,10 @@ public class UpdateHandOffTests
         var files = Directory.GetFiles(staged).ToDictionary(f => Path.GetFileName(f)!, f => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f))).ToLowerInvariant());
         Directory.CreateDirectory(Path.Combine(t.Data, "updates"));
         File.WriteAllText(Path.Combine(t.Data, "updates", "ready.json"), System.Text.Json.JsonSerializer.Serialize(new { version = "0.1.1", files }));
+        var sums = FakeRelease.Sums(("exvs2-client-linux-x64.tar.gz", new byte[] { 1 }));
+        File.WriteAllBytes(Path.Combine(t.Data, "updates", "verified.sums"), System.Text.Encoding.UTF8.GetBytes(sums));
+        File.WriteAllText(Path.Combine(t.Data, "updates", "verified.sig"), UpdateSignature.Sign(System.Text.Encoding.UTF8.GetBytes(sums), FakeRelease.Key.Private));
+        File.WriteAllLines(Path.Combine(t.Data, "updates", "verified.keys"), new[] { FakeRelease.Key.Public });
         UpdateApply.WritePlan(t.Data, new UpdateApply.Plan(UpdateApply.KindInstall, "0.1.1", "0.1.0", DateTimeOffset.Now));
         return (t, staged);
     }

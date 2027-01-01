@@ -193,8 +193,26 @@ public static class CardSignin
         var tmp = path + ".tmp";
         File.WriteAllText(tmp, Convert.ToBase64String(key.ExportPkcs8PrivateKey()) + "\n");
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(tmp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        else RestrictWindowsOwner(tmp);
         File.Move(tmp, path, overwrite: true);
+        if (OperatingSystem.IsWindows()) RestrictWindowsOwner(path);
         return key;
+    }
+
+    /// <summary>Windows: only the current user can read the file. Unix callers use mode 0600 instead.</summary>
+    public static void RestrictWindowsOwner(string path)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            var me = System.Security.Principal.WindowsIdentity.GetCurrent().User;
+            if (me is null) return;
+            var sec = new System.Security.AccessControl.FileSecurity();
+            sec.SetAccessRuleProtection(true, false);
+            sec.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(me, System.Security.AccessControl.FileSystemRights.FullControl, System.Security.AccessControl.AccessControlType.Allow));
+            new FileInfo(path).SetAccessControl(sec);
+        }
+        catch (Exception) { }
     }
 }
 

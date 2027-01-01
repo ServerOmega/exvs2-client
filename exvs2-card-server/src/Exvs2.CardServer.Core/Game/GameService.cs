@@ -232,10 +232,32 @@ public sealed class GameService
         try { return f(pcb); } catch { return false; }
     }
 
+    /// <summary>True when this request is the stand-in LM: known LM address, and the PCB is not a managed cab.
+    /// Request PcbType is never enough on its own when the Client has wired <see cref="IsLmPeer"/>.</summary>
+    public Func<string, System.Net.IPAddress?, bool>? IsLmPeer { get; set; }
+
+    /// <summary>Ban hold or cab-offline for every PCB, including the LM. Must not throw.</summary>
+    public Func<bool>? CabBanCut { get; set; }
+
+    bool LmPeer(string pcb, PcbType type)
+    {
+        if (IsLmPeer is { } f)
+        {
+            try { return f(pcb, RemoteAddress.Value); } catch { return false; }
+        }
+        return type != PcbType.PcbCabinet;
+    }
+
+    bool BanCut()
+    {
+        if (CabBanCut is not { } f) return LiveOffline("");
+        try { return f(); } catch { return true; }
+    }
+
     private bool IsOfflineCab(string pcb)
     {
+        if (LiveOffline(pcb) || BanCut()) return true;
         if (_lmPcbs.ContainsKey(pcb)) return false;
-        if (LiveOffline(pcb)) return true;
         if (_offlineCabs.TryGetValue(pcb, out var b)) return b;
         if (CabIntegrityBlocked is not { } f) return false;
         try { return f(pcb); } catch { return false; }
@@ -439,9 +461,10 @@ public sealed class GameService
     private void RegisterPcb(Request req, Response resp, string pcb)
     {
         var type = req.RegisterPcb?.PcbType ?? PcbType.PcbCabinet;
+        var lm = LmPeer(pcb, type);
         _cards.TouchCabinet(pcb, (int)type, boot: true);
         CardNote(pcb, CardEventKind.Registered);
-        if (type == PcbType.PcbCabinet) Interlocked.Exchange(ref _lastCabRegisteredTicks, Now.UtcTicks);
+        if (!lm) Interlocked.Exchange(ref _lastCabRegisteredTicks, Now.UtcTicks);
         try { CabinetRegistered?.Invoke(RemoteAddress.Value); } catch { /* a listener must never break the game */ }
         // [2026-11-24] boot flags as the previous card server sent them (docs/CONFIG.md gameData.sramClear ...)
         var boot = Cfg.GameData;
@@ -450,18 +473,19 @@ public sealed class GameService
             SramClear = boot.SramClear, NextMaintenanceStartAt = boot.NextMaintenanceStartAt, NextMaintenanceEndAt = boot.NextMaintenanceEndAt,
             Ipv4Flag = boot.Ipv4Flag,
         };
-        // [2026-12-06 integrity gate] checked at every cab boot, with or without a matchmaker set
-        var cutOff = false;
-        if (type == PcbType.PcbCabinet && CabIntegrityBoot is { } integrity)
+        // Integrity and netcode gates stay on cabinets. Ban hold and cab-offline apply to every PCB, including the LM.
+        var cutOff = lm ? BanCut() || LiveOffline(pcb) : false;
+        if (!lm && CabIntegrityBoot is { } integrity)
         {
             try { cutOff = !integrity(pcb, RemoteAddress.Value); } catch { cutOff = true; }
         }
-        if (type == PcbType.PcbCabinet) { _offlineCabs[pcb] = cutOff; _lmPcbs.TryRemove(pcb, out _); }
+        else if (!lm) cutOff = BanCut() || LiveOffline(pcb);
+        if (!lm) { _offlineCabs[pcb] = cutOff; _lmPcbs.TryRemove(pcb, out _); }
         else _lmPcbs[pcb] = 1;
         Offline.Value = cutOff;
         var mm = Mm;
         var held = cutOff;   // held offline by a gate: this boot reaches no server
-        if (!string.IsNullOrWhiteSpace(mm.MatchUrl) && type == PcbType.PcbCabinet && CabOnlineGate is { } gate)   // cabs only, never the LM
+        if (!string.IsNullOrWhiteSpace(mm.MatchUrl) && !lm && CabOnlineGate is { } gate)   // cabs only, never the LM
         {
             var allow = true;
             try { allow = gate(pcb, RemoteAddress.Value); } catch { }
@@ -487,7 +511,7 @@ public sealed class GameService
         if (Exvs2.CardServer.Core.Matchmaking.AdvertisedStun.CabStun(mm) is { } cabStun)
             r.ServerInfo.Add(new Rsp.RegisterPcb.Types.ServerInfo { ServerType = ServerType.SrvStun, Uri = cabStun.Host, Port = (uint)cabStun.Port });
         resp.RegisterPcb = r;
-        if (type == PcbType.PcbCabinet)
+        if (!lm)
             try { CabinetMatchmakingRegistered?.Invoke(pcb, RemoteAddress.Value, r.ServerInfo.FirstOrDefault(s => s.ServerType == ServerType.SrvMatch)?.Uri, held); }
             catch (Exception ex) { _log.LogWarning("cab presence boot notification failed ({Why})", ex.GetType().Name); }
         _log.LogInformation("cabinet registered {Pcb} type={Type} matchmaker={Label}", pcb, type.ToString(), cutOff ? "none (held offline)" : mm.Label);
