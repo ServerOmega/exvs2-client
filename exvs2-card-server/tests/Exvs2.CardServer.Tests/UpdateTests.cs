@@ -80,6 +80,7 @@ internal sealed class FakeRelease
     {
         ["exvs2-client"] = "client " + tag, ["exvs2-client.exe"] = "client.exe " + tag, ["exvs2-card-server"] = "server " + tag,
         ["exvs2-card-server.runtimeconfig.json"] = "{}", ["README-CLIENT.md"] = "readme " + tag,
+        ["VERSION.txt"] = tag.TrimStart('v', 'V'),
     };
 
     public static void Publish(FakeFeed feed, params object[] releases) => feed.Files[FeedUrl] = JsonSerializer.SerializeToUtf8Bytes(releases);
@@ -239,7 +240,7 @@ public class UpdateTests
             foreach (var sub in new[] { "t", "z" })
             {
                 var got = Directory.GetFiles(Path.Combine(dir, sub)).Select(Path.GetFileName).OrderBy(x => x, StringComparer.Ordinal).ToArray();
-                Assert.Equal(new[] { "README-CLIENT.md", "exvs2-card-server", "exvs2-card-server.runtimeconfig.json", "exvs2-client", "exvs2-client.exe" }, got);
+                Assert.Equal(new[] { "README-CLIENT.md", "VERSION.txt", "exvs2-card-server", "exvs2-card-server.runtimeconfig.json", "exvs2-client", "exvs2-client.exe" }, got);
                 Assert.Equal("client v1", File.ReadAllText(Path.Combine(dir, sub, "exvs2-client")));
             }
             Assert.False(File.Exists(Path.Combine(dir, "escape")));

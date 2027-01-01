@@ -69,6 +69,9 @@ public sealed class CabLauncher
     /// still starts the cab and says it is for offline play only. Null or null result = nothing to say.</summary>
     public Func<string?>? OutdatedNote { get; set; }
 
+    /// <summary>When this returns a line, Play still starts the cab and says it is for offline play only because this PC is banned.</summary>
+    public Func<string?>? BanNote { get; set; }
+
     public CabLauncher(string dataDir, GameFolderService games, IExeRunningCheck? running = null, Func<ProcessStartInfo, int?>? start = null,
         Func<TimeSpan, CancellationToken, Task>? delay = null, Func<DateTime>? now = null, HookTrust? hooks = null,
         Func<ProcessStartInfo, TimeSpan, CabStartResult>? startWatch = null, Func<string?>? reuseShim = null, Func<string, string?>? which = null)
@@ -448,6 +451,7 @@ public sealed class CabLauncher
                 var verdict = new CabIntegrity(GameExes, Hooks, CardReaders).Evaluate(g.Path);
                 if (!verdict.Ok && (hookWarn is null || hookWarn == CardReaderTrust.WarnTestOverride || hookWarn == GameExeTrust.WarnTestOverride)) hookWarn = LocalPlayOnly + verdict.RowLine;   // the three warnings above name the file and its hash; this covers a missing or unreadable one
                 if (requireOfficial && OutdatedNote?.Invoke() is { Length: > 0 } outdatedNote && (hookWarn is null || hookWarn == CardReaderTrust.WarnTestOverride || hookWarn == GameExeTrust.WarnTestOverride)) hookWarn = LocalPlayOnly + outdatedNote;
+                if (BanNote?.Invoke() is { Length: > 0 } banNote && (hookWarn is null || hookWarn == CardReaderTrust.WarnTestOverride || hookWarn == GameExeTrust.WarnTestOverride)) hookWarn = LocalPlayOnly + banNote;
                 if (requireOfficial && OfficialLmExePath?.Invoke() is { Length: > 0 } lmExe && File.Exists(lmExe)
                     && GameExes.EvaluateLm(lmExe, requireOfficial: true, forLaunch: true) is { Kind: GameExeTrust.Kind.Block } lmEv)
                 { receipts.Add(new(g.Name, false, lmEv.Message ?? GameExeTrust.LaunchLmModified)); continue; }

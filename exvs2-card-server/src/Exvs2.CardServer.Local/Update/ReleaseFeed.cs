@@ -104,6 +104,7 @@ public static class ReleaseFeed
                     var name = x.TryGetProperty("name", out var n) ? n.GetString() : null;
                     var url = x.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
                     if (name is null || url is null) continue;
+                    if (!Updater.FeedAllowed(url)) continue;
                     assets.Add(new ReleaseAsset(name, url, x.TryGetProperty("size", out var s) && s.TryGetInt64(out var sz) ? sz : 0));
                 }
             DateTimeOffset? pub = r.TryGetProperty("published_at", out var pa) && pa.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(pa.GetString(), out var dt) ? dt : null;

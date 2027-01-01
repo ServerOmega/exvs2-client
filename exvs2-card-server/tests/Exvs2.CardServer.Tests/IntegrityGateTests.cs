@@ -92,7 +92,7 @@ public class IntegrityGateTests : IDisposable
     public void A_folder_without_the_game_exe_and_a_missing_folder_are_not_judged()
     {
         var c = Check();
-        Assert.True(c.Evaluate(Cab("NOEXE", null, Odd, Odd)).Ok);
+        Assert.False(c.Evaluate(Cab("NOEXE", null, Odd, Odd)).Ok);
         Assert.True(c.Evaluate(Path.Combine(_root, "nope")).Ok);
         Assert.True(c.Evaluate(null).Ok);
         Assert.False(CabIntegrity.Judged(Path.Combine(_root, "NOEXE")));

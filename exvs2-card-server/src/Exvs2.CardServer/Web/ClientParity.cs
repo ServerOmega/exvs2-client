@@ -6,6 +6,7 @@ using Exvs2.CardServer.Local.GameFiles;
 using Exvs2.CardServer.Local.Lm;
 using Exvs2.CardServer.Local.Net;
 using Exvs2.CardServer.Local.Parity;
+using Exvs2LmStandin.Replays;
 
 namespace Exvs2.CardServer.Web;
 
@@ -91,6 +92,8 @@ public sealed partial class ClientParity : IAsyncDisposable
         var line = CardReaderCheck.RowLine(refusal, CardReaderCheck.Inspect(g.Path), tags.Any(t => CardWatch.NoCardSeen(t, running)));
         // [2026-12-06 integrity gate] a game exe, hook DLL or bngrw.dll that fails the check: online play is off for this cab, whether or not a server is picked
         if (IntegrityLine(g) is { } off) return off;
+        // Ban offline cab mode is independent of the netcode fingerprint check: show it when this PC is banned.
+        if (_rt.Moderation?.OfflineLine is { } banned) return banned;
         // [2026-12-15] offline cab mode: netcode settings that still aren't the standard ones
         if (NetcodeLine(g) is { } netOff) return netOff;
         // [2026-12-13] a Client that is out of date plays offline until it is updated
@@ -297,6 +300,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         Cabs.Installer ??= rt.Hooks;
         Cabs.OfficialHookRequiredFor ??= name => Match.FolderGoesOnline(name);
         Cabs.OutdatedNote ??= () => _rt.Outdated.RowLine();   // [2026-12-13] an out-of-date Client starts cabs for offline play only
+        Cabs.BanNote ??= () => _rt.Moderation?.OfflineLine;   // a ban starts cabs for offline play only
         Cabs.OfficialLmExePath ??= () => rt.OfficialLmExeToCheck();
         // [2026-12-06 netcode active] per cab: game exe + the hook's own netcode report decide whether it may queue online
         NetGate = new CabNetGate(() => rt.Games.List(), () => Cabs.GameExes,
@@ -511,9 +515,14 @@ public sealed partial class ClientParity : IAsyncDisposable
             try { entry = Integrity.FolderFor(pcb, ip); } catch (Exception) { }
             // [2026-12-15] offline cab mode: a cab whose netcode settings still aren't the standard ones gets no matchmaker this boot
             var netcodeOk = NetcodeGate.AllowBoot(entry);
-            return !_rt.Outdated.CutBoot(entry?.Path) && passed && netcodeOk;
+            // A ban puts every cab offline, including one started later while the ban is in effect. The netcode verdict is still recorded.
+            return !_rt.Outdated.CutBoot(entry?.Path) && passed && netcodeOk && _rt.Moderation?.HoldBoot != true && _rt.Moderation?.CabsOffline != true;
         };
-        ctx.Game.CabIntegrityBlocked = pcb => Integrity.BlockedForPcb(pcb) || _rt.Outdated.Active || NetcodeGate.Blocked(Integrity.FolderOfPcb(pcb));
+        ctx.Game.CabIntegrityBlocked = pcb => Integrity.BlockedForPcb(pcb) || _rt.Outdated.Active || NetcodeGate.Blocked(Integrity.FolderOfPcb(pcb))
+            || _rt.Moderation?.CabsOffline == true;
+        ctx.Game.CabLiveOffline = _ => _rt.Moderation?.CabsOffline == true;
+        ctx.Game.CabBanCut = () => _rt.Moderation?.HoldBoot == true || _rt.Moderation?.CabsOffline == true;
+        ctx.Game.IsLmPeer = (pcb, ip) => _rt.IsLmPeer(pcb, ip);
         ctx.Game.CardEvent += (pcb, kind) => CardWatch.Note(pcb, kind);
         ctx.Game.CabinetRegistered += ip =>
         {
@@ -841,9 +850,9 @@ public sealed partial class ClientParity : IAsyncDisposable
         try
         {
             foreach (var g in _rt.Games.List())
-                if ((Integrity.Check(g).Blocks || NetcodeGate.Check(g).Blocks || (_rt.Outdated.Holds(g.Path) && CabRunning(g.Path))) && CardsInFolder(g.Path).Contains(cardId)) return true;
+                if ((Integrity.Check(g).Blocks || NetcodeGate.Check(g).Blocks || _rt.Moderation?.CabsOffline == true || (_rt.Outdated.Holds(g.Path) && CabRunning(g.Path))) && CardsInFolder(g.Path).Contains(cardId)) return true;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException) { }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return true; }
         return false;
     }
 
@@ -1439,6 +1448,14 @@ public sealed partial class ClientParity : IAsyncDisposable
         if (!_rt.Started || _rt.Server is null) throw new GameFolderException("The card server isn't running yet, so cabs can't start.");
         if (withoutLm) return;
         var st = _rt.Lm.Status();
+        if (WatchingOfficialReplay)
+        {
+            if (st.State == LmState.Running && st.Mode == LmMode.Official) { await AfterLmReadyAsync(st, ct, delayForCabs); return; }
+            await StartOfficialLmForWatchAsync(ct);
+            st = _rt.Lm.Status();
+            if (st.State == LmState.Running && st.Mode == LmMode.Official) { await AfterLmReadyAsync(st, ct, delayForCabs); return; }
+            throw new GameFolderException(st.Message.Length > 0 ? st.Message : "The official LM isn't running. Press Watch again.");
+        }
         if (st.Mode == LmMode.Off)
         {
             if (!externalLm && warnLmOff && Interlocked.Exchange(ref _lmOffWarned, 1) == 0)
@@ -1815,7 +1832,7 @@ public sealed partial class ClientParity : IAsyncDisposable
     public sealed class RegionBody { public string? Region { get; set; } }
     public sealed class SeatBody { public string? Name { get; set; } public int? Seat { get; set; } public bool Save { get; set; } public string? With { get; set; } }
     /// <summary>[EXV-51]</summary>
-    public sealed class ReplayWatchBody { public string? Folder { get; set; } public string? File { get; set; } }
+    public sealed class ReplayWatchBody { public string? Folder { get; set; } public string? File { get; set; } public string? Upload { get; set; } }
     public sealed class ReplayCopyBody { public string? From { get; set; } public string? To { get; set; } public string? File { get; set; } public bool Apply { get; set; } }
 
     /// <summary>[2026-11-24 security audit L10] This replay in this folder is linked (ReplayLinks) to the owner's card.</summary>
@@ -2274,7 +2291,7 @@ public sealed partial class ClientParity : IAsyncDisposable
         });
         app.MapPost("/api/op/cabs/launch-preview", async (HttpContext h) =>
         {
-            Op(h);
+            Op(h); Write(h);
             var b = await Body<PreviewBody>(h);
             if (OperatingSystem.IsWindows()) return Ok(new { windows = true });
             return Ok(G(() =>
@@ -2361,32 +2378,105 @@ public sealed partial class ClientParity : IAsyncDisposable
             return Ok(new { preview = false, copied = backup is not null, plan });
         });
 
-        // [EXV-51] Watch a replay: the built-in stand-in LM offers this one replay (ULG 24 role 2) to a cab that boots, and sends
-        // it if the cab asks. Read-only for game folders: nothing is written into 29/replay_store. Refused while a cab runs.
+        // Watch a replay with the official LM: verify it, place it first in the LM and cab replay lists
+        // (old list backed up), then start vsac29_Release_LM.exe. Refused while a cab runs.
         app.MapPost("/api/op/replays/watch", async (HttpContext h) =>
         {
             Op(h); Write(h);
             var b = await Body<ReplayWatchBody>(h);
-            var f = G(() => rt.Games.Find(b.Folder ?? ""));
-            var path = ReplayStore.FilePath(f.Path, b.File ?? "") ?? throw new ApiException(404, "no_replay", "That replay isn't there.");
             if (RunningCabs(rt) is { Count: > 0 } running)
                 throw new ApiException(409, "cab_running", $"Close {(running.Count == 1 ? running[0] : "the running cabs")} first, then press Watch.");
-            byte[] body;
-            try { body = Exvs2LmStandin.Replays.WatchStore.LoadBody(path); }
-            catch (Exception ex) when (ex is Exvs2LmStandin.Replays.Svd1Exception or IOException or UnauthorizedAccessException)
-            { throw new ApiException(409, "unreadable", "That replay couldn't be read. Nothing was changed."); }
-            if (body.Length <= Exvs2LmStandin.Replays.Svd1.InnerHeaderLength)
-                throw new ApiException(409, "unreadable", "That replay is empty. Nothing was changed.");
-            var why = await rt.Lm.SetWatchReplayAsync(body, restart: true, h.RequestAborted);
-            if (why is not null) throw new ApiException(409, "lm", why);
-            var lm = rt.Lm.Status();
-            if (lm.State != LmState.Running)
+
+            string path;
+            string folderLabel;
+            string? preferred;
+            if (!string.IsNullOrWhiteSpace(b.Upload))
             {
-                await rt.Lm.SetWatchReplayAsync(null, restart: false);
-                throw new ApiException(409, "lm_not_running", "The built-in stand-in LM isn't running. Start it on the Cabs page, then press Watch again.");
+                var up = ctx.Game.Uploads ?? throw new ApiException(404, "not_found", "Uploads aren't available.");
+                path = up.PathOf(Exvs2.CardServer.Core.Game.CabUploads.Replays, b.Upload) ?? throw new ApiException(404, "no_replay", "That replay isn't there.");
+                folderLabel = "Uploads";
+                preferred = null;
             }
-            lock (p.WatchGate) p._watch = new ReplayWatchChoice(f.Name, Path.GetFileName(path));
-            rt.Log.Info("replays", $"Watch a replay is on for one replay from {f.Name}. The built-in LM offers it to the next cab that boots.");
+            else
+            {
+                var f = G(() => rt.Games.Find(b.Folder ?? ""));
+                path = ReplayStore.FilePath(f.Path, b.File ?? "") ?? throw new ApiException(404, "no_replay", "That replay isn't there.");
+                folderLabel = f.Name;
+                preferred = Path.GetFileName(path);
+            }
+
+            byte[] bytes;
+            try { bytes = OfficialReplayWatch.LoadAndVerify(path); }
+            catch (ReplayFormatException ex) { throw new ApiException(409, "unreadable", ex.Message); }
+
+            var exe = rt.Lm.ResolveOfficialExe();
+            if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
+                throw new ApiException(409, "lm", "Official LM needs vsac29_Release_LM.exe. Set its path in Settings, or add a game folder that has it.");
+            var lmFolder = Path.GetDirectoryName(Path.GetFullPath(exe));
+            if (string.IsNullOrWhiteSpace(lmFolder) || !Directory.Exists(lmFolder))
+                throw new ApiException(409, "lm", "The official LM folder wasn't found. Check the official LM path in Settings.");
+
+            var previous = rt.Lm.Settings.Clone();
+            var wasWatching = p.WatchingOfficialReplay;
+            try { await rt.Lm.StopAsync(); }
+            catch (Exception ex) { throw new ApiException(409, "lm", "Close the official LM first, then press Watch. (" + ex.Message + ")"); }
+            foreach (var pid in rt.Lm.ExeHost.Find(exe))
+            {
+                try { rt.Lm.ExeHost.Stop(pid); }
+                catch (Exception ex) { throw new ApiException(409, "lm", "Close the official LM first, then press Watch. (" + ex.Message + ")"); }
+            }
+            if (rt.Lm.ExeHost.Find(exe).Count > 0)
+                throw new ApiException(409, "lm", "Close the official LM first, then press Watch.");
+
+            OfficialReplayWatch.ClearAutoReplayFlag(lmFolder);
+
+            var backupRoot = Path.Combine(rt.Config.DataDir, "replay-backups", DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6]);
+            var folders = new List<string> { lmFolder };
+            foreach (var g in rt.Games.List())
+                if (!folders.Contains(Path.GetFullPath(g.Path), StringComparer.OrdinalIgnoreCase))
+                    folders.Add(Path.GetFullPath(g.Path));
+
+            string? placed = preferred;
+            foreach (var folder in folders)
+            {
+                var backup = Path.Combine(backupRoot, SanitizeFolder(folder));
+                ReplayStoreWriter.ReplayPlaceResult placedResult;
+                try { placedResult = OfficialReplayWatch.Place(folder, bytes, preferred, backup); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    await RestoreLmAfterWatchFail(rt, previous, wasWatching, h.RequestAborted);
+                    throw new ApiException(409, "place_failed", "The replay couldn't be placed (" + ex.GetType().Name + "). The replay list was left as it was.");
+                }
+                if (!placedResult.Ok)
+                {
+                    await RestoreLmAfterWatchFail(rt, previous, wasWatching, h.RequestAborted);
+                    throw new ApiException(409, "list", placedResult.Message);
+                }
+                placed = placedResult.File ?? placed;
+            }
+
+            try { await p.StartOfficialLmForWatchAsync(h.RequestAborted, placed ?? Path.GetFileName(path)); }
+            catch (Exception ex)
+            {
+                OfficialReplayWatch.ClearAutoReplayFlag(lmFolder);
+                await RestoreLmAfterWatchFail(rt, previous, wasWatching, h.RequestAborted);
+                throw new ApiException(409, "lm", "The official LM didn't start. " + ex.Message);
+            }
+            var lm = rt.Lm.Status();
+            if (lm.State != LmState.Running || lm.Mode != LmMode.Official)
+            {
+                var why = lm.Message;
+                OfficialReplayWatch.ClearAutoReplayFlag(lmFolder);
+                await RestoreLmAfterWatchFail(rt, previous, wasWatching, h.RequestAborted);
+                throw new ApiException(409, "lm_not_running", string.IsNullOrWhiteSpace(why) ? "The official LM didn't start. Check Settings → LM." : why);
+            }
+
+            lock (p.WatchGate)
+            {
+                p._watch = new ReplayWatchChoice(folderLabel, placed ?? Path.GetFileName(path));
+                p._watchPreviousLm = previous;
+            }
+            rt.Log.Info("replays", $"Watch a replay is on for one replay from {folderLabel}. Official LM started. The replay should start automatically in the LM window.");
             return Ok(new { watch = p.ReplayWatchView(rt), message = WatchReadyText });
         });
 
@@ -2395,23 +2485,82 @@ public sealed partial class ClientParity : IAsyncDisposable
             Op(h); Write(h);
             if (RunningCabs(rt) is { Count: > 0 } running)
                 throw new ApiException(409, "cab_running", $"Close {(running.Count == 1 ? running[0] : "the running cabs")} first, then stop watching.");
-            await rt.Lm.SetWatchReplayAsync(null, restart: true, h.RequestAborted);
-            lock (p.WatchGate) p._watch = null;
-            rt.Log.Info("replays", "Watch a replay is off. The built-in LM is back to normal.");
-            return Ok(new { watch = p.ReplayWatchView(rt), message = "Stopped watching. The built-in LM is back to normal." });
+            LmSettings? previous;
+            lock (p.WatchGate) { previous = p._watchPreviousLm; p._watch = null; p._watchPreviousLm = null; }
+            if (previous is not null) await rt.Lm.ApplyAsync(previous, h.RequestAborted);
+            else await rt.Lm.ApplyAsync(rt.Settings.Lm, h.RequestAborted);
+            rt.Log.Info("replays", "Watch a replay is off. The previous LM setting is back.");
+            return Ok(new { watch = p.ReplayWatchView(rt), message = "Stopped watching. The previous LM is back." });
         });
+    }
+
+    private static string SanitizeFolder(string folder)
+    {
+        var name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (string.IsNullOrWhiteSpace(name)) name = "folder";
+        foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+        return name;
+    }
+
+    private static async Task RestoreLmAfterWatchFail(ClientRuntime rt, LmSettings previous, bool wasWatching, CancellationToken ct)
+    {
+        try
+        {
+            if (wasWatching)
+            {
+                var official = previous.Clone();
+                official.Mode = LmMode.Official;
+                await rt.Lm.ApplyAsync(official, ct);
+            }
+            else await rt.Lm.ApplyAsync(previous, ct);
+        }
+        catch (Exception) { }
     }
 }
 
-/// <summary>[EXV-51] The replay the built-in LM is set to offer for watching.</summary>
+/// <summary>The replay the official LM is set to play for watching.</summary>
 public sealed record ReplayWatchChoice(string Folder, string File);
 
 public sealed partial class ClientParity
 {
     private readonly object WatchGate = new();
     private ReplayWatchChoice? _watch;
+    private LmSettings? _watchPreviousLm;
 
-    public const string WatchReadyText = "Ready to watch. Start one cab with Play, then in the game open Replay → Local and pick the replay.";
+    public const string WatchReadyText = OfficialReplayWatch.ReadyText;
+
+    /// <summary>True while Watch has the official LM running for one replay.</summary>
+    public bool WatchingOfficialReplay
+    {
+        get { lock (WatchGate) return _watch is not null; }
+    }
+
+    /// <summary>Starts the official LM for Watch without saving LM settings. Writes the one-shot auto-replay flag first.</summary>
+    public async Task StartOfficialLmForWatchAsync(CancellationToken ct = default, string? replayFile = null)
+    {
+        var exe = _rt.Lm.ResolveOfficialExe();
+        var folder = string.IsNullOrWhiteSpace(exe) ? null : Path.GetDirectoryName(Path.GetFullPath(exe));
+        string? file;
+        lock (WatchGate) file = replayFile ?? _watch?.File;
+        if (folder is { Length: > 0 } && file is { Length: > 0 })
+            OfficialReplayWatch.WriteAutoReplayFlag(folder, file);
+        try
+        {
+            var s = _rt.Settings.Lm.Clone();
+            s.Mode = LmMode.Official;
+            await _rt.Lm.ApplyAsync(s, ct);
+            var st = _rt.Lm.Status();
+            if (st.State != LmState.Running || st.Mode != LmMode.Official)
+            {
+                if (folder is { Length: > 0 }) OfficialReplayWatch.ClearAutoReplayFlag(folder);
+            }
+        }
+        catch
+        {
+            if (folder is { Length: > 0 }) OfficialReplayWatch.ClearAutoReplayFlag(folder);
+            throw;
+        }
+    }
 
     /// <summary>Game folders whose cab is running (display names).</summary>
     private static List<string> RunningCabs(ClientRuntime rt)
@@ -2426,17 +2575,16 @@ public sealed partial class ClientParity
         return list;
     }
 
-    /// <summary>What the Replays page shows about watching: the chosen replay, or null. Cleared if the built-in LM stopped
-    /// or was switched to another program, so the page never says a replay is offered when it isn't.</summary>
+    /// <summary>What the Replays page shows about watching: the chosen replay, or null. Cleared if the official LM stopped.</summary>
     private object? ReplayWatchView(ClientRuntime rt)
     {
         ReplayWatchChoice? w;
         lock (WatchGate) w = _watch;
         if (w is null) return null;
         var lm = rt.Lm.Status();
-        if (rt.Lm.WatchReplayBody is null || lm.State != LmState.Running || lm.Mode is not (LmMode.Local or LmMode.Relay))
+        if (lm.State != LmState.Running || lm.Mode != LmMode.Official)
         {
-            lock (WatchGate) _watch = null;
+            lock (WatchGate) { _watch = null; _watchPreviousLm = null; }
             return null;
         }
         return new { folder = w.Folder, file = w.File, message = WatchReadyText };

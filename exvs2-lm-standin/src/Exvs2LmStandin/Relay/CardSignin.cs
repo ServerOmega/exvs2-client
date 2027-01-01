@@ -177,17 +177,42 @@ public static class CardSignin
     {
         if (File.Exists(path))
         {
-            var k = ECDsa.Create();
-            k.ImportPkcs8PrivateKey(Convert.FromBase64String(File.ReadAllText(path).Trim()), out _);
-            return k;
+            try
+            {
+                var k = ECDsa.Create();
+                k.ImportPkcs8PrivateKey(Convert.FromBase64String(File.ReadAllText(path).Trim()), out _);
+                return k;
+            }
+            catch (Exception ex) when (ex is FormatException or CryptographicException or IOException)
+            {
+                throw new ArgumentException("The hub identity key file couldn't be read. Restore it from backup or replace it.");
+            }
         }
         var key = NewKey();
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         var tmp = path + ".tmp";
         File.WriteAllText(tmp, Convert.ToBase64String(key.ExportPkcs8PrivateKey()) + "\n");
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(tmp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        else RestrictWindowsOwner(tmp);
         File.Move(tmp, path, overwrite: true);
+        if (OperatingSystem.IsWindows()) RestrictWindowsOwner(path);
         return key;
+    }
+
+    /// <summary>Windows: only the current user can read the file. Unix callers use mode 0600 instead.</summary>
+    public static void RestrictWindowsOwner(string path)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            var me = System.Security.Principal.WindowsIdentity.GetCurrent().User;
+            if (me is null) return;
+            var sec = new System.Security.AccessControl.FileSecurity();
+            sec.SetAccessRuleProtection(true, false);
+            sec.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(me, System.Security.AccessControl.FileSystemRights.FullControl, System.Security.AccessControl.AccessControlType.Allow));
+            new FileInfo(path).SetAccessControl(sec);
+        }
+        catch (Exception) { }
     }
 }
 
@@ -245,18 +270,25 @@ public sealed class KeyedRateLimiter(int perMinute, int burst, Func<long>? nowMs
     private readonly ConcurrentDictionary<string, (double Tokens, long At)> _b = new();
     private readonly Func<long> _now = nowMs ?? (() => Environment.TickCount64);
 
+    readonly object _gate = new();
+
     public bool Take(string key)
     {
         var now = _now();
-        if (_b.Count > 10_000) foreach (var k in _b.Where(x => now - x.Value.At > 120_000).Select(x => x.Key).ToList()) _b.TryRemove(k, out _);
-        var ok = false;
-        _b.AddOrUpdate(key, _ => { ok = burst >= 1; return (burst - 1, now); }, (_, v) =>
+        lock (_gate)
         {
+            if (_b.Count > 10_000) foreach (var k in _b.Where(x => now - x.Value.At > 120_000).Select(x => x.Key).ToList()) _b.TryRemove(k, out _);
+            if (!_b.TryGetValue(key, out var v))
+            {
+                var okNew = burst >= 1;
+                _b[key] = (okNew ? burst - 1 : burst, now);
+                return okNew;
+            }
             var t = Math.Min(burst, v.Tokens + (now - v.At) * perMinute / 60_000.0);
-            ok = t >= 1;
-            return (ok ? t - 1 : t, now);
-        });
-        return ok;
+            var ok = t >= 1;
+            _b[key] = (ok ? t - 1 : t, now);
+            return ok;
+        }
     }
 }
 

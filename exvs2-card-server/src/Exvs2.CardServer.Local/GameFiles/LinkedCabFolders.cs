@@ -20,7 +20,7 @@ public interface IDirLinker
 public sealed class DefaultDirLinker : IDirLinker
 {
     // cmd.exe would expand or split on these; game paths never need them.
-    private static readonly char[] CmdUnsafe = { '"', '%', '^', '&', '|', '<', '>', '!' };
+    private static readonly char[] CmdUnsafe = { '"', '%', '^', '&', '|', '<', '>', '!', '\n', '\r' };
 
     public void Create(string link, string target)
     {
@@ -28,6 +28,8 @@ public sealed class DefaultDirLinker : IDirLinker
         {
             if (link.IndexOfAny(CmdUnsafe) >= 0 || target.IndexOfAny(CmdUnsafe) >= 0)
                 throw new GameFolderException("The folder path has a character a junction can't be made with (\" % ^ & | < > !). Rename the folder first.");
+            if (link.EndsWith('\\') || target.EndsWith('\\') || link.EndsWith('/') || target.EndsWith('/'))
+                throw new GameFolderException("The folder path ends with a slash, so a junction can't be made. Rename the folder first.");
             // Arguments (not ArgumentList): ArgumentList would quote the whole mklink string and escape the path
             // quotes into the path, which Windows then rejects as a badly formatted name.
             var psi = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, Arguments = JunctionArguments(link, target) };

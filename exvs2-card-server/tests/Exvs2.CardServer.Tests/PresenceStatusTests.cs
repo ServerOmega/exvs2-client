@@ -160,6 +160,7 @@ public sealed class PresenceStatusTests
         c.Rt.MatchBusyCheck = () => false;
         var b = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:2", label = "Server B", tagSecret = "fake-b" }))["id"]!.GetValue<string>();
         await c.Post($"api/op/servers/{b}/use", new { });
+        await c.Rt.Moderation.OnceAsync(default);
         Assert.Equal("fake-tag-secret-for-tests", c.Rt.Parity.PresenceTarget(id)!.Value.Secret);
 
         var other = ParityFixtures.GameFolderOnline(c.Dir, "CAB2");
@@ -169,9 +170,10 @@ public sealed class PresenceStatusTests
         c.Rt.Parity.NetGate.ReadLive = (_, now) => new(now, -1, null, null, null, null,
             Array.Empty<Exvs2.CardServer.Local.GameFiles.HookLivePeer>(), null,
             new(true, 1, 1, 9, 0, 1, 7, 1, 1));
-        var monitor = new FakeCab().RegisterPcb();
+        File.WriteAllText(Path.Combine(dir, "lmnfig.ini"), "[config]\r\nIpAddress=10.55.0.10\r\n");
+        var monitor = new FakeCab("FAKELM000001").RegisterPcb();
         monitor.RegisterPcb.PcbType = PcbType.PcbLiveMonitor;
-        await c.Rt.Server!.Context.Game.HandleAsync(monitor, IPAddress.Loopback, default);
+        await c.Rt.Server!.Context.Game.HandleAsync(monitor, IPAddress.Parse("10.55.0.10"), default);
         Assert.Equal("fake-tag-secret-for-tests", c.Rt.Parity.PresenceTarget(id)!.Value.Secret);
         var response = await c.Rt.Server!.Context.Game.HandleAsync(new FakeCab().RegisterPcb(), IPAddress.Loopback, default);
         Assert.Equal(Error.Success, response.Error);
@@ -209,6 +211,7 @@ public sealed class PresenceStatusTests
         c.Rt.MatchBusyCheck = () => false;
         var b = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:2", label = "Server B", tagSecret = "fake-b" }))["id"]!.GetValue<string>();
         await c.Post($"api/op/servers/{b}/use", new { });
+        await c.Rt.Moderation.OnceAsync(default);
         var held = new HoldingPresence(mm, fail: oldOutcome == 1);
         c.Rt.Parity.Remote = new PlayerListClient(held);
         using var cancel = new CancellationTokenSource();
@@ -338,6 +341,7 @@ public sealed class PresenceStatusTests
         c.Rt.MatchBusyCheck = () => false;
         var b = (await c.Post("api/op/servers/add", new { matchUrl = "127.0.0.1:2", label = "Server B", tagSecret = "fake-b" }))["id"]!.GetValue<string>();
         await c.Post($"api/op/servers/{b}/use", new { });
+        await c.Rt.Moderation.OnceAsync(default);
         c.Rt.Parity.NetGate.ReadLive = (_, now) => new(now, -1, null, null, null, null,
             Array.Empty<Exvs2.CardServer.Local.GameFiles.HookLivePeer>(), null,
             new(true, 1, 1, 9, 0, 1, 7, 1, 1));

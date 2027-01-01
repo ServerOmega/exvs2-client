@@ -139,6 +139,7 @@ public static class RelayCli
         if (File.Exists(path)) throw new ArgumentException($"{path} already exists; delete it first if you want a new token");
         File.WriteAllText(path, TunnelCrypto.NewToken() + Environment.NewLine);
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        else CardSignin.RestrictWindowsOwner(path);
         Console.WriteLine($"Wrote a new relay token to {path}. Keep it private; copy it to the hub and the relay.");
         return 0;
     }
@@ -280,8 +281,7 @@ public static class RelayCli
         if (Opt(a, "--control-token-file") is { } ctf)
         {
             controlToken = TunnelCrypto.TokenBytes(File.ReadAllText(ctf));
-            var probe = tokens(HubServer.ControlId + "-probe");
-            if (probe is not null && probe.AsSpan().SequenceEqual(controlToken)) throw new ArgumentException("--control-token-file must be a different token from the relay token (make one with relay-token)");
+            if (ControlTokenReused(a, controlToken, tokens)) throw new ArgumentException("--control-token-file must be a different token from the relay token (make one with relay-token)");
         }
         var lmsFile = Opt(a, "--lms-file");
         var catalog = lmsFile is null ? LmCatalog.Single() : LmCatalog.Load(lmsFile);
@@ -448,6 +448,17 @@ public static class RelayCli
         if (c.PcbFile is null) return "web seat change: ON but no --pcb-config: requests will be refused (not configured)" + pair;
         var st = c.Status();
         return (st.Configured ? $"web seat change: ON for {c.PcbFile} (cab is set to seat {st.CabSeat})" : $"web seat change: ON but {c.PcbFile}: {st.Message}") + pair;
+    }
+
+    static bool ControlTokenReused(string[] a, byte[] controlToken, Func<string, byte[]?> tokens)
+    {
+        var probe = tokens(HubServer.ControlId + "-probe");
+        if (probe is not null && probe.AsSpan().SequenceEqual(controlToken)) return true;
+        if (Opt(a, "--relays-file") is not { } relays) return false;
+        var (map, _) = RelaysFile.Parse(File.ReadAllLines(relays), relays);
+        foreach (var t in map.Values)
+            if (t.AsSpan().SequenceEqual(controlToken)) return true;
+        return false;
     }
 
     static (string Host, int Port) SplitHostPort(string s)

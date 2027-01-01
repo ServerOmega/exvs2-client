@@ -87,7 +87,9 @@ public static class CardExchange
                     results.Add(new ResultLine(rr.GetString(0), rr.GetString(1), rr.GetInt64(2), rr.IsDBNull(3) ? null : rr.GetInt32(3),
                         rr.IsDBNull(4) ? null : rr.GetInt32(4) == 1, rr.GetString(5), rr.GetInt32(6) == 1, Convert.ToBase64String((byte[])rr[7]), rr.GetInt64(8)));
             }
-            var line = new CardLine(r.GetString(1), Convert.ToBase64String((byte[])r[2]), (uint)r.GetInt64(3), r.GetString(4), r.GetString(5),
+            var rawKey = (byte[])r[2];
+            try { rawKey = CardKeyAtRest.Unprotect(Path.GetDirectoryName(Path.GetFullPath(c.DataSource)) ?? ".", rawKey); } catch (Exception) { }
+            var line = new CardLine(r.GetString(1), Convert.ToBase64String(rawKey), (uint)r.GetInt64(3), r.GetString(4), r.GetString(5),
                 r.GetInt64(6), r.GetInt64(7), r.IsDBNull(8) ? null : r.GetInt64(8), r.GetInt64(9),
                 Convert.ToBase64String((byte[])r[10]), Convert.ToBase64String((byte[])r[11]), Convert.ToBase64String((byte[])r[12]),
                 r.IsDBNull(13) ? null : (uint)r.GetInt64(13), r.IsDBNull(14) ? null : r.GetInt64(14), results)
@@ -115,7 +117,7 @@ public static class CardExchange
         public List<string> Problems { get; } = new();
     }
 
-    public static ImportReport Import(CardStore store, TextReader reader, string originLabel, bool dryRun)
+    public static ImportReport Import(CardStore store, TextReader reader, string originLabel, bool dryRun, IReadOnlySet<string>? onlyUids = null)
     {
         var first = reader.ReadLine() ?? throw new InvalidDataException("The bundle is empty.");
         var header = JsonSerializer.Deserialize<Header>(first, Json) ?? throw new InvalidDataException("No header line.");
@@ -161,6 +163,7 @@ public static class CardExchange
             catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidProtocolBufferException)
             { invalid++; problems.Add($"line {lineNo}: {ex.GetType().Name}"); continue; }
 
+            if (onlyUids is not null && !onlyUids.Contains(rec.Uid)) { skipped++; continue; }
             if (Exists(c, tx, "card_uid", rec.Uid)) { skipped++; continue; }
             if (Exists(c, tx, "pilot_id", (long)rec.PilotId))
             { conflicts++; problems.Add($"line {lineNo}: pilot id {rec.PilotId} already belongs to another card here; not imported"); continue; }

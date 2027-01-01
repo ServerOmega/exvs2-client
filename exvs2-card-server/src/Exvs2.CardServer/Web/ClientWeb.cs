@@ -133,6 +133,7 @@ public static class ClientWeb
             {
                 // [2026-11-27 plan §9.2] another device must use an address or a LAN name, never a re-pointed public domain
                 if (h.Connection.RemoteIpAddress is { } rip && !System.Net.IPAddress.IsLoopback(rip.IsIPv4MappedToIPv6 ? rip.MapToIPv4() : rip) && !WebSecurity.HostOk(h)) { h.Response.StatusCode = 421; await h.Response.WriteAsync("Open this page by the PC's address or name."); return; }
+                if (h.Connection.RemoteIpAddress is { } local && System.Net.IPAddress.IsLoopback(local.IsIPv4MappedToIPv6 ? local.MapToIPv4() : local) && !WebSecurity.HostOk(h) && h.Request.Path.StartsWithSegments("/api/op")) { h.Response.StatusCode = 403; await h.Response.WriteAsync("Operator only: use this PC, or sign in with the operator password."); return; }
                 WebSecurity.EnsureCsrfCookie(h);
                 h.Response.Headers["X-Content-Type-Options"] = "nosniff";
                 // [2026-11-22] A page opened as a Settings sub-tab (?embed=1) may be framed by this same web UI only.
@@ -323,6 +324,8 @@ public static class ClientWeb
                 // [2026-12-16] ban or timeout from the matchmaker, for everyone who opens the web UI. Null when this PC is not blocked.
                 // The page rewrites a timeout's end into the browser's local time. No card code and no address.
                 moderation = ModerationBody(rt, sec, h),
+                // Ban offline cab mode: the red banner line, or null. Independent of the netcode fingerprint banner.
+                banOffline = rt.Moderation.OfflineLine is { } banLine ? new { text = banLine } : null,
                 update = ClientUpdateView.Update(rt, op),
                 // [2026-12-10 update banner] the big "new version" banner at the top, for everyone who opens the web UI. The operator's
                 // Dismiss is kept in the Client and only hides it for the operator; others can hide it for their own browser tab only.
@@ -731,7 +734,7 @@ public static class ClientWeb
         // [2026-11-27 plan §9.8] Probe the usual HTTPS address (port 28443) for a public plain-HTTP matchmaker. Does not change settings.
         app.MapPost("/api/op/servers/https-offer", async (HttpContext h) =>
         {
-            Op(h);
+            Op(h); Write(h);
             var b = await Body<Dictionary<string, string>>(h);
             var url = b.GetValueOrDefault("matchUrl") ?? b.GetValueOrDefault("url");
             var upgrade = ClientRuntime.HttpsUpgradeUrl(url);
@@ -787,10 +790,16 @@ public static class ClientWeb
             e = rt.AdoptPreferredUrl(e, matchUrl);   // the same server saved on its other scheme is this row, not a second one
             var httpsNote = HttpsFirst.AddFallbackNote(raw, matchUrl);
             if (httpsNote is not null) rt.HttpsNote = httpsNote;
-            if (b.GetValueOrDefault("tagSecret") is { Length: > 0 } sec2) { rt.SetServerSecret(e.Id, sec2); return Ok(new { e.Id, httpsMode = HttpsFirst.NormalizeMode(e.HttpsMode), httpsNote }); }
+            if (b.GetValueOrDefault("tagSecret") is { Length: > 0 } sec2)
+            {
+                rt.SetServerSecret(e.Id, sec2);
+                try { await rt.Moderation.OnceAsync(h.RequestAborted); } catch (OperationCanceledException) { throw; } catch (Exception) { }
+                return Ok(new { e.Id, httpsMode = HttpsFirst.NormalizeMode(e.HttpsMode), httpsNote });
+            }
             // [2026-11-22 tag keys] no shared secret pasted: ask the server for this Client's own key (or an invite code)
             if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EXVS2_TAG_SECRET")) && !rt.Servers.HasSecret(e.Id))
                 await rt.TagKeys.EnsureAsync(e.Id, b.GetValueOrDefault("invite"), ct: h.RequestAborted);
+            try { await rt.Moderation.OnceAsync(h.RequestAborted); } catch (OperationCanceledException) { throw; } catch (Exception) { }
             return Ok(new { e.Id, tagKey = KeyView(rt, e.Id), httpsMode = HttpsFirst.NormalizeMode(e.HttpsMode), httpsNote });
         });
         // [2026-11-22 tag keys] get (or with force, replace) this Client's own key for a saved server; invite code optional
@@ -1055,7 +1064,7 @@ public static class ClientWeb
         // [2026-11-19] In-page path browser: the fallback when the native picker can't open (another device, or the
         // Client window isn't up). Operator only; lists folder and file NAMES of one folder (no contents, no sizes of
         // other users' data), so the operator can click to a path instead of typing it.
-        app.MapGet("/api/op/fs/list", (HttpContext h) => { Op(h); return Ok(PathBrowser.List(h.Request.Query["path"].ToString())); });
+        app.MapGet("/api/op/fs/list", (HttpContext h) => { Op(h); if (!WebSecurity.Loopback(h)) throw new ApiException(403, "local_only", "The path list only opens on this PC."); return Ok(PathBrowser.List(h.Request.Query["path"].ToString())); });
         // Native folder/file picker for any data-browse box (pictures, LM exe, patches, server.json, …).
         app.MapPost("/api/op/fs/browse", async (HttpContext h) =>
         {
@@ -1104,12 +1113,14 @@ public static class ClientWeb
         {
             Op(h); Write(h);
             var b = await Body<Dictionary<string, string>>(h);
-            return G(() =>
+            var assigned = G(() =>
             {
                 var name = b.GetValueOrDefault("id") ?? b.GetValueOrDefault("name") ?? "";
                 var server = b.GetValueOrDefault("serverId") ?? "";
                 return rt.Parity.Match.Assign(name, server);
             });
+            try { await rt.Moderation.OnceAsync(h.RequestAborted); } catch (OperationCanceledException) { throw; } catch (Exception) { }
+            return assigned;
         });
         // List only: never unlink data/mods or delete anything in the cab folder. Use /api/op/linked/undo for that, with confirm.
         app.MapPost("/api/op/games/remove", async (HttpContext h) => { Op(h); Write(h); var b = await Body<Dictionary<string, string>>(h); return G(() => { var e = rt.Games.Find(b.GetValueOrDefault("id") ?? b.GetValueOrDefault("name") ?? ""); rt.Games.Remove(e.Id); rt.NotifyChanged(); return new { ok = true, id = e.Id, name = e.Name }; }); });

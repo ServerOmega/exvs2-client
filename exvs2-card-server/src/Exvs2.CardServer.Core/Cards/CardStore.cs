@@ -25,7 +25,36 @@ public sealed class CardStore
     private readonly Database _db;
     private readonly TimeProvider _time;
 
-    public CardStore(Database db, TimeProvider? time = null) { _db = db; _time = time ?? TimeProvider.System; }
+    public CardStore(Database db, TimeProvider? time = null)
+    {
+        _db = db;
+        _time = time ?? TimeProvider.System;
+        try { MigratePlainKeys(); } catch (Exception) { }
+    }
+
+    string DataDir => Path.GetDirectoryName(Path.GetFullPath(_db.Path)) ?? ".";
+
+    byte[] WrapKey(byte[] plain) => CardKeyAtRest.Protect(DataDir, plain);
+    byte[] UnwrapKey(byte[] stored) => CardKeyAtRest.Unprotect(DataDir, stored);
+
+    void MigratePlainKeys()
+    {
+        using var c = _db.Open();
+        using var sel = c.CreateCommand();
+        sel.CommandText = "SELECT card_id, card_key FROM cards";
+        var rows = new List<(long Id, byte[] Key)>();
+        using (var r = sel.ExecuteReader())
+            while (r.Read()) rows.Add((r.GetInt64(0), (byte[])r[1]));
+        foreach (var (id, key) in rows)
+        {
+            if (!CardKeyAtRest.IsLegacy(key)) continue;
+            using var up = c.CreateCommand();
+            up.CommandText = "UPDATE cards SET card_key = $k WHERE card_id = $i";
+            up.Parameters.AddWithValue("$k", WrapKey(key));
+            up.Parameters.AddWithValue("$i", id);
+            up.ExecuteNonQuery();
+        }
+    }
 
     public Database Database => _db;
 
@@ -122,11 +151,11 @@ public sealed class CardStore
 
     private const string Cols = "card_id, card_uid, card_key, pilot_id, name, origin, created_at, updated_at, last_played_at, revision, profile, user_data, load_card, selected_room_id, selected_room_at";
 
-    private static CardRecord Read(SqliteDataReader r) => new()
+    private CardRecord Read(SqliteDataReader r) => new()
     {
         CardId = r.GetInt64(0),
         Uid = r.GetString(1),
-        Key = (byte[])r[2],
+        Key = UnwrapKey((byte[])r[2]),
         PilotId = (uint)r.GetInt64(3),
         Name = r.GetString(4),
         Origin = r.GetString(5),
@@ -235,7 +264,8 @@ public sealed class CardStore
             SELECT last_insert_rowid();
             """;
         cmd.Parameters.AddWithValue("$uid", card.Uid);
-        cmd.Parameters.AddWithValue("$key", card.Key);
+        var dir = Path.GetDirectoryName(Path.GetFullPath(c.DataSource)) ?? ".";
+        cmd.Parameters.AddWithValue("$key", CardKeyAtRest.Protect(dir, card.Key));
         cmd.Parameters.AddWithValue("$pilot", (long)card.PilotId);
         cmd.Parameters.AddWithValue("$name", card.Name);
         cmd.Parameters.AddWithValue("$origin", card.Origin);
@@ -857,7 +887,8 @@ public sealed class CardStore
         cmd.Parameters.AddWithValue("$k", key);
         cmd.Parameters.AddWithValue("$s", source);
         cmd.Parameters.AddWithValue("$t", now.ToUnixTimeSeconds());
-        cmd.ExecuteNonQuery();
+        try { cmd.ExecuteNonQuery(); }
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 19) { return false; }
         Changed(c);
         return true;
     }

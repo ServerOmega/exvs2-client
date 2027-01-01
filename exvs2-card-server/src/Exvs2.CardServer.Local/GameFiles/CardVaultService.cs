@@ -34,7 +34,14 @@ public sealed class CardVaultService
         return _folders().FirstOrDefault(f => ActiveCard(f) is { } k && k.SameCard(card))?.Name;
     }
 
+    static readonly object RestoreGate = new();
+
     public string Restore(string folderIdOrName, string vaultId)
+    {
+        lock (RestoreGate) return RestoreCore(folderIdOrName, vaultId);
+    }
+
+    string RestoreCore(string folderIdOrName, string vaultId)
     {
         var f = _folders().FirstOrDefault(x => x.Id == folderIdOrName) ?? _folders().FirstOrDefault(x => x.Name == folderIdOrName)
             ?? throw new GameFolderException("No game folder with that name.");

@@ -158,6 +158,7 @@ public sealed class AllowedHooksStore
         {
             if (_doc is not null && doc.Serial < _doc.Serial) return Outcome.Older;
             if (_doc is not null && doc.Serial == _doc.Serial && SameContent(_doc, doc)) return Outcome.Same;
+            if (_doc is not null && doc.Serial == _doc.Serial) return Outcome.Invalid;
         }
         try
         {

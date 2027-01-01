@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Place one replay first for Watch.** `ReplayStoreWriter.PlaceForWatch` checks a replay, writes it into `29/replay_store` if needed, and puts that file first in `replay_list.json`. A list that fails its checks is left unchanged. The old list is backed up first.
+
 - **Watch-only LM (`replay-watch`, EXV-51, research prototype).** A Play-button path for the Client:
   start a stripped local LM that answers discovery and boot, offers one chosen replay (ULG 24 role 2,
   same layout as the official LM's post-upload offer) and, if the cab asks, sends it in ULG 26 chunks

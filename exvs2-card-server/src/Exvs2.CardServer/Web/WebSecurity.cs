@@ -242,6 +242,8 @@ public sealed class WebSecurity(string dataDir)
 
     private void StartOwner(HttpContext h, long cardId)
     {
+        foreach (var old in _owners.Where(kv => kv.Value.CardId == cardId).Select(kv => kv.Key).ToList())
+            _owners.TryRemove(old, out _);
         var id = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         _owners[id] = new OwnerLogin(cardId, DateTimeOffset.UtcNow.AddMinutes(30));
         h.Response.Cookies.Append(OwnerCookie, id, Cookie(h, TimeSpan.FromMinutes(30)));

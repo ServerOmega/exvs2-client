@@ -135,6 +135,8 @@ public sealed class TunnelConnection : IAsyncDisposable
         var fp = CardSignin.Fingerprint(hubKey);
         if (cred.HubKeyPin is { Length: > 0 } pin && !string.Equals(pin.Trim(), fp, StringComparison.Ordinal))
             throw new TunnelAuthException("the hub's key doesn't match the one in the master list (wrong address, or the hub changed its key)");
+        if (string.IsNullOrWhiteSpace(cred.HubKeyPin))
+            throw new TunnelAuthException("card sign-in needs the hub key fingerprint from the master list");
         var pass = Encoding.UTF8.GetBytes(cred.Pass);
         var cardPub = CardSignin.PublicKey(cred.CardKey);
         var cardSig = CardSignin.Sign(cred.CardKey, Concat(t, "card"u8.ToArray()));

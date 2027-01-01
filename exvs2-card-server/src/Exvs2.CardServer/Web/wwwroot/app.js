@@ -1233,6 +1233,7 @@ async function loadStatus(fresh) {
   if (status.operatorAccess && status.hookTest) showHookTestWarning(status.hookTest);
   else document.getElementById("hook-test-warn")?.remove();
   showModerationBanner(status.moderation);
+  showBanOfflineBanner(status.banOffline);
   showIntegrityBanner(status.operatorAccess ? status.integrity : null);
   showNetcodeBanner(status.operatorAccess ? status.netcode : null);
   if (status.hookRequired && status.hookRequired.message) showHookRequiredWarning(status.hookRequired.message);
@@ -1665,8 +1666,9 @@ function showModerationBanner(view) {
   box.replaceChildren(el("div", { class: "moderation-lines" }, ...lines.map(t => el("p", { text: t }))));
 }
 function placeUnderModeration(box) {
+  const ban = document.getElementById("ban-offline-banner");
   const mod = document.getElementById("moderation-banner");
-  const after = mod && mod.parentNode === document.body ? mod : null;
+  const after = ban && ban.parentNode === document.body ? ban : (mod && mod.parentNode === document.body ? mod : null);
   if (box.parentNode === document.body && box.previousSibling === after) return;
   document.body.insertBefore(box, after ? after.nextSibling : document.body.firstChild);
 }
@@ -1703,6 +1705,21 @@ function showIntegrityBanner(view) {
 // [2026-12-15] Offline cab mode for netcode: one big red banner at the very top (under the file-check banner) for each cab whose netcode
 // settings aren't the standard settings. It names each setting, the cab's value and the standard value, and says how to fix it in one line.
 // No Dismiss: it goes away by itself once the settings match (the Client puts them back when the cab starts or the Client restarts).
+// Ban offline cab mode: one big red banner while the matchmaker says this card or this PC is banned.
+// Independent of the netcode banner: clearing one does not hide the other.
+function showBanOfflineBanner(view) {
+  const text = view && String(view.text || "").trim();
+  let box = document.getElementById("ban-offline-banner");
+  const page = document.body.dataset.page || "";
+  if (!text || window.top !== window.self || page === "anim-preview") { box?.remove(); return; }
+  if (!box) box = el("section", { id: "ban-offline-banner", class: "integrity-banner ban-offline-banner", role: "alert", "aria-live": "assertive", "data-nodirty": "" });
+  const mod = document.getElementById("moderation-banner");
+  const want = mod && mod.parentNode === document.body ? mod.nextSibling : document.body.firstChild;
+  if (box.parentNode !== document.body || (box !== want && box.previousSibling !== mod)) document.body.insertBefore(box, want);
+  if (box.dataset.sig === text) return;
+  box.dataset.sig = text;
+  box.replaceChildren(el("div", { class: "integrity-lines" }, el("p", { text })));
+}
 function showNetcodeBanner(view) {
   const cabs = (view && view.cabs) || [];
   let box = document.getElementById("netcode-banner");

@@ -52,9 +52,50 @@ public static class RelayGrantParse
             var sk = o["sk"] is JsonValue s && s.TryGetValue<string>(out var k) ? k : null;
             var grant = o["grant"] is JsonValue g && g.TryGetValue<string>(out var t) ? t : null;
             if (roomId == 0 || sk is not { Length: 16 } || !sk.All(Uri.IsHexDigit) || !HookRelayGrant.Valid(grant)) return null;
-            return new RelayGrantInfo(roomId, sk.ToLowerInvariant(), grant!);
+            var text = WithSideKey(grant!, SideKeyFrom(o));
+            if (!HookRelayGrant.Valid(text)) return null;
+            return new RelayGrantInfo(roomId, sk.ToLowerInvariant(), text);
         }
         catch (Exception ex) when (ex is InvalidOperationException or FormatException) { return null; }
+    }
+
+    /// <summary>Optional per-room side key. The hook wants <c>sidekey=</c> plus exactly 32 lowercase hex characters.
+    /// A missing field leaves the grant unchanged. A malformed value is dropped so the rest of the grant still works.
+    /// Never logged.</summary>
+    static string? SideKeyFrom(JsonObject o)
+    {
+        foreach (var name in new[] { "sidekey", "sideChannelKey", "side_channel_key" })
+        {
+            if (o[name] is JsonValue v && v.TryGetValue<string>(out var s) && ValidSideKey(s))
+                return s.ToLowerInvariant();
+        }
+        return null;
+    }
+
+    static bool ValidSideKey(string? s) =>
+        s is { Length: 32 } && s.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f' or >= 'A' and <= 'F');
+
+    static string WithSideKey(string grant, string? fromJson)
+    {
+        var lines = grant.Replace("\r\n", "\n").Split('\n');
+        var kept = new List<string>();
+        string? existing = null;
+        foreach (var line in lines)
+        {
+            if (line.StartsWith("sidekey=", StringComparison.Ordinal))
+            {
+                var value = line["sidekey=".Length..];
+                if (ValidSideKey(value)) existing = value.ToLowerInvariant();
+                continue;
+            }
+            if (line.StartsWith("sideChannelKey=", StringComparison.Ordinal) || line.StartsWith("side_channel_key=", StringComparison.Ordinal))
+                continue;
+            if (line.Length > 0) kept.Add(line);
+        }
+        var key = existing ?? fromJson;
+        var text = string.Join("\n", kept) + "\n";
+        if (key is not null) text += "sidekey=" + key + "\n";
+        return text;
     }
 
     // parsed JSON holds a JsonElement (any integer type works); a built JsonObject holds the CLR type it was given

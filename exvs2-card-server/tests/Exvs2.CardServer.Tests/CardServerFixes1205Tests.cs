@@ -107,7 +107,7 @@ public class CardServerFixes1205Tests
     // ---------- 2. Client card file missing ----------
 
     [Fact]
-    public async Task A_missing_Client_card_file_warns_on_the_cab_row_and_never_rejects()
+    public async Task A_missing_Client_card_file_warns_on_the_cab_row_and_refuses_the_folder_card()
     {
         await using var c = await TestClient.Start();
         var dir = ParityFixtures.GameFolder(c.Dir, "MissingCab");
@@ -122,8 +122,8 @@ public class CardServerFixes1205Tests
         var wire = FakeCard.Make(63);
         var r = await game.HandleAsync(cab.PreLoad(wire), CancellationToken.None);
         Assert.Equal(Error.Success, r.Error);
-        Assert.Equal(AcidError.AcidSuccess, r.PreLoadCard.AcidError);
-        Assert.NotEmpty(r.PreLoadCard.SessionId);                // the card the cab sent is used
+        Assert.Equal(AcidError.AcidNoUse, r.PreLoadCard.AcidError);
+        Assert.True(string.IsNullOrEmpty(r.PreLoadCard.SessionId));   // the folder card is not used
         Assert.Equal(CabCardWatch.ClientCardMissingLine, c.Rt.Parity.CardWatch.Refusal(Redact.Serial("MISSING-CARD-SERIAL-1"), true));
         Assert.Null(c.Rt.Parity.CardWatch.Refusal(Redact.Serial("MISSING-CARD-SERIAL-1"), false));
         foreach (var line in new[] { CabCardWatch.ClientCardMissingLine, CabCardWatch.NoCardDataLine })

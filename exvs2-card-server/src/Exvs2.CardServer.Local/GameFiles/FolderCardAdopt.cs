@@ -46,12 +46,12 @@ public static class FolderCardAdopt
             {
                 var folderCard = folder;
                 if (folders.Where(o => o.Id != f.Id).Any(o => Active(o) is { } k && k.SameCard(folderCard)))
-                    notes.Add(new(f.Id, f.Name, $"{f.Name}: its game folder card has the profile, but that card is in another cab now. Nothing was changed."));
-                else
                 {
-                    store.Assign(f.Id, folderCard);
-                    notes.Add(new(f.Id, f.Name, $"{f.Name} now uses its game folder card ({folderCard.Masked}) as its Client card, because that card has its profile and stats. The unused Client card ({cur.Masked}) is kept in Your cards and for Undo."));
+                    notes.Add(new(f.Id, f.Name, $"{f.Name}: its game folder card has the profile, but that card is in another cab now. Nothing was changed."));
+                    continue;   // try again next start, once that card is free
                 }
+                store.Assign(f.Id, folderCard);
+                notes.Add(new(f.Id, f.Name, $"{f.Name} now uses its game folder card ({folderCard.Masked}) as its Client card, because that card has its profile and stats. The unused Client card ({cur.Masked}) is kept in Your cards and for Undo."));
             }
             done.Add(f.Id); changed = true;
         }

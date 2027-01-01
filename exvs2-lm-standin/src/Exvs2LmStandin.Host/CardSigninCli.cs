@@ -15,21 +15,23 @@ static class CardSigninCli
         foreach (var (_, u) in urls)
         {
             if (!Uri.TryCreate(u, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) throw new ArgumentException($"--card-signin: '{u}' is not an http(s) URL");
-            if (uri.Scheme == "http" && !uri.IsLoopback) warn($"card sign-in: issuer URL {uri.Host} is plain http; put that matchmaker's publicKey in the file instead (a man in the middle could swap the key)");
+            if (uri.Scheme == "http" && !uri.IsLoopback)
+                throw new ArgumentException($"--card-signin: issuer URL {uri.Host} must be https, or put that matchmaker's publicKey in the file");
         }
         if (keys.IsEmpty && urls.Count == 0) throw new ArgumentException("--card-signin: the file lists no issuers (matchmakers whose passes this hub accepts)");
+        var pinDir = Path.GetDirectoryName(Path.GetFullPath(file))!;
         var hubKey = CardSignin.LoadOrCreateKey(hubKeyFile ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, "hub-identity.key"));
         if (urls.Count > 0)
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-            FetchAll(http, urls, keys, info, warn).GetAwaiter().GetResult();
+            using var http = IssuerHttp();
+            FetchAll(http, urls, keys, pinDir, info, warn).GetAwaiter().GetResult();
             _ = Task.Run(async () =>
             {
-                using var h = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+                using var h = IssuerHttp();
                 while (!stop.IsCancellationRequested)
                 {
                     try { await Task.Delay(TimeSpan.FromMinutes(10), stop); } catch (OperationCanceledException) { return; }
-                    await FetchAll(h, urls, keys, info, warn);
+                    await FetchAll(h, urls, keys, pinDir, info, warn);
                 }
             });
         }
@@ -41,7 +43,7 @@ static class CardSigninCli
             MaxCardsPerIp = Math.Clamp(cfg.MaxCardsPerIp ?? 4, 1, 256),
             MaxCardRelays = Math.Clamp(cfg.MaxCardRelays ?? 32, 1, 4096),
             HandshakesPerIpPerMinute = Math.Clamp(cfg.HandshakesPerIpPerMinute ?? 12, 1, 600),
-            BannedCards = cfg.BannedCards.Where(CardSignin.IsPassId).ToHashSet(StringComparer.Ordinal),
+            BannedCards = ParseBanned(cfg.BannedCards),
         };
         info($"  card sign-in: on; trusted matchmakers: {string.Join(", ", keys.Keys.Concat(urls.Where(u => u.Iss is not null && !keys.ContainsKey(u.Iss)).Select(u => u.Iss + " (not fetched yet)")))}; " +
              $"up to {opts.MaxCabsPerCard} seat(s) per card, {opts.MaxCardsPerIp} card(s) per address, {opts.MaxCardRelays} cards in all");
@@ -49,7 +51,9 @@ static class CardSigninCli
         return opts;
     }
 
-    static async Task FetchAll(HttpClient http, List<(string? Iss, string Url)> urls, ConcurrentDictionary<string, ECDsa> keys, Action<string> info, Action<string> warn)
+    static HttpClient IssuerHttp() => new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(10) };
+
+    static async Task FetchAll(HttpClient http, List<(string? Iss, string Url)> urls, ConcurrentDictionary<string, ECDsa> keys, string pinDir, Action<string> info, Action<string> warn)
     {
         foreach (var (iss, url) in urls)
         {
@@ -60,10 +64,13 @@ static class CardSigninCli
                 if (iss is not null && iss != k.Iss) { warn($"card sign-in: {SafeHost(url)} says it is '{k.Iss}', the file says '{iss}'; not trusted"); continue; }
                 var pub = CardSignin.ImportPublic(CardSignin.FromB64(k.PublicKey));
                 if (pub is null) { warn($"card sign-in: {SafeHost(url)} gave a bad key"); continue; }
+                var spki = Convert.ToBase64String(pub.ExportSubjectPublicKeyInfo());
+                if (!IssuerPinOk(pinDir, k.Iss, spki)) { pub.Dispose(); warn($"card sign-in: {SafeHost(url)} pass key does not match the pinned key"); continue; }
                 var had = keys.TryGetValue(k.Iss, out var old);
-                if (had && old!.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(pub.ExportSubjectPublicKeyInfo())) continue;
+                if (had && old!.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(pub.ExportSubjectPublicKeyInfo())) { pub.Dispose(); continue; }
+                if (had) { pub.Dispose(); warn($"card sign-in: {SafeHost(url)} offered a different pass key; keeping the pinned one"); continue; }
                 keys[k.Iss] = pub;
-                info($"card sign-in: {(had ? "new" : "got")} pass key for '{k.Iss}'");
+                info($"card sign-in: got pass key for '{k.Iss}'");
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
             {
@@ -73,4 +80,28 @@ static class CardSigninCli
     }
 
     static string SafeHost(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : "the issuer URL";
+
+    static bool IssuerPinOk(string dir, string iss, string spki)
+    {
+        var path = Path.Combine(dir, "issuer-pins.json");
+        Dictionary<string, string> pins;
+        try { pins = File.Exists(path) ? System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path)) ?? new() : new(); }
+        catch (Exception) { return false; }
+        if (pins.TryGetValue(iss, out var held)) return string.Equals(held, spki, StringComparison.Ordinal);
+        pins[iss] = spki;
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(pins));
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        return true;
+    }
+
+    static HashSet<string> ParseBanned(IEnumerable<string> raw)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in raw)
+        {
+            if (!CardSignin.IsPassId(item)) throw new ArgumentException("--card-signin: bannedCards has an entry that is not a pass id");
+            set.Add(item);
+        }
+        return set;
+    }
 }

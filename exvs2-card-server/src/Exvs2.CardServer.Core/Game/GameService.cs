@@ -103,8 +103,7 @@ public sealed class GameService
     }
     /// <summary>
     /// [2026-12-05] True when "use Client card" is on for this redacted PCB tag but the cab's Client card secret is missing or
-    /// unreadable. The request is still answered from the card the cab sent (never a hard reject); this only feeds the cab-row
-    /// warning and the log. The callback must not throw.
+    /// unreadable. The request is refused with a card error so play does not fall back to the folder card. The callback must not throw.
     /// </summary>
     public Func<string, bool>? ClientCardMissingForPcb { get; set; }
 
@@ -211,7 +210,15 @@ public sealed class GameService
     /// did): true = treat this cab as offline. Must not throw.</summary>
     public Func<string, bool>? CabIntegrityBlocked { get; set; }
 
+    /// <summary>
+    /// Live cut for a cabinet that already registered: true = this request looks offline even if the cab booted online.
+    /// Used when a ban starts while a cab is running. A cab that is not in the boot map is left to
+    /// <see cref="CabIntegrityBlocked"/>. Must not throw. Clearing this does not change a boot verdict.
+    /// </summary>
+    public Func<string, bool>? CabLiveOffline { get; set; }
+
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _offlineCabs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _lmPcbs = new(StringComparer.OrdinalIgnoreCase);
     private static readonly AsyncLocal<bool> Offline = new();
     /// <summary>What an integrity-blocked cab sees: no matchmaker, no STUN, no custom rooms.</summary>
     private static readonly MatchmakingConfig OfflineMm = new()
@@ -219,8 +226,38 @@ public sealed class GameService
         Label = "local", MatchUrl = "", TagUrl = "", StunHost = "off", SendMatchingTag = false,
     };
 
+    private bool LiveOffline(string pcb)
+    {
+        if (CabLiveOffline is not { } f) return false;
+        try { return f(pcb); } catch { return false; }
+    }
+
+    /// <summary>True when this request is the stand-in LM: known LM address, and the PCB is not a managed cab.
+    /// Request PcbType is never enough on its own when the Client has wired <see cref="IsLmPeer"/>.</summary>
+    public Func<string, System.Net.IPAddress?, bool>? IsLmPeer { get; set; }
+
+    /// <summary>Ban hold or cab-offline for every PCB, including the LM. Must not throw.</summary>
+    public Func<bool>? CabBanCut { get; set; }
+
+    bool LmPeer(string pcb, PcbType type)
+    {
+        if (IsLmPeer is { } f)
+        {
+            try { return f(pcb, RemoteAddress.Value); } catch { return false; }
+        }
+        return type != PcbType.PcbCabinet;
+    }
+
+    bool BanCut()
+    {
+        if (CabBanCut is not { } f) return LiveOffline("");
+        try { return f(); } catch { return true; }
+    }
+
     private bool IsOfflineCab(string pcb)
     {
+        if (LiveOffline(pcb) || BanCut()) return true;
+        if (_lmPcbs.ContainsKey(pcb)) return false;
         if (_offlineCabs.TryGetValue(pcb, out var b)) return b;
         if (CabIntegrityBlocked is not { } f) return false;
         try { return f(pcb); } catch { return false; }
@@ -424,9 +461,10 @@ public sealed class GameService
     private void RegisterPcb(Request req, Response resp, string pcb)
     {
         var type = req.RegisterPcb?.PcbType ?? PcbType.PcbCabinet;
+        var lm = LmPeer(pcb, type);
         _cards.TouchCabinet(pcb, (int)type, boot: true);
         CardNote(pcb, CardEventKind.Registered);
-        if (type == PcbType.PcbCabinet) Interlocked.Exchange(ref _lastCabRegisteredTicks, Now.UtcTicks);
+        if (!lm) Interlocked.Exchange(ref _lastCabRegisteredTicks, Now.UtcTicks);
         try { CabinetRegistered?.Invoke(RemoteAddress.Value); } catch { /* a listener must never break the game */ }
         // [2026-11-24] boot flags as the previous card server sent them (docs/CONFIG.md gameData.sramClear ...)
         var boot = Cfg.GameData;
@@ -435,17 +473,19 @@ public sealed class GameService
             SramClear = boot.SramClear, NextMaintenanceStartAt = boot.NextMaintenanceStartAt, NextMaintenanceEndAt = boot.NextMaintenanceEndAt,
             Ipv4Flag = boot.Ipv4Flag,
         };
-        // [2026-12-06 integrity gate] checked at every cab boot, with or without a matchmaker set
-        var cutOff = false;
-        if (type == PcbType.PcbCabinet && CabIntegrityBoot is { } integrity)
+        // Integrity and netcode gates stay on cabinets. Ban hold and cab-offline apply to every PCB, including the LM.
+        var cutOff = lm ? BanCut() || LiveOffline(pcb) : false;
+        if (!lm && CabIntegrityBoot is { } integrity)
         {
             try { cutOff = !integrity(pcb, RemoteAddress.Value); } catch { cutOff = true; }
         }
-        if (type == PcbType.PcbCabinet) _offlineCabs[pcb] = cutOff;
+        else if (!lm) cutOff = BanCut() || LiveOffline(pcb);
+        if (!lm) { _offlineCabs[pcb] = cutOff; _lmPcbs.TryRemove(pcb, out _); }
+        else _lmPcbs[pcb] = 1;
         Offline.Value = cutOff;
         var mm = Mm;
         var held = cutOff;   // held offline by a gate: this boot reaches no server
-        if (!string.IsNullOrWhiteSpace(mm.MatchUrl) && type == PcbType.PcbCabinet && CabOnlineGate is { } gate)   // cabs only, never the LM
+        if (!string.IsNullOrWhiteSpace(mm.MatchUrl) && !lm && CabOnlineGate is { } gate)   // cabs only, never the LM
         {
             var allow = true;
             try { allow = gate(pcb, RemoteAddress.Value); } catch { }
@@ -471,7 +511,7 @@ public sealed class GameService
         if (Exvs2.CardServer.Core.Matchmaking.AdvertisedStun.CabStun(mm) is { } cabStun)
             r.ServerInfo.Add(new Rsp.RegisterPcb.Types.ServerInfo { ServerType = ServerType.SrvStun, Uri = cabStun.Host, Port = (uint)cabStun.Port });
         resp.RegisterPcb = r;
-        if (type == PcbType.PcbCabinet)
+        if (!lm)
             try { CabinetMatchmakingRegistered?.Invoke(pcb, RemoteAddress.Value, r.ServerInfo.FirstOrDefault(s => s.ServerType == ServerType.SrvMatch)?.Uri, held); }
             catch (Exception ex) { _log.LogWarning("cab presence boot notification failed ({Why})", ex.GetType().Name); }
         _log.LogInformation("cabinet registered {Pcb} type={Type} matchmaker={Label}", pcb, type.ToString(), cutOff ? "none (held offline)" : mm.Label);
@@ -599,7 +639,9 @@ public sealed class GameService
         if (missing)
         {
             CardNote(pcb, CardEventKind.ClientCardMissing);
-            _log.LogWarning("client card is on for {Pcb} but its card file is missing; using the card the cab sent", pcb);
+            _log.LogWarning("client card is on for {Pcb} but its card file is missing; refusing the folder card", pcb);
+            notedAccess = null;
+            return null;
         }
         notedAccess = string.IsNullOrWhiteSpace(accessCode) ? chipId : accessCode;
         return KeysFrom(accessCode, chipId);
@@ -618,7 +660,9 @@ public sealed class GameService
             r.SessionId = "";
             r.AcidError = AcidError.AcidNoUse;
             resp.PreLoadCard = r;
-            CardNote(pcb, CardEventKind.NoCardData);
+            bool clientMissing = false;
+            try { clientMissing = ClientCardMissingForPcb?.Invoke(pcb) ?? false; } catch { clientMissing = true; }
+            if (!clientMissing) CardNote(pcb, CardEventKind.NoCardData);
             _log.LogWarning("card request from {Pcb} had no card data (is_card={IsCard}); answered with a card error", pcb, p.IsCard);
             return;
         }

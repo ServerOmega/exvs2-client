@@ -29,6 +29,8 @@ public sealed class HostExtensions
     /// <summary>[2026-11-24 security audit M8] True: an any-address game listener (main and listen.extraGame) answers on
     /// 127.0.0.1 only. Read once when the host is built. See <see cref="ListenScope"/>.</summary>
     public Func<bool>? GameLoopbackOnly { get; init; }
+    /// <summary>When set, game-protocol requests from addresses this returns false for are refused. Web UI requests are unchanged.</summary>
+    public Func<System.Net.IPAddress?, bool>? GamePeerAllowed { get; init; }
 }
 
 /// <summary>
@@ -138,6 +140,13 @@ public static class ServerHost
             }
             if (listener == "game")
             {
+                if (ext?.GamePeerAllowed is { } allow)
+                {
+                    var remote = http.Connection.RemoteIpAddress;
+                    bool peerOk;
+                    try { peerOk = allow(remote); } catch { peerOk = false; }
+                    if (!peerOk) { http.Response.StatusCode = 403; return; }
+                }
                 var route = http.Features.Get<IConnectionItemsFeature>()?.Items.TryGetValue(RouteItem, out var rv) == true ? rv as string : null;
                 await GameEndpoint.Handle(http, game, gameLog, route);
                 return;
