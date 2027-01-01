@@ -356,9 +356,24 @@ public class LogExportTests : IDisposable
     public void HookIdentity_labels_official_and_custom_builds()
     {
         ClientLogExport.HookIdentity(ExeFingerprints.CurrentHookDllSha256, null, null, out var label, out var kind);
+        Assert.Equal("1.3.21", label);
+        Assert.Equal("official", kind);
+        Assert.Equal("1.3.21", ClientLogExport.OfficialHookVersion);
+
+        // [0.1.0-pre.23] the pre.22 hook 1.3.20 is still official and keeps its version
+        ClientLogExport.HookIdentity(ExeFingerprints.Hook1320Sha256, null, null, out label, out kind);
+        Assert.Equal("1.3.20", label);
+        Assert.Equal("official", kind);
+
+        // [0.1.0-pre.22] the pre.21 hook 1.3.19 is still official and keeps its version
+        ClientLogExport.HookIdentity(ExeFingerprints.Hook1319Sha256, null, null, out label, out kind);
+        Assert.Equal("1.3.19", label);
+        Assert.Equal("official", kind);
+
+        // [0.1.0-pre.21] the pre.20 hook 1.3.18 is still official and keeps its version
+        ClientLogExport.HookIdentity(ExeFingerprints.Hook1318Sha256, null, null, out label, out kind);
         Assert.Equal("1.3.18", label);
         Assert.Equal("official", kind);
-        Assert.Equal("1.3.18", ClientLogExport.OfficialHookVersion);
 
         // [0.1.0-pre.20] the pre.19 hook 1.3.17 is still official and keeps its version
         ClientLogExport.HookIdentity(ExeFingerprints.Hook1317Sha256, null, null, out label, out kind);
@@ -462,7 +477,7 @@ public class LogExportTests : IDisposable
         Assert.Equal("official", kind);
 
         ClientLogExport.HookIdentity("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", null, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", out label, out kind);
-        Assert.Equal("1.3.18", label);
+        Assert.Equal("1.3.21", label);
         Assert.Equal("official", kind);
 
         ClientLogExport.HookIdentity("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", null, null, out label, out kind);

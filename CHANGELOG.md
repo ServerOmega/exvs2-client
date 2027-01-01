@@ -33,6 +33,26 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 - **Players page: filter note:** when another player has a filter on and your connection does not meet it (for example they only match wired players and you are on Wi-Fi), their row now says "You can't connect to this player because of a filter." The Client asks the matchmaking server about your own players with your server key, so it only shows on servers that support this; the filter itself is never shown and is not on the public player list.
 
+## [0.1.0-pre.23] - 2027-01-01
+
+### Added
+
+- **Hook 1.3.21:** bundled in place of 1.3.20. Adds a compact named ping overlay at the bottom-left (FREE PLAY credit line) by default, official LM auto-replay when Watch starts a replay, optional `MicroDupSendMs=0` and `SharedInputDelay` toggles, opt-in packet timing diagnostics (`PairTimingDiagnostics=0` by default), and connection/protocol hardening.
+- **Replay Watch flow:** clicking Watch on a replay launches the official LM and lists that match first with one-shot auto-replay.
+- **Hook settings toggles:** players can now toggle micro duplicate sends (on by default) and shared input delay (off by default) in Settings > Hook, and their choice is preserved across launches.
+- **Ping overlay:** sends peer names to the hook overlay and defaults to the bottom-left position (with a one-time migration from the old top-right default).
+
+### Fixed
+
+- **Wired Ethernet detection with Hyper-V:** machines with Hyper-V virtual switches installed now report wired Ethernet correctly instead of Wi-Fi.
+- **Networking on VPN and virtual adapters:** preserved router leases and cab/LM addressing across network changes.
+- **Ban handling:** every cab now goes offline when the server ban check reports blocked.
+- **Medium player cards:** separated card labels so they no longer overlap.
+- **Event rotation:** restored the weekday EVENT rotation as the default.
+
+### Compatibility
+
+- Hook **1.3.20** (from 0.1.0-pre.22), **1.3.19** (from 0.1.0-pre.21), and older official hooks remain official, so players on earlier Clients can still play online together.
 ## [0.1.0-pre.14] - 2026-12-14
 
 ### Changed

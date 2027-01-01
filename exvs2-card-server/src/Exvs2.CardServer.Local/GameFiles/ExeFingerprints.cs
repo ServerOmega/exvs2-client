@@ -48,7 +48,16 @@ public static class ExeFingerprints
     /// + dsg1 (desync guard) + sdup1 (slim duplicate sends, REPORT-TX) + ncl1 (delay netcode always on) + fok1 (keyboard ignored while the game window is not focused).
     /// [0.1.0-pre.12] Before that: 1.3.11 (1.3.7-dly3-lmalt1-lsc1-smo1-cc4-lat1-esc1-dsf3-vso1-fpc1-rly1-hp1-frf5-mg1-frf6d2-sdly1-pc1-v6d1-on2-swr4-rp1-lfs1f-dxl1-lrt2c-pb1-dad1-nres1). It is 1.3.10 plus lower-latency frame timing and display, a short-wait input rescue, a fix for loading stalls over mixed local and internet addresses, and native resolution on by default.
     /// A newer one comes through the signed allowed-hooks list or a newer Client.</summary>
-    public const string CurrentHookDllSha256 = "53453e1fdae82def8125af3bc62b52c3728c4c7e6612c0aeb36c1bc202a06a98";
+    public const string CurrentHookDllSha256 = "a9c39fdd530a5254644ab251a69a30bfecc1d729a89d117306e97070bb81158d";
+    /// <summary>[0.1.0-pre.23] Hook 1.3.20 (release/hook-141 adcbfed), shipped in 0.1.0-pre.22. Still official so a cab that has it can play online;
+    /// Play replaces it with the bundled hook when the cab is closed.</summary>
+    public const string Hook1320Sha256 = "74ff583c27c19da46cf8f3252137894e46eb181ce1db0448f753bcbab88018ee";
+    /// <summary>[0.1.0-pre.22] Hook 1.3.19 (release/hook-140 b79b49d), shipped in 0.1.0-pre.21. Still official so a cab that has it can play online;
+    /// Play replaces it with the bundled hook when the cab is closed.</summary>
+    public const string Hook1319Sha256 = "17c514e2d0d5cc8179ba6d4ade0abac502bac92fa79b4637754901286b4f76dc";
+    /// <summary>[0.1.0-pre.21] Hook 1.3.18 (release/hook-140 5a9e0e2), shipped in 0.1.0-pre.20. Still official so a cab that has it can play online;
+    /// Play replaces it with the bundled hook when the cab is closed.</summary>
+    public const string Hook1318Sha256 = "53453e1fdae82def8125af3bc62b52c3728c4c7e6612c0aeb36c1bc202a06a98";
     /// <summary>[0.1.0-pre.20] Hook 1.3.17 (release/hook-140 f731ec6), shipped in 0.1.0-pre.19. Still official so a cab that has it can play online;
     /// Play replaces it with the bundled hook when the cab is closed.</summary>
     public const string Hook1317Sha256 = "4ae4c43bbd5f14e9b666d22211e647fff18d8f9c88a88b793bc22dfb29289a96";
@@ -115,7 +124,7 @@ public static class ExeFingerprints
     /// <summary>[0.1.0-pre.4] Hook 1.3.1, shipped in 0.1.0-pre.3. Still official so a cab that still has it (for example one that was
     /// running when the Client updated) can play online. Play still replaces it with the bundled hook when the cab is closed.</summary>
     public const string Hook131Sha256 = "c4a4e0a47937a9251cce35cf0d0f852f4890711b3adf755c6392605317c1a641";
-    public static readonly IReadOnlyList<string> KnownHookDllSha256 = new[] { CurrentHookDllSha256, Hook1317Sha256, Hook1316Sha256, Hook1315Sha256, Hook1314Sha256, Hook1313Sha256, Hook1312Sha256, Hook1312PreFok1TestSha256, HookNcl1TestSha256, Hook1311Sha256, Hook1310Sha256, Hook139Sha256, Hook138Sha256, Hook137Sha256, Hook136Sha256, HookNnm1Sha256, HookAsd2TestSha256, Hook135Sha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
+    public static readonly IReadOnlyList<string> KnownHookDllSha256 = new[] { CurrentHookDllSha256, Hook1320Sha256, Hook1319Sha256, Hook1318Sha256, Hook1317Sha256, Hook1316Sha256, Hook1315Sha256, Hook1314Sha256, Hook1313Sha256, Hook1312Sha256, Hook1312PreFok1TestSha256, HookNcl1TestSha256, Hook1311Sha256, Hook1310Sha256, Hook139Sha256, Hook138Sha256, Hook137Sha256, Hook136Sha256, HookNnm1Sha256, HookAsd2TestSha256, Hook135Sha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
     /// <summary>[0.1.0-pre.7] Official hooks built before ExactMath existed: they always run the CPU's approximate reciprocal math, whatever
     /// their ini says, so their cabs count as ExactMath off in the netcode fingerprint and never share a match with a cab that has it on.</summary>
     public static readonly IReadOnlyList<string> HooksWithoutExactMath = new[] { Hook135Sha256, Hook134Hold1Sha256, Hook134Sha256, Hook133Sha256, Hook132Sha256, Hook131Sha256 };
