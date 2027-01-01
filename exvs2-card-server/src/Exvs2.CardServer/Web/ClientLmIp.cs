@@ -56,7 +56,7 @@ public static class ClientLmIp
         };
     }
 
-    private static IReadOnlyList<LmLanCandidate> SafeAdapters() { try { return LmLanPick.EnumerateCached(); } catch { return Array.Empty<LmLanCandidate>(); } }
+    private static IReadOnlyList<LmLanCandidate> SafeAdapters() => ClientAutoNetwork.SafeAdapters();
 
     public static void Map(WebApplication app, ClientRuntime rt, ServerContext ctx)
     {

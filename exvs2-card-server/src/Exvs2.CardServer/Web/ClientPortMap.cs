@@ -1,4 +1,6 @@
 using System.Net;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 using Exvs2.CardServer.Local.GameFiles;
 using Exvs2.CardServer.Local.Net.PortMap;
 using Exvs2.CardServer.Local.Parity;
@@ -18,12 +20,17 @@ public sealed record RunningCab(string FolderId, int Pid, int? Seat, string? Pcb
 /// </summary>
 public sealed class ClientPortMap : IAsyncDisposable
 {
+    public const string UnroutedGame = "The running game's network address no longer fits the Internet route. Mix search may not reach the server. Close the game so the Client can update the cab and LM, then press Play again.";
+    public string? RouteWarning { get; private set; }
+    internal sealed record UdpBind(int Pid, int Port, IPAddress Address);
+    internal Func<IReadOnlyList<UdpBind>> UdpBindings { get; set; } = ReadWindowsUdpBindings;
     private readonly ClientRuntime _rt;
     private readonly PortMapper _mapper;
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _poke = new(0, 1);
     private readonly Dictionary<int, (string FolderId, int? Seat, string? Ip)> _seen = new();
     private Task? _loop;
+    private string? _routeKey;
 
     /// <summary>How often the running cabs are looked at.</summary>
     public TimeSpan Interval { get; set; } = TimeSpan.FromSeconds(3);
@@ -45,6 +52,7 @@ public sealed class ClientPortMap : IAsyncDisposable
 
     /// <summary>Look again now (the setting changed).</summary>
     public void Poke() { try { _poke.Release(); } catch (SemaphoreFullException) { } }
+    internal void NoteNetworkChanged() { _mapper.NoteNetworkChanged(); Poke(); }
 
     private async Task LoopAsync()
     {
@@ -66,18 +74,81 @@ public sealed class ClientPortMap : IAsyncDisposable
     {
         var on = _rt.Settings.RouterPortMap;
         var wishes = new List<PortWish>();
-        if (on)
+        var cabs = RunningCabs();
+        var adapters = _rt.AutoNetwork.PlanningAdapters();
+        var gateways = _rt.AutoNetwork.Gateways();
+        var routeKey = string.Join("|", adapters.Select(c => c.Interface + ":" + c.Address + ":"
+            + (gateways.TryGetValue(c.Interface, out var gateway) ? gateway.ToString() : "")).OrderBy(s => s, StringComparer.Ordinal));
+        if (_routeKey is not null && _routeKey != routeKey) _mapper.NoteNetworkChanged();
+        _routeKey = routeKey;
+        var routed = adapters.Where(c => Local.Lm.LmLanPick.Usable(c)
+            && !Local.Lm.LmLanPick.IsVirtual(c) && !Local.Lm.LmLanPick.IsVpnAdapter(c)).Select(c => c.Address).ToHashSet();
+        IReadOnlyList<UdpBind> binds = Array.Empty<UdpBind>();
+        string? warning = null;
+        if (cabs.Count > 0)
         {
-            foreach (var c in RunningCabs())
+            try { binds = UdpBindings(); }
+            catch (Win32Exception ex) { warning = "Couldn't check the game's UDP address: " + ex.Message; }
+        }
+        foreach (var c in cabs)
+        {
+            if (c.Seat is not int seat || !PortWish.ValidSeat(seat)) continue;
+            var gameBinds = binds.Where(b => b.Pid == c.Pid && (b.Port == 48000 + seat || b.Port is >= 49000 and <= 49015)).ToList();
+            if (gameBinds.Any(b => !b.Address.Equals(IPAddress.Any) && !IPAddress.IsLoopback(b.Address) && !routed.Contains(b.Address)))
             {
-                if (c.Seat is not int seat || !PortWish.ValidSeat(seat)) continue;   // seat unknown: the port isn't known, so nothing is guessed
-                IPAddress? ip = null;
-                if (c.PcbIp is { Length: > 0 } s && IPAddress.TryParse(s, out var parsed)) ip = parsed;
-                var w = PortWish.ForSeat(seat, ip);
-                if (!wishes.Any(x => x.Port == w.Port)) wishes.Add(w);
+                warning = UnroutedGame;
+                continue;
             }
+            if (!on) continue;
+            var ip = gameBinds.Select(b => b.Address).FirstOrDefault(routed.Contains);
+            if (ip is null && c.PcbIp is { Length: > 0 } s && IPAddress.TryParse(s, out var parsed)) ip = parsed;
+            var w = PortWish.ForSeat(seat, ip);
+            if (!wishes.Any(x => x.Port == w.Port)) wishes.Add(w);
+        }
+        if (RouteWarning != warning)
+        {
+            RouteWarning = warning;
+            if (warning is not null) _rt.Log.Warn("network", warning);
+            _rt.NotifyChanged();
         }
         return await _mapper.SyncAsync(wishes, on, ct);
+    }
+
+    [DllImport("iphlpapi.dll")]
+    static extern uint GetExtendedUdpTable(IntPtr table, ref uint size, [MarshalAs(UnmanagedType.Bool)] bool sorted, uint family, uint tableClass, uint reserved);
+
+    internal static IReadOnlyList<UdpBind> ReadWindowsUdpBindings()
+    {
+        if (!OperatingSystem.IsWindows()) return Array.Empty<UdpBind>();
+        uint size = 0;
+        var result = GetExtendedUdpTable(IntPtr.Zero, ref size, false, 2, 1, 0);
+        if (result != 122) throw new Win32Exception((int)result);
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var capacity = size;
+            if (capacity < 4) throw new Win32Exception(13);
+            var table = Marshal.AllocHGlobal(checked((int)capacity));
+            try
+            {
+                result = GetExtendedUdpTable(table, ref size, false, 2, 1, 0);
+                if (result == 122) continue;
+                if (result != 0) throw new Win32Exception((int)result);
+                var count = Marshal.ReadInt32(table);
+                if (count < 0 || 4L + count * 12L > capacity) throw new Win32Exception(13);
+                var binds = new List<UdpBind>(count);
+                for (var n = 0; n < count; n++)
+                {
+                    var row = IntPtr.Add(table, 4 + n * 12);
+                    var bytes = new byte[4];
+                    Marshal.Copy(row, bytes, 0, bytes.Length);
+                    var port = (ushort)IPAddress.NetworkToHostOrder((short)Marshal.ReadInt32(row, 4));
+                    binds.Add(new(Marshal.ReadInt32(row, 8), port, new IPAddress(bytes)));
+                }
+                return binds;
+            }
+            finally { Marshal.FreeHGlobal(table); }
+        }
+        throw new Win32Exception((int)result);
     }
 
     private IReadOnlyList<RunningCab> ScanProcesses()
@@ -125,8 +196,8 @@ public sealed class ClientPortMap : IAsyncDisposable
         return new
         {
             on,
-            state = state.ToString().ToLowerInvariant(),
-            line,
+            state = RouteWarning is null ? state.ToString().ToLowerInvariant() : "warning",
+            line = RouteWarning ?? line,
             via = st.Via,
             ports = st.Ports.Select(p => new { seat = p.Seat, port = p.InternalPort, externalPort = p.ExternalPort, mapped = p.Mapped }),
         };

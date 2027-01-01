@@ -752,8 +752,8 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         // Any prior restart-needed changes are loaded by this fresh process now.
         Settings.RestartNeeded = false;
         if (serverProfile) { Settings.SetupComplete = true; Settings.StartLmOnStart = false; }
-        Lm = new LmModule(lc.DataDir, Log);
         AutoNetwork = new ClientAutoNetwork(this);
+        Lm = new LmModule(lc.DataDir, Log) { Adapters = AutoNetwork.PlanningAdapters };
         CabLink = new ClientCabLink(this);
         PortMap = new ClientPortMap(this);
         Games = new GameFolderService(lc.DataDir, log: Log);

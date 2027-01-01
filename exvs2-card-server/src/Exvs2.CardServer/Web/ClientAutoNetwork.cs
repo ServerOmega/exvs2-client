@@ -82,7 +82,7 @@ public sealed class ClientAutoNetwork : IDisposable
 
     internal static IReadOnlyList<LmLanCandidate> SafeAdapters()
     {
-        try { return LmLanPick.EnumerateCached() ?? Array.Empty<LmLanCandidate>(); } catch { return Array.Empty<LmLanCandidate>(); }
+        return AutoNetwork.RoutedAdapters(LmLanPick.EnumerateCached(), GameLink.LocalAddressFor(GameLink.DefaultRouteProbe));
     }
 
     static readonly object GwMu = new();
@@ -129,8 +129,8 @@ public sealed class ClientAutoNetwork : IDisposable
     }
 
     // [2026-12-20 standing player list tags] a Network diagnostics result from before the change may be stale
-    void OnChanged(object? s, EventArgs e) { Local.Parity.StandingNetTags.NoteNetworkChanged(); InvalidateNetCache(); Kick(); }
-    void OnAvail(object? s, NetworkAvailabilityEventArgs e) { InvalidateNetCache(); Kick(); }
+    void OnChanged(object? s, EventArgs e) { Local.Parity.StandingNetTags.NoteNetworkChanged(); InvalidateNetCache(); _rt.PortMap.NoteNetworkChanged(); Kick(); }
+    void OnAvail(object? s, NetworkAvailabilityEventArgs e) => OnChanged(s, e);
 
     int _busy;
     volatile bool _again;
@@ -153,7 +153,7 @@ public sealed class ClientAutoNetwork : IDisposable
                 lock (_mu) { if (_lastTried == key) return; }
                 var r = await RunAsync(user: false, ct);
                 // Waiting (cabs open) and the like try again at the next change or poll; a settled answer is not repeated.
-                lock (_mu) { _lastTried = r.State == AutoNetworkResult.Waiting ? null : key; }
+                lock (_mu) { _lastTried = r.Ok ? key : null; }
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { _rt.Log.Warn("network", "Network check failed: " + ex.Message); }
@@ -195,7 +195,7 @@ public sealed class ClientAutoNetwork : IDisposable
         string addresses;
         try { addresses = string.Join(",", Adapters().Where(LmLanPick.Usable).Select(a => a.Address.ToString()).Distinct().OrderBy(a => a, StringComparer.Ordinal)); }
         catch (Exception) { addresses = ""; }
-        return (snap?.Key ?? "none") + "|" + addresses;
+        return (snap?.Key ?? "none") + "|" + snap?.Address + "|" + addresses;
     }
 
     public async Task<NetSnapshot?> TakeAsync(CancellationToken ct = default)
@@ -338,8 +338,11 @@ public sealed class ClientAutoNetwork : IDisposable
         try
         {
             var r = await RunCoreAsync(user, ct, force);
+            var previous = Line;
             Line = r.Ok ? null : r.Message;
-            if (r.State is AutoNetworkResult.Updated or AutoNetworkResult.NeedsFix or AutoNetworkResult.Error) _rt.NotifyChanged();
+            if (r.State == AutoNetworkResult.Waiting && Line != previous) _rt.Log.Warn("network", Line!);
+            if (r.State is AutoNetworkResult.Updated or AutoNetworkResult.NeedsFix or AutoNetworkResult.Error
+                || Line != previous) _rt.NotifyChanged();
             return r;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -390,10 +393,8 @@ public sealed class ClientAutoNetwork : IDisposable
         // state file, a different router, several addresses on the adapter, an extra test adapter) is adopted as it is.
         var replan = !d.Consistent;
         var needFiles = replan;
-        if (cabsUp > 0 && replan)
-            return new(AutoNetworkResult.Waiting, d.NetworkChanged
-                ? AutoNetwork.GameRunningChanged
-                : AutoNetwork.GameRunningSetup);
+        if (cabsUp > 0 && (replan || d.NeedsLmRebind))
+            return new(AutoNetworkResult.Waiting, replan ? ClientPortMap.UnroutedGame : AutoNetwork.GameRunningSetup);
 
         // Windows can't change an adapter without administrator rights and a DHCP-to-fixed choice: the player confirms in Quick start.
         if (Windows && replan && d.NeedsAddresses) return new(AutoNetworkResult.NeedsFix, d.Line ?? AutoNetwork.NeedsSetupWindows);

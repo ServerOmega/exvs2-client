@@ -94,6 +94,17 @@ public class ClientAutoNetworkTests
         File.ReadAllLines(Path.Combine(game, file)).Select(l => l.Split('=', 2)).Where(p => p.Length == 2 && p[0] == key).Select(p => p[1]).FirstOrDefault() ?? "(none)";
 
     [Fact]
+    public async Task The_watcher_notices_a_route_source_change_even_when_all_addresses_still_exist()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.AutoNetwork.Adapters = () => new[] { Nic("192.168.1.20"), Nic("192.168.1.21", order: 1) };
+        var before = new NetSnapshot("wlan0", "192.168.1.20", 24, "192.168.1.1", "");
+        var after = before with { Address = "192.168.1.21" };
+        Assert.Equal(before.Key, after.Key);
+        Assert.NotEqual(c.Rt.AutoNetwork.WatchKey(before), c.Rt.AutoNetwork.WatchKey(after));
+    }
+
+    [Fact]
     public async Task Moving_to_a_hotspot_rewrites_the_cab_and_lm_files_adds_the_lm_address_and_takes_back_the_old_networks()
     {
         await using var c = await TestClient.Start();
@@ -161,6 +172,36 @@ public class ClientAutoNetworkTests
         Assert.Equal("skipped", a.State);
         Assert.Equal(ClientAutoNetwork.ForeignLmLine, a.Message);
         Assert.Equal("10.9.9.8", Ini(g2, "lmnfig.ini", "IpAddress"));
+    }
+
+    [Fact]
+    public async Task A_surviving_virtual_address_warns_to_restart_without_rewriting_a_running_game_and_quick_start_uses_Ethernet()
+    {
+        await using var c = await TestClient.Start();
+        var an = c.Rt.AutoNetwork;
+        an.Linux = false; an.Windows = true;
+        an.Adapters = () => new[]
+        {
+            Nic("192.168.144.1", iface: "vEthernet (Default Switch)") with { Description = "Hyper-V Virtual Ethernet Adapter" },
+            Nic("192.168.4.33", order: 1, iface: "Ethernet") with { Description = "Ethernet" },
+        };
+        an.Gateways = () => new Dictionary<string, IPAddress> { ["Ethernet"] = Ip("192.168.4.1") };
+        an.ForeignLmProbe = () => null;
+        an.CabsRunningOverride = () => 1;
+        var game = Folder(c, "V29", "192.168.144.1", "192.168.144.1");
+        c.Rt.Games.Add(game, "V29");
+        Lan(c, "192.168.144.1");
+
+        var r = await an.RunAsync(user: false);
+        Assert.Equal(AutoNetworkResult.Waiting, r.State);
+        Assert.Equal(ClientPortMap.UnroutedGame, an.Line);
+        Assert.Equal("192.168.144.1", Ini(game, "config.ini", "IpAddress"));
+        Assert.Equal("192.168.144.1", Ini(game, "lmnfig.ini", "IpAddress"));
+        Assert.Equal("192.168.144.1", c.Rt.Settings.Lm.LanIp);
+
+        var preview = await c.Post("api/op/lm/quick/preview", new { paths = new[] { game }, mode = "singleip", applyFirewall = false });
+        Assert.Equal("192.168.4.33", preview["lmIp"]!.GetValue<string>());
+        Assert.Equal("192.168.4.33", preview["folders"]![0]!["pcbIp"]!.GetValue<string>());
     }
 
     [Fact]

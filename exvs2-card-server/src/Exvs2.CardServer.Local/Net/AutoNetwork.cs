@@ -56,7 +56,7 @@ public sealed record AutoNetworkDecision(
     bool NeedsAdmin,
     string? Line)
 {
-    /// <summary>[2026-12-02] Every cab's and the LM's address is already one this PC has (or loopback), the LM has its own address
+    /// <summary>[2026-12-02] Every cab's and the LM's address is already on the routed physical adapter, the LM has its own address
     /// and every cab agrees on it. A consistent setup is never rewritten, whatever the network did, and never blocks Play.</summary>
     public bool Consistent { get; init; }
     /// <summary>[2026-12-09] A saved cab, LM or LM-setting address was a VPN address (Radmin, Hamachi, Tailscale) while this PC has an
@@ -127,7 +127,7 @@ public static class AutoNetwork
     public static NetSnapshot? Take(IReadOnlyList<LmLanCandidate> adapters, IReadOnlyDictionary<string, IPAddress> gateways, Func<string, string?> profileOf,
         IReadOnlySet<string>? clientAdded = null)
     {
-        var usable = LmLanPick.WithoutVpn(adapters).Where(LmLanPick.Usable).ToList();   // [2026-12-09] never a VPN address while a real one exists
+        var usable = adapters.Where(c => LmLanPick.Usable(c) && !LmLanPick.IsVirtual(c) && !LmLanPick.IsVpnAdapter(c)).ToList();
         if (usable.Count == 0) return null;
         var withRouter = usable.Where(c => !LmLanPick.IsVirtual(c) && gateways.ContainsKey(c.Interface)).ToList();
         LmLanCandidate? pick = null;
@@ -152,6 +152,17 @@ public static class AutoNetwork
     static bool OnLink(LmLanCandidate c, IPAddress gateway) =>
         LmLanPick.OnSubnet(gateway, c.Address, c.PrefixLength is > 0 and <= 32 ? c.PrefixLength : 24);
 
+    /// <summary>Only the physical adapter selected by the OS's Internet route, including its other local addresses.</summary>
+    public static IReadOnlyList<LmLanCandidate> RoutedAdapters(IReadOnlyList<LmLanCandidate> adapters, IPAddress? routedAddress)
+    {
+        var route = adapters.FirstOrDefault(c => c.Address.Equals(routedAddress) && LmLanPick.Usable(c)
+            && !LmLanPick.IsVirtual(c) && !LmLanPick.IsVpnAdapter(c));
+        return route is null ? Array.Empty<LmLanCandidate>()
+            : adapters.Where(c => c.Interface == route.Interface && LmLanPick.Usable(c)
+                && !LmLanPick.IsVirtual(c) && !LmLanPick.IsVpnAdapter(c))
+                .Select(c => c.Address.Equals(routedAddress) ? c with { Order = -1 } : c).ToList();
+    }
+
     /// <summary>Addresses still on the main adapter that don't belong to the router's subnet: left over from another network.</summary>
     public static IReadOnlyList<LmLanCandidate> StaleOnLink(IReadOnlyList<LmLanCandidate> adapters, NetSnapshot snap)
     {
@@ -165,7 +176,8 @@ public static class AutoNetwork
     public static IReadOnlyList<LmLanCandidate> Clean(IReadOnlyList<LmLanCandidate> adapters, NetSnapshot snap)
     {
         var stale = StaleOnLink(adapters, snap).Select(c => c.Address).ToHashSet();
-        return adapters.Where(c => !stale.Contains(c.Address))
+        return adapters.Where(c => c.Interface == snap.Interface && LmLanPick.Usable(c)
+                && !LmLanPick.IsVirtual(c) && !LmLanPick.IsVpnAdapter(c) && !stale.Contains(c.Address))
             .Select(c => c.Address.ToString() == snap.Address && c.Interface == snap.Interface ? c with { Order = -1 } : c)
             .ToList();
     }
@@ -200,7 +212,7 @@ public static class AutoNetwork
         return cabs.Distinct().Count() == cabs.Count;
     }
 
-    /// <summary>One cab whose cab and LM addresses are the same (single IP) or both loopback: nothing leaves this PC.</summary>
+    /// <summary>One cab shares its address with the local LM, or both addresses are loopback.</summary>
     static bool OneCabOnThisPc(QuickFolderIn f)
     {
         var p = LmLanPick.ParseV4(f.PcbIp); var l = LmLanPick.ParseV4(f.LmIp);
@@ -221,7 +233,7 @@ public static class AutoNetwork
         var vpnSaved = !onlyVpn && i.Adapters.Any(c => LmLanPick.Usable(c) && !LmLanPick.IsVpnAdapter(c))
                        && (i.Folders.Any(f => OnVpn(f.PcbIp) || OnVpn(f.LmIp)) || OnVpn(i.SavedLanIp));
         var adaptersAll = LmLanPick.WithoutVpn(i.Adapters);
-        var adaptersNow = snap is null ? adaptersAll : Clean(adaptersAll, snap);
+        var adaptersNow = snap is null ? adaptersAll.Where(c => !LmLanPick.IsVirtual(c) && !LmLanPick.IsVpnAdapter(c)).ToList() : Clean(adaptersAll, snap);
         var local = adaptersNow.Where(LmLanPick.Usable).Select(c => c.Address.ToString()).ToHashSet(StringComparer.Ordinal);
         var consistent = IsConsistent(i.Folders, local, i.Windows);
         // A one-folder setup on loopback (or any address not on an adapter) moves to this PC's address once a network exists.
@@ -250,7 +262,7 @@ public static class AutoNetwork
                 ? AutoNetworkDecision.Nothing with { Applicable = true, StaleToRemove = stale }
                 : AutoNetworkDecision.Nothing with { Applicable = true, StaleToRemove = stale, Line = NoNetwork, Consistent = false };
 
-        var preferLm = LmLanPick.IsAuto(i.SavedLanIp) ? null : i.SavedLanIp;
+        var preferLm = LmLanPick.ParseV4(i.SavedLanIp) is { } preferred && local.Contains(preferred.ToString()) ? i.SavedLanIp : null;
         var plan = LmQuickStart.Plan(i.Folders, adaptersNow, $"{LmQuickStart.ThisPcHost}:{i.CardServerPort}", LmNetworkMode.Lan,
             i.LinuxFirewall, i.WindowsFirewall, i.Windows, i.AdapterDhcp, preferLm);
         var fwBlocked = i.LinuxFirewall.LikelyBlocked || i.WindowsFirewall.LikelyBlocked;

@@ -49,6 +49,7 @@ public sealed class PortMapper : IAsyncDisposable
     private IReadOnlyList<IPortMapBackend>? _backends;
     private IPortMapBackend? _active;
     private bool _cleaned, _enabled;
+    private int _networkChanged;
     private PortMapStatus _status = PortMapStatus.Off;
 
     public PortMapper(IPortMapDiscovery discovery, Action<string>? info = null, Action<string>? warn = null, Func<DateTimeOffset>? now = null)
@@ -60,12 +61,23 @@ public sealed class PortMapper : IAsyncDisposable
     /// <summary>Raised when <see cref="Status"/> changes.</summary>
     public event Action<PortMapStatus>? Changed;
 
+    /// <summary>Forget leases and router discovery on the next pass; an old router address may now name a different router.</summary>
+    public void NoteNetworkChanged() => Interlocked.Exchange(ref _networkChanged, 1);
+
     /// <summary>Makes the mappings match <paramref name="wishes"/>. <paramref name="enabled"/> false removes everything.</summary>
     public async Task<PortMapStatus> SyncAsync(IReadOnlyList<PortWish> wishes, bool enabled, CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct);
         try
         {
+            if (Interlocked.Exchange(ref _networkChanged, 0) != 0)
+            {
+                // Do not send deletes through the new network to an old router's address.
+                _entries.Clear();
+                _backends = null;
+                _active = null;
+                _cleaned = false;
+            }
             _enabled = enabled;
             var want = enabled ? wishes : Array.Empty<PortWish>();
             var resolved = want.Select(w => (Wish: w, Lan: _discovery.LanAddressFor(w.LanIp))).ToList();

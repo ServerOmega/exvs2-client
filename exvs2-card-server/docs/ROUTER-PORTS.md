@@ -48,6 +48,22 @@ Settings › This PC has "Open router ports for my cabs automatically" (on by de
 
 The Client log (Home) has one line when a port opens or closes and one warning when it can't. No addresses are logged.
 
+### After Ethernet or Wi-Fi changes
+
+Automatic cab/LM setup uses the physical adapter selected by the OS's Internet route, not an address that merely still
+exists on Hyper-V, vEthernet, Tailscale or another VPN. A second active adapter with a gateway does not override that route.
+The Client checks again on network-change events and polls when an event is missed.
+
+While a game is running, stale cab/LM settings are not rewritten underneath its sockets. Close the game so the Client can
+update the addresses and rebind the stand-in LM, then press Play again; the new process gets a fresh router mapping.
+On Windows the Client also reads the game's actual PID-owned UDP sockets. An unrouted game socket produces a warning
+in the Client and is not advertised as a successful port mapping, even when UPnP would accept the wrong internal address.
+This check still runs when automatic router mapping is off.
+
+A stale bind can make Mix fall into CPU practice without reaching the matchmaking server. The warning describes that
+risk; it does not invent a search ticket or change the server's searching state. Explicit cancel and other matching modes
+are unchanged.
+
 ## What it is sent to the matchmaker
 
 The presence report (the same message that carries the player list entry) gets an optional `portMap` object, only while
