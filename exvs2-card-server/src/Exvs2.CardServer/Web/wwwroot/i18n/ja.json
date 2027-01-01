@@ -2885,6 +2885,8 @@
  "extra.hookopt_s5": "5秒",
  "extra.hookopt_s6": "6秒",
  "extra.hookopt_s8": "8秒",
+ "extra.hookopt_sid": "共有入力遅延",
+ "extra.hookopt_sid_note": "オン：対戦中のすべての筐体が、どれかが選んだ最も高い入力遅延でプレイします。オフ：この筐体は自分の遅延のままです。スマート遅延が必要で、すでにオンです。",
  "extra.hookopt_sfts": "サブフレーム時刻同期",
  "extra.hookopt_sfts_note": "オンライン対戦中の筐体同士がフレームのタイミングを少しずつ合わせ、入力が余裕を持って届くようにします。初期設定でオン。",
  "extra.hookopt_slm": "パケット損失中の追加ディレイ",

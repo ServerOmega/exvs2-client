@@ -170,6 +170,8 @@ public static class HookPlayerOptions
             OptionLabels: new[] { "Auto (by ping)", "Off", "3 ms", "5 ms", "8 ms", "10 ms" }),
         new("MicroDupSendMs", "advanced", "Micro duplicate sends",
             "Sends each input twice so one lost packet is less likely to freeze the match. Uses a little more upload. On by default.", "onoff", "1"),
+        new("SharedInputDelay", "advanced", "Shared input delay",
+            "On, every cab in the match plays at the highest input delay any of them picked. Off, this cab keeps its own delay. Needs smart delay, already on.", "onoff", "0"),
         new("SmartDelayLossMargin", "advanced", "Extra delay while packets are lost",
             "For 5 s after a lost packet, low-ping matches add up to this many frames of input delay. 1 frame by default.", "choice", "1",
             Options: new[] { "0", "1", "2" },
@@ -227,7 +229,7 @@ public static class HookPlayerOptions
         "HolePunch",              // [2026-12-09] set by hand in the cab ini (not a player switch); [2026-12-10] on by default
         "Ipv6Direct",             // [2026-12-10] set by hand in the cab ini (no player switch); on by default
         "FramePacerAlways",       // [2026-12-09] from fix/fps-cap-hint: on by default on every cab, not a player switch
-        "FastRoomFail", "MapGuard", "RelayTestSilenceSeat", "SharedInputDelay",   // [2026-12-09] being tested; set by hand in the cab ini
+        "FastRoomFail", "MapGuard", "RelayTestSilenceSeat",   // [2026-12-09] being tested; set by hand in the cab ini. SharedInputDelay is on the Hook options screen now
         "RelayFallback",          // [2026-12-16] always on in the hook (it ignores 0); the Client writes 1 on every cab start, so no switch
         // [2026-12-08] hidden from Hook settings (user decision); the key, its default and how the ini is written are unchanged
         "SharedIpReuseAddr",

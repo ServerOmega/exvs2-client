@@ -66,6 +66,8 @@ public sealed class ClientSettings
     public bool NetcodeUnlocked { get; set; }
     /// <summary>Micro duplicate sends (MicroDupSendMs). On by default: every start writes auto. Off: every start writes 0, and that choice stays.</summary>
     public bool MicroDupSend { get; set; } = true;
+    /// <summary>Shared input delay (SharedInputDelay). Off by default: every start writes 0. On: every start writes 1, and that choice stays.</summary>
+    public bool SharedInputDelay { get; set; } = false;
     /// <summary>Client-wide preferred maximum estimated player-to-player RTT; 0 means Any.</summary>
     public int MaxP2PPingMs { get; set; }
     /// <summary>Copy a game folder's existing configs into exvs2-backups/ before the Client writes its own. Default on.</summary>

@@ -2885,6 +2885,8 @@
  "extra.hookopt_s5": "5초",
  "extra.hookopt_s6": "6초",
  "extra.hookopt_s8": "8초",
+ "extra.hookopt_sid": "공유 입력 지연",
+ "extra.hookopt_sid_note": "켜면 매치의 모든 기체가 그중 가장 높은 입력 지연으로 플레이합니다. 끄면 이 기체는 자신의 지연을 유지합니다. 스마트 지연이 필요하며 이미 켜져 있습니다.",
  "extra.hookopt_sfts": "서브프레임 시간 동기화",
  "extra.hookopt_sfts_note": "온라인 경기의 기체들이 프레임 시간을 서로 조정해 입력이 여유 있게 도착하게 합니다. 기본으로 켜짐.",
  "extra.hookopt_slm": "패킷 손실 중 추가 딜레이",

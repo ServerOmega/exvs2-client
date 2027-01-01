@@ -54,7 +54,11 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
             _hooks = value ?? new();
             if (Backups is not null) _hooks.Catalog ??= Backups;
             _hooks.LockNetcode = true;   // [2026-12-15] netcode is always locked: no player or operator can change the netcode fingerprint
-            if (Settings is not null) _hooks.MicroDupSend = Settings.MicroDupSend;
+            if (Settings is not null)
+            {
+                _hooks.MicroDupSend = Settings.MicroDupSend;
+                _hooks.SharedInputDelay = Settings.SharedInputDelay;
+            }
         }
     }
     /// <summary>Set at start (and after hook installs) when the Client is already on a matchmaking server but a folder lacks an official hook. The Client is not disconnected automatically.</summary>
@@ -784,6 +788,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         Settings.NetcodeUnlocked = false;
         Hooks.LockNetcode = true;
         Hooks.MicroDupSend = Settings.MicroDupSend;
+        Hooks.SharedInputDelay = Settings.SharedInputDelay;
         Lm.Folders = FolderLanHints;
         // [2026-11-20 card sign-in] the relay signs in with the chosen card's key (from this Client's card store only)
         Lm.CardKeyFor = uid => Server?.Context.Cards.FindByUid(uid)?.Key;
