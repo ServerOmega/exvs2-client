@@ -3709,7 +3709,7 @@
  "replays.type_a_name_empty_boxes": "Escribe un nombre, o abre una casilla para ver los jugadores que aparecen en repeticiones con las elecciones de las otras casillas. Las casillas vacías se ignoran. Las dos casillas del Equipo 1 deben estar en tu equipo (en cualquier asiento) cuando estás en la repetición; si no, cualquiera de los equipos puede ser el Equipo 1. Las dos casillas de oponentes deben estar en el otro equipo (en cualquier asiento). El mismo jugador no puede estar en dos casillas.",
  "replays.uploads": "Subidas",
  "replays.watch": "Ver",
- "replays.watch_ready": "El LM oficial está en marcha. Inicia una cabina con Play y, en el juego, abre Replay → Local. Esta partida es la primera repetición de la lista.",
+ "replays.watch_ready": "El LM oficial está en marcha. La repetición debería empezar sola en la ventana del LM. Si no empieza, abre Replay → Local en el LM y elige la primera entrada.",
  "replays.watch_stopped": "Se dejó de ver. Volvió el LM anterior.",
  "replays.watch_title": "Ver esta repetición con el LM oficial. Cierra primero cualquier cabina en marcha.",
  "replays.watching_a_replay": "Viendo una repetición.",

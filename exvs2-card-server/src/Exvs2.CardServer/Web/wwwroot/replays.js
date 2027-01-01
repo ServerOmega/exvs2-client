@@ -87,7 +87,7 @@
       : el("p", { class: "hint", text: "No match history found for this replay. Only results saved on this Client can be linked, matched by time and suit." }));
     box.append(el("p", { class: "hint", text: `${x.file}${x.size ? " · " + Math.round(x.size / 1024) + " KB" : ""}${x.spot ? " · store " + x.spot : ""} ${x.stage > 0 ? " · stage #" + x.stage : ""}${x.gameVersion ? " · game " + x.gameVersion : ""}` }));
     if (x.onDisk && window.exvs2ReplayActs) box.append(window.exvs2ReplayActs(folder, x.file, data.folders.map(o => o.folder).filter(n => n !== folder)));
-    // Watch: place this replay first in the official LM list, start vsac29_Release_LM.exe, then Replay → Local.
+    // Watch: place this replay first in the official LM list and start vsac29_Release_LM.exe. The LM plays it.
     if (x.onDisk) {
       const on = isWatched(folder, x.file);
       box.append(el("div", { class: "row rwatch" }, el("button", { type: "button", class: on ? "ghost" : "", text: on ? "Stop watching" : "Watch",
@@ -109,7 +109,7 @@
     if (!w) { box.replaceChildren(); return; }
     box.replaceChildren(el("p", { class: "banner" },
       el("b", { text: "Watching a replay. " }),
-      el("span", { text: w.message || "Official LM is running. Start one cab with Play, then in the game open Replay → Local. This match is the first replay in the list." }), " ",
+      el("span", { text: w.message || "Official LM is running. The replay should start automatically in the LM window. If it doesn't, open Replay → Local in the LM and pick the first entry." }), " ",
       el("button", { type: "button", class: "ghost", text: "Stop watching", onclick: e => busy(e.target, async () => {
         const r = await api("/api/op/replays/watch/stop", {}); data.watch = r.watch; drawWatch(); banner(r.message || ""); redraw();
       }) })));

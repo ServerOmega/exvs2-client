@@ -3709,7 +3709,7 @@
  "replays.type_a_name_empty_boxes": "輸入名稱，或開啟欄位查看與其他欄位所選選手一同出現在重播中的選手。空白欄位會被忽略。當你在重播中時，兩個「隊伍 1」欄位必須屬於你的隊伍（座位不限）；否則任一隊都可以當作隊伍 1。兩個對手欄位必須屬於對方隊伍（座位不限）。同一名選手不能出現在兩個欄位中。",
  "replays.uploads": "上傳",
  "replays.watch": "觀看",
- "replays.watch_ready": "官方 LM 已在執行。用 Play 啟動一台機台，然後在遊戲中開啟 Replay → Local。這場對戰會是清單中的第一筆重播。",
+ "replays.watch_ready": "官方 LM 已在執行。重播應會在 LM 視窗中自動開始。若沒有開始，請在 LM 開啟 Replay → Local 並選擇第一筆。",
  "replays.watch_stopped": "已停止觀看。已回到先前的 LM。",
  "replays.watch_title": "用官方 LM 觀看此重播。請先關閉正在執行的機台。",
  "replays.watching_a_replay": "正在觀看重播。",

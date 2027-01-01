@@ -20,8 +20,10 @@ public class ReplayWatchClientTests
         public readonly HashSet<int> Live = new();
         int _next = 5000;
         public IReadOnlyList<int> Find(string exePath) => Live.Count == 0 ? Array.Empty<int>() : Live.ToList();
+        public bool FailStart;
         public int Start(string exePath, string workDir, string arguments = "")
         {
+            if (FailStart) throw new InvalidOperationException("The LM program didn't start.");
             Starts.Add((Path.GetFullPath(exePath), workDir, arguments ?? ""));
             var id = ++_next;
             Live.Add(id);
@@ -71,6 +73,15 @@ public class ReplayWatchClientTests
         Assert.Single(host.Starts);
         Assert.Equal(Path.GetFullPath(Path.Combine(game, LmSettings.OfficialExeName)), host.Starts[0].Exe);
         Assert.Equal(new[] { File1 }, ReplayStoreWriter.ListedFiles(game));
+        var flag = Path.Combine(game, OfficialReplayWatch.FlagFileName);
+        Assert.True(File.Exists(flag));
+        using (var flagDoc = JsonDocument.Parse(File.ReadAllText(flag)))
+        {
+            Assert.Equal(File1, flagDoc.RootElement.GetProperty("file").GetString());
+            Assert.True(DateTimeOffset.TryParse(flagDoc.RootElement.GetProperty("writtenAt").GetString(), out _));
+        }
+        Assert.DoesNotContain("Start one cab", r["message"]!.GetValue<string>());
+        Assert.Contains("automatically", r["message"]!.GetValue<string>());
         Assert.Equal("off", JsonDocument.Parse(File.ReadAllText(Path.Combine(c.Data, "client.json"))).RootElement.GetProperty("lm").GetProperty("mode").GetString());
 
         var listed = await c.Get("api/op/replays");
@@ -120,7 +131,60 @@ public class ReplayWatchClientTests
         Assert.Contains("text: on ? \"Stop watching\" : \"Watch\"", js);
         Assert.Contains("Replay → Local", js);
         Assert.Contains("official LM", js);
+        Assert.Contains("automatically", js);
+        Assert.DoesNotContain("Start one cab with Play", js);
         Assert.Contains("upload: x.file", js);
+    }
+
+    [Fact]
+    public void Auto_replay_flag_write_replaces_a_stale_flag()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "exvs2-flag-" + Guid.NewGuid().ToString("n")[..10]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var stale = Path.Combine(dir, OfficialReplayWatch.FlagFileName);
+            File.WriteAllText(stale, "{\"writtenAt\":\"2020-01-01T00:00:00Z\",\"file\":\"old.bin\"}");
+            OfficialReplayWatch.WriteAutoReplayFlag(dir, File1);
+            Assert.True(File.Exists(stale));
+            using var doc = JsonDocument.Parse(File.ReadAllText(stale));
+            Assert.Equal(File1, doc.RootElement.GetProperty("file").GetString());
+            Assert.DoesNotContain("old.bin", File.ReadAllText(stale));
+            OfficialReplayWatch.ClearAutoReplayFlag(dir);
+            Assert.False(File.Exists(stale));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public async Task Watch_replaces_a_stale_flag_and_removes_it_when_the_lm_fails_to_start()
+    {
+        await using var c = await TestClient.Start();
+        var game = ParityFixtures.GameFolder(c.Dir, "EXVS2IB_V29");
+        var store = Path.Combine(game, "29", "replay_store");
+        Directory.CreateDirectory(store);
+        File.WriteAllBytes(Path.Combine(store, File1), ReplayFile());
+        File.WriteAllBytes(Path.Combine(game, LmSettings.OfficialExeName), "stub-lm"u8.ToArray());
+        await c.Post("api/op/games/add", new { path = game, name = "V29" });
+        var flag = Path.Combine(game, OfficialReplayWatch.FlagFileName);
+        File.WriteAllText(flag, "{\"writtenAt\":\"2020-01-01T00:00:00Z\",\"file\":\"stale.bin\"}");
+
+        var host = new FakeLmExeHost();
+        c.Rt.Lm.ExeHost = host;
+        c.Rt.Lm.OfficialFolders = () => new[] { game };
+        var ok = await c.Post("api/op/replays/watch", new { folder = "V29", file = File1 });
+        Assert.Contains("automatically", ok["message"]!.GetValue<string>());
+        Assert.True(File.Exists(flag));
+        Assert.DoesNotContain("stale.bin", File.ReadAllText(flag));
+        Assert.Contains(File1, File.ReadAllText(flag));
+
+        await c.Post("api/op/replays/watch/stop", new { });
+        File.WriteAllText(flag, "{\"writtenAt\":\"2020-01-01T00:00:00Z\",\"file\":\"stale.bin\"}");
+        host.FailStart = true;
+        host.Live.Clear();
+        var fail = await c.PostRaw("api/op/replays/watch", new { folder = "V29", file = File1 });
+        Assert.Equal(HttpStatusCode.Conflict, fail.StatusCode);
+        Assert.False(File.Exists(flag));
     }
 
     static string Root()

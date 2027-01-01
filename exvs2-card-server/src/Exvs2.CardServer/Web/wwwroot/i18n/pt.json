@@ -3709,7 +3709,7 @@
  "replays.type_a_name_empty_boxes": "Digite um nome, ou abra uma caixa para ver os jogadores que aparecem em replays com as escolhas das outras caixas. As caixas vazias são ignoradas. As duas caixas da Dupla 1 devem estar na sua dupla (em qualquer assento) quando você está no replay; caso contrário, qualquer uma das duplas pode ser a Dupla 1. As duas caixas de adversários devem estar na outra dupla (em qualquer assento). O mesmo jogador não pode estar em duas caixas.",
  "replays.uploads": "Envios",
  "replays.watch": "Assistir",
- "replays.watch_ready": "O LM oficial está em execução. Inicie uma cabine com Play e, no jogo, abra Replay → Local. Esta partida é o primeiro replay da lista.",
+ "replays.watch_ready": "O LM oficial está em execução. O replay deve começar sozinho na janela do LM. Se não começar, abra Replay → Local no LM e escolha a primeira entrada.",
  "replays.watch_stopped": "Parou de assistir. O LM anterior voltou.",
  "replays.watch_title": "Assistir a este replay com o LM oficial. Feche primeiro qualquer cabine em execução.",
  "replays.watching_a_replay": "Assistindo a um replay.",

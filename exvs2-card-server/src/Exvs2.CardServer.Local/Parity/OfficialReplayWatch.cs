@@ -4,12 +4,39 @@ namespace Exvs2.CardServer.Local.Parity;
 
 /// <summary>
 /// Watch a replay with the official LM: verify the file, place it in the LM folder and each cab folder
-/// (list entry first, old list backed up), then the Client starts <c>vsac29_Release_LM.exe</c>.
-/// The game still uses its own Replay → Local menu; this match is the first entry.
+/// (list entry first, old list backed up), write the one-shot auto-replay flag, then start
+/// <c>vsac29_Release_LM.exe</c>. The official LM plays local replays itself; no cab needs to start.
 /// </summary>
 public static class OfficialReplayWatch
 {
-    public const string ReadyText = "Official LM is running. Start one cab with Play, then in the game open Replay → Local. This match is the first replay in the list.";
+    public const string FlagFileName = "lm_auto_replay.flag";
+    public const string ReadyText = "Official LM is running. The replay should start automatically in the LM window. If it doesn't, open Replay → Local in the LM and pick the first entry.";
+
+    /// <summary>Full path of the one-shot flag next to the official LM exe.</summary>
+    public static string FlagPath(string lmFolder) => Path.Combine(lmFolder, FlagFileName);
+
+    /// <summary>Deletes a leftover auto-replay flag. Missing file is fine.</summary>
+    public static void ClearAutoReplayFlag(string lmFolder)
+    {
+        var path = FlagPath(lmFolder);
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Deletes any stale flag, then writes a new one-shot flag with a timestamp and the replay file name.</summary>
+    public static void WriteAutoReplayFlag(string lmFolder, string replayFile)
+    {
+        ClearAutoReplayFlag(lmFolder);
+        var path = FlagPath(lmFolder);
+        var json = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string>
+        {
+            ["writtenAt"] = DateTimeOffset.UtcNow.ToString("o"),
+            ["file"] = Path.GetFileName(replayFile) ?? "",
+        });
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, json);
+        File.Move(tmp, path, overwrite: true);
+    }
 
     /// <summary>Reads and checks one replay file (svd1 SHA-1, CRC-64, zlib, battle info). Throws with a plain reason.</summary>
     public static byte[] LoadAndVerify(string path)

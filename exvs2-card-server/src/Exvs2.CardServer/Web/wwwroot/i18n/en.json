@@ -3709,7 +3709,7 @@
  "replays.type_a_name_empty_boxes": "Type a name, or open a box to see players who appear in replays with the other boxes' picks. Empty boxes are ignored. Both Team 1 boxes have to be on your team (in either seat) when you are in the replay; otherwise either team can be Team 1. Both opponent boxes have to be on the other team (in either seat). The same player can't be in two boxes.",
  "replays.uploads": "Uploads",
  "replays.watch": "Watch",
- "replays.watch_ready": "Official LM is running. Start one cab with Play, then in the game open Replay → Local. This match is the first replay in the list.",
+ "replays.watch_ready": "Official LM is running. The replay should start automatically in the LM window. If it doesn't, open Replay → Local in the LM and pick the first entry.",
  "replays.watch_stopped": "Stopped watching. The previous LM is back.",
  "replays.watch_title": "Watch this replay with the official LM. Close any running cab first.",
  "replays.watching_a_replay": "Watching a replay.",

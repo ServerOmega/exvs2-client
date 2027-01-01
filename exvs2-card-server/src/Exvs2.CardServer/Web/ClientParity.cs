@@ -2426,6 +2426,8 @@ public sealed partial class ClientParity : IAsyncDisposable
             if (rt.Lm.ExeHost.Find(exe).Count > 0)
                 throw new ApiException(409, "lm", "Close the official LM first, then press Watch.");
 
+            OfficialReplayWatch.ClearAutoReplayFlag(lmFolder);
+
             var backupRoot = Path.Combine(rt.Config.DataDir, "replay-backups", DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6]);
             var folders = new List<string> { lmFolder };
             foreach (var g in rt.Games.List())
@@ -2451,9 +2453,10 @@ public sealed partial class ClientParity : IAsyncDisposable
                 placed = placedResult.File ?? placed;
             }
 
-            try { await p.StartOfficialLmForWatchAsync(h.RequestAborted); }
+            try { await p.StartOfficialLmForWatchAsync(h.RequestAborted, placed ?? Path.GetFileName(path)); }
             catch (Exception ex)
             {
+                OfficialReplayWatch.ClearAutoReplayFlag(lmFolder);
                 await RestoreLmAfterWatchFail(rt, previous, wasWatching, h.RequestAborted);
                 throw new ApiException(409, "lm", "The official LM didn't start. " + ex.Message);
             }
@@ -2461,6 +2464,7 @@ public sealed partial class ClientParity : IAsyncDisposable
             if (lm.State != LmState.Running || lm.Mode != LmMode.Official)
             {
                 var why = lm.Message;
+                OfficialReplayWatch.ClearAutoReplayFlag(lmFolder);
                 await RestoreLmAfterWatchFail(rt, previous, wasWatching, h.RequestAborted);
                 throw new ApiException(409, "lm_not_running", string.IsNullOrWhiteSpace(why) ? "The official LM didn't start. Check Settings → LM." : why);
             }
@@ -2470,7 +2474,7 @@ public sealed partial class ClientParity : IAsyncDisposable
                 p._watch = new ReplayWatchChoice(folderLabel, placed ?? Path.GetFileName(path));
                 p._watchPreviousLm = previous;
             }
-            rt.Log.Info("replays", $"Watch a replay is on for one replay from {folderLabel}. Official LM started. Replay → Local lists this match first.");
+            rt.Log.Info("replays", $"Watch a replay is on for one replay from {folderLabel}. Official LM started. The replay should start automatically in the LM window.");
             return Ok(new { watch = p.ReplayWatchView(rt), message = WatchReadyText });
         });
 
@@ -2529,12 +2533,31 @@ public sealed partial class ClientParity
         get { lock (WatchGate) return _watch is not null; }
     }
 
-    /// <summary>Starts the official LM for Watch without saving LM settings.</summary>
-    public async Task StartOfficialLmForWatchAsync(CancellationToken ct = default)
+    /// <summary>Starts the official LM for Watch without saving LM settings. Writes the one-shot auto-replay flag first.</summary>
+    public async Task StartOfficialLmForWatchAsync(CancellationToken ct = default, string? replayFile = null)
     {
-        var s = _rt.Settings.Lm.Clone();
-        s.Mode = LmMode.Official;
-        await _rt.Lm.ApplyAsync(s, ct);
+        var exe = _rt.Lm.ResolveOfficialExe();
+        var folder = string.IsNullOrWhiteSpace(exe) ? null : Path.GetDirectoryName(Path.GetFullPath(exe));
+        string? file;
+        lock (WatchGate) file = replayFile ?? _watch?.File;
+        if (folder is { Length: > 0 } && file is { Length: > 0 })
+            OfficialReplayWatch.WriteAutoReplayFlag(folder, file);
+        try
+        {
+            var s = _rt.Settings.Lm.Clone();
+            s.Mode = LmMode.Official;
+            await _rt.Lm.ApplyAsync(s, ct);
+            var st = _rt.Lm.Status();
+            if (st.State != LmState.Running || st.Mode != LmMode.Official)
+            {
+                if (folder is { Length: > 0 }) OfficialReplayWatch.ClearAutoReplayFlag(folder);
+            }
+        }
+        catch
+        {
+            if (folder is { Length: > 0 }) OfficialReplayWatch.ClearAutoReplayFlag(folder);
+            throw;
+        }
     }
 
     /// <summary>Game folders whose cab is running (display names).</summary>

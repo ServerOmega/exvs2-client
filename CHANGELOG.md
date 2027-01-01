@@ -15,7 +15,7 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ### Added
 
-- **Watch a replay with the official LM:** the Replays page Watch button checks the replay, puts it first in the official LM and cab replay lists (the old list is backed up), and starts `vsac29_Release_LM.exe` from the game folder. Start one cab with Play, then open Replay → Local; this match is the first entry. Watch refuses while a cab is running, and it does not change the saved LM setting. Official LM replay playback needs hook 1.3.19 or newer (`LmExactMath`).
+- **Watch a replay with the official LM:** the Replays page Watch button checks the replay, puts it first in the official LM and cab replay lists (the old list is backed up), writes a one-shot `lm_auto_replay.flag` next to `vsac29_Release_LM.exe`, and starts that LM. The replay should start automatically in the LM window. If it doesn't, open Replay → Local in the LM and pick the first entry. Watch refuses while a cab is running, and it does not change the saved LM setting. Official LM replay playback needs hook 1.3.19 or newer (`LmExactMath`).
 
 - **A ban puts every cab offline:** when the matchmaking server says this card or this PC is banned or timed out, every cab this Client manages plays offline, including cabs that are already running and cabs started later. The ban banner stays, and a red banner says the reason (and when a timeout ends). A failed ban check does not change that. When a later check says the ban is over, the ban offline mode is cleared so cabs can go online again. The netcode settings offline mode is separate: clearing one does not clear the other.
 
