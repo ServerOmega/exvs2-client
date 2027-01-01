@@ -5,7 +5,8 @@
   if (!$('link[href="/parity.css"]')) document.head.append(el("link", { rel: "stylesheet", href: "/parity.css" }));
 })();
 
-const STATE = { card_in: "Card in", searching: "Searching", in_match: "In a match", online: "Online", idle: "Idle" };
+const STATE = { card_in: "Card in", searching: "Searching", in_match: "Matched", online: "Online", idle: "Idle" };
+const PL_MATCHED_TIP = "The server assigned a room. Players may still be connecting or in practice; this does not confirm that a battle has started.";
 // [2026-11-20 quality] bars + wired/Wi-Fi from the matchmaker's probes. [2026-11-22] No relay link-quality word:
 // only bars and the connection type are shown; the rating is still reported, never shown.
 // [2026-11-20 region] + the server's region chip
@@ -392,8 +393,8 @@ const PL_STATE_ORDER = { in_match: 0, searching: 1, online: 2, card_in: 3, idle:
 const plInMatch = p => p.state === "in_match";
 // [2026-12-17 medium cards] the row also says its state (or activity), so the Medium cards can color the status pill
 const plStateKey = p => String(((p.state === "idle" || p.state === "card_in") && PL_ACTIVITY[p.activity] ? p.activity : p.state) || "").toLowerCase().replace(/[^a-z_]/g, "") || null;
-// the row's data-inmatch and the "In match" tag the Large tiles show (in the chosen language)
-const plRowData = p => ({ ...(plInMatch(p) ? { inmatch: "1", "inmatch-label": window.exvs2I18n ? window.exvs2I18n.tr("In match") : "In match" } : { inmatch: null, "inmatch-label": null }), state: plStateKey(p) });
+// the row's data-inmatch and the assignment tag the Large tiles show (in the chosen language)
+const plRowData = p => ({ ...(plInMatch(p) ? { inmatch: "1", "inmatch-label": window.exvs2I18n ? window.exvs2I18n.tr("Matched") : "Matched" } : { inmatch: null, "inmatch-label": null }), state: plStateKey(p) });
 // the value a player sorts by; numbers sort as numbers, words without case, empty values last
 const plSortValue = (p, key, serverLabel) => {
   switch (key) {
@@ -702,10 +703,10 @@ pages.players = async () => {
   const relayPill = (p, seat) => p.relayed || seat?.relayed
     ? el("span", { class: "pill relay", title: "Connected through the server relay", text: "Relay" }) : null;
   const statusCell = (p, serverId, serverLabel = null) => {
-    const td = el("td", { class: "plstate", "data-label": "Status" });
+    const td = el("td", { class: "plstate", "data-label": "Status", title: plInMatch(p) ? PL_MATCHED_TIP : null });
     const base = ((p.state === "idle" || p.state === "card_in") && PL_ACTIVITY[p.activity] ? PL_ACTIVITY[p.activity] : null) || STATE[p.state] || p.state;
     if (p.room) {
-      const word = p.state === "in_match" ? "In a custom room match" : p.state === "searching" ? "Searching in a custom room" : "In a custom room";
+      const word = p.state === "in_match" ? "Matched in a custom room" : p.state === "searching" ? "Searching in a custom room" : "In a custom room";
       td.append(el("span", { text: word }));
       if (p.room.kind === "public" && p.room.id) {
         const full = p.room.limit && p.room.members >= p.room.limit;
@@ -899,7 +900,7 @@ pages.players = async () => {
       key: "here|" + (p.profileKey || "n:" + (p.name || "")), cls: rowHighlight(seat), title: rowTitle(seat), data: plRowData(p),
       cells: [
         [sigOf(p.name, p.profileKey, nameNote(p)?.text || ""), () => { const td = el("td", { "data-label": "Player" }, el("span", { text: p.name || "Player", "data-pname": p.name || null, "data-pkey": p.name ? p.profileKey || null : null })); appendNameNote(td, p); return td; }],
-        [sigOf(p.state, p.activity, relayed), () => el("td", { "data-label": "Status" }, el("span", { text: plActivityWord(p) || STATE[p.state] || p.state }), relayPill(p, seat) ? " " : null, relayPill(p, seat))],
+        [sigOf(p.state, p.activity, relayed), () => el("td", { "data-label": "Status", title: plInMatch(p) ? PL_MATCHED_TIP : null }, el("span", { text: plActivityWord(p) || STATE[p.state] || p.state }), relayPill(p, seat) ? " " : null, relayPill(p, seat))],
         [sigOf(p.bars, p.connection, p.rttMs, p.region, p.via, p.barsMeasured), () => el("td", { "data-label": "Connection" }, badges(p))],
         ...flairParts(p, labels), [p.clientVersion || "", () => ver(p.clientVersion, " plcli")], [p.gameVersion || "", () => ver(p.gameVersion, " plgame")],
         [sigOf(p.clientVersion, p.gameVersion), () => versCell(p)],

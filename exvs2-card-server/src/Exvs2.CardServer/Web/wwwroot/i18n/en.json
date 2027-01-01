@@ -37,7 +37,7 @@
  "app.a_pin_is_set_access": "A PIN is set: access-code sign-in also asks for it.",
  "app.a_popular_launcher_s_unused": "A popular launcher's unused defaults, or a copied game folder, can give many people the same card. The first one to play claims that player on the matchmaker. A unique card avoids that; it does not take over the existing public board row.",
  "app.accept_new_key": "Accept new key",
- "app.across_x_servers_that_answered": "Across {0} servers that answered. Players in menus or practice don't count.",
+ "app.across_x_servers_that_answered": "Across {0} servers that answered.",
  "app.active": "Active",
  "app.add_a_card": "Add a card",
  "app.add_a_game_folder_first": "Add a game folder first (Setup step 1, or Settings › Game folders).",
@@ -732,7 +732,7 @@
  "app.on_hook_settings": "on Hook settings.",
  "app.on_my_card_or_cabs": "on My card or Cabs.",
  "app.on_servers": "on Servers.",
- "app.on_the_1_server_that": "On the 1 server that answered. Players in menus or practice don't count.",
+ "app.on_the_1_server_that": "On the 1 server that answered.",
  "app.on_the_master_server_list": "on the master server list",
  "app.once": "once.",
  "app.one_on_one": "One-on-one",
@@ -5388,5 +5388,8 @@
  "extra.pl_standing_port_changed_tip": "This player's router opened their game port on a different port number.",
  "extra.nd_standing_none": "Players list: no connection tags are shown under your name.",
  "extra.nd_standing_seen": "Players list: other players see {0} under your name.",
- "extra.nd_standing_and": "{0} and {1}"
+ "extra.nd_standing_and": "{0} and {1}",
+ "parity.matched": "Matched",
+ "parity.matched_custom": "Matched in a custom room",
+ "parity.matched_tip": "The server assigned a room. Players may still be connecting or in practice; this does not confirm that a battle has started."
 }

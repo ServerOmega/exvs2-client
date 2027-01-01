@@ -37,7 +37,7 @@
  "app.a_pin_is_set_access": "已设置 PIN：用访问码登录时也会要求输入。",
  "app.a_popular_launcher_s_unused": "常见启动器未更改的默认值，或复制的游戏文件夹，可能让许多人拿到同一张卡。先游玩的人会在匹配服务器上占用该玩家。专属卡片可以避免这个问题，并且不会接管已有的公开排行榜行。",
  "app.accept_new_key": "接受新密钥",
- "app.across_x_servers_that_answered": "来自 {0} 台有响应的服务器。在菜单或练习中的玩家不计入。",
+ "app.across_x_servers_that_answered": "来自 {0} 台有响应的服务器。",
  "app.active": "启用中",
  "app.add_a_card": "添加卡片",
  "app.add_a_game_folder_first": "请先加入游戏文件夹（设置向导第 1 步，或设置 › 游戏文件夹）。",
@@ -732,7 +732,7 @@
  "app.on_hook_settings": "在 Hook 设置。",
  "app.on_my_card_or_cabs": "在我的卡片或机台页面。",
  "app.on_servers": "在服务器页面。",
- "app.on_the_1_server_that": "来自 1 台有响应的服务器。在菜单或练习中的玩家不计入。",
+ "app.on_the_1_server_that": "来自 1 台有响应的服务器。",
  "app.on_the_master_server_list": "在主服务器列表上",
  "app.once": "一次。",
  "app.one_on_one": "一对一",
@@ -5388,5 +5388,8 @@
  "extra.pl_standing_port_changed_tip": "这名玩家的路由器在另一个端口号上打开了游戏端口。",
  "extra.nd_standing_none": "玩家列表：你的名字下方不会显示连接标签。",
  "extra.nd_standing_seen": "玩家列表：其他玩家会在你的名字下方看到{0}。",
- "extra.nd_standing_and": "{0}和{1}"
+ "extra.nd_standing_and": "{0}和{1}",
+ "parity.matched": "已匹配",
+ "parity.matched_custom": "已在自定义房间匹配",
+ "parity.matched_tip": "服务器已分配房间。玩家可能仍在连接或练习中；这并不代表对战已经开始。"
 }

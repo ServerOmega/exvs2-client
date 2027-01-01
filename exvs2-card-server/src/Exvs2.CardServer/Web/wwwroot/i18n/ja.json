@@ -37,7 +37,7 @@
  "app.a_pin_is_set_access": "PINが設定されています。アクセスコードでのサインインでもPINを求められます。",
  "app.a_popular_launcher_s_unused": "よく使われるランチャーの未変更の初期値や、コピーされたゲームフォルダーは、多くの人に同じカードを渡してしまうことがあります。最初に遊んだ人がマッチメーカー上でそのプレイヤーを登録します。固有のカードならそれを避けられます。既存の公開ボードの行は引き継ぎません。",
  "app.accept_new_key": "新しい鍵を受け入れる",
- "app.across_x_servers_that_answered": "応答した{0}台のサーバーの合計です。メニュー画面や練習中のプレイヤーは含まれません。",
+ "app.across_x_servers_that_answered": "応答した{0}台のサーバーの合計です。",
  "app.active": "有効",
  "app.add_a_card": "カードを追加",
  "app.add_a_game_folder_first": "先にゲームフォルダーを追加してください（セットアップの手順1、または設定 › ゲームフォルダー）。",
@@ -732,7 +732,7 @@
  "app.on_hook_settings": "Hook設定で。",
  "app.on_my_card_or_cabs": "マイカードまたは筐体で。",
  "app.on_servers": "サーバーで。",
- "app.on_the_1_server_that": "応答した1台のサーバーの数です。メニュー画面や練習中のプレイヤーは含まれません。",
+ "app.on_the_1_server_that": "応答した1台のサーバーの数です。",
  "app.on_the_master_server_list": "マスターサーバー一覧で",
  "app.once": "1回。",
  "app.one_on_one": "1対1",
@@ -5388,5 +5388,8 @@
  "extra.pl_standing_port_changed_tip": "このプレイヤーのルーターはゲームポートを別のポート番号で開きました。",
  "extra.nd_standing_none": "プレイヤー一覧：あなたの名前の下に接続タグは表示されません。",
  "extra.nd_standing_seen": "プレイヤー一覧：他のプレイヤーには、あなたの名前の下に{0}が表示されます。",
- "extra.nd_standing_and": "{0}と{1}"
+ "extra.nd_standing_and": "{0}と{1}",
+ "parity.matched": "マッチ成立",
+ "parity.matched_custom": "カスタムルームでマッチ成立",
+ "parity.matched_tip": "サーバーがルームを割り当てました。まだ接続中や練習中の場合があり、対戦開始を確認した表示ではありません。"
 }
