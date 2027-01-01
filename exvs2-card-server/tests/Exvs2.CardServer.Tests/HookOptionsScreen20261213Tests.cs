@@ -18,7 +18,7 @@ public class HookOptionsScreen20261213Tests
         ("FocusOnlyKeyboard", "controls", "1"), ("TapLatch", "controls", "1"), ("RawInputPump", "controls", "1"), ("JvsFreshInput", "controls", "1"),
         ("PostResultsRescueMs", "fixes", "8000"), ("StuckResultsRescueMs", "fixes", "4000"), ("DesyncGuard", "fixes", "1"),
         ("LateFrameStart", "advanced", "1"), ("LowLatencyPresent", "advanced", "1"), ("ShortWaitRescueMs", "advanced", "auto"),
-        ("MicroDupSendMs", "advanced", "auto"), ("SmartDelayLossMargin", "advanced", "1"), ("UltraLowDelayRttMs", "advanced", "26"),
+        ("MicroDupSendMs", "advanced", "1"), ("SmartDelayLossMargin", "advanced", "1"), ("UltraLowDelayRttMs", "advanced", "26"),
         ("SmartDelayLowerRttFloor", "advanced", "1"), ("SubFrameTimeSync", "advanced", "1"),
         ("PeerStallReport", "advanced", "1"), ("LatencyProbe", "advanced", "0"),
     };
@@ -37,7 +37,8 @@ public class HookOptionsScreen20261213Tests
             Assert.Equal(group, o!.Group);
             Assert.Equal(def, o.Default);
             Assert.Equal(def, HookPlayerOptions.EffectiveDefault(key, o.Default));
-            Assert.True(ini.Contains("\r\n" + key + "=" + def + "\r\n", StringComparison.Ordinal), key + "=" + def + " in the template");
+            if (key == "MicroDupSendMs") Assert.Contains("\r\nMicroDupSendMs=auto\r\n", ini);   // on writes auto; the toggle default is on
+            else Assert.True(ini.Contains("\r\n" + key + "=" + def + "\r\n", StringComparison.Ordinal), key + "=" + def + " in the template");
             Assert.True(ini.IndexOf("\r\n" + key + "=", StringComparison.Ordinal) < 65536, key + " within the 64 KB the hook reads");
             Assert.False(HookPlayerOptions.IsExcluded(key), key);
             Assert.DoesNotContain('\n', o.Label);

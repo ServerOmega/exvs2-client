@@ -168,10 +168,8 @@ public static class HookPlayerOptions
             "Waits a few ms for a slightly late input from another player before a frame freezes. Auto follows the match ping.", "choice", "auto",
             Options: new[] { "auto", "0", "3", "5", "8", "10" },
             OptionLabels: new[] { "Auto (by ping)", "Off", "3 ms", "5 ms", "8 ms", "10 ms" }),
-        new("MicroDupSendMs", "advanced", "Second send of each input",
-            "Sends each input twice, a few ms apart, so one lost packet doesn't freeze the game. Uses a little more upload. Auto follows the match ping.", "choice", "auto",
-            Options: new[] { "auto", "0", "2", "3", "5", "8" },
-            OptionLabels: new[] { "Auto (by ping)", "Off", "2 ms", "3 ms", "5 ms", "8 ms" }),
+        new("MicroDupSendMs", "advanced", "Micro duplicate sends",
+            "Sends each input twice so one lost packet is less likely to freeze the match. Uses a little more upload. On by default.", "onoff", "1"),
         new("SmartDelayLossMargin", "advanced", "Extra delay while packets are lost",
             "For 5 s after a lost packet, low-ping matches add up to this many frames of input delay. 1 frame by default.", "choice", "1",
             Options: new[] { "0", "1", "2" },
@@ -255,5 +253,6 @@ public static class HookPlayerOptions
             if (!shown.Contains(k) && !IsExcluded(k)) yield return k;
     }
 
-    public static string EffectiveDefault(string key, string builtIn) => HookDllSettings.RecommendedDefault(key, builtIn);
+    public static string EffectiveDefault(string key, string builtIn) =>
+        HookDllSettings.IsMicroDupSendKey(key) ? "1" : HookDllSettings.RecommendedDefault(key, builtIn);
 }
