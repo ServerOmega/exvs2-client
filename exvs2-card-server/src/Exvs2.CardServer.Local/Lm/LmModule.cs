@@ -319,7 +319,7 @@ public sealed partial class LmModule : IAsyncDisposable
     /// <summary>Game folder paths, used to find vsac29_Release_LM.exe when OfficialExePath is empty.</summary>
     public Func<IReadOnlyList<string>> OfficialFolders { get; set; } = () => Array.Empty<string>();
     /// <summary>Tests replace this to avoid launching a real exe.</summary>
-    public ILmExeHost ExeHost { get; init; } = new LmExeHost();
+    public ILmExeHost ExeHost { get; set; } = new LmExeHost();
     /// <summary>[2026-12-03] Single IP: the discovery port the stand-in listens on under Wine/Proton (the hook's LmDiscoveryAltPort). Tests set a free port.</summary>
     public ushort SingleIpAltPort { get; set; } = Exvs2.CardServer.Local.Net.SingleIpShare.AltPort;
     /// <summary>[2026-12-03] Tests: pretend to be Windows (true) or Linux (false). Null = this OS.</summary>
