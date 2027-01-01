@@ -39,6 +39,8 @@ public sealed class ClientAutoNetwork : IDisposable
     Timer? _poll;
     CancellationTokenSource? _cts;
     string? _lastTried;
+    bool _retryWaiting;
+    string? _foreignLmLogged;
     bool _disposed;
 
     public ClientAutoNetwork(ClientRuntime rt) { _rt = rt; }
@@ -82,7 +84,34 @@ public sealed class ClientAutoNetwork : IDisposable
 
     internal static IReadOnlyList<LmLanCandidate> SafeAdapters()
     {
-        try { return LmLanPick.EnumerateCached() ?? Array.Empty<LmLanCandidate>(); } catch { return Array.Empty<LmLanCandidate>(); }
+        try
+        {
+            return AutoNetwork.RoutedAdapters(LmLanPick.EnumerateCached(), GameLink.LocalAddressFor(GameLink.DefaultRouteProbe), DefaultGateways());
+        }
+        catch { return Array.Empty<LmLanCandidate>(); }
+    }
+
+    /// <summary>True when auto setup owns the cab and stand-in LM addresses (local LM, not one LM per cab).</summary>
+    internal bool FollowsNetwork()
+    {
+        var lm = _rt.Settings.Lm;
+        return lm.Mode == LmMode.Local && !lm.OneLmPerCab;
+    }
+
+    /// <summary>
+    /// Adapters the stand-in LM may bind. Auto setup's routed list is used only in the modes auto setup manages.
+    /// Relay, one LM per cab, and a manual LM address keep every adapter on this PC.
+    /// </summary>
+    internal IReadOnlyList<LmLanCandidate> LmAdapters()
+    {
+        var all = Adapters();
+        if (!FollowsNetwork()) return all;
+        var saved = _rt.Settings.Lm.LanIp;
+        if (!LmLanPick.IsAuto(saved) && LmLanPick.ParseV4(saved) is { } ip
+            && all.Any(c => LmLanPick.Usable(c) && c.Address.Equals(ip)))
+            return all;
+        var planned = PlanningAdapters();
+        return planned.Count > 0 ? planned : all;
     }
 
     static readonly object GwMu = new();
@@ -129,8 +158,19 @@ public sealed class ClientAutoNetwork : IDisposable
     }
 
     // [2026-12-20 standing player list tags] a Network diagnostics result from before the change may be stale
-    void OnChanged(object? s, EventArgs e) { Local.Parity.StandingNetTags.NoteNetworkChanged(); InvalidateNetCache(); Kick(); }
-    void OnAvail(object? s, NetworkAvailabilityEventArgs e) { InvalidateNetCache(); Kick(); }
+    void OnChanged(object? s, EventArgs e)
+    {
+        Local.Parity.StandingNetTags.NoteNetworkChanged();
+        InvalidateNetCache();
+        if (Adapters().Count == 0) _rt.PortMap.NoteNetworkChanged();
+        else _rt.PortMap.Poke();
+        Kick();
+    }
+    void OnAvail(object? s, NetworkAvailabilityEventArgs e)
+    {
+        if (!e.IsAvailable) _rt.PortMap.NoteNetworkChanged();
+        OnChanged(s, e);
+    }
 
     int _busy;
     volatile bool _again;
@@ -150,10 +190,17 @@ public sealed class ClientAutoNetwork : IDisposable
                 await Task.Delay(Debounce, ct);
                 var snap = await TakeAsync(ct);
                 var key = WatchKey(snap);
-                lock (_mu) { if (_lastTried == key) return; }
+                var cabs = 0; try { cabs = CabsRunning(); } catch { }
+                var retryKey = key + "|cabs:" + cabs;
+                // Waiting (cabs open) tries again at the next poll. NeedsFix and Error wait until the route or the
+                // running-game state changes, so a stuck prompt is not retried every 30 s.
+                lock (_mu) { if (_lastTried == retryKey && !_retryWaiting) return; }
                 var r = await RunAsync(user: false, ct);
-                // Waiting (cabs open) and the like try again at the next change or poll; a settled answer is not repeated.
-                lock (_mu) { _lastTried = r.State == AutoNetworkResult.Waiting ? null : key; }
+                lock (_mu)
+                {
+                    _lastTried = retryKey;
+                    _retryWaiting = r.State == AutoNetworkResult.Waiting;
+                }
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { _rt.Log.Warn("network", "Network check failed: " + ex.Message); }
@@ -195,7 +242,8 @@ public sealed class ClientAutoNetwork : IDisposable
         string addresses;
         try { addresses = string.Join(",", Adapters().Where(LmLanPick.Usable).Select(a => a.Address.ToString()).Distinct().OrderBy(a => a, StringComparer.Ordinal)); }
         catch (Exception) { addresses = ""; }
-        return (snap?.Key ?? "none") + "|" + addresses;
+        var cabs = 0; try { cabs = CabsRunning(); } catch { }
+        return (snap?.Key ?? "none") + "|" + snap?.Address + "|" + addresses + "|cabs:" + cabs;
     }
 
     public async Task<NetSnapshot?> TakeAsync(CancellationToken ct = default)
@@ -223,12 +271,6 @@ public sealed class ClientAutoNetwork : IDisposable
             try { l.Add(GameFolderDetect.ReadFolder(e.Path, true, e.Name)); } catch (Exception ex) when (ex is GameFolderException or IOException or UnauthorizedAccessException) { }
         }
         return l;
-    }
-
-    bool FollowsNetwork()
-    {
-        var lm = _rt.Settings.Lm;
-        return lm.Mode == LmMode.Local && !lm.OneLmPerCab;
     }
 
     /// <summary>[2026-12-04] Shown when another LM or relay is up, so the cab and LM addresses are left alone.</summary>
@@ -338,8 +380,11 @@ public sealed class ClientAutoNetwork : IDisposable
         try
         {
             var r = await RunCoreAsync(user, ct, force);
+            var previous = Line;
             Line = r.Ok ? null : r.Message;
-            if (r.State is AutoNetworkResult.Updated or AutoNetworkResult.NeedsFix or AutoNetworkResult.Error) _rt.NotifyChanged();
+            if (r.State == AutoNetworkResult.Waiting && Line != previous) _rt.Log.Warn("network", Line!);
+            if (r.State is AutoNetworkResult.Updated or AutoNetworkResult.NeedsFix or AutoNetworkResult.Error
+                || Line != previous) _rt.NotifyChanged();
             return r;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -382,18 +427,21 @@ public sealed class ClientAutoNetwork : IDisposable
         // [2026-12-04] Another LM or relay is up: never rewrite lmnfig.ini or the cab addresses under it.
         if (!d.Consistent && ForeignLm() is { } foreign)
         {
-            _rt.Log.Warn("network", "Auto setup left the cab and LM addresses alone: another LM or relay is running.");
+            if (!string.Equals(_foreignLmLogged, foreign, StringComparison.Ordinal))
+            {
+                _rt.Log.Warn("network", "Auto setup left the cab and LM addresses alone: another LM or relay is running.");
+                _foreignLmLogged = foreign;
+            }
             return new(AutoNetworkResult.NeedsFix, foreign);
         }
+        _foreignLmLogged = null;
         var cabsUp = 0; try { cabsUp = CabsRunning(); } catch { }
         // [2026-12-02] Only a setup that doesn't fit this PC's network is rewritten. One that already fits (a first run with no
         // state file, a different router, several addresses on the adapter, an extra test adapter) is adopted as it is.
         var replan = !d.Consistent;
         var needFiles = replan;
-        if (cabsUp > 0 && replan)
-            return new(AutoNetworkResult.Waiting, d.NetworkChanged
-                ? AutoNetwork.GameRunningChanged
-                : AutoNetwork.GameRunningSetup);
+        if (cabsUp > 0 && (replan || d.NeedsLmRebind))
+            return new(AutoNetworkResult.Waiting, replan ? ClientPortMap.UnroutedGame : AutoNetwork.GameRunningSetup);
 
         // Windows can't change an adapter without administrator rights and a DHCP-to-fixed choice: the player confirms in Quick start.
         if (Windows && replan && d.NeedsAddresses) return new(AutoNetworkResult.NeedsFix, d.Line ?? AutoNetwork.NeedsSetupWindows);

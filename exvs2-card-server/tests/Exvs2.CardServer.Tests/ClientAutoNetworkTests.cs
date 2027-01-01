@@ -1,3 +1,4 @@
+using System.Collections;
 using System.ComponentModel;
 using System.Net;
 using Exvs2.CardServer.Local.GameFiles;
@@ -94,6 +95,17 @@ public class ClientAutoNetworkTests
         File.ReadAllLines(Path.Combine(game, file)).Select(l => l.Split('=', 2)).Where(p => p.Length == 2 && p[0] == key).Select(p => p[1]).FirstOrDefault() ?? "(none)";
 
     [Fact]
+    public async Task The_watcher_notices_a_route_source_change_even_when_all_addresses_still_exist()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.AutoNetwork.Adapters = () => new[] { Nic("192.168.1.20"), Nic("192.168.1.21", order: 1) };
+        var before = new NetSnapshot("wlan0", "192.168.1.20", 24, "192.168.1.1", "");
+        var after = before with { Address = "192.168.1.21" };
+        Assert.Equal(before.Key, after.Key);
+        Assert.NotEqual(c.Rt.AutoNetwork.WatchKey(before), c.Rt.AutoNetwork.WatchKey(after));
+    }
+
+    [Fact]
     public async Task Moving_to_a_hotspot_rewrites_the_cab_and_lm_files_adds_the_lm_address_and_takes_back_the_old_networks()
     {
         await using var c = await TestClient.Start();
@@ -161,6 +173,107 @@ public class ClientAutoNetworkTests
         Assert.Equal("skipped", a.State);
         Assert.Equal(ClientAutoNetwork.ForeignLmLine, a.Message);
         Assert.Equal("10.9.9.8", Ini(g2, "lmnfig.ini", "IpAddress"));
+    }
+
+    [Fact]
+    public async Task A_surviving_virtual_address_warns_to_restart_without_rewriting_a_running_game_and_quick_start_uses_Ethernet()
+    {
+        await using var c = await TestClient.Start();
+        var an = c.Rt.AutoNetwork;
+        an.Linux = false; an.Windows = true;
+        an.Adapters = () => new[]
+        {
+            Nic("192.168.144.1", iface: "vEthernet (Default Switch)") with { Description = "Hyper-V Virtual Ethernet Adapter" },
+            Nic("192.168.4.33", order: 1, iface: "Ethernet") with { Description = "Ethernet" },
+        };
+        an.Gateways = () => new Dictionary<string, IPAddress> { ["Ethernet"] = Ip("192.168.4.1") };
+        an.ForeignLmProbe = () => null;
+        an.CabsRunningOverride = () => 1;
+        var game = Folder(c, "V29", "192.168.144.1", "192.168.144.1");
+        c.Rt.Games.Add(game, "V29");
+        Lan(c, "192.168.144.1");
+
+        var r = await an.RunAsync(user: false);
+        Assert.Equal(AutoNetworkResult.Waiting, r.State);
+        Assert.Equal(ClientPortMap.UnroutedGame, an.Line);
+        Assert.Equal("192.168.144.1", Ini(game, "config.ini", "IpAddress"));
+        Assert.Equal("192.168.144.1", Ini(game, "lmnfig.ini", "IpAddress"));
+        Assert.Equal("192.168.144.1", c.Rt.Settings.Lm.LanIp);
+
+        var preview = await c.Post("api/op/lm/quick/preview", new { paths = new[] { game }, mode = "singleip", applyFirewall = false });
+        Assert.Equal("192.168.4.33", preview["lmIp"]!.GetValue<string>());
+        Assert.Equal("192.168.4.33", preview["folders"]![0]!["pcbIp"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Relay_and_one_lm_per_cab_keep_every_adapter_and_a_manual_lm_address_is_not_rejected()
+    {
+        await using var c = await TestClient.Start();
+        var adapters = new[]
+        {
+            Nic("192.168.144.1", iface: "vEthernet (Default Switch)") with { Description = "Hyper-V Virtual Ethernet Adapter" },
+            Nic("192.168.4.33", order: 1, iface: "Ethernet") with { Description = "Ethernet" },
+        };
+        c.Rt.AutoNetwork.Adapters = () => adapters;
+        c.Rt.AutoNetwork.Gateways = () => new Dictionary<string, IPAddress> { ["Ethernet"] = Ip("192.168.4.1") };
+
+        Lan(c);
+        Assert.True(c.Rt.AutoNetwork.FollowsNetwork());
+        Assert.Equal(new[] { "192.168.4.33" }, c.Rt.Lm.Adapters().Select(a => a.Address.ToString()));
+
+        c.Rt.Settings.Lm.LanIp = "192.168.144.1";
+        Assert.Contains(c.Rt.Lm.Adapters(), a => a.Address.ToString() == "192.168.144.1");
+
+        c.Rt.Settings.Lm.LanIp = "auto";
+        c.Rt.Settings.Lm.Mode = LmMode.Relay;
+        Assert.False(c.Rt.AutoNetwork.FollowsNetwork());
+        Assert.Equal(2, c.Rt.Lm.Adapters().Count);
+
+        c.Rt.Settings.Lm.Mode = LmMode.Local;
+        c.Rt.Settings.Lm.OneLmPerCab = true;
+        Assert.False(c.Rt.AutoNetwork.FollowsNetwork());
+        Assert.Equal(2, c.Rt.Lm.Adapters().Count);
+
+        var listed = ClientLmIp.Read(c.Rt, adapters);
+        var locals = (System.Collections.IEnumerable)listed.GetType().GetProperty("locals")!.GetValue(listed)!;
+        Assert.Equal(2, locals.Cast<object>().Count());
+    }
+
+    [Fact]
+    public async Task NeedsFix_is_not_retried_until_the_game_or_route_changes_and_the_foreign_lm_warning_is_logged_once()
+    {
+        await using var c = await TestClient.Start();
+        var pc = new Pc(); Plug(c, pc);
+        var game = Folder(c, "V29", "10.9.9.9", "10.9.9.8");
+        c.Rt.Games.Add(game, "V29");
+        Lan(c);
+        c.Rt.AutoNetwork.ForeignLmProbe = () => ClientAutoNetwork.ForeignLmLine;
+        c.Rt.AutoNetwork.Debounce = TimeSpan.Zero;
+        c.Rt.AutoNetwork.PollEvery = TimeSpan.FromHours(1);
+        c.Rt.AutoNetwork.Start();
+
+        await WaitUntil(() => c.Rt.Log.Since(0, 5000).Any(l => l.Text.Contains("another LM or relay is running")));
+        var first = c.Rt.Log.Since(0, 5000).Count(l => l.Text.Contains("another LM or relay is running"));
+        Assert.Equal(1, first);
+
+        c.Rt.AutoNetwork.Kick();
+        await Task.Delay(200);
+        Assert.Equal(1, c.Rt.Log.Since(0, 5000).Count(l => l.Text.Contains("another LM or relay is running")));
+
+        c.Rt.AutoNetwork.CabsRunningOverride = () => 1;
+        c.Rt.AutoNetwork.Kick();
+        await WaitUntil(() => c.Rt.AutoNetwork.Line == ClientAutoNetwork.ForeignLmLine);
+        Assert.Equal(1, c.Rt.Log.Since(0, 5000).Count(l => l.Text.Contains("another LM or relay is running")));
+    }
+
+    static async Task WaitUntil(Func<bool> ok)
+    {
+        for (var i = 0; i < 50; i++)
+        {
+            if (ok()) return;
+            await Task.Delay(50);
+        }
+        Assert.True(ok());
     }
 
     [Fact]

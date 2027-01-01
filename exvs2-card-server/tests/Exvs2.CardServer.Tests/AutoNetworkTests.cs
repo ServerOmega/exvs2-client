@@ -49,6 +49,93 @@ public class AutoNetworkTests
 
     // ---- moving to another network ----
 
+    [Theory]
+    [InlineData("vEthernet (Default Switch)", "Hyper-V Virtual Ethernet Adapter")]
+    [InlineData("Wi-Fi", "Wi-Fi")]
+    public void A_shared_address_on_an_unrouted_adapter_is_replanned_even_when_it_still_exists(string oldInterface, string description)
+    {
+        var snap = new NetSnapshot("Ethernet", "192.168.4.33", 24, "192.168.4.1", "");
+        var old = Nic(oldInterface, "192.168.144.1") with { Description = description };
+        var d = AutoNetwork.Decide(Input(snap, new[] { old, Nic("Ethernet", snap.Address, order: 1) },
+            saved: "192.168.144.1", bound: "192.168.144.1", cab: "192.168.144.1", lm: "192.168.144.1", windows: true));
+        Assert.False(d.Consistent);
+        Assert.True(d.NeedsFolderWrite);
+        Assert.True(d.NeedsLmRebind);
+        Assert.True(d.ResetLanIp);
+        Assert.Equal(snap.Address, d.Plan!.Folders.Single().PcbIp);
+        Assert.Equal(snap.Address, d.Plan.LmIp);
+        Assert.Empty(d.Plan.AddressesToAdd);
+    }
+
+    [Fact]
+    public void The_OS_route_wins_over_another_adapters_gateway_and_listing_order()
+    {
+        var adapters = new[] { Nic("Ethernet", "192.168.4.33"), Nic("Wi-Fi", "192.168.1.20", order: 1), Nic("Wi-Fi", "192.168.1.21", order: 2) };
+        var routed = AutoNetwork.RoutedAdapters(adapters, Ip("192.168.1.20"));
+        var snap = AutoNetwork.Take(routed, Gw(("Ethernet", "192.168.4.1"), ("Wi-Fi", "192.168.1.1")), _ => null)!;
+        Assert.Equal("Wi-Fi", snap.Interface);
+        Assert.Equal("192.168.1.20", snap.Address);
+        Assert.Equal(2, routed.Count);
+    }
+
+    [Theory]
+    [InlineData("Tailscale", "Tailscale Tunnel", "100.64.0.2")]
+    [InlineData("VPN", "WireGuard Tunnel", "10.8.0.2")]
+    public void A_VPN_default_route_uses_the_physical_adapter_that_has_a_gateway(string iface, string description, string address)
+    {
+        var adapters = new[] { Nic(iface, address) with { Description = description }, Nic("Ethernet", "192.168.4.33", order: 1) };
+        var gws = Gw(("Ethernet", "192.168.4.1"), (iface, address));
+        var routed = AutoNetwork.RoutedAdapters(adapters, Ip(address), gws);
+        Assert.Equal(new[] { "192.168.4.33" }, routed.Select(c => c.Address.ToString()));
+        Assert.Equal("Ethernet", AutoNetwork.Take(routed, gws, _ => null)!.Interface);
+        Assert.NotEmpty(AutoNetwork.RoutedAdapters(adapters, null, gws));
+    }
+
+    [Fact]
+    public void A_Hyper_V_external_switch_is_used_when_it_is_the_hosts_working_connection()
+    {
+        var host = Nic("vEthernet (External)", "192.168.4.33") with { Description = "Hyper-V Virtual Ethernet Adapter" };
+        var adapters = new[] { host };
+        var gws = Gw(("vEthernet (External)", "192.168.4.1"));
+        var routed = AutoNetwork.RoutedAdapters(adapters, host.Address, gws);
+        Assert.Equal(new[] { "192.168.4.33" }, routed.Select(c => c.Address.ToString()));
+        var snap = AutoNetwork.Take(adapters, gws, _ => null);
+        Assert.NotNull(snap);
+        Assert.Equal("vEthernet (External)", snap!.Interface);
+        Assert.Equal("192.168.4.33", snap.Address);
+        Assert.Equal("192.168.4.33", AutoNetwork.Clean(adapters, snap).Single().Address.ToString());
+    }
+
+    [Fact]
+    public void A_VPN_route_does_not_hide_Ethernet_when_Hyper_V_is_also_present()
+    {
+        var adapters = new[]
+        {
+            Nic("vEthernet (Default Switch)", "192.168.144.1") with { Description = "Hyper-V Virtual Ethernet Adapter" },
+            Nic("Tailscale", "100.64.0.2", order: 1) with { Description = "Tailscale Tunnel" },
+            Nic("Ethernet", "192.168.4.33", order: 2),
+        };
+        var routed = AutoNetwork.RoutedAdapters(adapters, Ip("100.64.0.2"), Gw(("Ethernet", "192.168.4.1")));
+        Assert.Equal(new[] { "192.168.4.33" }, routed.Select(c => c.Address.ToString()));
+    }
+
+    [Theory]
+    [InlineData("vEthernet (Default Switch)", "Hyper-V Virtual Ethernet Adapter", "192.168.144.1")]
+    [InlineData("Ethernet 2", "VMware Virtual Ethernet Adapter", "192.168.80.10")]
+    [InlineData("Ethernet 3", "VirtualBox Host-Only Ethernet Adapter", "192.168.56.10")]
+    public void Only_a_virtual_adapter_still_counts_as_this_pcs_network(string iface, string description, string address)
+    {
+        var adapters = new[] { Nic(iface, address) with { Description = description } };
+        var gws = Gw((iface, "192.168.144.1"));
+        var routed = AutoNetwork.RoutedAdapters(adapters, Ip(address), gws);
+        Assert.Single(routed);
+        Assert.Equal(address, routed[0].Address.ToString());
+        var snap = AutoNetwork.Take(adapters, gws, _ => null);
+        Assert.NotNull(snap);
+        Assert.Equal(iface, snap!.Interface);
+        Assert.Equal(address, snap.Address);
+    }
+
     [Fact]
     public void Moving_to_a_hotspot_replans_cab_to_the_current_address_and_lm_to_a_free_one_on_that_subnet()
     {
@@ -75,7 +162,7 @@ public class AutoNetworkTests
     [Fact]
     public void A_saved_lm_address_that_is_a_cabs_is_reset_and_the_lm_is_never_planned_on_a_cab_address()
     {
-        var adapters = new[] { Nic("eth0", "192.168.1.69"), Nic("eth0", "192.168.1.245", order: 1) };
+        var adapters = new[] { Nic("wlan0", "192.168.1.69"), Nic("wlan0", "192.168.1.245", order: 1) };
         var d = AutoNetwork.Decide(Input(Home(), adapters, saved: "192.168.1.69", bound: "192.168.1.69"));
         Assert.True(d.Applicable);
         Assert.NotEqual(d.Plan!.Folders[0].PcbIp, d.Plan.LmIp);
@@ -345,6 +432,7 @@ public class AutoNetworkTests
     {
         Nic("Ethernet", "192.168.1.245", order: 0), Nic("Ethernet", "192.168.1.69", order: 1), Nic("Ethernet", "192.168.1.71", order: 2),
         Nic("Ethernet", "192.168.1.72", order: 3), Nic("Ethernet", "192.168.1.73", order: 4),
+        Nic("Ethernet", "192.168.1.74", order: 5),
         Nic("LM-Test", "10.245.0.2", order: 5), Nic("LM-Test", "10.245.0.69", order: 6), Nic("N2N", "10.10.0.2", order: 7),
     };
     static NetSnapshot GamePcNet() => new("Ethernet", "192.168.1.245", 24, "192.168.1.254", "");
@@ -363,7 +451,7 @@ public class AutoNetworkTests
         new QuickFolderIn("/g/V29", "V29", true, "192.168.1.69", "192.168.1.73", "127.0.0.1:28080", 1),
         new QuickFolderIn("/g/P2", "P2", true, "192.168.1.71", "192.168.1.73", "127.0.0.1:28080", 2),
         new QuickFolderIn("/g/P3", "P3", true, "192.168.1.72", "192.168.1.73", "127.0.0.1:28080", 3),
-        new QuickFolderIn("/g/P4", "P4", true, "10.245.0.2", "192.168.1.73", "127.0.0.1:28080", 4),
+        new QuickFolderIn("/g/P4", "P4", true, "192.168.1.74", "192.168.1.73", "127.0.0.1:28080", 4),
     };
 
     [Fact]
@@ -409,7 +497,7 @@ public class AutoNetworkTests
     [Fact]
     public void A_stale_saved_lm_address_is_reset_quietly_without_rewriting_files_and_a_running_lm_on_a_cab_address_is_moved()
     {
-        var adapters = new[] { Nic("eth0", "192.168.1.69"), Nic("eth0", "192.168.1.245", order: 1) };
+        var adapters = new[] { Nic("wlan0", "192.168.1.69"), Nic("wlan0", "192.168.1.245", order: 1) };
         var d = AutoNetwork.Decide(Input(Home(), adapters, new AutoNetworkState { Key = Home().Key }, saved: "192.168.1.69", bound: "192.168.1.69"));
         Assert.True(d.Consistent);
         Assert.True(d.ResetLanIp);
@@ -423,7 +511,7 @@ public class AutoNetworkTests
     public void Addresses_the_files_still_use_are_never_taken_back_as_stale()
     {
         var st = new AutoNetworkState { Added = { new AddedAddress("192.168.1.245", "eth0", "Old profile", "192.168.1.0/24", 24, DateTimeOffset.UtcNow) } };
-        var adapters = new[] { Nic("eth0", "192.168.1.69"), Nic("eth0", "192.168.1.245", order: 1) };
+        var adapters = new[] { Nic("wlan0", "192.168.1.69"), Nic("wlan0", "192.168.1.245", order: 1) };
         var d = AutoNetwork.Decide(Input(Home(), adapters, st));
         Assert.True(d.Consistent);
         Assert.Empty(d.StaleToRemove);   // lmnfig.ini still says .245
@@ -432,7 +520,7 @@ public class AutoNetworkTests
     [Fact]
     public void A_one_cab_setup_that_does_not_yet_fit_shares_this_pcs_address_and_adds_none()
     {
-        var adapters = new[] { Nic("eth0", "192.168.1.69") };
+        var adapters = new[] { Nic("wlan0", "192.168.1.69") };
         var d = AutoNetwork.Decide(Input(Home(), adapters, cab: "10.9.9.9", lm: "10.9.9.8"));
         Assert.False(d.Consistent);
         Assert.True(d.Plan!.CanApply, string.Join(" ", d.Plan.Problems));

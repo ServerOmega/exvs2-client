@@ -116,7 +116,7 @@ public class OneClickSingleIpTests
         c.Rt.AutoNetwork.CabsRunningOverride = () => 1;
         var waiting = await c.Rt.AutoNetwork.RunAsync(user: false);
         Assert.Equal(AutoNetworkResult.Waiting, waiting.State);
-        Assert.Equal(AutoNetwork.GameRunningChanged, waiting.Message);
+        Assert.Equal(ClientPortMap.UnroutedGame, waiting.Message);
         Assert.DoesNotContain("\n", waiting.Message);
         Assert.Equal("192.168.1.64", Ini(game, "config.ini", "IpAddress"));
         Assert.Equal("192.168.1.64", Ini(game, "lmnfig.ini", "IpAddress"));
