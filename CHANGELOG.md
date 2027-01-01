@@ -15,6 +15,8 @@ Releases before 0.1.0-pre.6 are described on the [GitHub Releases page](https://
 
 ### Added
 
+- **A ban puts every cab offline:** when the matchmaking server says this card or this PC is banned or timed out, every cab this Client manages plays offline, including cabs that are already running and cabs started later. The ban banner stays, and a red banner says the reason (and when a timeout ends). A failed ban check does not change that. When a later check says the ban is over, the ban offline mode is cleared so cabs can go online again. The netcode settings offline mode is separate: clearing one does not clear the other.
+
 - **Keep the built-in LM on when another LM is on the LAN:** Settings → LM has a switch, off by default, that lets the built-in stand-in LM start and stay running even if another LM is announcing on the same local network. A cab that hears two LMs can still show error 21-11.
 
 - **Keep a pair connected after practice:** Settings > Hook, under Fixes, has a switch that keeps a paired team's connection while they search again after practice. It is on by default, and a missing key in the cab's xinput-hook.ini means on. Turning it off is kept.

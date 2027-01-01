@@ -323,6 +323,8 @@ public static class ClientWeb
                 // [2026-12-16] ban or timeout from the matchmaker, for everyone who opens the web UI. Null when this PC is not blocked.
                 // The page rewrites a timeout's end into the browser's local time. No card code and no address.
                 moderation = ModerationBody(rt, sec, h),
+                // Ban offline cab mode: the red banner line, or null. Independent of the netcode fingerprint banner.
+                banOffline = rt.Moderation.OfflineLine is { } banLine ? new { text = banLine } : null,
                 update = ClientUpdateView.Update(rt, op),
                 // [2026-12-10 update banner] the big "new version" banner at the top, for everyone who opens the web UI. The operator's
                 // Dismiss is kept in the Client and only hides it for the operator; others can hide it for their own browser tab only.

@@ -8,8 +8,9 @@ namespace Exvs2.CardServer.Web;
 
 /// <summary>
 /// Asks the matchmaker whether this PC or a card on it is banned or timed out, and keeps the sentence the web UI shows.
-/// An older server (HTTP 404) or a call that fails leaves play alone and does not show a ban. Card codes are sent to the
-/// matchmaker the player chose and are never logged or put in the page.
+/// An explicit blocked reply also puts every cab this Client manages into offline cab mode. An older server (HTTP 404)
+/// or a call that fails leaves play alone and does not show a ban. Card codes are sent to the matchmaker the player
+/// chose and are never logged or put in the page.
 /// </summary>
 public sealed class ClientModeration
 {
@@ -23,6 +24,9 @@ public sealed class ClientModeration
     HttpClient? _http;
     string _targets = "";
     ModerationView? _view;
+    bool _cabsOffline;
+    string? _offlineLine;
+    bool _loggedFail;
 
     /// <summary>Tests supply the handler. Production uses the usual matchmaker client (no redirects, signed when that is on).</summary>
     public Func<HttpMessageHandler?>? Handler { get; set; }
@@ -39,6 +43,19 @@ public sealed class ClientModeration
     public ModerationView? View()
     {
         lock (_gate) return _view;
+    }
+
+    /// <summary>True when an explicit ban check said blocked: every cab this Client manages plays offline.
+    /// A failed check does not change this. Independent of the netcode fingerprint offline mode.</summary>
+    public bool CabsOffline
+    {
+        get { lock (_gate) return _cabsOffline; }
+    }
+
+    /// <summary>The red offline-banner line while <see cref="CabsOffline"/> is set; else null.</summary>
+    public string? OfflineLine
+    {
+        get { lock (_gate) return _cabsOffline ? _offlineLine : null; }
     }
 
     /// <summary>A card signed in on the web UI. Kept until the next checks, then dropped if it is not seen again.</summary>
@@ -66,13 +83,14 @@ public sealed class ClientModeration
         var key = string.Join("\n", urls);
         if (urls.Count == 0)
         {
-            Publish(null, key);
+            Publish(null, key, cabOffline: false, offlineLine: null);
             return;
         }
         var subjects = Subjects();
         var http = Client();
         var hits = new List<ModerationHit>();
         var any = false;
+        var failed = false;
         var calls = 0;
         foreach (var url in urls)
         {
@@ -83,6 +101,7 @@ public sealed class ClientModeration
             catch (Exception) { first = new(ModerationReadKind.Failed, null); }
             calls++;
             Note(first, hits, ref any);
+            if (first.Kind == ModerationReadKind.Failed) failed = true;
             if (first.Kind is ModerationReadKind.Unsupported or ModerationReadKind.Failed) continue;
             foreach (var s in subjects)
             {
@@ -93,15 +112,30 @@ public sealed class ClientModeration
                 catch (Exception) { next = new(ModerationReadKind.Failed, null); }
                 calls++;
                 Note(next, hits, ref any);
+                if (next.Kind == ModerationReadKind.Failed) failed = true;
                 if (next.Kind == ModerationReadKind.Unsupported) break;
             }
         }
+        if (failed) LogFail();
+        else _loggedFail = false;
         var now = Clock?.Invoke() ?? DateTimeOffset.UtcNow;
         bool same;
         ModerationView? previous;
         lock (_gate) { same = _targets == key; previous = _view; }
         var nextView = ModerationText.Decide(asked: true, any, hits, previous, same, now, Zone);
-        Publish(nextView, key);
+        // Only an explicit blocked or clear/unsupported answer moves cab offline mode. A failed check leaves it as it was.
+        bool? cabOffline = hits.Count > 0 ? true : any ? false : null;
+        string? offlineLine = cabOffline == true && nextView is { Blocked: true } ? ModerationText.OfflineBanner(nextView, Zone)
+            : cabOffline == true ? "Banned: No reason was given. Offline play still works."
+            : null;
+        Publish(nextView, key, cabOffline, offlineLine);
+    }
+
+    void LogFail()
+    {
+        if (_loggedFail) return;
+        _loggedFail = true;
+        try { _rt.Log.Warn("moderation", "The ban check couldn't be read. Cabs stay as they are."); } catch (Exception) { }
     }
 
     void Note(ModerationRead read, List<ModerationHit> hits, ref bool any)
@@ -111,10 +145,12 @@ public sealed class ClientModeration
         if (read.Kind == ModerationReadKind.Blocked && read.Hit is { } hit) hits.Add(hit);
     }
 
-    void Publish(ModerationView? next, string targets)
+    void Publish(ModerationView? next, string targets, bool? cabOffline, string? offlineLine)
     {
         bool changed;
         bool was;
+        bool offlineChanged;
+        bool nowOffline;
         lock (_gate)
         {
             was = _view is { Blocked: true };
@@ -123,8 +159,17 @@ public sealed class ClientModeration
             changed = before != after;
             _view = next;
             _targets = targets;
+            offlineChanged = false;
+            if (cabOffline is bool want)
+            {
+                var line = want ? offlineLine : null;
+                offlineChanged = _cabsOffline != want || _offlineLine != line;
+                _cabsOffline = want;
+                _offlineLine = line;
+            }
+            nowOffline = _cabsOffline;
         }
-        if (!changed) return;
+        if (!changed && !offlineChanged) return;
         try
         {
             if (next is { Blocked: true })
@@ -132,6 +177,8 @@ public sealed class ClientModeration
                 foreach (var line in next.Lines) _rt.Log.Info("moderation", line.Text);
             }
             else if (was) _rt.Log.Info("moderation", "This PC can play on the matchmaking server again.");
+            if (offlineChanged && nowOffline) _rt.Log.Info("moderation", "Every cab plays offline while this ban is in effect.");
+            else if (offlineChanged) _rt.Log.Info("moderation", "Ban offline cab mode is cleared. Cabs can go online again.");
         }
         catch (Exception) { }
         try { _rt.NotifyChanged(); } catch (Exception) { }

@@ -211,6 +211,13 @@ public sealed class GameService
     /// did): true = treat this cab as offline. Must not throw.</summary>
     public Func<string, bool>? CabIntegrityBlocked { get; set; }
 
+    /// <summary>
+    /// Live cut for a cabinet that already registered: true = this request looks offline even if the cab booted online.
+    /// Used when a ban starts while a cab is running. A cab that is not in the boot map is left to
+    /// <see cref="CabIntegrityBlocked"/>. Must not throw. Clearing this does not change a boot verdict.
+    /// </summary>
+    public Func<string, bool>? CabLiveOffline { get; set; }
+
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _offlineCabs = new(StringComparer.OrdinalIgnoreCase);
     private static readonly AsyncLocal<bool> Offline = new();
     /// <summary>What an integrity-blocked cab sees: no matchmaker, no STUN, no custom rooms.</summary>
@@ -219,9 +226,15 @@ public sealed class GameService
         Label = "local", MatchUrl = "", TagUrl = "", StunHost = "off", SendMatchingTag = false,
     };
 
+    private bool LiveOffline(string pcb)
+    {
+        if (CabLiveOffline is not { } f) return false;
+        try { return f(pcb); } catch { return false; }
+    }
+
     private bool IsOfflineCab(string pcb)
     {
-        if (_offlineCabs.TryGetValue(pcb, out var b)) return b;
+        if (_offlineCabs.TryGetValue(pcb, out var b)) return b || LiveOffline(pcb);
         if (CabIntegrityBlocked is not { } f) return false;
         try { return f(pcb); } catch { return false; }
     }

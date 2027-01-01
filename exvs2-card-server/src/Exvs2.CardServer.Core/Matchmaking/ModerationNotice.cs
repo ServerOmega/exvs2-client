@@ -285,6 +285,21 @@ public static class ModerationText
         return true;
     }
 
+    /// <summary>
+    /// One red-banner line for offline cab mode while this PC is banned or timed out.
+    /// Example: "Banned: Griefing. Offline play still works." A timeout adds its end time when the server sent one.
+    /// </summary>
+    public static string OfflineBanner(ModerationView view, TimeZoneInfo zone)
+    {
+        var line = view.Lines.Count > 0 ? view.Lines[0] : null;
+        var why = Reason(line?.Reason).TrimEnd('.');
+        var until = line?.Until;
+        var when = LocalTime(until, zone);
+        var timeout = line is not null && (line.Kind == "card-timeout" || (line.Error ?? "").Contains("timeout", StringComparison.Ordinal));
+        if (timeout && when.Length > 0) return $"Banned: {why} until {when}. {Offline}";
+        return $"Banned: {why}. {Offline}";
+    }
+
     /// <summary>Printable text only, one line, capped. Empty when nothing usable is left.</summary>
     public static string Clean(string? raw, int max)
     {
