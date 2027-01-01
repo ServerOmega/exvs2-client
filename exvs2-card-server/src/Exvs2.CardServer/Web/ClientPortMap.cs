@@ -82,8 +82,9 @@ public sealed class ClientPortMap : IAsyncDisposable
             + (gateways.TryGetValue(primary.Interface, out var gateway) ? gateway.ToString() : "");
         if (_routeKey is not null && _routeKey != routeKey) _mapper.NoteNetworkChanged();
         _routeKey = routeKey;
-        var routed = adapters.Where(c => Local.Lm.LmLanPick.Usable(c)
-            && !Local.Lm.LmLanPick.IsVirtual(c) && !Local.Lm.LmLanPick.IsVpnAdapter(c)).Select(c => c.Address).ToHashSet();
+        var usable = adapters.Where(c => Local.Lm.LmLanPick.Usable(c)).ToList();
+        var physical = usable.Where(c => !Local.Lm.LmLanPick.IsVirtual(c) && !Local.Lm.LmLanPick.IsVpnAdapter(c)).ToList();
+        var routed = (physical.Count > 0 ? physical : usable).Select(c => c.Address).ToHashSet();
         IReadOnlyList<UdpBind> binds = Array.Empty<UdpBind>();
         string? warning = null;
         if (cabs.Count > 0)
@@ -94,15 +95,33 @@ public sealed class ClientPortMap : IAsyncDisposable
         foreach (var c in cabs)
         {
             if (c.Seat is not int seat || !PortWish.ValidSeat(seat)) continue;
-            var gameBinds = binds.Where(b => b.Pid == c.Pid && (b.Port == 48000 + seat || b.Port is >= 49000 and <= 49015)).ToList();
-            if (gameBinds.Any(b => !b.Address.Equals(IPAddress.Any) && !IPAddress.IsLoopback(b.Address) && !routed.Contains(b.Address)))
+            var playPort = 48000 + seat;
+            var playBinds = binds.Where(b => b.Pid == c.Pid && b.Port == playPort).ToList();
+            var discoveryBinds = binds.Where(b => b.Pid == c.Pid && b.Port is >= 49000 and <= 49015).ToList();
+            // Prefer the game's own 48000+seat socket. LAN discovery sockets (49000-49015) are only a fallback.
+            var checkBinds = playBinds.Count > 0 ? playBinds : discoveryBinds;
+            if (checkBinds.Any(b => UnroutedBind(b.Address, routed)))
             {
                 warning = UnroutedGame;
                 continue;
             }
             if (!on) continue;
-            var ip = gameBinds.Select(b => b.Address).FirstOrDefault(routed.Contains);
-            if (ip is null && c.PcbIp is { Length: > 0 } s && IPAddress.TryParse(s, out var parsed)) ip = parsed;
+            var ip = playBinds.Select(b => b.Address).FirstOrDefault(a => MappedAddress(a, routed));
+            ip ??= discoveryBinds.Select(b => b.Address).FirstOrDefault(a => MappedAddress(a, routed));
+            if (ip is null && c.PcbIp is { Length: > 0 } s && IPAddress.TryParse(s, out var parsed))
+            {
+                // Linux has no UDP-table reader. A saved cab address that is still on this PC but not on the
+                // routed adapter is stale (Hyper-V leftover, old Wi-Fi). An address this PC does not have is
+                // left to the mapper, which already falls back to the main LAN address.
+                var local = _rt.AutoNetwork.Adapters().Where(a => Local.Lm.LmLanPick.Usable(a)).Select(a => a.Address).ToHashSet();
+                if (local.Contains(parsed) && UnroutedBind(parsed, routed))
+                {
+                    warning = UnroutedGame;
+                    continue;
+                }
+                ip = parsed;
+            }
+            ip ??= primary?.Address;
             var w = PortWish.ForSeat(seat, ip);
             if (!wishes.Any(x => x.Port == w.Port)) wishes.Add(w);
         }
@@ -114,6 +133,12 @@ public sealed class ClientPortMap : IAsyncDisposable
         }
         return await _mapper.SyncAsync(wishes, on, ct);
     }
+
+    static bool UnroutedBind(IPAddress address, HashSet<IPAddress> routed) =>
+        !address.Equals(IPAddress.Any) && !IPAddress.IsLoopback(address) && routed.Count > 0 && !routed.Contains(address);
+
+    static bool MappedAddress(IPAddress address, HashSet<IPAddress> routed) =>
+        routed.Contains(address) || address.Equals(IPAddress.Any);
 
     [DllImport("iphlpapi.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

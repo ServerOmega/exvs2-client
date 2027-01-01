@@ -79,15 +79,61 @@ public class AutoNetworkTests
     }
 
     [Theory]
-    [InlineData("vEthernet (Default Switch)", "Hyper-V Virtual Ethernet Adapter", "192.168.144.1")]
     [InlineData("Tailscale", "Tailscale Tunnel", "100.64.0.2")]
     [InlineData("VPN", "WireGuard Tunnel", "10.8.0.2")]
-    public void A_virtual_or_VPN_route_is_not_replaced_with_a_guessed_physical_route(string iface, string description, string address)
+    public void A_VPN_default_route_uses_the_physical_adapter_that_has_a_gateway(string iface, string description, string address)
     {
         var adapters = new[] { Nic(iface, address) with { Description = description }, Nic("Ethernet", "192.168.4.33", order: 1) };
-        Assert.Empty(AutoNetwork.RoutedAdapters(adapters, Ip(address)));
-        Assert.Empty(AutoNetwork.RoutedAdapters(adapters, null));
-        Assert.Null(AutoNetwork.Take(adapters.Take(1).ToList(), Gw(), _ => null));
+        var gws = Gw(("Ethernet", "192.168.4.1"), (iface, address));
+        var routed = AutoNetwork.RoutedAdapters(adapters, Ip(address), gws);
+        Assert.Equal(new[] { "192.168.4.33" }, routed.Select(c => c.Address.ToString()));
+        Assert.Equal("Ethernet", AutoNetwork.Take(routed, gws, _ => null)!.Interface);
+        Assert.NotEmpty(AutoNetwork.RoutedAdapters(adapters, null, gws));
+    }
+
+    [Fact]
+    public void A_Hyper_V_external_switch_is_used_when_it_is_the_hosts_working_connection()
+    {
+        var host = Nic("vEthernet (External)", "192.168.4.33") with { Description = "Hyper-V Virtual Ethernet Adapter" };
+        var adapters = new[] { host };
+        var gws = Gw(("vEthernet (External)", "192.168.4.1"));
+        var routed = AutoNetwork.RoutedAdapters(adapters, host.Address, gws);
+        Assert.Equal(new[] { "192.168.4.33" }, routed.Select(c => c.Address.ToString()));
+        var snap = AutoNetwork.Take(adapters, gws, _ => null);
+        Assert.NotNull(snap);
+        Assert.Equal("vEthernet (External)", snap!.Interface);
+        Assert.Equal("192.168.4.33", snap.Address);
+        Assert.Equal("192.168.4.33", AutoNetwork.Clean(adapters, snap).Single().Address.ToString());
+    }
+
+    [Fact]
+    public void A_VPN_route_does_not_hide_Ethernet_when_Hyper_V_is_also_present()
+    {
+        var adapters = new[]
+        {
+            Nic("vEthernet (Default Switch)", "192.168.144.1") with { Description = "Hyper-V Virtual Ethernet Adapter" },
+            Nic("Tailscale", "100.64.0.2", order: 1) with { Description = "Tailscale Tunnel" },
+            Nic("Ethernet", "192.168.4.33", order: 2),
+        };
+        var routed = AutoNetwork.RoutedAdapters(adapters, Ip("100.64.0.2"), Gw(("Ethernet", "192.168.4.1")));
+        Assert.Equal(new[] { "192.168.4.33" }, routed.Select(c => c.Address.ToString()));
+    }
+
+    [Theory]
+    [InlineData("vEthernet (Default Switch)", "Hyper-V Virtual Ethernet Adapter", "192.168.144.1")]
+    [InlineData("Ethernet 2", "VMware Virtual Ethernet Adapter", "192.168.80.10")]
+    [InlineData("Ethernet 3", "VirtualBox Host-Only Ethernet Adapter", "192.168.56.10")]
+    public void Only_a_virtual_adapter_still_counts_as_this_pcs_network(string iface, string description, string address)
+    {
+        var adapters = new[] { Nic(iface, address) with { Description = description } };
+        var gws = Gw((iface, "192.168.144.1"));
+        var routed = AutoNetwork.RoutedAdapters(adapters, Ip(address), gws);
+        Assert.Single(routed);
+        Assert.Equal(address, routed[0].Address.ToString());
+        var snap = AutoNetwork.Take(adapters, gws, _ => null);
+        Assert.NotNull(snap);
+        Assert.Equal(iface, snap!.Interface);
+        Assert.Equal(address, snap.Address);
     }
 
     [Fact]

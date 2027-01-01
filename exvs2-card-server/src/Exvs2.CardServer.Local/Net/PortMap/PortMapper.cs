@@ -46,6 +46,7 @@ public sealed class PortMapper : IAsyncDisposable
     private readonly Func<DateTimeOffset> _now;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly List<Entry> _entries = new();
+    private readonly List<Entry> _staleLeases = new();
     private IReadOnlyList<IPortMapBackend>? _backends;
     private IPortMapBackend? _active;
     private bool _cleaned, _enabled;
@@ -61,7 +62,8 @@ public sealed class PortMapper : IAsyncDisposable
     /// <summary>Raised when <see cref="Status"/> changes.</summary>
     public event Action<PortMapStatus>? Changed;
 
-    /// <summary>Forget leases and router discovery on the next pass; an old router address may now name a different router.</summary>
+    /// <summary>Rediscover the router on the next pass. Recorded leases are kept so they can be removed when this
+    /// Client stops or the same router is reachable again. Deletes are not sent through a new network.</summary>
     public void NoteNetworkChanged() => Interlocked.Exchange(ref _networkChanged, 1);
 
     /// <summary>Makes the mappings match <paramref name="wishes"/>. <paramref name="enabled"/> false removes everything.</summary>
@@ -72,7 +74,10 @@ public sealed class PortMapper : IAsyncDisposable
         {
             if (Interlocked.Exchange(ref _networkChanged, 0) != 0)
             {
-                // Do not send deletes through the new network to an old router's address.
+                // Keep the leases: a brief drop must not forget a permanent mapping. Do not unmap yet, because
+                // the old router address may now name a different router on the new network.
+                foreach (var e in _entries)
+                    if (HoldsLease(e)) _staleLeases.Add(e);
                 _entries.Clear();
                 _backends = null;
                 _active = null;
@@ -81,6 +86,7 @@ public sealed class PortMapper : IAsyncDisposable
             _enabled = enabled;
             var want = enabled ? wishes : Array.Empty<PortWish>();
             var resolved = want.Select(w => (Wish: w, Lan: _discovery.LanAddressFor(w.LanIp))).ToList();
+            await ReclaimStaleLeasesAsync(ct);
             // 1. remove what is no longer wanted (cab stopped, seat changed, setting off)
             foreach (var e in _entries.ToList())
             {
@@ -116,6 +122,7 @@ public sealed class PortMapper : IAsyncDisposable
         try
         {
             foreach (var e in _entries.ToList()) { await RemoveAsync(e, ct); _entries.Remove(e); }
+            foreach (var e in _staleLeases.ToList()) { await RemoveAsync(e, ct); _staleLeases.Remove(e); }
             _enabled = false;
             Publish();
         }
@@ -126,6 +133,23 @@ public sealed class PortMapper : IAsyncDisposable
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
         try { await StopAsync(cts.Token); } catch (OperationCanceledException) { }
+    }
+
+    bool HoldsLease(Entry e) => e.Backend is not null && e.Lan is not null && e.External != 0 && (e.Mapped || e.LeaseEnds > _now());
+
+    /// <summary>When a stale lease's LAN address is on this PC again, the same router is reachable: remove the old mapping.</summary>
+    private async Task ReclaimStaleLeasesAsync(CancellationToken ct)
+    {
+        if (_staleLeases.Count == 0) return;
+        IReadOnlyCollection<IPAddress> own;
+        try { own = _discovery.OwnAddresses(); }
+        catch (Exception) { return; }
+        foreach (var e in _staleLeases.ToList())
+        {
+            if (e.Lan is null || !own.Contains(e.Lan)) continue;
+            await RemoveAsync(e, ct);
+            _staleLeases.Remove(e);
+        }
     }
 
     private async Task RemoveAsync(Entry e, CancellationToken ct)

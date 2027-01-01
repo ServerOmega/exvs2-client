@@ -753,7 +753,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         Settings.RestartNeeded = false;
         if (serverProfile) { Settings.SetupComplete = true; Settings.StartLmOnStart = false; }
         AutoNetwork = new ClientAutoNetwork(this);
-        Lm = new LmModule(lc.DataDir, Log) { Adapters = AutoNetwork.PlanningAdapters };
+        Lm = new LmModule(lc.DataDir, Log) { Adapters = AutoNetwork.LmAdapters };
         CabLink = new ClientCabLink(this);
         PortMap = new ClientPortMap(this);
         Games = new GameFolderService(lc.DataDir, log: Log);

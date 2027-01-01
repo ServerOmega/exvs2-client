@@ -417,9 +417,11 @@ public sealed class PortMapTests
         public int Lease = 3600;
         public int Remap;   // 0 = same port
         public readonly List<string> Calls = new();
+        public readonly List<MapRequest> Maps = new();
         public int Stale;
         public Task<MapOutcome> MapAsync(MapRequest req, CancellationToken ct)
         {
+            Maps.Add(req);
             Calls.Add($"map {req.InternalPort}->{req.ExternalPort} {req.Description}");
             return Task.FromResult(Works ? new MapOutcome(true, Remap != 0 ? Remap : req.ExternalPort, Lease, null, PublicIp) : MapOutcome.Fail("refused"));
         }
@@ -434,9 +436,10 @@ public sealed class PortMapTests
         public int Discoveries;
         public IReadOnlyList<IPortMapBackend> Found = backends;
         public Task<IReadOnlyList<IPortMapBackend>> DiscoverAsync(IPAddress? lanIp, CancellationToken ct) { Discoveries++; return Task.FromResult(Found); }
-        public IPAddress? MainLanAddress() => IPAddress.Parse("192.168.1.50");
-        public IReadOnlyCollection<IPAddress> OwnAddresses() => new[] { IPAddress.Parse("192.168.1.50") };
-        public IPAddress? LanAddressFor(IPAddress? wanted) => wanted ?? IPAddress.Parse("192.168.1.50");
+        public IPAddress Lan = IPAddress.Parse("192.168.1.50");
+        public IPAddress? MainLanAddress() => Lan;
+        public IReadOnlyCollection<IPAddress> OwnAddresses() => new[] { Lan };
+        public IPAddress? LanAddressFor(IPAddress? wanted) => wanted ?? Lan;
     }
 
     private sealed class Clock { public DateTimeOffset Now = new(2026, 12, 5, 12, 0, 0, TimeSpan.Zero); public DateTimeOffset Get() => Now; }
@@ -461,12 +464,53 @@ public sealed class PortMapTests
         Assert.Equal(PortMapState.Mapped, (await mapper.SyncAsync(new[] { Seat(1) }, true)).State);
         var next = new FakeBackend("PCP") { Works = newRouterWorks };
         discovery.Found = new[] { next };
+        discovery.Lan = IPAddress.Parse("10.0.0.8");
         mapper.NoteNetworkChanged();
         var result = await mapper.SyncAsync(new[] { Seat(1) }, true);
         Assert.Equal(newRouterWorks ? PortMapState.Mapped : PortMapState.Failed, result.State);
         Assert.Equal(2, discovery.Discoveries);
         Assert.Contains(next.Calls, s => s.StartsWith("map "));
         Assert.DoesNotContain(old.Calls, s => s.StartsWith("unmap "));
+    }
+
+    [Fact]
+    public async Task A_network_change_keeps_a_permanent_lease_so_stop_or_the_same_router_can_remove_it()
+    {
+        var old = new FakeBackend("UPnP") { Lease = 0 };
+        var discovery = new FakeDiscovery(old);
+        var (mapper, _, _, _) = Mapper(discovery);
+        await using var _mapper = mapper;
+        Assert.Equal(PortMapState.Mapped, (await mapper.SyncAsync(new[] { Seat(1) }, true)).State);
+
+        var next = new FakeBackend("PCP");
+        discovery.Found = new[] { next };
+        discovery.Lan = IPAddress.Parse("10.0.0.8");
+        mapper.NoteNetworkChanged();
+        await mapper.SyncAsync(new[] { Seat(1) }, true);
+        Assert.DoesNotContain(old.Calls, s => s.StartsWith("unmap "));
+
+        discovery.Lan = IPAddress.Parse("192.168.1.50");
+        discovery.Found = new[] { old };
+        mapper.NoteNetworkChanged();
+        await mapper.SyncAsync(Array.Empty<PortWish>(), true);
+        Assert.Contains(old.Calls, s => s.StartsWith("unmap "));
+    }
+
+    [Fact]
+    public async Task Stopping_after_a_network_change_still_tries_to_remove_the_kept_lease()
+    {
+        var old = new FakeBackend("UPnP") { Lease = 0 };
+        var discovery = new FakeDiscovery(old);
+        var (mapper, _, _, _) = Mapper(discovery);
+        Assert.Equal(PortMapState.Mapped, (await mapper.SyncAsync(new[] { Seat(1) }, true)).State);
+        discovery.Lan = IPAddress.Parse("10.0.0.8");
+        discovery.Found = new[] { new FakeBackend("PCP") };
+        mapper.NoteNetworkChanged();
+        await mapper.SyncAsync(new[] { Seat(1) }, true);
+        Assert.DoesNotContain(old.Calls, s => s.StartsWith("unmap "));
+        await mapper.StopAsync();
+        Assert.Contains(old.Calls, s => s.StartsWith("unmap "));
+        await mapper.DisposeAsync();
     }
 
     [Fact]
@@ -745,6 +789,49 @@ public sealed class PortMapTests
         Assert.Equal(mappingEnabled ? PortMapState.Mapped : PortMapState.Off, status.State);
         if (mappingEnabled) Assert.Contains("map 48001->48001 EXVS2 Client cab 1", up.Calls);
         else Assert.Empty(up.Calls);
+    }
+
+    [Fact]
+    public async Task The_game_port_mapping_prefers_the_48000_seat_socket_over_lan_discovery()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.AutoNetwork.Adapters = () => new[]
+        {
+            new LmLanCandidate("Ethernet", Pc, 24, true, true, false, 0, "Ethernet"),
+            new LmLanCandidate("Ethernet", IPAddress.Parse("192.168.1.51"), 24, true, true, false, 1, "Ethernet"),
+        };
+        c.Rt.AutoNetwork.Gateways = () => new Dictionary<string, IPAddress> { ["Ethernet"] = IPAddress.Parse("192.168.1.1") };
+        var up = new FakeBackend("UPnP");
+        await using var map = new ClientPortMap(c.Rt, new FakeDiscovery(up));
+        map.RunningCabs = () => new[] { new RunningCab("a", 100, 1, Pc.ToString()) };
+        map.UdpBindings = () => new[]
+        {
+            new ClientPortMap.UdpBind(100, 49000, IPAddress.Parse("192.168.1.51")),
+            new ClientPortMap.UdpBind(100, 48001, Pc),
+        };
+        await map.TickAsync();
+        Assert.Null(map.RouteWarning);
+        Assert.Contains("map 48001->48001 EXVS2 Client cab 1", up.Calls);
+        Assert.Equal(Pc, up.Maps.Single().LanIp);
+    }
+
+    [Fact]
+    public async Task A_saved_cab_address_that_is_not_on_the_routed_adapter_is_not_mapped()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.AutoNetwork.Adapters = () => new[]
+        {
+            new LmLanCandidate("Ethernet", Pc, 24, true, true, false, 0, "Ethernet"),
+            new LmLanCandidate("vEthernet (Default Switch)", IPAddress.Parse("192.168.144.1"), 24, true, true, false, 1, "Hyper-V Virtual Ethernet Adapter"),
+        };
+        c.Rt.AutoNetwork.Gateways = () => new Dictionary<string, IPAddress> { ["Ethernet"] = IPAddress.Parse("192.168.1.1") };
+        var up = new FakeBackend("UPnP");
+        await using var map = new ClientPortMap(c.Rt, new FakeDiscovery(up));
+        map.RunningCabs = () => new[] { new RunningCab("a", 100, 1, "192.168.144.1") };
+        map.UdpBindings = () => Array.Empty<ClientPortMap.UdpBind>();
+        await map.TickAsync();
+        Assert.Equal(ClientPortMap.UnroutedGame, map.RouteWarning);
+        Assert.DoesNotContain(up.Calls, x => x.StartsWith("map "));
     }
 
     [Fact]

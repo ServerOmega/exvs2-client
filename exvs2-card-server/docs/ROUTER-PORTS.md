@@ -51,8 +51,10 @@ The Client log (Home) has one line when a port opens or closes and one warning w
 ### After Ethernet or Wi-Fi changes
 
 Automatic cab/LM setup uses the physical adapter selected by the OS's Internet route, not an address that merely still
-exists on Hyper-V, vEthernet, Tailscale or another VPN. A second active adapter with a gateway does not override that route.
-The Client checks again on network-change events and polls when an event is missed.
+exists on Hyper-V Default Switch, Tailscale or another VPN. When that route is a VPN or virtual adapter, a physical
+adapter with a default gateway is used instead. A virtual adapter that is this PC's only working connection (a Hyper-V
+external switch, a VM guest, or similar) is still used. A second active adapter with a gateway does not override a
+physical Internet route. The Client checks again on network-change events and polls when an event is missed.
 
 While a game is running, stale cab/LM settings are not rewritten underneath its sockets. Close the game so the Client can
 update the addresses and rebind the stand-in LM, then press Play again; the new process gets a fresh router mapping.
