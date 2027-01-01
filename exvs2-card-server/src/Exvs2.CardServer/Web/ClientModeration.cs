@@ -23,6 +23,7 @@ public sealed class ClientModeration
     readonly ConcurrentDictionary<uint, long> _pilots = new();
     readonly object _gate = new();
     HttpClient? _http;
+    bool _testHandler;
     string _targets = "";
     string _heldTargets = "";
     ModerationView? _view;
@@ -295,8 +296,11 @@ public sealed class ClientModeration
 
     HttpClient Client()
     {
-        if (_http is not null) return _http;
         var handler = Handler?.Invoke();
+        // Tests assign Handler after Start. Rebuild if the first client was the production one.
+        if (_http is not null && (handler is null || _testHandler)) return _http;
+        _http?.Dispose();
+        _testHandler = handler is not null;
         _http = handler is null
             ? MmHttp.Client(MmHttp.Signed(MmHttp.Handler()), TimeSpan.FromSeconds(4))
             : MmHttp.Client(new MarkSignedHandler(handler), TimeSpan.FromSeconds(4), disposeHandler: true);
