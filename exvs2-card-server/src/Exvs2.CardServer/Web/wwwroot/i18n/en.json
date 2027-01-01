@@ -4024,7 +4024,7 @@
  "server.content_world_replay_battle": "Content: world replay battle",
  "server.controller_x_value_not_allowed": "Controller {0}: value not allowed.",
  "server.copies_the_replay_file_only": "Copies the replay file only. The game's replay list (replay_list.json) is never edited, because it carries a check we can't recreate, so the game may not list the copy until it saves a replay list of its own.",
- "server.corner_of_the_game_picture": "Corner of the game picture: tl, tr, bl or br. Built-in default is tr.",
+ "server.corner_of_the_game_picture": "Where the overlay sits: bottomleft (next to FREE PLAY), tl, tr, bl, br or bc. Built-in default is bottomleft.",
  "server.costume_numbers_go_up_to": "Costume numbers go up to {0}.",
  "server.couldn_t_end_it": "Couldn't end it:",
  "server.couldn_t_find_a_free": "Couldn't find a free address on this network for the LM.",

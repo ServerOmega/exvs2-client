@@ -290,7 +290,7 @@ public class HookDllSettingsTests
         var ini = HookDllSettings.DefaultIni();
         foreach (var (k, v) in HookDllSettings.NetcodeProfile.Where(e => !HookDllSettings.IsHiddenAlwaysOn(e.Key))) Assert.Contains($"\r\n{k}={v}\r\n", ini);
         Assert.Contains("\r\nPingOverlay=1\r\n", ini);
-        Assert.Contains("\r\nPingOverlayPos=tr\r\n", ini);
+        Assert.Contains("\r\nPingOverlayPos=bottomleft\r\n", ini);
         Assert.Contains("\r\nPingOverlayWhen=battle\r\n", ini);
         Assert.DoesNotContain("\r\nOverlay=", ini);
         Assert.Equal("1", HookDllSettings.NetcodeProfile["DynamicInputDelay"]);

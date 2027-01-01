@@ -4024,7 +4024,7 @@
  "server.content_world_replay_battle": "內容：全球重播對戰",
  "server.controller_x_value_not_allowed": "手把 {0}：不允許這個值。",
  "server.copies_the_replay_file_only": "只會複製重播檔。遊戲的重播清單（replay_list.json）永遠不會編輯，因為它帶有我們無法重建的檢查碼，所以在遊戲自己儲存重播清單前，可能不會列出這份副本。",
- "server.corner_of_the_game_picture": "遊戲畫面的角落：tl、tr、bl 或 br。內建預設為 tr。",
+ "server.corner_of_the_game_picture": "覆蓋層位置：bottomleft（FREE PLAY 旁）、tl、tr、bl、br 或 bc。內建預設為 bottomleft。",
  "server.costume_numbers_go_up_to": "服裝編號最多到 {0}。",
  "server.couldn_t_end_it": "無法結束：",
  "server.couldn_t_find_a_free": "在這個網路上找不到可給LM使用的空閒位址。",

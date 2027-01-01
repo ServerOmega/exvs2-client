@@ -4024,7 +4024,7 @@
  "server.content_world_replay_battle": "内容：全国リプレイ対戦",
  "server.controller_x_value_not_allowed": "コントローラー{0}：この値は使えません。",
  "server.copies_the_replay_file_only": "リプレイファイルだけをコピーします。ゲームのリプレイ一覧（replay_list.json）は再現できないチェックを含むため編集しません。そのため、ゲームが自分でリプレイ一覧を保存するまでコピーが一覧に表示されない場合があります。",
- "server.corner_of_the_game_picture": "ゲーム画面の隅：tl、tr、bl、br。初期値はtr。",
+ "server.corner_of_the_game_picture": "オーバーレイの位置：bottomleft（FREE PLAYの横）、tl、tr、bl、br、bc。初期値はbottomleft。",
  "server.costume_numbers_go_up_to": "コスチューム番号は最大{0}です。",
  "server.couldn_t_end_it": "終了できませんでした：",
  "server.couldn_t_find_a_free": "このネットワークでLM用の空きアドレスが見つかりませんでした。",

@@ -4024,7 +4024,7 @@
  "server.content_world_replay_battle": "Contenido: batalla de repetición mundial",
  "server.controller_x_value_not_allowed": "Mando {0}: valor no permitido.",
  "server.copies_the_replay_file_only": "Copia solo el archivo de repetición. La lista de repeticiones del juego (replay_list.json) nunca se edita, porque lleva una comprobación que no podemos recrear, así que puede que el juego no muestre la copia hasta que guarde una lista de repeticiones propia.",
- "server.corner_of_the_game_picture": "Esquina de la imagen del juego: tl, tr, bl o br. El valor integrado es tr.",
+ "server.corner_of_the_game_picture": "Dónde se coloca la superposición: bottomleft (junto a FREE PLAY), tl, tr, bl, br o bc. El valor integrado es bottomleft.",
  "server.costume_numbers_go_up_to": "Los números de traje llegan hasta {0}.",
  "server.couldn_t_end_it": "No se pudo terminar:",
  "server.couldn_t_find_a_free": "No se encontró una dirección libre en esta red para el LM.",

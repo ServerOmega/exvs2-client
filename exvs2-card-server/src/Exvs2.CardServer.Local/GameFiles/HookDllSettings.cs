@@ -189,7 +189,7 @@ public sealed class HookDllSettings
         ("PingOverlayKeyMode", "Ping overlay: hotkey mode", "cycle: each press goes Simple > Ping+FPS > All > hidden > Simple. toggle: each press hides or shows the start profile. Built-in default is cycle.", "cycle", "choice"),
         ("PingOverlayShow", "Ping overlay: visible at start", "1 shows the start profile as soon as the cab starts; 0 keeps it hidden until the hotkey. Built-in default is 1.", "1", "onoff"),
         ("PingOverlayWhen", "Ping overlay: when", "battle: only from battle sync to the result (when there is a ping to show). always: also in menus and while searching. Built-in default is battle.", "battle", "choice"),
-        ("PingOverlayPos", "Ping overlay: corner", "Corner of the game picture: tl, tr, bl or br. Built-in default is tr.", "tr", "choice"),
+        ("PingOverlayPos", "Ping overlay: corner", "Where the overlay sits: bottomleft (next to FREE PLAY), tl, tr, bl, br or bc. Built-in default is bottomleft.", "bottomleft", "choice"),
         ("PingOverlayScale", "Ping overlay: size (%)", "Text size in percent of the automatic size (which follows the game resolution), 50-300. Built-in default is 70.", "70", "int"),
         ("PingOverlayOpacity", "Ping overlay: background (%)", "Opacity of the dark panel behind the text, 0-100 (0 = text only). 50 and up is a solid panel. Built-in default is 0.", "0", "int"),
         ("PingOverlayGoodMs", "Ping overlay: green up to (ms)", "Ping at or below this is green. Built-in default is 60.", "60", "int"),
@@ -343,7 +343,7 @@ public sealed class HookDllSettings
         ["PingOverlayKeyMode"] = "cycle",
         ["PingOverlayShow"] = "1",
         ["PingOverlayWhen"] = "battle",
-        ["PingOverlayPos"] = "tr",
+        ["PingOverlayPos"] = "bottomleft",
         ["PingOverlayScale"] = "70",
         ["PingOverlayOpacity"] = "0",
         ["PingOverlayGoodMs"] = "60",
@@ -363,7 +363,7 @@ public sealed class HookDllSettings
         ["PingOverlayKey"] = new[] { "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Insert", "Home", "End", "PageUp", "PageDown", "Pause", "ScrollLock" },
         ["PingOverlayKeyMode"] = new[] { "cycle", "toggle" },
         ["PingOverlayWhen"] = new[] { "battle", "always" },
-        ["PingOverlayPos"] = new[] { "tl", "tr", "bl", "br" },
+        ["PingOverlayPos"] = new[] { "bottomleft", "tl", "tr", "bl", "br", "bc" },
         ["CleanQuit"] = new[] { "0", "1", "2" },
     };
 
@@ -998,6 +998,27 @@ public sealed class HookDllSettings
         return changed;
     }
 
+    /// <summary>[2027-01-01] Marker the Client writes once it has moved PingOverlayPos from the old default (tr) to
+    /// bottomleft. The hook ignores it. With the marker present, a player who picks tr again keeps tr.</summary>
+    public const string PingOverlayPosMigratedMarker = "ClientPingOverlayPosBottomLeft";
+    const string PingOverlayPosMigratedMarkerNote = "Set by the EXVS2 Client after it moved the ping overlay from the old top-right default to bottom left once. Choosing top right again stays top right.";
+
+    /// <summary>
+    /// [2027-01-01] One-time move of PingOverlayPos: an ini without <see cref="PingOverlayPosMigratedMarker"/> whose
+    /// position is missing or tr (the old shipped default) gets bottomleft, then the marker is added so this never
+    /// runs again for that ini. tl, bl, br, bc and bottomleft are left alone. True when the document changed.
+    /// </summary>
+    public static bool ApplyPingOverlayPosBottomLeft(IniText doc)
+    {
+        if (doc.Get(Section, PingOverlayPosMigratedMarker) is not null) return false;
+        var changed = false;
+        var have = doc.Get(Section, "PingOverlayPos");
+        if (have is null || string.Equals(have.Trim(), "tr", StringComparison.OrdinalIgnoreCase))
+            changed |= doc.Set(Section, "PingOverlayPos", "bottomleft");
+        changed |= doc.AddMissing(Section, PingOverlayPosMigratedMarker, "1", PingOverlayPosMigratedMarkerNote);
+        return changed;
+    }
+
     /// <summary>Marker the Client writes into xinput-hook.ini once it has applied the tester defaults (spike hold, online catch-up
     /// and the in-sync log) to a game folder. The hook ignores it. With the marker present, a tester who turns these off keeps them off.</summary>
     public const string TesterDefaultsMarker = "ClientTesterNetcodeDefaultsOn";
@@ -1380,6 +1401,7 @@ public sealed class HookDllSettings
         if (before is null && LockNetcode && !MicroDupSend) doc.Set(Section, MicroDupSendKey, "0");
         if (before is null && LockNetcode && SharedInputDelay) doc.Set(Section, SharedInputDelayKey, "1");
         ApplyPingOverlayDefaultOn(doc);   // before the player's own value, so turning the overlay off here stays off
+        ApplyPingOverlayPosBottomLeft(doc);   // same rule: migrate tr once, then the player's own PingOverlayPos below wins
         ApplyDefaults20261208(doc, out _);   // [2026-12-08] same rule: the one-time move first, then the player's own value below wins
         ApplyInputDelayDefaults(doc, out _);   // [2026-12-08] input delay defaults: same rule
         ApplyFastRoomFailDefaultOn(doc, out _);   // [2026-12-10] FastRoomFail: same rule
@@ -1566,6 +1588,7 @@ public sealed class HookDllSettings
         foreach (var k in Extra)
             added |= doc.AddMissing(Section, k.Key, RecommendedDefault(k.Key, k.Default), k.Note);
         updated |= ApplyPingOverlayDefaultOn(doc);
+        updated |= ApplyPingOverlayPosBottomLeft(doc);   // [2027-01-01] tr / missing -> bottomleft once; later tr stays
         updated |= ApplyDefaults20261208(doc, out _);   // [2026-12-08] one-time move; callers reach here only for a closed cab
         updated |= ApplyInputDelayDefaults(doc, out _);   // [2026-12-08] input delay defaults, one-time move
         updated |= ApplyFastRoomFailDefaultOn(doc, out _);   // [2026-12-10] FastRoomFail on once, one-time move
@@ -1839,6 +1862,8 @@ public sealed class HookDllSettings
         }
         sb.Append($"; {PingOverlayDefaultMarker}: {PingOverlayDefaultMarkerNote}\r\n");
         sb.Append($"{PingOverlayDefaultMarker}=1\r\n");
+        sb.Append($"; {PingOverlayPosMigratedMarker}: {PingOverlayPosMigratedMarkerNote}\r\n");
+        sb.Append($"{PingOverlayPosMigratedMarker}=1\r\n");
         sb.Append($"; {TesterDefaultsMarker}: {TesterDefaultsMarkerNote}\r\n");
         sb.Append($"{TesterDefaultsMarker}=1\r\n");
         sb.Append($"; {Defaults20261208Marker}: {Defaults20261208MarkerNote}\r\n");

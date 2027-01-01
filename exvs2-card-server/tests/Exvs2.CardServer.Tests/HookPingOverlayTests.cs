@@ -1,3 +1,4 @@
+using System.Text;
 using Exvs2.CardServer.Core.Play;
 using Exvs2.CardServer.Local.GameFiles;
 using Exvs2.CardServer.Local.Parity;
@@ -17,10 +18,11 @@ public class HookPingOverlayTests
         var ini = HookDllSettings.DefaultIni();
         Assert.Contains("\r\nPingOverlay=1\r\n", ini);   // [2026-12-06] the in-game ping overlay is on by default
         Assert.Contains($"\r\n{HookDllSettings.PingOverlayDefaultMarker}=1\r\n", ini);   // a new ini never needs the one-time move
+        Assert.Contains($"\r\n{HookDllSettings.PingOverlayPosMigratedMarker}=1\r\n", ini);   // a new ini never needs the position move
         Assert.Contains("\r\nPingOverlayKey=F10\r\n", ini);
         Assert.Contains("\r\nPingOverlayProfile=simple\r\n", ini);
         Assert.Contains("\r\nPingOverlayKeyMode=cycle\r\n", ini);
-        Assert.Contains("\r\nPingOverlayPos=tr\r\n", ini);
+        Assert.Contains("\r\nPingOverlayPos=bottomleft\r\n", ini);
         Assert.Contains("\r\nPingOverlayWhen=battle\r\n", ini);
         Assert.Contains("\r\nPingOverlayScale=70\r\n", ini);
         Assert.Contains("\r\nPingOverlayOpacity=0\r\n", ini);
@@ -126,8 +128,8 @@ public class HookPingOverlayTests
         Assert.DoesNotContain("PingOverlayPos=middle", File.ReadAllText(Path.Combine(b, HookDllSettings.IniName)));
     }
 
-    private static RoomSeat Seat(uint room, int side, string? serial, bool cpu = false, int? srv = null) =>
-        new(side, false, cpu, "home", null, "Name", false, null, 3, "wired", "good", 0, 0, 0, null,
+    private static RoomSeat Seat(uint room, int side, string? serial, bool cpu = false, int? srv = null, string? name = "Name", bool hidden = false) =>
+        new(side, false, cpu, "home", null, name, hidden, null, 3, "wired", "good", 0, 0, 0, null,
             serial is null ? null : SeatKeys.Serial(room, serial), ServerRttMs: srv);
 
     [Fact]
@@ -137,9 +139,9 @@ public class HookPingOverlayTests
         var seats = new[] { Seat(room, 1, "AAA0001"), Seat(room, 1, "BBB0002", srv: 35), Seat(room, 2, "CCC0003", srv: 80), Seat(room, 2, "DDD0004", srv: 120) };
         var rows = HookOverlayFeed.Rows(room, seats, "AAA0001", new[] { "BBB0002", "CCC0003", "AAA0001", "bad serial!" })!;
         Assert.Equal(3, rows.Count);
-        Assert.Equal(new HookOverlayRow("mate", "Mate", "BBB0002", 35), rows[0]);
-        Assert.Equal(new HookOverlayRow("opp", "Opp 1", "CCC0003", 80), rows[1]);
-        Assert.Equal(new HookOverlayRow("opp", "Opp 2", null, 120), rows[2]);   // not measured by this hook: matchmaker number only
+        Assert.Equal(new HookOverlayRow("mate", "Mate", "BBB0002", 35, "Name"), rows[0]);
+        Assert.Equal(new HookOverlayRow("opp", "Opp 1", "CCC0003", 80, "Name"), rows[1]);
+        Assert.Equal(new HookOverlayRow("opp", "Opp 2", null, 120, "Name"), rows[2]);   // not measured by this hook: matchmaker number only
 
         // from the other side's cab the same room flips
         var other = HookOverlayFeed.Rows(room, seats, "CCC0003", new[] { "DDD0004" })!;
@@ -155,18 +157,19 @@ public class HookPingOverlayTests
     }
 
     [Fact]
-    public void Text_is_ascii_with_no_names_and_Update_writes_only_for_cabs_with_the_overlay_on()
+    public void Text_keeps_peer_fields_and_adds_name_lines_and_Update_writes_only_for_cabs_with_the_overlay_on()
     {
         var now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
-        var t = HookOverlayFeed.Text(new[] { new HookOverlayRow("opp", "Opp 1", "CCC0003", 80), new HookOverlayRow("mate", "Mate,é", null, null) }, now);
-        Assert.Equal("; Written by the EXVS2 Client for the hook's PingOverlay: who each peer is and the matchmaker's ping. Safe to delete.\r\n" +
-                     "[overlay]\r\nv=1\r\nat=1800000000\r\npeers=2\r\npeer1=opp,Opp 1,CCC0003,80\r\npeer2=mate,Mate??,,\r\n", t);
-        Assert.All(t, c => Assert.True(c < 128));
+        var t = HookOverlayFeed.Text(new[] { new HookOverlayRow("opp", "Opp 1", "CCC0003", 80, "Amuro"), new HookOverlayRow("mate", "Mate,é", null, null, "シャア") }, now);
+        Assert.Equal("; Written by the EXVS2 Client for the hook's PingOverlay: who each peer is, their display name, and the matchmaker's ping. Safe to delete.\r\n" +
+                     "[overlay]\r\nv=1\r\nat=1800000000\r\npeers=2\r\npeer1=opp,Opp 1,CCC0003,80\r\npeer2=mate,Mate??,,\r\nname1=Amuro\r\nname2=シャア\r\n", t);
+        Assert.Contains("peer1=opp,Opp 1,CCC0003,80\r\n", t);   // old 4-field peer lines stay in the same order
+        Assert.DoesNotContain("peer1=opp,Opp 1,CCC0003,80,", t);
 
         const uint room = 77;
         var cab = Tmp();
         File.WriteAllText(Path.Combine(cab, GameFolderService.ConfigIni), "[config]\r\nserial=AAA0001\r\n");
-        var seats = new[] { Seat(room, 1, "AAA0001"), Seat(room, 2, "CCC0003", srv: 50) };
+        var seats = new[] { Seat(room, 1, "AAA0001"), Seat(room, 2, "CCC0003", srv: 50, name: "Char") };
         var rooms = new[] { new RoomSnap(room, "ranked", false, null, 10, seats) };
         Assert.False(HookOverlayFeed.Update(cab, rooms, now));                       // no xinput-hook.ini: off
         File.WriteAllText(Path.Combine(cab, HookDllSettings.IniName), HookDllSettings.DefaultIni());
@@ -175,13 +178,67 @@ public class HookPingOverlayTests
         Assert.False(File.Exists(Path.Combine(cab, HookOverlayFeed.FileName)));
         new HookDllSettings(new Run(), Tmp()).Set(cab, "PingOverlay", true);
         Assert.True(HookOverlayFeed.Update(cab, rooms, now));
-        var feed = File.ReadAllText(Path.Combine(cab, HookOverlayFeed.FileName));
+        var feedBytes = File.ReadAllBytes(Path.Combine(cab, HookOverlayFeed.FileName));
+        Assert.False(feedBytes.Length >= 3 && feedBytes[0] == 0xEF && feedBytes[1] == 0xBB && feedBytes[2] == 0xBF);
+        var feed = Encoding.UTF8.GetString(feedBytes);
         Assert.Contains("peer1=opp,Opp 1,,50\r\n", feed);
-        Assert.DoesNotContain("Name", feed);
+        Assert.Contains("name1=Char\r\n", feed);
         Assert.False(File.Exists(Path.Combine(cab, HookOverlayFeed.FileName + ".tmp")));
         Assert.True(HookOverlayFeed.Update(cab, new[] { new RoomSnap(room + 1, "ranked", false, null, 10, seats) }, now));    // no longer in that room: clear stale feed
         Assert.False(File.Exists(Path.Combine(cab, HookOverlayFeed.FileName)));
         new HookDllSettings(new Run(), Tmp()).Set(cab, "Enabled", false);
         Assert.False(HookOverlayFeed.Enabled(cab));                                  // Enabled=0 turns the whole hook off
+    }
+
+    [Fact]
+    public void Rows_write_roster_names_skip_cpu_and_leave_hidden_or_unknown_names_empty()
+    {
+        const uint room = 88;
+        var seats = new[]
+        {
+            Seat(room, 1, "AAA0001", name: "Self"),
+            Seat(room, 1, "BBB0002", name: "MateJP"),
+            Seat(room, 2, "CCC0003", name: "OppOne"),
+            Seat(room, 2, null, cpu: true, name: "CPU"),
+            Seat(room, 2, "DDD0004", name: null),
+            Seat(room, 2, "EEE0005", name: "Secret", hidden: true),
+        };
+        var rows = HookOverlayFeed.Rows(room, seats, "AAA0001", Array.Empty<string>())!;
+        Assert.Equal(new[] { "MateJP", "OppOne", "", "" }, rows.Select(r => r.Name));
+        Assert.DoesNotContain(rows, r => r.Label.Contains("CPU", StringComparison.Ordinal));
+        Assert.Equal("アムロ", HookOverlayFeed.SanitizeName("アムロ"));
+        Assert.Equal("Amuro", HookOverlayFeed.SanitizeName("A=m\r\nuro\u0001"));
+        Assert.Equal(new string('A', 24), HookOverlayFeed.SanitizeName(new string('A', 30)));
+        Assert.Equal("", HookOverlayFeed.SanitizeName("=\n"));
+        var longJa = HookOverlayFeed.SanitizeName(string.Concat(Enumerable.Repeat("漢", 30)));
+        Assert.Equal(24, longJa.Length);
+        Assert.Equal("漢", longJa[..1]);
+    }
+
+    [Fact]
+    public void Position_choices_include_bottomleft_and_bc_and_saved_tr_is_kept()
+    {
+        Assert.Equal("bottomleft", HookDllSettings.OverlayDefaults["PingOverlayPos"]);
+        Assert.Equal("bottomleft", HookDllSettings.RecommendedDefault("PingOverlayPos", "tr"));
+        Assert.Equal(new[] { "bottomleft", "tl", "tr", "bl", "br", "bc" }, HookDllSettings.Choices["PingOverlayPos"]);
+        var o = HookPlayerOptions.All.Single(x => x.Key == "PingOverlayPos");
+        Assert.Equal("bottomleft", o.Default);
+        Assert.Equal(HookDllSettings.Choices["PingOverlayPos"], o.Options);
+        Assert.Contains("FREE PLAY", o.OptionLabels![0]);
+
+        var cab = Tmp();
+        try
+        {
+            var path = Path.Combine(cab, HookDllSettings.IniName);
+            File.WriteAllText(path, "[hook]\r\nEnabled=1\r\nPingOverlayPos=tr\r\n");
+            var s = new HookDllSettings(new Run(), Tmp());
+            s.EnsureIniKeys(cab);
+            Assert.Contains("PingOverlayPos=bottomleft\r\n", File.ReadAllText(path));   // old default tr is moved once
+            s.SetValue(cab, "PingOverlayPos", "bc");
+            Assert.Contains("PingOverlayPos=bc\r\n", File.ReadAllText(path));
+            s.EnsureIniKeys(cab);
+            Assert.Contains("PingOverlayPos=bc\r\n", File.ReadAllText(path));
+        }
+        finally { Directory.Delete(cab, true); }
     }
 }

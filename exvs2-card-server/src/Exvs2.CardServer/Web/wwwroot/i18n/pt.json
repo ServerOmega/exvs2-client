@@ -4024,7 +4024,7 @@
  "server.content_world_replay_battle": "Conteúdo: batalha de replay mundial",
  "server.controller_x_value_not_allowed": "Controle {0}: valor não permitido.",
  "server.copies_the_replay_file_only": "Copia só o arquivo de replay. A lista de replays do jogo (replay_list.json) nunca é editada, porque ela carrega uma verificação que não conseguimos recriar, então o jogo pode não listar a cópia até salvar uma lista de replays própria.",
- "server.corner_of_the_game_picture": "Canto da imagem do jogo: tl, tr, bl ou br. O padrão integrado é tr.",
+ "server.corner_of_the_game_picture": "Onde a sobreposição fica: bottomleft (ao lado de FREE PLAY), tl, tr, bl, br ou bc. O padrão integrado é bottomleft.",
  "server.costume_numbers_go_up_to": "Os números de traje vão até {0}.",
  "server.couldn_t_end_it": "Não foi possível encerrar:",
  "server.couldn_t_find_a_free": "Não foi encontrado um endereço livre nesta rede para o LM.",
