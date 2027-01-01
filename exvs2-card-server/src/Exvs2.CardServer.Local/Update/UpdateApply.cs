@@ -90,7 +90,13 @@ public static class UpdateApply
     static string? Install(string appDir, string dataDir, Plan plan, string? runningExe)
     {
         var work = Work(dataDir);
-        var staged = Path.Combine(work, plan.Version, "staged");
+        if (!AppVersion.TryParse(plan.Version, out _))
+            return "The downloaded update is missing, so nothing was installed. Check for updates again.";
+        var staged = Path.GetFullPath(Path.Combine(work, plan.Version, "staged"));
+        var workFull = Path.GetFullPath(work);
+        if (!staged.StartsWith(workFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+            !staged.StartsWith(workFull + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            return "The downloaded update is missing, so nothing was installed. Check for updates again.";
         if (!Directory.Exists(staged)) return "The downloaded update is missing, so nothing was installed. Check for updates again.";
         if (StagedFilesChanged(work, staged) is { } changed)
         {
@@ -99,11 +105,25 @@ public static class UpdateApply
         }
         var err = Swap(appDir, dataDir, staged, plan.From, keepIncoming: false, runningExe);
         if (err is not null) return err;
+        PlaceNativeShim(appDir, staged);
         try { File.Delete(Path.Combine(work, "ready.json")); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         try { Directory.Delete(Path.Combine(work, plan.Version), true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         UpdateRecovery.WriteStartCheck(dataDir, plan.Version, plan.From);
         Log(dataDir, $"installed {plan.Version} (earlier version {plan.From} kept in previous)");
         return null;
+    }
+
+    static void PlaceNativeShim(string appDir, string staged)
+    {
+        var src = Path.Combine(staged, "native", "libexvs2reuse.so");
+        if (!File.Exists(src)) return;
+        try
+        {
+            var destDir = Path.Combine(appDir, "native");
+            Directory.CreateDirectory(destDir);
+            File.Copy(src, Path.Combine(destDir, "libexvs2reuse.so"), true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     static string? GoBack(string appDir, string dataDir, Plan plan, string? runningExe)
@@ -132,15 +152,16 @@ public static class UpdateApply
         return null;
     }
 
-    /// <summary>Null when every staged file still has the SHA-256 recorded at download (or none was recorded); else the first name that differs.</summary>
+    /// <summary>Null when every staged file still has the SHA-256 recorded at download; else the first name that differs.
+    /// A missing or incomplete ready.json is treated as changed, so install fails closed.</summary>
     public static string? StagedFilesChanged(string work, string staged)
     {
         try
         {
             var f = Path.Combine(work, "ready.json");
-            if (!File.Exists(f)) return null;
+            if (!File.Exists(f)) return "ready.json";
             using var doc = JsonDocument.Parse(File.ReadAllText(f));
-            if (!doc.RootElement.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Object) return null;
+            if (!doc.RootElement.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Object) return "ready.json";
             var want = files.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString() ?? "");
             var have = Directory.GetFiles(staged).Select(Path.GetFileName).Cast<string>().ToHashSet();
             foreach (var n in have) if (!want.ContainsKey(n)) return n;

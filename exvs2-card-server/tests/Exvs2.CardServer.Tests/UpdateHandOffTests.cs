@@ -229,6 +229,9 @@ public class UpdateHandOffTests
         var staged = Path.Combine(t.Data, "updates", "0.1.1", "staged"); Directory.CreateDirectory(staged);
         Script(Path.Combine(staged, "exvs2-client"), newBody);
         foreach (var n in new[] { "exvs2-card-server", "exvs2-card-server.runtimeconfig.json", "README-CLIENT.md" }) File.WriteAllText(Path.Combine(staged, n), "new " + n);
+        var files = Directory.GetFiles(staged).ToDictionary(f => Path.GetFileName(f)!, f => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f))).ToLowerInvariant());
+        Directory.CreateDirectory(Path.Combine(t.Data, "updates"));
+        File.WriteAllText(Path.Combine(t.Data, "updates", "ready.json"), System.Text.Json.JsonSerializer.Serialize(new { version = "0.1.1", files }));
         UpdateApply.WritePlan(t.Data, new UpdateApply.Plan(UpdateApply.KindInstall, "0.1.1", "0.1.0", DateTimeOffset.Now));
         return (t, staged);
     }

@@ -270,6 +270,7 @@ public sealed class HookUpdater
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            var restored = true;
             foreach (var n in swapped)
             {
                 try
@@ -278,10 +279,12 @@ public sealed class HookUpdater
                     if (File.Exists(b)) File.Copy(b, Path.Combine(_shipped, n), true);
                     else if (created.Contains(n)) File.Delete(Path.Combine(_shipped, n));
                 }
-                catch { }
+                catch { restored = false; }
             }
             foreach (var n in names) { try { File.Delete(Path.Combine(_shipped, n + ".new")); } catch { } }
-            return "The hook files couldn't be replaced (" + ex.Message + "). Nothing was changed.";
+            return restored
+                ? "The hook files couldn't be replaced (" + ex.Message + "). Nothing was changed."
+                : "The hook files couldn't be replaced (" + ex.Message + "), and putting the old files back did not finish. Check the hook folder before starting a cab.";
         }
         PruneBackups();
         return null;

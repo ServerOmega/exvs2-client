@@ -60,7 +60,15 @@ public sealed class CabIntegrityGate
     public IntegrityVerdict Fresh(GameFolderEntry g)
     {
         try { return _check.Evaluate(g.Path); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return IntegrityVerdict.Clean; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new IntegrityVerdict(new[]
+            {
+                new IntegrityProblem(IntegrityPart.Exe, IntegrityState.Unreadable),
+                new IntegrityProblem(IntegrityPart.Hook, IntegrityState.Unreadable),
+                new IntegrityProblem(IntegrityPart.Reader, IntegrityState.Unreadable),
+            });
+        }
     }
 
     /// <summary>

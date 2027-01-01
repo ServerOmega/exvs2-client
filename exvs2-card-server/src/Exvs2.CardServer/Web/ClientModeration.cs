@@ -14,9 +14,10 @@ namespace Exvs2.CardServer.Web;
 /// </summary>
 public sealed class ClientModeration
 {
-    public const int MaxUrls = 4;
-    public const int MaxCards = 8;
-    public const int MaxCalls = 12;
+    public const int MaxUrls = 8;
+    public const int MaxCards = 32;
+    public const int MaxCalls = 256;
+    public const string StateFile = "moderation-offline.json";
 
     readonly ClientRuntime _rt;
     readonly ConcurrentDictionary<uint, long> _pilots = new();
@@ -27,6 +28,7 @@ public sealed class ClientModeration
     bool _cabsOffline;
     string? _offlineLine;
     bool _loggedFail;
+    bool _firstCheckDone;
 
     /// <summary>Tests supply the handler. Production uses the usual matchmaker client (no redirects, signed when that is on).</summary>
     public Func<HttpMessageHandler?>? Handler { get; set; }
@@ -37,7 +39,31 @@ public sealed class ClientModeration
     /// <summary>Tests pin the zone used for the fallback sentence. The page still draws the end time in the browser's zone.</summary>
     public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Local;
 
-    public ClientModeration(ClientRuntime rt) => _rt = rt;
+    public ClientModeration(ClientRuntime rt)
+    {
+        _rt = rt;
+        LoadPersisted();
+    }
+
+    /// <summary>True after the first poll finishes, including a poll with no matchmaker to ask.</summary>
+    public bool FirstCheckDone
+    {
+        get { lock (_gate) return _firstCheckDone; }
+    }
+
+    /// <summary>True when a cab boot should wait: a matchmaker is configured and the first ban check has not finished.</summary>
+    public bool HoldBoot
+    {
+        get
+        {
+            lock (_gate)
+            {
+                if (_cabsOffline) return true;
+                if (_firstCheckDone) return false;
+            }
+            try { return Urls().Count > 0; } catch (Exception) { return false; }
+        }
+    }
 
     /// <summary>The notice to show, or null when this PC is not blocked.</summary>
     public ModerationView? View()
@@ -83,7 +109,9 @@ public sealed class ClientModeration
         var key = string.Join("\n", urls);
         if (urls.Count == 0)
         {
-            Publish(null, key, cabOffline: false, offlineLine: null);
+            // No matchmaker to ask: keep the last explicit ban-offline flag. Do not lift a ban just because the URL list is empty.
+            Publish(null, key, cabOffline: null, offlineLine: null);
+            MarkChecked();
             return;
         }
         var subjects = Subjects();
@@ -91,10 +119,11 @@ public sealed class ClientModeration
         var hits = new List<ModerationHit>();
         var any = false;
         var failed = false;
+        var truncated = false;
         var calls = 0;
         foreach (var url in urls)
         {
-            if (calls >= MaxCalls) break;
+            if (calls >= MaxCalls) { truncated = true; break; }
             ModerationRead first;
             try { first = await ModerationCheck.PostAsync(http, url, null, 0, ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { throw; }
@@ -105,7 +134,7 @@ public sealed class ClientModeration
             if (first.Kind is ModerationReadKind.Unsupported or ModerationReadKind.Failed) continue;
             foreach (var s in subjects)
             {
-                if (calls >= MaxCalls) break;
+                if (calls >= MaxCalls) { truncated = true; break; }
                 ModerationRead next;
                 try { next = await ModerationCheck.PostAsync(http, url, s.Access, s.Pilot, ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { throw; }
@@ -116,19 +145,54 @@ public sealed class ClientModeration
                 if (next.Kind == ModerationReadKind.Unsupported) break;
             }
         }
-        if (failed) LogFail();
+        if (failed || truncated) LogFail();
         else _loggedFail = false;
         var now = Clock?.Invoke() ?? DateTimeOffset.UtcNow;
         bool same;
         ModerationView? previous;
         lock (_gate) { same = _targets == key; previous = _view; }
         var nextView = ModerationText.Decide(asked: true, any, hits, previous, same, now, Zone);
-        // Only an explicit blocked or clear/unsupported answer moves cab offline mode. A failed check leaves it as it was.
-        bool? cabOffline = hits.Count > 0 ? true : any ? false : null;
+        // An explicit blocked answer puts cabs offline. A complete clear/unsupported round lifts it.
+        // Any failed or truncated call keeps the previous cab-offline flag, even if another call succeeded.
+        // A total read failure still leaves play alone (PR #98 fail-open) and does not lift an existing ban.
+        bool? cabOffline = hits.Count > 0 ? true : (failed || truncated) ? null : any ? false : null;
         string? offlineLine = cabOffline == true && nextView is { Blocked: true } ? ModerationText.OfflineBanner(nextView, Zone)
             : cabOffline == true ? "Banned: No reason was given. Offline play still works."
             : null;
         Publish(nextView, key, cabOffline, offlineLine);
+        MarkChecked();
+    }
+
+    void MarkChecked()
+    {
+        lock (_gate) _firstCheckDone = true;
+    }
+
+    void LoadPersisted()
+    {
+        try
+        {
+            var path = Path.Combine(_rt.Config.DataDir, StateFile);
+            if (!File.Exists(path)) return;
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            if (doc.RootElement.TryGetProperty("offline", out var off) && off.ValueKind == System.Text.Json.JsonValueKind.True)
+            {
+                _cabsOffline = true;
+                _offlineLine = doc.RootElement.TryGetProperty("line", out var line) ? line.GetString() : "Banned: No reason was given. Offline play still works.";
+            }
+        }
+        catch (Exception) { }
+    }
+
+    void SavePersisted(bool offline, string? line)
+    {
+        try
+        {
+            var path = Path.Combine(_rt.Config.DataDir, StateFile);
+            if (!offline) { try { File.Delete(path); } catch (Exception) { } return; }
+            File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new { offline = true, line }));
+        }
+        catch (Exception) { }
     }
 
     void LogFail()
@@ -169,6 +233,7 @@ public sealed class ClientModeration
             }
             nowOffline = _cabsOffline;
         }
+        if (cabOffline is bool) SavePersisted(nowOffline, nowOffline ? offlineLine : null);
         if (!changed && !offlineChanged) return;
         try
         {

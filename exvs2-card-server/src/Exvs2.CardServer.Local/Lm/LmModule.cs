@@ -183,6 +183,7 @@ public sealed class LmSettings
         if (Mode == LmMode.Relay && HubHostProblem(HubHost) is { } hp) return hp;
         if (LmCode is { Length: > 0 } code && (code.Length > 128 || code.Any(char.IsControl))) return "The private LM join code must be one line of at most 128 characters.";
         if (HubAuth is not ("token" or "card")) return "Hub sign-in must be token or card.";
+        if (CardSignin && string.IsNullOrWhiteSpace(HubKey)) return "Card sign-in needs the hub key fingerprint from the master list.";
         if (!string.IsNullOrEmpty(HubKey) && !CardSigninKey(HubKey)) return "The hub key fingerprint is not valid (43 characters from the master list).";
         if (HubCardUid is { Length: > 64 } || (HubCardUid ?? "").Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_')) return "Card id is not valid.";
         if (Mode == LmMode.Relay && CardSignin && PassUrlProblem(HubPassUrl) is { } pp) return pp;

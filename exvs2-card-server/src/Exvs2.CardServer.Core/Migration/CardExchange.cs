@@ -115,7 +115,7 @@ public static class CardExchange
         public List<string> Problems { get; } = new();
     }
 
-    public static ImportReport Import(CardStore store, TextReader reader, string originLabel, bool dryRun)
+    public static ImportReport Import(CardStore store, TextReader reader, string originLabel, bool dryRun, IReadOnlySet<string>? onlyUids = null)
     {
         var first = reader.ReadLine() ?? throw new InvalidDataException("The bundle is empty.");
         var header = JsonSerializer.Deserialize<Header>(first, Json) ?? throw new InvalidDataException("No header line.");
@@ -161,6 +161,7 @@ public static class CardExchange
             catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidProtocolBufferException)
             { invalid++; problems.Add($"line {lineNo}: {ex.GetType().Name}"); continue; }
 
+            if (onlyUids is not null && !onlyUids.Contains(rec.Uid)) { skipped++; continue; }
             if (Exists(c, tx, "card_uid", rec.Uid)) { skipped++; continue; }
             if (Exists(c, tx, "pilot_id", (long)rec.PilotId))
             { conflicts++; problems.Add($"line {lineNo}: pilot id {rec.PilotId} already belongs to another card here; not imported"); continue; }

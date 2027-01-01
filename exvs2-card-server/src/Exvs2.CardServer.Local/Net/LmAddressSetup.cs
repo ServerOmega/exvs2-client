@@ -153,20 +153,28 @@ public static class LmAddressSetup
         if (!allowPrompt) return new(false, "manual", false, false, Manual, nmNote, ipCmd, backup, addr);
         try
         {
-            var pk = await run("pkexec", PkexecAdd(iface, want, prefix), TimeSpan.FromSeconds(90), ct);
-            if (pk.ExitCode == 0 && await WaitAsync(AllHere, ct))
+            var pkOk = true;
+            foreach (var one in want)
+            {
+                var pk = await run("pkexec", PkexecAdd(iface, new[] { one }, prefix), TimeSpan.FromSeconds(90), ct);
+                if (pk.ExitCode != 0) { pkOk = false; nmNote += " The password prompt didn't add it" + (pk.ExitCode is 126 or 127 ? " (cancelled or unavailable)" : "") + "."; break; }
+            }
+            if (pkOk && await WaitAsync(AllHere, ct))
                 return new(true, "pkexec", false, true, string.Format(DonePkexec, addr), nmNote, null, backup, addr);
-            nmNote += " The password prompt didn't add it" + (pk.ExitCode is 126 or 127 ? " (cancelled or unavailable)" : "") + ".";
         }
-        catch (Exception ex) when (ex is Win32Exception or IOException or TimeoutException) { nmNote += " No password prompt is available (" + ex.Message + ")."; }
+        catch (Exception ex) when (ex is Win32Exception or IOException or TimeoutException or InvalidOperationException) { nmNote += " No password prompt is available (" + ex.Message + ")."; }
         return new(false, "manual", false, false, Manual, nmNote, ipCmd, backup, addr);
     }
 
     /// <summary>One <c>pkexec sh -c</c> adding every address (a single password prompt); one address keeps the plain <c>pkexec ip addr add</c>.</summary>
-    private static IReadOnlyList<string> PkexecAdd(string iface, IReadOnlyList<IPAddress> addrs, int prefix) =>
-        addrs.Count == 1
-            ? new[] { "ip", "addr", "add", $"{addrs[0]}/{prefix}", "dev", iface, "noprefixroute" }
-            : new[] { "sh", "-c", string.Join(" && ", addrs.Select(a => $"ip addr add {a}/{prefix} dev {iface} noprefixroute")) };
+    static bool SafeIface(string iface) =>
+        iface.Length is > 0 and <= 32 && iface.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
+
+    private static IReadOnlyList<string> PkexecAdd(string iface, IReadOnlyList<IPAddress> addrs, int prefix)
+    {
+        if (!SafeIface(iface)) throw new InvalidOperationException("The network adapter name isn't safe to use.");
+        return new[] { "ip", "addr", "add", $"{addrs[0]}/{prefix}", "dev", iface, "noprefixroute" };
+    }
 
     public const string RemovedNm = "Removed {0} from \"{1}\" in NetworkManager. A backup of the connection's settings is in {2}.";
     public const string ManualRemove = "The addresses couldn't be removed automatically. Run this in a terminal:";
@@ -213,9 +221,14 @@ public static class LmAddressSetup
                     var still = remove.Where(a => hasAddress(iface, a)).ToList();
                     if (still.Count > 0)
                     {
-                        var del = await run("pkexec", still.Count == 1 ? new[] { "ip", "addr", "del", $"{still[0]}/{PrefixOf(list, still[0], prefix)}", "dev", iface }
-                            : new[] { "sh", "-c", string.Join(" && ", still.Select(a => $"ip addr del {a}/{PrefixOf(list, a, prefix)} dev {iface}")) }, TimeSpan.FromSeconds(90), ct);
-                        if (del.ExitCode != 0) note = "The addresses are still on the adapter (the password prompt didn't remove them).";
+                        var delOk = SafeIface(iface);
+                        foreach (var one in still)
+                        {
+                            if (!delOk) break;
+                            var del = await run("pkexec", new[] { "ip", "addr", "del", $"{one}/{PrefixOf(list, one, prefix)}", "dev", iface }, TimeSpan.FromSeconds(90), ct);
+                            if (del.ExitCode != 0) { delOk = false; break; }
+                        }
+                        if (!delOk) note = "The addresses are still on the adapter (the password prompt didn't remove them).";
                     }
                     if (note is null) return new(true, "networkmanager", true, true, backup is null ? NothingToRemove : string.Format(RemovedNm, addr, name, backup), null, null, backup, addr);
                 }

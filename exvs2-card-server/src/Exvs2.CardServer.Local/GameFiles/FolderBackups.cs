@@ -237,14 +237,15 @@ public sealed class FolderBackups
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = "explorer.exe", Arguments = "\"" + dir + "\"", UseShellExecute = true });
                 return null;
             }
-            var psi = new System.Diagnostics.ProcessStartInfo { FileName = "xdg-open", Arguments = dir, UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
+            var psi = new System.Diagnostics.ProcessStartInfo { FileName = "xdg-open", UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
+            psi.ArgumentList.Add(dir);
             if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("FLATPAK_ID")))
             {
                 psi.FileName = "flatpak-spawn";
+                psi.ArgumentList.Clear();
                 psi.ArgumentList.Add("--host");
                 psi.ArgumentList.Add("xdg-open");
                 psi.ArgumentList.Add(dir);
-                psi.Arguments = "";
             }
             System.Diagnostics.Process.Start(psi);
             return null;

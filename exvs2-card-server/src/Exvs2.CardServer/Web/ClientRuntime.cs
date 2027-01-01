@@ -883,6 +883,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         {
             UpdateChecker = new Exvs2.CardServer.Local.Update.Updater(Config.DataDir, Config.DataDir, this, Log, checkOnly: true);
             UpdateChecker.Changed += () => Changed?.Invoke();
+            UpdateChecker.ManifestRead += OnManifestRead;
         }
         if (!ServerProfile && Settings.Update.CheckOnStart && Settings.Update.Mode != Exvs2.CardServer.Local.Update.UpdateMode.Off)
             _ = Task.Run(StartupUpdateCheckAsync);
@@ -898,6 +899,7 @@ public sealed class ClientRuntime : IAsyncDisposable, Exvs2.CardServer.Local.Upd
         Parity.Start();
         // [2026-12-16] ask the matchmaker if this PC or a card here is banned or timed out, and show the reason. A server
         // without that check (HTTP 404) is left alone.
+        try { await Moderation.OnceAsync(_cts.Token); } catch (OperationCanceledException) { } catch (Exception) { }
         _ = Task.Run(() => Moderation.RunAsync(_cts.Token));
         // [2026-12-05] an in-app update keeps the old hook folder; bring it up to this build's hook before pushing it to cabs
         if (Exvs2.CardServer.Local.GameFiles.ShippedHookRefresh.Run(Hooks.ShippedDirectory, Config.DataDir) is { } hookNote) Log.Info("hook", hookNote);

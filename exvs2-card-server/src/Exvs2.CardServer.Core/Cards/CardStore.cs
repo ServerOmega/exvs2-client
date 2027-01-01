@@ -857,7 +857,8 @@ public sealed class CardStore
         cmd.Parameters.AddWithValue("$k", key);
         cmd.Parameters.AddWithValue("$s", source);
         cmd.Parameters.AddWithValue("$t", now.ToUnixTimeSeconds());
-        cmd.ExecuteNonQuery();
+        try { cmd.ExecuteNonQuery(); }
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 19) { return false; }
         Changed(c);
         return true;
     }

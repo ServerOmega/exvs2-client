@@ -270,6 +270,12 @@ public sealed class Updater
             // [2026-12-02] remember what was verified, so Install can tell if the staged files were changed afterwards
             var files = Directory.GetFiles(staged).ToDictionary(f => Path.GetFileName(f), f => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f))).ToLowerInvariant());
             File.WriteAllText(Path.Combine(_work, "ready.json"), JsonSerializer.Serialize(new { version = rel.Version.ToString(), dir, files }));
+            try
+            {
+                if (sums.Length > 0) File.WriteAllBytes(Path.Combine(_work, "verified.sums"), sums);
+                if (sig.Length > 0) File.WriteAllBytes(Path.Combine(_work, "verified.sig"), sig);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             Set(_status with { State = UpdateState.Ready, Message = $"Version {rel.Version} is downloaded and verified." });
             _log?.Info("update", $"update {rel.Version} downloaded and verified (signature + SHA-256)");
             return _status;
@@ -298,13 +304,24 @@ public sealed class Updater
         void Take(string entryPath, Func<Stream> open, UnixFileMode? mode, bool dispose = true)
         {
             var parts = entryPath.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length != 2 || parts.Any(p => p is "." or "..")) return; // "exvs2-client-<rid>/<file>" only
-            var name = parts[1];
-            if (!IsProgramFile(name)) return;
-            var dest = Path.Combine(to, name);
+            if (parts.Any(p => p is "." or "..")) return;
+            string dest;
+            if (parts.Length == 2)
+            {
+                var name = parts[1];
+                if (!IsProgramFile(name)) return;
+                dest = Path.Combine(to, name);
+            }
+            else if (parts.Length == 3 && parts[1] == "native" && parts[2] == "libexvs2reuse.so")
+            {
+                Directory.CreateDirectory(Path.Combine(to, "native"));
+                dest = Path.Combine(to, "native", "libexvs2reuse.so");
+            }
+            else return; // "exvs2-client-<rid>/<file>" or the Linux reuse shim only
             var src = open();
             try { using var f = File.Create(dest); src.CopyTo(f); } finally { if (dispose) src.Dispose(); }   // a tar entry's stream belongs to the reader
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(dest, mode is { } m && (m & UnixFileMode.UserExecute) != 0 || !name.Contains('.')
+            var leaf = Path.GetFileName(dest);
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(dest, mode is { } m && (m & UnixFileMode.UserExecute) != 0 || !leaf.Contains('.')
                 ? UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute
                 : UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
         }
@@ -324,6 +341,20 @@ public sealed class Updater
         var exe = OperatingSystem.IsWindows() ? "exvs2-client.exe" : "exvs2-client";
         if (!File.Exists(Path.Combine(to, exe)) && !File.Exists(Path.Combine(to, "exvs2-client.exe")) && !File.Exists(Path.Combine(to, "exvs2-client")))
             throw new InvalidDataException("the archive has no exvs2-client program");
+    }
+
+    string? VerifiedMaterialChanged()
+    {
+        try
+        {
+            var sumsPath = Path.Combine(_work, "verified.sums");
+            var sigPath = Path.Combine(_work, "verified.sig");
+            if (!File.Exists(sumsPath) || !File.Exists(sigPath)) return null; // older download: hash check still runs
+            var sums = File.ReadAllBytes(sumsPath);
+            var sig = File.ReadAllText(sigPath);
+            return UpdateSignature.Verify(sums, sig, _keys) ? null : "signature";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "unreadable"; }
     }
 
     private string? ReadyVersion()
@@ -380,6 +411,13 @@ public sealed class Updater
         var staged = Path.Combine(_work, rv, "staged");
         if (!Directory.Exists(staged)) return "The downloaded update is missing; check again.";
         // [2026-12-02] re-check the staged files against what the signature and checksum verified at download time
+        if (VerifiedMaterialChanged() is { } badSig)
+        {
+            try { File.Delete(Path.Combine(_work, "ready.json")); Directory.Delete(Path.Combine(_work, rv), true); } catch { }
+            _log?.Warn("update", "staged update signature couldn't be checked again (" + badSig + "); the update was discarded");
+            Set(UpdateState.Failed, "The downloaded update was changed after it was checked, so it was discarded. Check for updates again.");
+            return _status.Message;
+        }
         if (UpdateApply.StagedFilesChanged(_work, staged) is { } changed)
         {
             try { File.Delete(Path.Combine(_work, "ready.json")); Directory.Delete(Path.Combine(_work, rv), true); } catch { }

@@ -15,7 +15,8 @@ static class CardSigninCli
         foreach (var (_, u) in urls)
         {
             if (!Uri.TryCreate(u, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) throw new ArgumentException($"--card-signin: '{u}' is not an http(s) URL");
-            if (uri.Scheme == "http" && !uri.IsLoopback) warn($"card sign-in: issuer URL {uri.Host} is plain http; put that matchmaker's publicKey in the file instead (a man in the middle could swap the key)");
+            if (uri.Scheme == "http" && !uri.IsLoopback)
+                throw new ArgumentException($"--card-signin: issuer URL {uri.Host} must be https, or put that matchmaker's publicKey in the file");
         }
         if (keys.IsEmpty && urls.Count == 0) throw new ArgumentException("--card-signin: the file lists no issuers (matchmakers whose passes this hub accepts)");
         var hubKey = CardSignin.LoadOrCreateKey(hubKeyFile ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, "hub-identity.key"));
@@ -41,7 +42,7 @@ static class CardSigninCli
             MaxCardsPerIp = Math.Clamp(cfg.MaxCardsPerIp ?? 4, 1, 256),
             MaxCardRelays = Math.Clamp(cfg.MaxCardRelays ?? 32, 1, 4096),
             HandshakesPerIpPerMinute = Math.Clamp(cfg.HandshakesPerIpPerMinute ?? 12, 1, 600),
-            BannedCards = cfg.BannedCards.Where(CardSignin.IsPassId).ToHashSet(StringComparer.Ordinal),
+            BannedCards = ParseBanned(cfg.BannedCards),
         };
         info($"  card sign-in: on; trusted matchmakers: {string.Join(", ", keys.Keys.Concat(urls.Where(u => u.Iss is not null && !keys.ContainsKey(u.Iss)).Select(u => u.Iss + " (not fetched yet)")))}; " +
              $"up to {opts.MaxCabsPerCard} seat(s) per card, {opts.MaxCardsPerIp} card(s) per address, {opts.MaxCardRelays} cards in all");
@@ -61,8 +62,9 @@ static class CardSigninCli
                 var pub = CardSignin.ImportPublic(CardSignin.FromB64(k.PublicKey));
                 if (pub is null) { warn($"card sign-in: {SafeHost(url)} gave a bad key"); continue; }
                 var had = keys.TryGetValue(k.Iss, out var old);
-                if (had && old!.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(pub.ExportSubjectPublicKeyInfo())) continue;
+                if (had && old!.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(pub.ExportSubjectPublicKeyInfo())) { pub.Dispose(); continue; }
                 keys[k.Iss] = pub;
+                if (had) old!.Dispose();
                 info($"card sign-in: {(had ? "new" : "got")} pass key for '{k.Iss}'");
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
@@ -73,4 +75,15 @@ static class CardSigninCli
     }
 
     static string SafeHost(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : "the issuer URL";
+
+    static HashSet<string> ParseBanned(IEnumerable<string> raw)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in raw)
+        {
+            if (!CardSignin.IsPassId(item)) throw new ArgumentException("--card-signin: bannedCards has an entry that is not a pass id");
+            set.Add(item);
+        }
+        return set;
+    }
 }

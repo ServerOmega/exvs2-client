@@ -117,7 +117,20 @@ public sealed class ClientSettings
             }
             return s;
         }
-        catch (JsonException) { return new(); }
+        catch (JsonException)
+        {
+            try
+            {
+                var bak = f + ".bak";
+                if (File.Exists(bak))
+                {
+                    var s = JsonSerializer.Deserialize<ClientSettings>(File.ReadAllText(bak), Json);
+                    if (s is not null) return s;
+                }
+            }
+            catch (Exception) { }
+            return new();
+        }
     }
 
     public void Save(string dataDir)

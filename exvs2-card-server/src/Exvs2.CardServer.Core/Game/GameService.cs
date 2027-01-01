@@ -103,8 +103,7 @@ public sealed class GameService
     }
     /// <summary>
     /// [2026-12-05] True when "use Client card" is on for this redacted PCB tag but the cab's Client card secret is missing or
-    /// unreadable. The request is still answered from the card the cab sent (never a hard reject); this only feeds the cab-row
-    /// warning and the log. The callback must not throw.
+    /// unreadable. The request is refused with a card error so play does not fall back to the folder card. The callback must not throw.
     /// </summary>
     public Func<string, bool>? ClientCardMissingForPcb { get; set; }
 
@@ -219,6 +218,7 @@ public sealed class GameService
     public Func<string, bool>? CabLiveOffline { get; set; }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _offlineCabs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _lmPcbs = new(StringComparer.OrdinalIgnoreCase);
     private static readonly AsyncLocal<bool> Offline = new();
     /// <summary>What an integrity-blocked cab sees: no matchmaker, no STUN, no custom rooms.</summary>
     private static readonly MatchmakingConfig OfflineMm = new()
@@ -234,7 +234,9 @@ public sealed class GameService
 
     private bool IsOfflineCab(string pcb)
     {
-        if (_offlineCabs.TryGetValue(pcb, out var b)) return b || LiveOffline(pcb);
+        if (_lmPcbs.ContainsKey(pcb)) return false;
+        if (LiveOffline(pcb)) return true;
+        if (_offlineCabs.TryGetValue(pcb, out var b)) return b;
         if (CabIntegrityBlocked is not { } f) return false;
         try { return f(pcb); } catch { return false; }
     }
@@ -454,7 +456,8 @@ public sealed class GameService
         {
             try { cutOff = !integrity(pcb, RemoteAddress.Value); } catch { cutOff = true; }
         }
-        if (type == PcbType.PcbCabinet) _offlineCabs[pcb] = cutOff;
+        if (type == PcbType.PcbCabinet) { _offlineCabs[pcb] = cutOff; _lmPcbs.TryRemove(pcb, out _); }
+        else _lmPcbs[pcb] = 1;
         Offline.Value = cutOff;
         var mm = Mm;
         var held = cutOff;   // held offline by a gate: this boot reaches no server
@@ -612,7 +615,9 @@ public sealed class GameService
         if (missing)
         {
             CardNote(pcb, CardEventKind.ClientCardMissing);
-            _log.LogWarning("client card is on for {Pcb} but its card file is missing; using the card the cab sent", pcb);
+            _log.LogWarning("client card is on for {Pcb} but its card file is missing; refusing the folder card", pcb);
+            notedAccess = null;
+            return null;
         }
         notedAccess = string.IsNullOrWhiteSpace(accessCode) ? chipId : accessCode;
         return KeysFrom(accessCode, chipId);
@@ -631,7 +636,9 @@ public sealed class GameService
             r.SessionId = "";
             r.AcidError = AcidError.AcidNoUse;
             resp.PreLoadCard = r;
-            CardNote(pcb, CardEventKind.NoCardData);
+            bool clientMissing = false;
+            try { clientMissing = ClientCardMissingForPcb?.Invoke(pcb) ?? false; } catch { clientMissing = true; }
+            if (!clientMissing) CardNote(pcb, CardEventKind.NoCardData);
             _log.LogWarning("card request from {Pcb} had no card data (is_card={IsCard}); answered with a card error", pcb, p.IsCard);
             return;
         }

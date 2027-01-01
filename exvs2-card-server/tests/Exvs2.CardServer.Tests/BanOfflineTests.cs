@@ -42,7 +42,7 @@ public class BanOfflineTests
         var ban = new ModerationView(new[] { new ModerationLine("x", "card_banned", "Griefing", null, "local", "card-ban") }, DateTimeOffset.UtcNow);
         Assert.Equal("Banned: Griefing. Offline play still works.", ModerationText.OfflineBanner(ban, East));
         var timeout = new ModerationView(new[] { new ModerationLine("x", "card_timeout", "Griefing", Until, "local", "card-timeout") }, DateTimeOffset.UtcNow);
-        Assert.Equal("Banned: Griefing until December 16, 2026, 1:00 PM. Offline play still works.", ModerationText.OfflineBanner(timeout, East));
+        Assert.Equal("Timed out: Griefing until December 16, 2026, 1:00 PM. Offline play still works.", ModerationText.OfflineBanner(timeout, East));
     }
 
     [Fact]

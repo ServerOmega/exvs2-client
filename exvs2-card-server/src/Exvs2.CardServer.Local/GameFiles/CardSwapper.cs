@@ -44,6 +44,7 @@ public sealed class CardSwapper
     private readonly Func<CardIdentity, int>? _endSessions;
     private readonly Func<CardIdentity, string?>? _nameOf;
     private readonly object _gate = new();
+    static readonly object SwapGate = new();
     private readonly bool _knowsServer;
 
     /// <param name="nameOf">The card's in-game name from the card server (null or the default "PILOT" when it has none): the list shows
@@ -265,6 +266,11 @@ public sealed class CardSwapper
 
     // ---- swap / undo ----
     public CardSwapResult Swap(string folder, string cardId)
+    {
+        lock (SwapGate) return SwapCore(folder, cardId);
+    }
+
+    CardSwapResult SwapCore(string folder, string cardId)
     {
         var f = Folder(folder);
         // [2026-12-05] a running cab can change cards like a real cab: the game in progress keeps its card, and the new one

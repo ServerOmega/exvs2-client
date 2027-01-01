@@ -296,7 +296,8 @@ public static class ModerationText
         var until = line?.Until;
         var when = LocalTime(until, zone);
         var timeout = line is not null && (line.Kind == "card-timeout" || (line.Error ?? "").Contains("timeout", StringComparison.Ordinal));
-        if (timeout && when.Length > 0) return $"Banned: {why} until {when}. {Offline}";
+        if (timeout && when.Length > 0) return $"Timed out: {why} until {when}. {Offline}";
+        if (timeout) return $"Timed out: {why}. {Offline}";
         return $"Banned: {why}. {Offline}";
     }
 
