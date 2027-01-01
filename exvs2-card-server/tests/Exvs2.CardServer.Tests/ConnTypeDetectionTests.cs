@@ -255,4 +255,123 @@ public sealed class ConnTypeDetectionTests
         t += LocalPlayers.IdleAfter;
         Assert.Empty(here.Active());
     }
+
+    [Fact]
+    public void WifiDirectVirtualAdapterIsNeverALastHop()
+    {
+        Assert.Equal("unknown", GameLink.Classify(Win("Microsoft Wi-Fi Direct Virtual Adapter", 71, 9, false, wlan: true)));
+        Assert.True(GameLink.IsWifiDirect(Win("Microsoft Wi-Fi Direct Virtual Adapter #2", 71, 9, false)));
+        Assert.False(GameLink.IsLayer(Win("Microsoft Wi-Fi Direct Virtual Adapter", 71, 9, false, wlan: true)));
+    }
+
+    [Fact]
+    public void ExternalSwitchOnEthernetWithWifiOffIsWired()
+    {
+        var vEth = new AdapterInfo("20", Win("Hyper-V Virtual Ethernet Adapter", 6, 14, false), HasIp: true, HasGateway: true,
+            Members: new[] { "4" }, Name: "vEthernet (External)");
+        var eth = Realtek with { HasIp = false, HasGateway = false, Up = false, Name = "Ethernet" };
+        var wifiOff = WifiCard with { HasIp = false, HasGateway = false, Up = false, RadioOff = true, Name = "Wi-Fi" };
+        var all = new[] { vEth, eth, wifiOff, Loop };
+        Assert.Equal("wired", GameLink.Follow(vEth, all));
+        // binding unknown: still wired, because Ethernet is preferred and the Wi-Fi radio is off
+        Assert.Equal("wired", GameLink.Follow(vEth with { Members = null }, all));
+        using var link = new GameLink(resolve: _ => null, watch: false, routeFor: _ => "20", nics: () => all);
+        Assert.Equal("wired", link.Detect(new (string, string?)[] { ("internet (players)", "192.0.2.1") }, out _));
+        Assert.Contains("Ethernet", link.Detail);
+    }
+
+    [Fact]
+    public void ExternalSwitchOnEthernetIgnoresADownWifiDirectAdapter()
+    {
+        var vEth = new AdapterInfo("20", Win("Hyper-V Virtual Ethernet Adapter", 6, 14, false), HasIp: true, HasGateway: true,
+            Members: new[] { "4" }, Name: "vEthernet (External)");
+        var eth = Realtek with { HasIp = false, HasGateway = false, Up = false };
+        var wifiDirect = new AdapterInfo("15", Win("Microsoft Wi-Fi Direct Virtual Adapter", 71, 9, false, wlan: true),
+            Up: false, HasIp: false, HasGateway: false);
+        Assert.Equal("wired", GameLink.Follow(vEth, new[] { vEth, eth, wifiDirect, Loop }));
+        Assert.Equal("wired", GameLink.Follow(vEth with { Members = null }, new[] { vEth, eth, wifiDirect, Loop }));
+    }
+
+    [Fact]
+    public void ExternalSwitchOnWifiIsWifi()
+    {
+        var vEth = new AdapterInfo("20", Win("Hyper-V Virtual Ethernet Adapter", 6, 14, false), HasIp: true, HasGateway: true,
+            Members: new[] { "9" }, Name: "vEthernet (Wi-Fi Switch)");
+        var boundWifi = WifiCard with { HasIp = false, HasGateway = false };
+        Assert.Equal("wifi", GameLink.Follow(vEth, new[] { vEth, boundWifi, Realtek, Loop }));
+        Assert.Equal("wifi", GameLink.Follow(vEth with { Members = null }, new[] { vEth, boundWifi }));
+    }
+
+    [Fact]
+    public void DefaultSwitchWithWifiOffIsNotWifi()
+    {
+        var vEth = new AdapterInfo("20", Win("Hyper-V Virtual Ethernet Adapter", 6, 14, false), HasIp: true, HasGateway: true,
+            Members: Array.Empty<string>(), Name: "vEthernet (Default Switch)");
+        var wifiOff = WifiCard with { HasIp = false, HasGateway = false, Up = false, RadioOff = true };
+        var kind = GameLink.Follow(vEth, new[] { vEth, Realtek, wifiOff, Loop });
+        Assert.NotEqual("wifi", kind);
+        Assert.Equal("wired", kind);
+        Assert.NotEqual("wifi", GameLink.Follow(vEth with { Members = null }, new[] { vEth, Realtek, wifiOff, Loop }));
+        // Wi-Fi off and no Ethernet: still not Wi-Fi
+        Assert.NotEqual("wifi", GameLink.Follow(vEth, new[] { vEth, wifiOff, Loop }));
+    }
+
+    [Fact]
+    public void DirectEthernetAndDirectWifiKeepTheirKind()
+    {
+        Assert.Equal("wired", GameLink.Follow(Realtek, new[] { Realtek, WifiCard with { Up = false, RadioOff = true }, Loop }));
+        Assert.Equal("wifi", GameLink.Follow(WifiCard, new[] { Realtek with { Up = false, HasIp = false }, WifiCard, Loop }));
+    }
+
+    [Fact]
+    public void VpnOverExternalEthernetSwitchIsWired()
+    {
+        var vpn = N2N with { HasIp = true, HasGateway = true };
+        var vEth = new AdapterInfo("20", Win("Hyper-V Virtual Ethernet Adapter", 6, 14, false), HasIp: true, HasGateway: true,
+            Members: new[] { "4" }, Name: "vEthernet (External)");
+        var eth = Realtek with { HasIp = false, HasGateway = false, Up = false };
+        var wifiOff = WifiCard with { HasIp = false, HasGateway = false, Up = false, RadioOff = true };
+        Assert.Equal("wired", GameLink.Follow(vpn, new[] { vpn, vEth, eth, wifiOff, Loop }));
+        Assert.Equal("wired", GameLink.Follow(vpn, new[] { vpn, vEth with { Members = null }, eth, wifiOff, Loop }));
+    }
+
+    [Fact]
+    public void HyperVBindingPrefersTheAdapterWithTheSwitchProtocol()
+    {
+        var vEth = new AdapterInfo("20", Win("Hyper-V Virtual Ethernet Adapter", 6, 14, false), HasIp: true, HasGateway: true, Name: "vEthernet (External)");
+        var def = new AdapterInfo("21", Win("Hyper-V Virtual Ethernet Adapter", 6, 14, false), HasIp: true, Name: "vEthernet (Default Switch)");
+        var eth = Realtek with { Name = "Ethernet" };
+        var wifi = WifiCard with { HasIp = false, HasGateway = false, Name = "Wi-Fi" };
+        var nics = new[]
+        {
+            new WindowsHyperV.CimNic("20", "vEthernet (External)", "Hyper-V Virtual Ethernet Adapter", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+            new WindowsHyperV.CimNic("21", "vEthernet (Default Switch)", "Hyper-V Virtual Ethernet Adapter", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+            new WindowsHyperV.CimNic("4", "Ethernet", "Realtek PCIe 2.5GbE Family Controller", "cccccccc-cccc-cccc-cccc-cccccccccccc"),
+            new WindowsHyperV.CimNic("9", "Wi-Fi", "Intel(R) Wi-Fi 6 AX201", "dddddddd-dddd-dddd-dddd-dddddddddddd"),
+        };
+        var binds = new[]
+        {
+            new WindowsHyperV.CimBind("Ethernet", "ms_vmsmp", true),
+            new WindowsHyperV.CimBind("Ethernet", "ms_tcpip", false),
+            new WindowsHyperV.CimBind("Wi-Fi", "ms_tcpip", true),
+            new WindowsHyperV.CimBind("Wi-Fi", "ms_vmsmp", false),
+        };
+        var bound = WindowsHyperV.Bind(new[] { vEth, def, eth, wifi, Loop }, nics, binds);
+        Assert.Equal(new[] { "4" }, bound.First(a => a.Id == "20").Members);
+        Assert.Empty(bound.First(a => a.Id == "21").Members!);
+        Assert.Equal("wired", GameLink.Follow(bound.First(a => a.Id == "20"), bound));
+        Assert.Equal("wired", GameLink.Follow(bound.First(a => a.Id == "21"), bound));
+    }
+
+    [Fact]
+    public void ParsesAdminStatusFromMibIfRow2()
+    {
+        var row = new byte[1352];
+        BitConverter.GetBytes(4).CopyTo(row, 8);
+        Guid.NewGuid().ToByteArray().CopyTo(row, 12);
+        BitConverter.GetBytes(1).CopyTo(row, 1156);
+        BitConverter.GetBytes(2).CopyTo(row, 1160);   // administratively down
+        BitConverter.GetBytes(1).CopyTo(row, 1164);
+        Assert.False(WindowsIfTable.Parse(row).AdminUp);
+    }
 }

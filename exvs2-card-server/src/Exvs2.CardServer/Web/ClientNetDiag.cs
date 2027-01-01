@@ -15,7 +15,8 @@ namespace Exvs2.CardServer.Web;
 /// <summary>
 /// [2026-12-17 network diagnostics] Settings › Play online › Network diagnostics: seven plain checks for online play, each
 /// with one line. Read-only: nothing on the PC, the router or the hook settings is changed (the forced netcode settings
-/// stay exactly as the Client sets them at launch). The page shows no addresses, adapter names or network names.
+/// stay exactly as the Client sets them at launch). The page shows no addresses or network names. The Wired or Wi-Fi
+/// line may name the local adapter the Client judged by, so a Hyper-V PC can see which card was used.
 /// </summary>
 public static class ClientNetDiag
 {
@@ -33,7 +34,8 @@ public static class ClientNetDiag
         string PortMapState, string? PortMapLine,
         bool HasPublicIpv6,
         bool VpnOn,
-        float? Fps);
+        float? Fps,
+        string? LinkDetail = null);
 
     /// <summary>The seven checks, in page order.</summary>
     public static IReadOnlyList<Check> Build(Inputs i)
@@ -50,10 +52,11 @@ public static class ClientNetDiag
             : i.ServerReached == true
                 ? new("server", "Matchmaking server", i.ServerMs is > 250 ? Warn : Ok, i.ServerMs is int ms ? $"Reached {srv} in {ms} ms." + (ms > 250 ? " That's slow, so matching may take longer." : "") : $"Reached {srv}.")
                 : new("server", "Matchmaking server", Warn, $"Couldn't reach {srv}. It may be down, or something on this PC is blocking it."));
+        var via = string.IsNullOrWhiteSpace(i.LinkDetail) ? "" : " (" + i.LinkDetail!.Trim() + ")";
         list.Add(i.LinkKind switch
         {
-            "wired" => new("link", "Wired or Wi-Fi", Ok, "Wired connection."),
-            "wifi" => new("link", "Wired or Wi-Fi", Warn, "Wi-Fi connection. A cable gives steadier matches."),
+            "wired" => new("link", "Wired or Wi-Fi", Ok, "Wired connection" + via + "."),
+            "wifi" => new("link", "Wired or Wi-Fi", Warn, "Wi-Fi connection" + via + ". A cable gives steadier matches."),
             _ => new("link", "Wired or Wi-Fi", Info, "Couldn't tell if this PC uses a cable or Wi-Fi."),
         });
         list.Add(i.PortMapState switch
@@ -124,7 +127,13 @@ public static class ClientNetDiag
         }
 
         var link = "unknown";
-        try { link = rt.Parity.Connection(); } catch (Exception) { }
+        string? linkDetail = null;
+        try
+        {
+            link = rt.Parity.Connection();
+            if (!string.IsNullOrWhiteSpace(rt.Parity.Link.Detail)) linkDetail = rt.Parity.Link.Detail;
+        }
+        catch (Exception) { }
         string state = "off"; string? line = null;
         try
         {
@@ -145,7 +154,7 @@ public static class ClientNetDiag
             }
         }
         catch (Exception) { }
-        var inputs = new Inputs(up, internet, name, set, reached, ms, link, state, line, v6, vpn, fps);
+        var inputs = new Inputs(up, internet, name, set, reached, ms, link, state, line, v6, vpn, fps, linkDetail);
         // [2026-12-20 standing player list tags] this run is a fresh look at this PC: its IPv6 and port results become the standing
         // ones the Players list tags use, so Settings and the tags say the same thing.
         try

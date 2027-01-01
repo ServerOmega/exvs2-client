@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Management;
 
 namespace Exvs2.CardServer.Local.Net;
 
@@ -20,11 +22,15 @@ public sealed record NicFacts(NetworkInterfaceType Type, string Description, boo
 /// <summary>
 /// [2026-11-22] One adapter on this PC, so a virtual adapter (Hyper-V switch, bridge, VPN / N2N / TAP tunnel) can be
 /// followed to the real NIC under it. <paramref name="Id"/> is a local key (the interface index); nothing here leaves
-/// the process. <paramref name="Members"/> are the ids of a bridge's / bond's ports when the OS says so (Linux).
+/// the process. <paramref name="Members"/> are the ids of a bridge's / bond's ports when the OS says so (Linux), or
+/// the physical NIC a Hyper-V external switch is bound to (Windows). An empty list means the switch has no external
+/// NIC (Default Switch / internal). Null means the binding is not known.
+/// <paramref name="AdminOff"/> is true when the adapter is disabled. <paramref name="RadioOff"/> is true when Native
+/// Wi-Fi reports the radio off. <paramref name="Name"/> is the local adapter name (never sent).
 /// </summary>
 public sealed record AdapterInfo(string Id, NicFacts Facts, bool Up = true, bool HasIp = true, bool HasGateway = false, IReadOnlyList<string>? Members = null,
     // [2026-12-20 VPN tag] the adapter's IPv4 addresses, to spot a Radmin / Hamachi address on the route (never sent anywhere)
-    IReadOnlyList<IPAddress>? Addresses = null);
+    IReadOnlyList<IPAddress>? Addresses = null, bool AdminOff = false, bool RadioOff = false, string? Name = null);
 
 /// <summary>One route the game uses and the kind of adapter that carries it (local display only).</summary>
 public sealed record GameRoute(string Target, string Kind);
@@ -63,6 +69,9 @@ public sealed class GameLink : IDisposable
     /// <summary>Why the last <see cref="Detect"/> was unknown, as a fixed phrase. Empty when the kind is wired or Wi-Fi.
     /// Never an adapter name, SSID or address.</summary>
     public string Why { get; private set; } = "";
+    /// <summary>Local diagnostics phrase for how the last wired / Wi-Fi answer was reached (for example
+    /// "Hyper-V switch on Ethernet"). Empty when the route adapter was already the physical NIC. Never sent.</summary>
+    public string Detail { get; private set; } = "";
     private readonly Func<IPAddress, IPAddress?> _localFor;
     private readonly Func<IPAddress, NicFacts?> _factsFor;
     private readonly Func<string, IPAddress?> _resolve;
@@ -122,23 +131,23 @@ public sealed class GameLink : IDisposable
             if (_cache is { } c && c.Key == key && c.Kind is "wired" or "wifi" && now - c.At < CacheFor) { routes = c.Routes; return c.Kind; }
         IReadOnlyList<AdapterInfo>? all = null;
         if (_nics is not null) try { all = _nics(); } catch (Exception) { all = null; }
-        var found = new List<(GameRoute Route, string Why)>();
+        var found = new List<(GameRoute Route, string Why, string Detail)>();
         foreach (var (target, host) in list)
         {
-            string kind, why = "";
+            string kind, why = "", detail = "";
             try
             {
                 var ip = IPAddress.TryParse(host.Trim('[', ']'), out var a) ? a : _resolve(host);
                 if (ip is null) { kind = "unresolved"; why = "no route"; }
                 else
                 {
-                    var got = KindFor(ip, all, out why);
+                    var got = KindFor(ip, all, out why, out detail);
                     kind = got ?? "no route";
                     if (got is null && why.Length == 0) why = "no route";
                 }
             }
             catch (Exception) { kind = "no route"; why = "no route"; }
-            found.Add((new GameRoute(target, kind), why));
+            found.Add((new GameRoute(target, kind), why, detail));
         }
         // a route the OS couldn't answer for right now (DNS, adapter coming up) is skipped, not counted as unknown
         var known = found.Where(r => r.Route.Kind is not ("unresolved" or "no route")).Select(r => r.Route.Kind).ToList();
@@ -149,13 +158,14 @@ public sealed class GameLink : IDisposable
             {
                 worst = Worst(known);
                 // only a real wired / Wi-Fi answer is kept across a later lookup failure
-                if (worst is "wired" or "wifi") { _lastGood = (worst, now); Why = ""; }
-                else Why = FirstWhy(found, "could not tell wired from Wi-Fi");
+                if (worst is "wired" or "wifi") { _lastGood = (worst, now); Why = ""; Detail = FirstDetail(found, worst); }
+                else { Why = FirstWhy(found, "could not tell wired from Wi-Fi"); Detail = ""; }
             }
             else
             {
                 worst = _lastGood is { } g && now - g.At < KeepLastGoodFor ? g.Kind : "unknown";
                 Why = worst == "unknown" ? FirstWhy(found, "no route") : "";
+                if (worst == "unknown") Detail = "";
             }
             routes = found.Select(r => r.Route.Kind == "no route" ? r.Route with { Kind = "unknown" } : r.Route).ToList();
             if (worst is "wired" or "wifi") _cache = (key, worst, routes, now);
@@ -164,7 +174,7 @@ public sealed class GameLink : IDisposable
         return worst;
     }
 
-    private static string FirstWhy(List<(GameRoute Route, string Why)> found, string fallback)
+    private static string FirstWhy(List<(GameRoute Route, string Why, string Detail)> found, string fallback)
     {
         foreach (var r in found)
             if (r.Route.Kind == "unknown" && r.Why.Length > 0) return r.Why;
@@ -173,11 +183,22 @@ public sealed class GameLink : IDisposable
         return fallback;
     }
 
+    private static string FirstDetail(List<(GameRoute Route, string Why, string Detail)> found, string worst)
+    {
+        foreach (var r in found)
+            if (r.Route.Kind == worst && r.Detail.Length > 0) return r.Detail;
+        return "";
+    }
+
     /// <summary>The kind for one remote, or null when the OS lookup itself failed (no adapter found for the route).
     /// <paramref name="why"/> is a fixed phrase when the kind is unknown, else empty.</summary>
     private string? KindFor(IPAddress remote, IReadOnlyList<AdapterInfo>? all, out string why)
+        => KindFor(remote, all, out why, out _);
+
+    private string? KindFor(IPAddress remote, IReadOnlyList<AdapterInfo>? all, out string why, out string detail)
     {
         why = "";
+        detail = "";
         if (_routeFor is not null && all is not null)
         {
             string? id;
@@ -187,13 +208,13 @@ public sealed class GameLink : IDisposable
             if (nic is null)
             {
                 // the route index is not in the adapter list (a filter, or Proton/Wine returning a bad index)
-                var live = all.Where(n => n.Up && !IsLayer(n.Facts) && Classify(n.Facts) is "wired" or "wifi").ToList();
+                var live = all.Where(n => n.Up && IsPhysicalLastHop(n) && Classify(n.Facts) is "wired" or "wifi").ToList();
                 if (live.Count == 1) return Classify(live[0].Facts);
                 why = "the route did not match an adapter";
                 return null;
             }
-            var kind = Follow(nic, all);
-            if (kind == "unknown") why = ExplainUnknown(nic.Facts);
+            var kind = Follow(nic, all, out detail);
+            if (kind == "unknown") { why = ExplainUnknown(nic.Facts); detail = ""; }
             return kind;
         }
         IPAddress? local;
@@ -293,6 +314,8 @@ public sealed class GameLink : IDisposable
             return "unknown";
         if (NonLinkIfTypes.Contains(f.IfType)) return "unknown";
         var d = (f.Description ?? "").ToLowerInvariant();
+        // Wi-Fi Direct / hosted-network virtual adapters are not a last hop
+        if (IsWifiDirect(f)) return "unknown";
         // Wi-Fi from the OS, the wireless medium, or the NDIS media type, before any Ethernet guess
         if (f.IsWlan || f.Type == NetworkInterfaceType.Wireless80211 || f.IfType == IfWifi || f.Medium is MedWirelessLan or MedNative80211 || f.Media == MediaNative80211)
             return "wifi";
@@ -317,6 +340,7 @@ public sealed class GameLink : IDisposable
     public static string ExplainUnknown(NicFacts f)
     {
         var d = (f.Description ?? "").ToLowerInvariant();
+        if (IsWifiDirect(f)) return "could not tell wired from Wi-Fi";
         if (f.IsTether || TetherWords.Any(d.Contains)) return "mobile tethering";
         if (f.Type is NetworkInterfaceType.Wwanpp or NetworkInterfaceType.Wwanpp2 || f.IfType is 243 or 244
             || f.Medium is MedWirelessWan or MedBluetooth or MedWiMax || f.Media == MediaWirelessWan)
@@ -334,6 +358,7 @@ public sealed class GameLink : IDisposable
         if (f.IsTether || TetherWords.Any(d.Contains) || PowerlineWords.Any(d.Contains)) return false;
         if (f.Type == NetworkInterfaceType.Loopback || f.IfType == 24 || d.Contains("loopback")) return false;
         if (f.Type is NetworkInterfaceType.Wwanpp or NetworkInterfaceType.Wwanpp2 || f.IfType is 243 or 244 || f.Medium is MedWirelessWan or MedBluetooth or MedWiMax || f.Media == MediaWirelessWan) return false;
+        if (IsWifiDirect(f)) return false;
         // a real wired or Wi-Fi answer is the NIC itself, even when the hardware flag is missing
         if (Classify(f) is "wired" or "wifi") return false;
         return f.IsVirtual || f.Hardware == false || f.IfType is IfPropVirtual or 131 or 23 || f.Type is NetworkInterfaceType.Tunnel or NetworkInterfaceType.Ppp
@@ -342,44 +367,128 @@ public sealed class GameLink : IDisposable
 
     /// <summary>A switch / bridge (its real NIC is bound under it and has no address of its own).</summary>
     public static bool IsBridge(AdapterInfo n) =>
-        n.Members is { Count: > 0 } || BridgeWords.Any((n.Facts.Description ?? "").ToLowerInvariant().Contains);
+        n.Members is { Count: > 0 } || BridgeWords.Any((n.Facts.Description ?? "").ToLowerInvariant().Contains)
+        || BridgeWords.Any((n.Name ?? "").ToLowerInvariant().Contains);
+
+    private static bool IsHyperVSwitch(AdapterInfo n)
+    {
+        var s = ((n.Name ?? "") + " " + (n.Facts.Description ?? "")).ToLowerInvariant();
+        return s.Contains("vethernet") || s.Contains("hyper-v virtual ethernet");
+    }
+
+    /// <summary>Wi-Fi Direct / hosted-network virtual adapters. Never a wired / Wi-Fi last hop.</summary>
+    public static bool IsWifiDirect(NicFacts f)
+    {
+        var d = (f.Description ?? "").ToLowerInvariant();
+        return d.Contains("wi-fi direct") || d.Contains("wifi direct") || d.Contains("wifi-direct")
+            || d.Contains("hosted network virtual adapter");
+    }
+
+    /// <summary>A Default Switch, WSL or internal Hyper-V switch: no physical NIC is bound under it.</summary>
+    public static bool IsNatOrInternalSwitch(AdapterInfo n)
+    {
+        if (IsHyperVSwitch(n) && n.Members is { Count: 0 }) return true;
+        var s = ((n.Name ?? "") + " " + (n.Facts.Description ?? "")).ToLowerInvariant();
+        return s.Contains("default switch") || s.Contains("wsl") || s.Contains("(internal");
+    }
+
+    private static bool IsPhysicalLastHop(AdapterInfo n) =>
+        !IsWifiDirect(n.Facts) && !IsLayer(n.Facts) && Classify(n.Facts) is "wired" or "wifi";
+
+    private static bool WifiIsOff(AdapterInfo n) =>
+        Classify(n.Facts) == "wifi" && (n.AdminOff || n.RadioOff || !n.Up);
+
+    /// <summary>When the Hyper-V binding is unknown, keep Ethernet over Wi-Fi, and drop a Wi-Fi adapter that is
+    /// disabled or has its radio off when a wired candidate exists.</summary>
+    private static List<AdapterInfo> PreferWiredWhenUnknown(List<AdapterInfo> cands)
+    {
+        if (cands.Any(n => Classify(n.Facts) == "wired"))
+        {
+            cands = cands.Where(n => Classify(n.Facts) != "wifi" || !WifiIsOff(n)).ToList();
+            if (cands.Any(n => Classify(n.Facts) == "wired") && cands.Any(n => Classify(n.Facts) == "wifi"))
+                cands = cands.Where(n => Classify(n.Facts) == "wired").ToList();
+        }
+        return cands;
+    }
+
+    /// <summary>Physical NICs that can answer for a route. Bound members keep a down NIC; Wi-Fi Direct never counts.</summary>
+    private static List<AdapterInfo> UnderBridge(AdapterInfo route, IReadOnlyList<AdapterInfo> all)
+    {
+        bool Answer(AdapterInfo n) => n.Id != route.Id && IsPhysicalLastHop(n);
+        if (route.Members is { Count: > 0 } m)
+            return all.Where(n => m.Contains(n.Id) && Answer(n)).ToList();
+        // Linux bridges keep the original no-address / gateway lookup
+        if (!IsHyperVSwitch(route))
+        {
+            var under = all.Where(n => Answer(n) && !n.HasIp).ToList();
+            if (under.Count == 0) under = all.Where(n => Answer(n) && n.Up && n.HasGateway).ToList();
+            return under;
+        }
+        if (IsNatOrInternalSwitch(route))
+        {
+            var gw = PreferWiredWhenUnknown(all.Where(n => Answer(n) && n.Up && n.HasGateway).ToList());
+            if (gw.Count > 0) return gw;
+            // a lone down Ethernet still counts (same as an external switch's bound NIC)
+            var wiredDown = all.Where(n => Answer(n) && Classify(n.Facts) == "wired").ToList();
+            if (wiredDown.Count == 1 && all.Count(Answer) == 1) return wiredDown;
+            return new List<AdapterInfo>();
+        }
+        // binding unknown: NICs with no address of their own (bound to an external switch), including a down Ethernet
+        var noIp = PreferWiredWhenUnknown(all.Where(n => Answer(n) && !n.HasIp).ToList());
+        if (noIp.Count > 0) return noIp;
+        return PreferWiredWhenUnknown(all.Where(n => Answer(n) && n.Up && n.HasGateway).ToList());
+    }
 
     /// <summary>
     /// [2026-11-22] The kind for the adapter a route goes out of. A real NIC is classified as is. A switch / bridge is
-    /// followed to its ports (Linux members) or to the real NICs that are up with no address of their own (bound to the
-    /// switch, Windows). A VPN / N2N / TAP / tunnel is followed to the real NIC(s) with a default gateway, which carry its
-    /// packets. Several candidates: the worst. Nothing under it: unknown.
+    /// followed to its ports (Linux members) or to the physical NIC bound to a Hyper-V external switch. A VPN / N2N /
+    /// TAP / tunnel is followed to the real NIC(s) with a default gateway, which carry its packets. Several candidates:
+    /// the worst. Nothing under it: unknown.
     /// [2026-12-17] A Hyper-V NAT switch (Default Switch, WSL) keeps the physical NIC's address, so it is not the
     /// "no address" case: the NIC that still has the gateway is used. A bound NIC the OS reports as down still counts.
     /// If that finds nothing and only one physical adapter is up, that adapter is the answer.
+    /// [2027-01-01] An unrelated Wi-Fi adapter that is off, down or Wi-Fi Direct is not treated as under the switch.
+    /// When the bound NIC cannot be named, Ethernet is preferred over Wi-Fi.
     /// </summary>
-    public static string Follow(AdapterInfo route, IReadOnlyList<AdapterInfo> all)
+    public static string Follow(AdapterInfo route, IReadOnlyList<AdapterInfo> all) => Follow(route, all, out _);
+
+    public static string Follow(AdapterInfo route, IReadOnlyList<AdapterInfo> all, out string detail)
     {
+        detail = "";
         if (!IsLayer(route.Facts)) return Classify(route.Facts);
-        // a physical wired / Wi-Fi NIC. Up is not required: an external switch's bound NIC is often reported down.
-        bool Answer(AdapterInfo n) => n.Id != route.Id && !IsLayer(n.Facts) && Classify(n.Facts) is "wired" or "wifi";
+        bool Answer(AdapterInfo n) => n.Id != route.Id && IsPhysicalLastHop(n);
         List<AdapterInfo> under;
-        if (IsBridge(route) && route.Members is { Count: > 0 } m)
-            under = all.Where(n => m.Contains(n.Id) && Answer(n)).ToList();
-        else if (IsBridge(route))
-        {
-            under = all.Where(n => Answer(n) && !n.HasIp).ToList();
-            if (under.Count == 0) under = all.Where(n => Answer(n) && n.Up && n.HasGateway).ToList();
-        }
+        if (IsBridge(route))
+            under = UnderBridge(route, all);
         else
         {
             under = all.Where(n => Answer(n) && n.Up && n.HasGateway).ToList();
             // a VPN that is itself bridged / switched: look for the switch with the gateway, then under it
             if (under.Count == 0)
                 foreach (var sw in all.Where(n => n.Id != route.Id && n.Up && n.HasGateway && IsBridge(n)))
-                    under.AddRange(all.Where(n => Answer(n) && (sw.Members is { Count: > 0 } mm ? mm.Contains(n.Id) : !n.HasIp)));
+                    under.AddRange(UnderBridge(sw, all));
         }
         if (under.Count == 0)
         {
             var live = all.Where(n => Answer(n) && n.Up).ToList();
             if (live.Count == 1) under = live;
         }
-        return under.Count == 0 ? "unknown" : Worst(under.Select(n => Classify(n.Facts)).Distinct());
+        if (under.Count == 0) return "unknown";
+        var kind = Worst(under.Select(n => Classify(n.Facts)).Distinct());
+        detail = FollowDetail(route, under, kind, all);
+        return kind;
+    }
+
+    private static string FollowDetail(AdapterInfo route, List<AdapterInfo> under, string kind, IReadOnlyList<AdapterInfo> all)
+    {
+        var sw = IsHyperVSwitch(route) ? route
+            : all.FirstOrDefault(n => n.Id != route.Id && n.Up && n.HasGateway && IsHyperVSwitch(n));
+        if (sw is null) return "";
+        var medium = kind == "wifi" ? "Wi-Fi" : "Ethernet";
+        var nic = under[0];
+        var nicLabel = string.IsNullOrWhiteSpace(nic.Name) ? medium : nic.Name!;
+        var swLabel = string.IsNullOrWhiteSpace(sw.Name) ? "Hyper-V switch" : sw.Name!;
+        return swLabel + " bound to " + nicLabel;
     }
 
     /// <summary>
@@ -549,9 +658,11 @@ public static class OsNics
                     try { hasIp = nic is not null && nic.GetIPProperties().UnicastAddresses.Any(u => Routable(u.Address)); } catch (Exception) { }
                     // Wine/Proton: the description is the Linux name, and bridge ports are only in sysfs
                     var members = LinuxMembers(r.Description, nic?.Name);
-                    list.Add(new AdapterInfo(r.Index.ToString(System.Globalization.CultureInfo.InvariantCulture), facts, r.Up && r.Connected, hasIp, nic is not null && Gateway(nic), members.Count > 0 ? members : null, V4Of(nic)));
+                    var id = r.Index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    list.Add(new AdapterInfo(id, facts, r.Up && r.Connected && r.AdminUp, hasIp, nic is not null && Gateway(nic), members.Count > 0 ? members : null, V4Of(nic),
+                        AdminOff: !r.AdminUp, RadioOff: WindowsWlan.RadioOff(r.Guid.ToString("D")), Name: nic?.Name));
                 }
-                return list;
+                return WindowsHyperV.Bind(list);
             }
             // GetIfTable2 failed (older Proton / Wine). Fall through to the .NET list and sysfs.
         }
@@ -563,9 +674,12 @@ public static class OsNics
             var id = OperatingSystem.IsWindows()
                 ? IndexOf(nic)?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? nic.Name
                 : nic.Name;
-            list.Add(new AdapterInfo(id, GameLink.FactsOf(nic), nic.OperationalStatus == OperationalStatus.Up, hasIp, Gateway(nic), members, V4Of(nic)));
+            var adminOff = nic.OperationalStatus == OperationalStatus.Down && OperatingSystem.IsWindows();
+            list.Add(new AdapterInfo(id, GameLink.FactsOf(nic), nic.OperationalStatus == OperationalStatus.Up, hasIp, Gateway(nic), members, V4Of(nic),
+                AdminOff: adminOff, RadioOff: OperatingSystem.IsWindows() && WindowsWlan.RadioOff(nic.Id),
+                Name: OperatingSystem.IsWindows() ? nic.Name : null));
         }
-        return list;
+        return OperatingSystem.IsWindows() ? WindowsHyperV.Bind(list) : list;
     }
 }
 
@@ -575,10 +689,10 @@ public static class OsNics
 /// </summary>
 public static class WindowsIfTable
 {
-    public sealed record Row(int Index, Guid Guid, string Description, int IfType, int Medium, bool Hardware, bool Filter, bool Up, bool Connected, int Media = 0);
+    public sealed record Row(int Index, Guid Guid, string Description, int IfType, int Medium, bool Hardware, bool Filter, bool Up, bool Connected, int Media = 0, bool AdminUp = true);
 
     private const int RowSize = 1352;
-    private const int OffIndex = 8, OffGuid = 12, OffDescription = 542, OffType = 1128, OffNdisMedium = 1136, OffMedium = 1140, OffFlags = 1152, OffOper = 1156, OffMedia = 1164;
+    private const int OffIndex = 8, OffGuid = 12, OffDescription = 542, OffType = 1128, OffNdisMedium = 1136, OffMedium = 1140, OffFlags = 1152, OffOper = 1156, OffAdmin = 1160, OffMedia = 1164;
 
     /// <summary>Parse one MIB_IF_ROW2 (pure; tests feed it bytes).</summary>
     public static Row Parse(ReadOnlySpan<byte> r)
@@ -588,7 +702,8 @@ public static class WindowsIfTable
         if (z >= 0) desc = desc[..z];
         var flags = r[OffFlags];
         return new Row(I(r, OffIndex), new Guid(r.Slice(OffGuid, 16)), desc, I(r, OffType), I(r, OffMedium),
-            Hardware: (flags & 0x01) != 0, Filter: (flags & 0x02) != 0, Up: I(r, OffOper) == 1, Connected: I(r, OffMedia) != 2, Media: I(r, OffNdisMedium));
+            Hardware: (flags & 0x01) != 0, Filter: (flags & 0x02) != 0, Up: I(r, OffOper) == 1, Connected: I(r, OffMedia) != 2, Media: I(r, OffNdisMedium),
+            AdminUp: I(r, OffAdmin) != 2);
     }
 
     private static int I(ReadOnlySpan<byte> r, int off) => System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(r.Slice(off, 4));
@@ -707,27 +822,54 @@ public static class WindowsWlan
         HashSet<string> ids;
         lock (Gate)
         {
-            if (_cache is not { } c || DateTimeOffset.UtcNow - c.At > TimeSpan.FromSeconds(30)) _cache = (Enumerate(), DateTimeOffset.UtcNow);
-            ids = _cache.Value.Ids;
+            Refresh();
+            ids = _cache!.Value.Ids;
         }
         return Guid.TryParse(nicId.Trim('{', '}'), out var g) && ids.Contains(g.ToString("D"));
     }
 
-    private static HashSet<string> Enumerate()
+    /// <summary>True when Native Wi-Fi reports the software or hardware radio off for this adapter.</summary>
+    public static bool RadioOff(string? nicId)
+    {
+        if (string.IsNullOrWhiteSpace(nicId) || !OperatingSystem.IsWindows()) return false;
+        HashSet<string> off;
+        lock (Gate)
+        {
+            Refresh();
+            off = _radioOff;
+        }
+        return Guid.TryParse(nicId.Trim('{', '}'), out var g) && off.Contains(g.ToString("D"));
+    }
+
+    private static HashSet<string> _radioOff = new(StringComparer.OrdinalIgnoreCase);
+
+    private static void Refresh()
+    {
+        if (_cache is { } c && DateTimeOffset.UtcNow - c.At <= TimeSpan.FromSeconds(30)) return;
+        var (ids, radioOff) = Enumerate();
+        _cache = (ids, DateTimeOffset.UtcNow);
+        _radioOff = radioOff;
+    }
+
+    private static (HashSet<string> Ids, HashSet<string> RadioOff) Enumerate()
     {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var radioOff = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         IntPtr h = IntPtr.Zero, list = IntPtr.Zero;
         try
         {
-            if (WlanOpenHandle(2, IntPtr.Zero, out _, out h) != 0) return set;
-            if (WlanEnumInterfaces(h, IntPtr.Zero, out list) != 0) return set;
+            if (WlanOpenHandle(2, IntPtr.Zero, out _, out h) != 0) return (set, radioOff);
+            if (WlanEnumInterfaces(h, IntPtr.Zero, out list) != 0) return (set, radioOff);
             var n = Marshal.ReadInt32(list);
             const int itemSize = 16 + 512 + 4;   // GUID + WCHAR[256] + WLAN_INTERFACE_STATE
             for (var i = 0; i < n && i < 64; i++)
             {
                 var bytes = new byte[16];
                 Marshal.Copy(list + 8 + i * itemSize, bytes, 0, 16);
-                set.Add(new Guid(bytes).ToString("D"));
+                var guid = new Guid(bytes);
+                var id = guid.ToString("D");
+                set.Add(id);
+                if (IsRadioOff(h, guid)) radioOff.Add(id);
             }
         }
         catch (Exception) { }   // no wlanapi.dll (Server Core) or WLAN service stopped: description rules still apply
@@ -736,11 +878,273 @@ public static class WindowsWlan
             try { if (list != IntPtr.Zero) WlanFreeMemory(list); } catch { }
             try { if (h != IntPtr.Zero) WlanCloseHandle(h, IntPtr.Zero); } catch { }
         }
-        return set;
+        return (set, radioOff);
+    }
+
+    private static bool IsRadioOff(IntPtr handle, Guid guid)
+    {
+        IntPtr data = IntPtr.Zero;
+        try
+        {
+            if (WlanQueryInterface(handle, ref guid, 4 /* wlan_intf_opcode_radio_state */, IntPtr.Zero, out _, out data, out _) != 0 || data == IntPtr.Zero)
+                return false;
+            var phys = Marshal.ReadInt32(data);
+            const int phySize = 12;   // dwPhyIndex + software + hardware DOT11_RADIO_STATE
+            for (var i = 0; i < phys && i < 64; i++)
+            {
+                var software = Marshal.ReadInt32(data + 4 + i * phySize + 4);
+                var hardware = Marshal.ReadInt32(data + 4 + i * phySize + 8);
+                if (software == 2 || hardware == 2) return true;   // dot11_radio_state_off
+            }
+        }
+        catch (Exception) { }
+        finally { try { if (data != IntPtr.Zero) WlanFreeMemory(data); } catch { } }
+        return false;
     }
 
     [DllImport("wlanapi.dll")] private static extern int WlanOpenHandle(uint dwClientVersion, IntPtr pReserved, out uint pdwNegotiatedVersion, out IntPtr phClientHandle);
     [DllImport("wlanapi.dll")] private static extern int WlanEnumInterfaces(IntPtr hClientHandle, IntPtr pReserved, out IntPtr ppInterfaceList);
+    [DllImport("wlanapi.dll")] private static extern int WlanQueryInterface(IntPtr hClientHandle, ref Guid pInterfaceGuid, int opCode, IntPtr pReserved, out int pdwDataSize, out IntPtr ppData, out int pWlanOpcodeValueType);
     [DllImport("wlanapi.dll")] private static extern void WlanFreeMemory(IntPtr pMemory);
     [DllImport("wlanapi.dll")] private static extern int WlanCloseHandle(IntPtr hClientHandle, IntPtr pReserved);
+}
+
+/// <summary>
+/// [2027-01-01] Maps each Hyper-V vEthernet adapter to the physical NIC bound to its external switch.
+/// Prefers MSFT_NetAdapterBindingSettingData in root\StandardCimv2 (no admin). Falls back to
+/// root\virtualization\v2 when that namespace is readable. Linux / macOS never call this.
+/// </summary>
+public static class WindowsHyperV
+{
+    public sealed record CimNic(string Id, string Name, string Description, string Guid);
+    public sealed record CimBind(string AdapterName, string ComponentId, bool Enabled);
+
+    private static (IReadOnlyList<AdapterInfo> Bound, DateTimeOffset At, int Count)? _cache;
+    private static readonly object Gate = new();
+
+    /// <summary>Fill <see cref="AdapterInfo.Members"/> for Hyper-V switches. No-op when the lookup finds nothing.</summary>
+    [SupportedOSPlatform("windows")]
+    public static IReadOnlyList<AdapterInfo> Bind(IReadOnlyList<AdapterInfo> all)
+    {
+        if (!OperatingSystem.IsWindows() || all.Count == 0) return all;
+        lock (Gate)
+        {
+            if (_cache is { } c && DateTimeOffset.UtcNow - c.At < TimeSpan.FromSeconds(30) && c.Count == all.Count)
+                return c.Bound;
+        }
+        IReadOnlyList<AdapterInfo> bound;
+        try { bound = Bind(all, ReadNics(), ReadBindings(), ReadSwitchPorts()); }
+        catch (Exception) { bound = all; }
+        lock (Gate) _cache = (bound, DateTimeOffset.UtcNow, all.Count);
+        return bound;
+    }
+
+    /// <summary>Pure mapping used by tests and by <see cref="Bind(IReadOnlyList{AdapterInfo})"/>.</summary>
+    public static IReadOnlyList<AdapterInfo> Bind(IReadOnlyList<AdapterInfo> all, IReadOnlyList<CimNic> nics, IReadOnlyList<CimBind> binds,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? switchPorts = null)
+    {
+        if (all.Count == 0) return all;
+        var byName = nics.Where(n => n.Name.Length > 0).GroupBy(n => n.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var byGuid = nics.Where(n => n.Guid.Length > 0).GroupBy(n => NormGuid(n.Guid), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var idByNic = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in all)
+        {
+            if (!string.IsNullOrWhiteSpace(a.Name) && byName.TryGetValue(a.Name, out var cn)) idByNic[cn.Id] = a.Id;
+        }
+        foreach (var n in nics)
+            if (!idByNic.ContainsKey(n.Id))
+            {
+                var match = all.FirstOrDefault(a => a.Id == n.Id);
+                if (match is not null) idByNic[n.Id] = match.Id;
+            }
+
+        var boundPhysical = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var b in binds)
+        {
+            if (!b.Enabled) continue;
+            if (!IsSwitchComponent(b.ComponentId)) continue;
+            if (byName.TryGetValue(b.AdapterName, out var nic) && idByNic.TryGetValue(nic.Id, out var id))
+                boundPhysical.Add(id);
+        }
+
+        var map = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        foreach (var a in all)
+        {
+            if (!IsHyperVSwitch(a)) continue;
+            if (GameLink.IsNatOrInternalSwitch(a) || IsNatName(a, nics))
+            {
+                map[a.Id] = Array.Empty<string>();
+                continue;
+            }
+            if (switchPorts is not null && switchPorts.TryGetValue(SwitchKey(a, nics), out var ports) && ports.Count > 0)
+            {
+                var ids = ports.Select(p => ResolvePort(p, byGuid, idByNic, all)).Where(id => id is not null).Select(id => id!).Distinct().ToList();
+                if (ids.Count > 0) { map[a.Id] = ids; continue; }
+            }
+            if (boundPhysical.Count == 1)
+                map[a.Id] = boundPhysical.ToList();
+        }
+
+        if (map.Count == 0) return all;
+        return all.Select(a => map.TryGetValue(a.Id, out var m) ? a with { Members = m } : a).ToList();
+    }
+
+    private static bool IsSwitchComponent(string id)
+    {
+        var c = (id ?? "").ToLowerInvariant();
+        return c is "vms_pp" or "ms_vmsmp" or "vms_vsf" || c.Contains("vmsmp") || c.Contains("vms_pp");
+    }
+
+    private static bool IsHyperVSwitch(AdapterInfo a)
+    {
+        var s = ((a.Name ?? "") + " " + (a.Facts.Description ?? "")).ToLowerInvariant();
+        return s.Contains("vethernet") || s.Contains("hyper-v virtual ethernet");
+    }
+
+    private static bool IsNatName(AdapterInfo a, IReadOnlyList<CimNic> nics)
+    {
+        var name = a.Name;
+        if (string.IsNullOrWhiteSpace(name))
+            name = nics.FirstOrDefault(n => n.Id == a.Id)?.Name;
+        var s = (name ?? "").ToLowerInvariant();
+        return s.Contains("default switch") || s.Contains("wsl") || s.Contains("(internal");
+    }
+
+    private static string SwitchKey(AdapterInfo a, IReadOnlyList<CimNic> nics)
+    {
+        var name = a.Name ?? nics.FirstOrDefault(n => n.Id == a.Id)?.Name ?? "";
+        var open = name.IndexOf('(');
+        var close = name.LastIndexOf(')');
+        if (open >= 0 && close > open) return name[(open + 1)..close];
+        return name;
+    }
+
+    private static string? ResolvePort(string port, Dictionary<string, CimNic> byGuid, Dictionary<string, string> idByNic, IReadOnlyList<AdapterInfo> all)
+    {
+        var g = NormGuid(port);
+        if (byGuid.TryGetValue(g, out var nic) && idByNic.TryGetValue(nic.Id, out var id)) return id;
+        if (all.Any(a => a.Id == port)) return port;
+        return all.FirstOrDefault(a => string.Equals(NormGuid(a.Name ?? ""), g, StringComparison.OrdinalIgnoreCase))?.Id;
+    }
+
+    private static string NormGuid(string s) => s.Trim().Trim('{', '}').ToLowerInvariant();
+
+    [SupportedOSPlatform("windows")]
+    private static IReadOnlyList<CimNic> ReadNics()
+    {
+        var list = new List<CimNic>();
+        foreach (var o in Query(@"root\StandardCimv2", "SELECT Name, InterfaceIndex, InterfaceGuid, InterfaceDescription FROM MSFT_NetAdapter"))
+        {
+            var idx = Str(o, "InterfaceIndex");
+            if (idx.Length == 0) continue;
+            list.Add(new CimNic(idx, Str(o, "Name"), Str(o, "InterfaceDescription"), Str(o, "InterfaceGuid")));
+        }
+        return list;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static IReadOnlyList<CimBind> ReadBindings()
+    {
+        var list = new List<CimBind>();
+        foreach (var o in Query(@"root\StandardCimv2", "SELECT Name, ComponentID, Enabled FROM MSFT_NetAdapterBindingSettingData"))
+            list.Add(new CimBind(Str(o, "Name"), Str(o, "ComponentID"), Bool(o, "Enabled")));
+        return list;
+    }
+
+    /// <summary>Switch ElementName → physical NIC GUIDs. Empty when Hyper-V WMI is unavailable (needs extra rights on some PCs).</summary>
+    [SupportedOSPlatform("windows")]
+    private static IReadOnlyDictionary<string, IReadOnlyList<string>>? ReadSwitchPorts()
+    {
+        try
+        {
+            var map = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var sw in QueryObjects(@"root\virtualization\v2", "SELECT * FROM Msvm_VirtualEthernetSwitch"))
+            {
+                var element = Str(sw, "ElementName");
+                if (element.Length == 0) continue;
+                var ports = new List<string>();
+                try
+                {
+                    foreach (ManagementObject port in sw.GetRelated("Msvm_EthernetSwitchPort"))
+                    {
+                        try
+                        {
+                            foreach (ManagementObject alloc in port.GetRelated("Msvm_EthernetPortAllocationSettingData"))
+                            {
+                                var host = alloc["HostResource"] as string[] ?? Array.Empty<string>();
+                                foreach (var path in host)
+                                {
+                                    var guid = GuidFromPath(path);
+                                    if (guid.Length > 0) ports.Add(guid);
+                                }
+                            }
+                        }
+                        catch (Exception) { }
+                        try
+                        {
+                            foreach (ManagementObject lan in port.GetRelated("Msvm_LANEndpoint"))
+                            {
+                                foreach (ManagementObject ext in lan.GetRelated("Msvm_ExternalEthernetPort"))
+                                {
+                                    var guid = Str(ext, "DeviceID");
+                                    if (guid.Length == 0) guid = Str(ext, "Name");
+                                    if (guid.Length > 0) ports.Add(guid);
+                                }
+                            }
+                        }
+                        catch (Exception) { }
+                    }
+                }
+                catch (Exception) { }
+                if (ports.Count > 0) map[element] = ports;
+            }
+            return map.Count > 0 ? map.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<string>)kv.Value, StringComparer.OrdinalIgnoreCase) : null;
+        }
+        catch (Exception) { return null; }
+    }
+
+    private static string GuidFromPath(string path)
+    {
+        var i = path.IndexOf("DeviceID=", StringComparison.OrdinalIgnoreCase);
+        if (i < 0) i = path.IndexOf("Name=", StringComparison.OrdinalIgnoreCase);
+        if (i < 0) return "";
+        var rest = path[(path.IndexOf('=', i) + 1)..].Trim().Trim('"');
+        var end = rest.IndexOfAny(new[] { '"', ',' });
+        return end >= 0 ? rest[..end] : rest;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static IEnumerable<ManagementBaseObject> Query(string ns, string wql)
+    {
+        foreach (var o in QueryObjects(ns, wql)) yield return o;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static List<ManagementObject> QueryObjects(string ns, string wql)
+    {
+        var list = new List<ManagementObject>();
+        if (!OperatingSystem.IsWindows()) return list;
+        try
+        {
+            var scope = new ManagementScope(@"\\.\" + ns);
+            scope.Connect();
+            using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery(wql));
+            foreach (ManagementObject o in searcher.Get()) list.Add(o);
+        }
+        catch (Exception) { }
+        return list;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static string Str(ManagementBaseObject o, string name)
+    {
+        try { return o[name]?.ToString()?.Trim() ?? ""; } catch (Exception) { return ""; }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static bool Bool(ManagementBaseObject o, string name)
+    {
+        try { return o[name] is bool b ? b : string.Equals(o[name]?.ToString(), "True", StringComparison.OrdinalIgnoreCase); }
+        catch (Exception) { return false; }
+    }
 }
