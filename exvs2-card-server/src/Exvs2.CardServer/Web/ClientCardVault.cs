@@ -245,7 +245,7 @@ public static class ClientCardVault
                 var p = ReadUpload(b);
                 var plan = svc.Plan(p);
                 CardExchange.ImportReport? stats = null;
-                if (p.ServerData is { Length: > 0 } sd) stats = CardExchange.Import(ctx.Cards, new StringReader(sd), "backup", dryRun: true);
+                if (p.ServerData is { Length: > 0 } sd) stats = CardExchange.Import(ctx.Cards, new StringReader(sd), "backup", dryRun: true, onlyUids: VaultUids(rt, p));
                 return new { total = plan.Total, add = plan.New, already = plan.AlreadyHere, clashes = plan.Clashes, clashLabels = plan.ClashLabels, hasStats = plan.HasStats, statsNew = stats?.Imported ?? 0, statsHere = stats?.SkippedExisting ?? 0 };
             }));
         });
@@ -258,11 +258,49 @@ public static class ClientCardVault
                 var plan = svc.Plan(p);
                 var added = svc.Import(p);
                 var statsAdded = 0;
-                if (p.ServerData is { Length: > 0 } sd) statsAdded = CardExchange.Import(ctx.Cards, new StringReader(sd), "backup", dryRun: false).Imported;
+                if (p.ServerData is { Length: > 0 } sd) statsAdded = CardExchange.Import(ctx.Cards, new StringReader(sd), "backup", dryRun: false, onlyUids: VaultUids(rt, p)).Imported;
+                NoteImportedAccess(rt, ctx);
                 var msg = added == 0 ? "All the cards in that backup are already in Your cards." : $"Added {added} card(s) to Your cards." + (plan.Clashes > 0 ? $" {plan.Clashes} card(s) were left out because they clash with a card you already have." : "");
                 rt.Log.Info("cards", msg + (statsAdded > 0 ? $" Restored stats for {statsAdded} card(s)." : ""));
                 return new { message = msg, added, statsAdded, view = View(false) };
             }));
         });
+    }
+
+    static HashSet<string> VaultUids(ClientRuntime rt, CardBackupFile.Payload p)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        var mine = rt.Games.Vault.All();
+        foreach (var m in mine) if (!string.IsNullOrEmpty(m.Entry.Uid)) set.Add(m.Entry.Uid);
+        foreach (var c in p.Cards)
+        {
+            var id = c.Identity;
+            if (!id.Valid) continue;
+            var uid = CardVault.UidOf(id);
+            if (mine.Any(m => m.Entry.Uid != uid && m.Card.SameCard(id))) continue;
+            set.Add(uid);
+        }
+        return set;
+    }
+
+    static void NoteImportedAccess(ClientRuntime rt, ServerContext ctx)
+    {
+        try
+        {
+            foreach (var v in rt.Games.Vault.All())
+            {
+                var id = rt.Games.Vault.Identity(v.Entry.Id);
+                if (id is not { Valid: true }) continue;
+                if (ctx.Cards.FindByUid(CardVault.UidOf(id)) is { } rec)
+                    ctx.Cards.NoteAccessCode(rec.CardId, id.AccessCode);
+            }
+            foreach (var f in rt.Games.List())
+            {
+                if (CardIdentity.ReadFolder(f.Path) is not { Valid: true } folder) continue;
+                if (ctx.Cards.FindByUid(CardVault.UidOf(folder)) is { } rec)
+                    ctx.Cards.NoteAccessCode(rec.CardId, folder.AccessCode);
+            }
+        }
+        catch (Exception) { }
     }
 }

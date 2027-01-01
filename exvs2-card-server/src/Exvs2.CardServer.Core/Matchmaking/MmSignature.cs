@@ -392,6 +392,7 @@ public static class MmTrust
 public sealed class MmSignatureHandler : DelegatingHandler
 {
     public const string NonceHeader = "X-MM-Nonce", SigHeader = "X-MM-Sig", KeyHeader = "X-MM-Key";
+    public static readonly HttpRequestOptionsKey<bool> SignedOkKey = new("exvs2-mm-signed");
     private readonly long _maxReply;
     private readonly bool _rememberIdentity;
 
@@ -426,6 +427,7 @@ public sealed class MmSignatureHandler : DelegatingHandler
             res.Dispose();
             throw new HttpRequestException($"Matchmaker reply refused ({why}). See Settings → Security.", null, HttpStatusCode.BadGateway);
         }
+        request.Options.Set(SignedOkKey, ok);
         var content = new ByteArrayContent(body);
         foreach (var h in res.Content.Headers) content.Headers.TryAddWithoutValidation(h.Key, h.Value);
         content.Headers.ContentLength = body.Length;

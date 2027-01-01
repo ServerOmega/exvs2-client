@@ -109,13 +109,17 @@ public static class PreviousClientData
     {
         Directory.CreateDirectory(dest);
         var n = 0;
-        foreach (var dir in Directory.EnumerateDirectories(src, "*", SearchOption.AllDirectories))
+        var walk = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        var destRoot = Path.GetFullPath(dest);
+        foreach (var dir in Directory.EnumerateDirectories(src, "*", walk))
         {
             var rel = Path.GetRelativePath(src, dir);
-            if (rel.Contains("bak-import", StringComparison.OrdinalIgnoreCase)) continue;
-            Directory.CreateDirectory(Path.Combine(dest, rel));
+            if (rel.Contains("bak-import", StringComparison.OrdinalIgnoreCase) || HasDotDot(rel)) continue;
+            var made = Path.GetFullPath(Path.Combine(dest, rel));
+            if (!IsUnder(destRoot, made)) continue;
+            Directory.CreateDirectory(made);
         }
-        foreach (var file in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories))
+        foreach (var file in Directory.EnumerateFiles(src, "*", walk))
         {
             var name = Path.GetFileName(file);
             if (SkipNames.Contains(name) || name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) continue;
@@ -124,8 +128,11 @@ public static class PreviousClientData
             // never copy a game or hook binary if one was misplaced in data
             if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("XINPUT9_1_0.dll", StringComparison.OrdinalIgnoreCase)) continue;
+            try { if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) continue; } catch (Exception) { continue; }
             var rel = Path.GetRelativePath(src, file);
-            var to = Path.Combine(dest, rel);
+            if (HasDotDot(rel)) continue;
+            var to = Path.GetFullPath(Path.Combine(dest, rel));
+            if (!IsUnder(destRoot, to)) continue;
             if (!overwrite && File.Exists(to)) continue;
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
             File.Copy(file, to, overwrite: overwrite);
@@ -133,6 +140,13 @@ public static class PreviousClientData
         }
         return n;
     }
+
+    internal static bool HasDotDot(string rel) =>
+        rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(p => p == "..");
+
+    static bool IsUnder(string root, string path) =>
+        path.Equals(root, StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     static bool PathsEqual(string a, string b) =>
         string.Equals(Path.GetFullPath(a).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),

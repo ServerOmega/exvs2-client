@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Exvs2.CardServer.Core.Config;
+using Exvs2.CardServer.Core.Game;
 using Exvs2.CardServer.Core.Matchmaking;
 using Exvs2.CardServer.Core.Security;
 using Exvs2.CardServer.Local.GameFiles;
@@ -42,7 +43,25 @@ public class BanOfflineTests
         var ban = new ModerationView(new[] { new ModerationLine("x", "card_banned", "Griefing", null, "local", "card-ban") }, DateTimeOffset.UtcNow);
         Assert.Equal("Banned: Griefing. Offline play still works.", ModerationText.OfflineBanner(ban, East));
         var timeout = new ModerationView(new[] { new ModerationLine("x", "card_timeout", "Griefing", Until, "local", "card-timeout") }, DateTimeOffset.UtcNow);
-        Assert.Equal("Banned: Griefing until December 16, 2026, 1:00 PM. Offline play still works.", ModerationText.OfflineBanner(timeout, East));
+        Assert.Equal("Timed out: Griefing until December 16, 2026, 1:00 PM. Offline play still works.", ModerationText.OfflineBanner(timeout, East));
+    }
+
+    [Fact]
+    public async Task Adding_a_matchmaker_holds_cab_boots_until_the_first_ban_check()
+    {
+        await using var c = await TestClient.Start();
+        var handler = new GateHandler();
+        c.Rt.Moderation.Handler = () => handler;
+        Cab(c, "CAB1", "FAKEPCB00001");
+        PointAtMatchmaker(c);
+        var check = c.Rt.Moderation.OnceAsync(CancellationToken.None);
+        await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(c.Rt.Moderation.HoldBoot);
+        Assert.False(c.Rt.Server!.Context.Game.CabIntegrityBoot!(Redact.Serial("FAKEPCB00001"), IPAddress.Loopback));
+        handler.Release.TrySetResult();
+        await check;
+        Assert.False(c.Rt.Moderation.HoldBoot);
+        Assert.True(c.Rt.Server!.Context.Game.CabIntegrityBoot!(Redact.Serial("FAKEPCB00001"), IPAddress.Loopback));
     }
 
     [Fact]
@@ -57,8 +76,8 @@ public class BanOfflineTests
         PointAtMatchmaker(c);
 
         var game = c.Rt.Server!.Context.Game;
-        Assert.True(game.CabIntegrityBoot!(Redact.Serial("FAKEPCB00001"), IPAddress.Loopback));
-        Assert.True(game.CabIntegrityBoot!(Redact.Serial("FAKEPCB00002"), IPAddress.Loopback));
+        AssertHeldUntilChecked(c, game, "FAKEPCB00001");
+        AssertHeldUntilChecked(c, game, "FAKEPCB00002");
 
         await c.Rt.Moderation.OnceAsync(CancellationToken.None);
 
@@ -90,7 +109,7 @@ public class BanOfflineTests
         Cab(c, "CAB1", "FAKEPCB00001");
         PointAtMatchmaker(c);
         var game = c.Rt.Server!.Context.Game;
-        Assert.True(game.CabIntegrityBoot!(Redact.Serial("FAKEPCB00001"), IPAddress.Loopback));
+        AssertHeldUntilChecked(c, game, "FAKEPCB00001");
 
         await c.Rt.Moderation.OnceAsync(CancellationToken.None);
 
@@ -130,7 +149,7 @@ public class BanOfflineTests
         Cab(c, "CAB1", "FAKEPCB00001");
         PointAtMatchmaker(c);
         var game = c.Rt.Server!.Context.Game;
-        Assert.True(game.CabIntegrityBoot!(Redact.Serial("FAKEPCB00001"), IPAddress.Loopback));
+        AssertHeldUntilChecked(c, game, "FAKEPCB00001");
 
         await c.Rt.Moderation.OnceAsync(CancellationToken.None);
         Assert.True(c.Rt.Moderation.CabsOffline);
@@ -159,7 +178,7 @@ public class BanOfflineTests
         var game = c.Rt.Server!.Context.Game;
         var entry = c.Rt.Games.List().First(g => g.Name == "CAB1");
         Assert.True(c.Rt.Parity.NetcodeGate.Fresh(entry).Blocks);
-        Assert.False(game.CabIntegrityBoot!(Redact.Serial("FAKEPCB00001"), IPAddress.Loopback));
+        AssertHeldUntilChecked(c, game, "FAKEPCB00001");
 
         await c.Rt.Moderation.OnceAsync(CancellationToken.None);
         Assert.True(c.Rt.Moderation.CabsOffline);
@@ -220,6 +239,13 @@ public class BanOfflineTests
 
     static Request Ping(FakeCab cab) { var r = cab.R(MethodType.MthdPing); r.Ping = new Request.Types.Ping(); return r; }
 
+    /// <summary>A newly chosen matchmaker holds boots until its first ban check finishes. The background poll may already have finished that check.</summary>
+    static void AssertHeldUntilChecked(TestClient c, GameService game, string serial)
+    {
+        if (c.Rt.Moderation.HoldBoot)
+            Assert.False(game.CabIntegrityBoot!(Redact.Serial(serial), IPAddress.Loopback));
+    }
+
     sealed class StickyHandler : HttpMessageHandler
     {
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
@@ -233,5 +259,18 @@ public class BanOfflineTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => throw new HttpRequestException("down");
+    }
+
+    sealed class GateHandler : HttpMessageHandler
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"blocked":false}""", Encoding.UTF8, "application/json") };
+        }
     }
 }

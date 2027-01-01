@@ -99,6 +99,8 @@ public sealed class HubServer : IAsyncDisposable
     private readonly KeyedRateLimiter? _connects;
     private readonly ConcurrentDictionary<string, int> _pendingByIp = new();
     private int _pending;
+    readonly object _admitGate = new();
+    readonly Dictionary<string, (string PassId, IPAddress? Ip, long At)> _admitHold = new(StringComparer.Ordinal);
 
     public HubServer(HubOptions options)
     {
@@ -129,12 +131,23 @@ public sealed class HubServer : IAsyncDisposable
             Admit = (passId, name) =>
             {
                 if (card.BannedCards.Contains(passId)) return "this card may not use this hub";
-                // Limits count different cards (the same card listing LMs while its relay runs is one card).
-                var live = _relays.Values.Where(r => r.CardPassId is not null && r.CardPassId != passId && !r.Closed).ToList();
-                if (live.Select(r => r.CardPassId).Distinct().Count() >= card.MaxCardRelays) return "this hub has no room for more card sign-ins right now";
-                if (live.Where(r => Equals(r.RemoteIp, ip)).Select(r => r.CardPassId).Distinct().Count() >= card.MaxCardsPerIp)
-                    return $"at most {card.MaxCardsPerIp} cards can sign in from one address";
-                return null;
+                lock (_admitGate)
+                {
+                    // Limits count different cards (the same card listing LMs while its relay runs is one card).
+                    var nowHold = Environment.TickCount64;
+                    foreach (var stale in _admitHold.Where(kv => nowHold - kv.Value.At > 30_000).Select(kv => kv.Key).ToList())
+                        _admitHold.Remove(stale);
+                    var live = _relays.Values.Where(r => r.CardPassId is not null && r.CardPassId != passId && !r.Closed).ToList();
+                    var held = _admitHold.Values.Where(h => h.PassId != passId).ToList();
+                    var cards = live.Select(r => r.CardPassId!).Concat(held.Select(h => h.PassId)).Distinct().Count();
+                    if (cards >= card.MaxCardRelays) return "this hub has no room for more card sign-ins right now";
+                    var fromIp = live.Where(r => Equals(r.RemoteIp, ip)).Select(r => r.CardPassId!)
+                        .Concat(held.Where(h => Equals(h.Ip, ip)).Select(h => h.PassId)).Distinct().Count();
+                    if (fromIp >= card.MaxCardsPerIp)
+                        return $"at most {card.MaxCardsPerIp} cards can sign in from one address";
+                    _admitHold[passId + "\n" + name] = (passId, ip, Environment.TickCount64);
+                    return null;
+                }
             },
         };
     }
@@ -362,6 +375,8 @@ public sealed class HubServer : IAsyncDisposable
         await using var inLine = new DelayLine(_o.InjectRttMs - _o.InjectRttMs / 2, _o.InjectJitterMs - _o.InjectJitterMs / 2);
         var session = new RelaySession(name, conn, outLine, conn.RelayId == ControlId ? null : _o.AllowedLmsFor(conn.RelayId), _cts.Token) { IsControl = conn.CardPassId is null && conn.RelayId == ControlId, CardPassId = conn.CardPassId, CardStore = conn.CardStore, Tcp = tcp };
         _relays[id] = session;
+        if (session.CardPassId is { } admitted)
+            lock (_admitGate) _admitHold.Remove(admitted + "\n" + name);
         session.Remote = remote;
         session.RemoteIp = (tcp.Client.RemoteEndPoint as IPEndPoint)?.Address is { } rip ? (rip.IsIPv4MappedToIPv6 ? rip.MapToIPv4() : rip) : null;
         try

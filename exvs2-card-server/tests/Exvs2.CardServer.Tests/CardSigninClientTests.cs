@@ -54,13 +54,13 @@ public sealed class CardSigninClientTests : IDisposable
         Assert.Null(rows["c"].Hub);
         Assert.Null(rows["d"].Hub);
         Assert.DoesNotContain("leak", System.Text.Json.JsonSerializer.Serialize(r.Rows));
-        Assert.Equal("http://mm.example.net:28080", LmSettings.NormalizePassUrl(rows["a"].MatchUrl));
+        Assert.Null(LmSettings.NormalizePassUrl(rows["a"].MatchUrl));
     }
 
     [Theory]
-    [InlineData("http://mm.example.net:28080/match", "http://mm.example.net:28080")]
+    [InlineData("http://mm.example.net:28080/match", null)]
     [InlineData("https://mm.example.net/", "https://mm.example.net")]
-    [InlineData("mm.example.net:28080", "http://mm.example.net:28080")]
+    [InlineData("mm.example.net:28080", "https://mm.example.net:28080")]
     [InlineData("http://mm.example.net/other", null)]
     [InlineData("http://u:p@mm.example.net", null)]
     [InlineData("ftp://mm.example.net", null)]
@@ -70,7 +70,7 @@ public sealed class CardSigninClientTests : IDisposable
     [Fact]
     public void Card_mode_validates_without_a_token()
     {
-        var s = new LmSettings { Mode = LmMode.Relay, HubHost = "hub.example.net", HubAuth = "card", HubPassUrl = "http://mm.example.net:28080", HubKey = Fp };
+        var s = new LmSettings { Mode = LmMode.Relay, HubHost = "hub.example.net", HubAuth = "card", HubPassUrl = "https://mm.example.net:28080", HubKey = Fp };
         Assert.Null(s.Validate());
         var badKey = s.Clone(); badKey.HubKey = "short"; Assert.Contains("fingerprint", badKey.Validate());
         var noPass = s.Clone(); noPass.HubPassUrl = ""; Assert.Contains("master list", noPass.Validate());
@@ -117,7 +117,7 @@ public sealed class CardSigninClientTests : IDisposable
         await using var _ = hub;
         var fake = new FakeIssuer(issuer);
         await using var lm = new LmModule(_dir, new LogFeed()) { PassHttp = new HttpClient(fake), CardKeyFor = uid => uid == "card-1" ? OwnerKey(1) : null };
-        var card = new LmSettings { HubAuth = "card", HubPassUrl = "http://mm.example.net:28080", HubKey = CardSignin.Fingerprint(CardSignin.PublicKey(hubKey)), HubCardUid = "card-1" };
+        var card = new LmSettings { HubAuth = "card", HubPassUrl = "https://mm.example.net:28080", HubKey = CardSignin.Fingerprint(CardSignin.PublicKey(hubKey)), HubCardUid = "card-1" };
 
         var (ok, msg, lms) = await lm.ListHubLmsAsync(default, "127.0.0.1", hub.Port, null, card);
         Assert.True(ok, msg);
@@ -150,7 +150,7 @@ public sealed class CardSigninClientTests : IDisposable
         hub.Start();
         await using var _ = hub;
         await using var lm = new LmModule(_dir, new LogFeed()) { PassHttp = new HttpClient(new FakeIssuer(issuer, allow: _ => false)), CardKeyFor = _ => OwnerKey(1) };
-        var card = new LmSettings { HubAuth = "card", HubPassUrl = "http://mm.example.net:28080", HubKey = CardSignin.Fingerprint(CardSignin.PublicKey(hubKey)), HubCardUid = "card-1" };
+        var card = new LmSettings { HubAuth = "card", HubPassUrl = "https://mm.example.net:28080", HubKey = CardSignin.Fingerprint(CardSignin.PublicKey(hubKey)), HubCardUid = "card-1" };
         var r = await lm.ListHubLmsAsync(default, "127.0.0.1", hub.Port, null, card);
         Assert.False(r.Ok);
         Assert.Contains("banned", r.Message);

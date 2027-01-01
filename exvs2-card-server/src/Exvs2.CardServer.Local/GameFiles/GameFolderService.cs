@@ -625,6 +625,7 @@ public sealed class GameFolderService
             if (CabCards.Get(e.Id) is null) throw new GameFolderException(n ?? "This cab has no Client card yet.");
         }
         CabCards.SetUseClientCard(e.Id, on);
+        try { HookCard.Apply(e, on, null); } catch (Exception) { }
         _log?.Info("gamefolders", $"'{e.Name}' will use the {(on ? "Client card" : "folder card.ini")}.");
     }
 

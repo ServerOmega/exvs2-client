@@ -60,7 +60,15 @@ public sealed class CabIntegrityGate
     public IntegrityVerdict Fresh(GameFolderEntry g)
     {
         try { return _check.Evaluate(g.Path); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return IntegrityVerdict.Clean; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new IntegrityVerdict(new[]
+            {
+                new IntegrityProblem(IntegrityPart.Exe, IntegrityState.Unreadable),
+                new IntegrityProblem(IntegrityPart.Hook, IntegrityState.Unreadable),
+                new IntegrityProblem(IntegrityPart.Reader, IntegrityState.Unreadable),
+            });
+        }
     }
 
     /// <summary>
@@ -81,6 +89,11 @@ public sealed class CabIntegrityGate
     {
         var g = FolderFor(pcb, ip);
         if (g is null) return true;
+        if (!CabIntegrity.Judged(g.Path))
+        {
+            _held[g.Path] = new IntegrityVerdict(new[] { new IntegrityProblem(IntegrityPart.Exe, IntegrityState.Missing) });
+            return false;
+        }
         var v = Fresh(g);
         _held[g.Path] = v;
         Reshow(g);   // a boot is a fresh check: a dismissed banner line for this cab comes back if the file is still bad

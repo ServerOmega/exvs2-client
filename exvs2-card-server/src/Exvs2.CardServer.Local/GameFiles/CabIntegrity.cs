@@ -200,7 +200,9 @@ public sealed class CabIntegrity(GameExeTrust exes, HookTrust hooks, CardReaderT
     /// <summary>The folder's verdict right now (files are read each call; the exe and bngrw.dll hashes are remembered by size and write time).</summary>
     public IntegrityVerdict Evaluate(string? folder)
     {
-        if (!Judged(folder)) return IntegrityVerdict.Clean;
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return IntegrityVerdict.Clean;
+        if (!Judged(folder))
+            return new IntegrityVerdict(new[] { new IntegrityProblem(IntegrityPart.Exe, IntegrityState.Missing) });
         var list = new List<IntegrityProblem>();
         var hashes = new List<IntegrityHashCompare>();
         var e = exes.Evaluate(folder!, requireOfficial: true, forLaunch: false);

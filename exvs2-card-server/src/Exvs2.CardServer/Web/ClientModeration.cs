@@ -14,19 +14,23 @@ namespace Exvs2.CardServer.Web;
 /// </summary>
 public sealed class ClientModeration
 {
-    public const int MaxUrls = 4;
-    public const int MaxCards = 8;
-    public const int MaxCalls = 12;
+    public const int MaxUrls = 8;
+    public const int MaxCards = 32;
+    public const int MaxCalls = 256;
+    public const string StateFile = "moderation-offline.json";
 
     readonly ClientRuntime _rt;
     readonly ConcurrentDictionary<uint, long> _pilots = new();
     readonly object _gate = new();
     HttpClient? _http;
+    bool _testHandler;
     string _targets = "";
+    string _heldTargets = "";
     ModerationView? _view;
     bool _cabsOffline;
     string? _offlineLine;
     bool _loggedFail;
+    bool _firstCheckDone;
 
     /// <summary>Tests supply the handler. Production uses the usual matchmaker client (no redirects, signed when that is on).</summary>
     public Func<HttpMessageHandler?>? Handler { get; set; }
@@ -37,7 +41,38 @@ public sealed class ClientModeration
     /// <summary>Tests pin the zone used for the fallback sentence. The page still draws the end time in the browser's zone.</summary>
     public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Local;
 
-    public ClientModeration(ClientRuntime rt) => _rt = rt;
+    public ClientModeration(ClientRuntime rt)
+    {
+        _rt = rt;
+        LoadPersisted();
+    }
+
+    /// <summary>True after the first poll finishes, including a poll with no matchmaker to ask.</summary>
+    public bool FirstCheckDone
+    {
+        get { lock (_gate) return _firstCheckDone; }
+    }
+
+    /// <summary>True when a cab boot should wait: a matchmaker is configured and the first ban check has not finished.</summary>
+    public bool HoldBoot
+    {
+        get
+        {
+            string key;
+            try { key = string.Join("\n", Urls()); } catch (Exception) { key = ""; }
+            lock (_gate)
+            {
+                if (_cabsOffline) return true;
+                if (key.Length > 0 && _heldTargets != key)
+                {
+                    _firstCheckDone = false;
+                    _heldTargets = key;
+                }
+                if (_firstCheckDone) return false;
+            }
+            return key.Length > 0;
+        }
+    }
 
     /// <summary>The notice to show, or null when this PC is not blocked.</summary>
     public ModerationView? View()
@@ -83,18 +118,25 @@ public sealed class ClientModeration
         var key = string.Join("\n", urls);
         if (urls.Count == 0)
         {
-            Publish(null, key, cabOffline: false, offlineLine: null);
+            // No matchmaker to ask: keep the last explicit ban-offline flag. Do not lift a ban just because the URL list is empty.
+            Publish(null, key, cabOffline: null, offlineLine: null);
+            MarkChecked();
             return;
+        }
+        lock (_gate)
+        {
+            if (_targets.Length > 0 && _targets != key) _firstCheckDone = false;
         }
         var subjects = Subjects();
         var http = Client();
         var hits = new List<ModerationHit>();
         var any = false;
         var failed = false;
+        var truncated = false;
         var calls = 0;
         foreach (var url in urls)
         {
-            if (calls >= MaxCalls) break;
+            if (calls >= MaxCalls) { truncated = true; break; }
             ModerationRead first;
             try { first = await ModerationCheck.PostAsync(http, url, null, 0, ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { throw; }
@@ -105,7 +147,7 @@ public sealed class ClientModeration
             if (first.Kind is ModerationReadKind.Unsupported or ModerationReadKind.Failed) continue;
             foreach (var s in subjects)
             {
-                if (calls >= MaxCalls) break;
+                if (calls >= MaxCalls) { truncated = true; break; }
                 ModerationRead next;
                 try { next = await ModerationCheck.PostAsync(http, url, s.Access, s.Pilot, ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { throw; }
@@ -116,19 +158,86 @@ public sealed class ClientModeration
                 if (next.Kind == ModerationReadKind.Unsupported) break;
             }
         }
-        if (failed) LogFail();
+        if (failed || truncated) LogFail();
         else _loggedFail = false;
         var now = Clock?.Invoke() ?? DateTimeOffset.UtcNow;
         bool same;
         ModerationView? previous;
         lock (_gate) { same = _targets == key; previous = _view; }
         var nextView = ModerationText.Decide(asked: true, any, hits, previous, same, now, Zone);
-        // Only an explicit blocked or clear/unsupported answer moves cab offline mode. A failed check leaves it as it was.
-        bool? cabOffline = hits.Count > 0 ? true : any ? false : null;
+        // An explicit blocked answer puts cabs offline. A complete clear/unsupported round lifts it.
+        // Any failed or truncated call keeps the previous cab-offline flag, even if another call succeeded.
+        // A total read failure still leaves play alone (PR #98 fail-open) when no ban was persisted.
+        // If a ban was persisted and the check cannot finish, stay offline.
+        bool persisted;
+        lock (_gate) persisted = _cabsOffline;
+        bool? cabOffline = hits.Count > 0 ? true
+            : (failed || truncated) ? (persisted ? true : null)
+            : any ? false : null;
         string? offlineLine = cabOffline == true && nextView is { Blocked: true } ? ModerationText.OfflineBanner(nextView, Zone)
             : cabOffline == true ? "Banned: No reason was given. Offline play still works."
             : null;
         Publish(nextView, key, cabOffline, offlineLine);
+        MarkChecked();
+    }
+
+    void MarkChecked()
+    {
+        string key;
+        try { key = string.Join("\n", Urls()); } catch (Exception) { key = ""; }
+        lock (_gate) { _firstCheckDone = true; _heldTargets = key; }
+    }
+
+    void LoadPersisted()
+    {
+        try
+        {
+            var path = Path.Combine(_rt.Config.DataDir, StateFile);
+            if (!File.Exists(path)) return;
+            var raw = File.ReadAllText(path);
+            using var doc = System.Text.Json.JsonDocument.Parse(raw);
+            if (!PersistMacOk(doc.RootElement, raw)) { _cabsOffline = true; _offlineLine = "Banned: No reason was given. Offline play still works."; return; }
+            if (doc.RootElement.TryGetProperty("offline", out var off) && off.ValueKind == System.Text.Json.JsonValueKind.True)
+            {
+                _cabsOffline = true;
+                _offlineLine = doc.RootElement.TryGetProperty("line", out var line) ? line.GetString() : "Banned: No reason was given. Offline play still works.";
+            }
+        }
+        catch (Exception) { }
+    }
+
+    void SavePersisted(bool offline, string? line)
+    {
+        try
+        {
+            var path = Path.Combine(_rt.Config.DataDir, StateFile);
+            if (!offline) { try { File.Delete(path); } catch (Exception) { } return; }
+            var body = System.Text.Json.JsonSerializer.Serialize(new { offline = true, line });
+            File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new { offline = true, line, mac = PersistMac(body) }));
+        }
+        catch (Exception) { }
+    }
+
+    byte[] PersistKey()
+    {
+        var path = Path.Combine(_rt.Config.DataDir, "moderation-offline.key");
+        if (File.Exists(path) && File.ReadAllBytes(path) is { Length: 32 } k) return k;
+        var key = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+        Exvs2.CardServer.Core.Security.Secrets.OwnerOnlyFile.WriteAllBytes(path, key);
+        return File.ReadAllBytes(path);
+    }
+
+    string PersistMac(string body) =>
+        Convert.ToHexString(System.Security.Cryptography.HMACSHA256.HashData(PersistKey(), System.Text.Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
+
+    bool PersistMacOk(System.Text.Json.JsonElement root, string raw)
+    {
+        if (!root.TryGetProperty("mac", out var mac) || mac.GetString() is not { Length: 64 } got) return false;
+        var line = root.TryGetProperty("line", out var l) ? l.GetString() : null;
+        var body = System.Text.Json.JsonSerializer.Serialize(new { offline = true, line });
+        var want = PersistMac(body);
+        return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.ASCII.GetBytes(got.ToLowerInvariant()), System.Text.Encoding.ASCII.GetBytes(want));
     }
 
     void LogFail()
@@ -169,6 +278,7 @@ public sealed class ClientModeration
             }
             nowOffline = _cabsOffline;
         }
+        if (cabOffline is bool) SavePersisted(nowOffline, nowOffline ? offlineLine : null);
         if (!changed && !offlineChanged) return;
         try
         {
@@ -186,11 +296,14 @@ public sealed class ClientModeration
 
     HttpClient Client()
     {
-        if (_http is not null) return _http;
         var handler = Handler?.Invoke();
+        // Tests assign Handler after Start. Rebuild if the first client was the production one.
+        if (_http is not null && (handler is null || _testHandler)) return _http;
+        _http?.Dispose();
+        _testHandler = handler is not null;
         _http = handler is null
             ? MmHttp.Client(MmHttp.Signed(MmHttp.Handler()), TimeSpan.FromSeconds(4))
-            : MmHttp.Client(handler, TimeSpan.FromSeconds(4), disposeHandler: true);
+            : MmHttp.Client(new MarkSignedHandler(handler), TimeSpan.FromSeconds(4), disposeHandler: true);
         _http.DefaultRequestHeaders.UserAgent.TryParseAdd(BuildInfo.UserAgent);
         return _http;
     }
@@ -279,4 +392,15 @@ public sealed class ClientModeration
     }
 
     public readonly record struct Subject(string? Access, uint Pilot);
+
+    /// <summary>Tests supply their own handler. Mark those replies signed so existing ban tests keep working.</summary>
+    sealed class MarkSignedHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var res = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            request.Options.Set(MmSignatureHandler.SignedOkKey, true);
+            return res;
+        }
+    }
 }

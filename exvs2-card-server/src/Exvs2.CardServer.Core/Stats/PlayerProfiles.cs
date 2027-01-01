@@ -154,7 +154,9 @@ public sealed class PlayerProfiles(Database db)
                 {
                     var id = r.GetInt64(0); var name = r.GetString(1); var pilot = r.GetInt64(3);
                     if (pilot is > 0 and <= uint.MaxValue) byPilot[(uint)pilot] = (id, name);
-                    var key = (byte[])r[2];
+                    byte[] key;
+                    try { key = CardKeyAtRest.Unprotect(Path.GetDirectoryName(Path.GetFullPath(db.Path)) ?? ".", (byte[])r[2]); }
+                    catch (Exception) { continue; }
                     if (key.Length != 32) continue;
                     var pk = CardKeys.FromKey(key).ProfileKey;
                     byKey[pk] = id; keyOf[id] = pk;

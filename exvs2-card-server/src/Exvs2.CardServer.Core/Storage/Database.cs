@@ -161,6 +161,13 @@ public sealed class Database
             updated_at       INTEGER NOT NULL
         );
         """,
+        // 8: one leaderboard key belongs to one card. Older duplicates keep the lowest card_id.
+        """
+        DELETE FROM card_board_keys WHERE card_id NOT IN (
+            SELECT MIN(card_id) FROM card_board_keys GROUP BY board_key
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS card_board_keys_key ON card_board_keys(board_key);
+        """,
     };
 
     public static int LatestVersion => Migrations.Length;

@@ -38,7 +38,14 @@ public static class ModerationCheck
         {
             using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             var body = await ReadBodyAsync(resp, ct).ConfigureAwait(false);
-            return ModerationText.Read(resp, body);
+            var read = ModerationText.Read(resp, body);
+            if (read.Kind == ModerationReadKind.Unsupported) return read;
+            var signed = req.Options.TryGetValue(MmSignatureHandler.SignedOkKey, out var ok) && ok;
+            var httpUrl = Uri.TryCreate(matchUrl.Trim(), UriKind.Absolute, out var u) && u.Scheme == "http";
+            // Unsigned HTTP answers are not trusted. A clear needs a signed reply.
+            if (httpUrl && !signed) return new(ModerationReadKind.Failed, null);
+            if (read.Kind == ModerationReadKind.Clear && !signed) return new(ModerationReadKind.Failed, null);
+            return read;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
         {

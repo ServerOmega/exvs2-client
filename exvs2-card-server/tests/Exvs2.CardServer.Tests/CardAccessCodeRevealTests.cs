@@ -127,6 +127,7 @@ public sealed class CardAccessCodeRevealTests
             cfg["listen"]!["game"] = "http://0.0.0.0:" + port;
             File.WriteAllText(cfgPath, cfg.ToJsonString());
             File.WriteAllText(Path.Combine(dir, "data", "client.json"), "{\"lm\":{\"mode\":\"off\"},\"lanWebAccess\":true}");
+            File.WriteAllText(Path.Combine(dir, "data", "operator-password.json"), "{}");
         });
         await c.Post("api/op/cards/add-random", new { name = "Show" });
         var saved = c.Rt.Games.Vault.All().Single();

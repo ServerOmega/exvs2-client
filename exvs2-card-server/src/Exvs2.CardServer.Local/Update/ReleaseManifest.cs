@@ -139,17 +139,30 @@ public sealed class ManifestChecker(HttpClient http, IReadOnlyList<string>? keys
             using var r1 = await http.GetAsync(manifestUrl, ct);
             if (r1.StatusCode == System.Net.HttpStatusCode.NotFound) return new("no_releases", "No releases yet.", null);
             r1.EnsureSuccessStatusCode();
-            body = await r1.Content.ReadAsByteArrayAsync(ct);
-            if (body.Length > 1024 * 1024) return new("failed", "The release manifest is too large.", null);
+            body = await ReadCapped(r1, 1024 * 1024, ct);
             using var r2 = await http.GetAsync(manifestUrl + ReleaseManifest.SigSuffix, ct);
             if (!r2.IsSuccessStatusCode) return new("failed", "The release manifest has no signature.", null);
-            sig = await r2.Content.ReadAsByteArrayAsync(ct);
+            sig = await ReadCapped(r2, 64 * 1024, ct);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return new("failed", "Couldn't reach the release manifest.", null); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException) { return new("failed", "Couldn't reach the release manifest.", null); }
         var list = ReleaseManifest.Read(body, Encoding.UTF8.GetString(sig), keys);
         if (list is null) return new("failed", "The release manifest's signature is not valid.", null);
         if (!list.Any(r => r.Component == component)) return new("no_releases", "No releases yet.", null);
         var pick = ReleaseManifest.Pick(list, component, channel, current, rid);
         return pick is null ? new("up_to_date", $"Up to date ({current}).", null) : new("available", $"Version {pick.Version} is available.", pick);
+    }
+
+    static async Task<byte[]> ReadCapped(HttpResponseMessage r, int max, CancellationToken ct)
+    {
+        await using var s = await r.Content.ReadAsStreamAsync(ct);
+        using var ms = new MemoryStream();
+        var buf = new byte[8192];
+        int n;
+        while ((n = await s.ReadAsync(buf, ct)) > 0)
+        {
+            if (ms.Length + n > max) throw new IOException("download is larger than allowed");
+            ms.Write(buf, 0, n);
+        }
+        return ms.ToArray();
     }
 }

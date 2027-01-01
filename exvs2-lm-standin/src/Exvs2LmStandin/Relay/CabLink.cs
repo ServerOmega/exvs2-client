@@ -39,7 +39,9 @@ public sealed class CabLink
 
     private readonly List<Pending> _unacked = new();
     private readonly SortedDictionary<uint, CabMessage> _outOfOrder = new();
-    private readonly Dictionary<uint, (byte Kind, byte[][] Parts, int Have, int Total)> _fragments = new();
+    private readonly Dictionary<uint, (byte Kind, byte[][] Parts, int Have, int Total, long At)> _fragments = new();
+    const int MaxFragments = 64;
+    const long FragmentTtlMs = 15_000;
     private uint _outSeq;
     private uint _counter;
 
@@ -133,7 +135,8 @@ public sealed class CabLink
         var total = (int)BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(20));
         if (count <= 0 || count > 256 || idx < 0 || idx >= count || total < 0 || total > 1 << 20) return;
         if (seq <= HighestContiguous || _outOfOrder.ContainsKey(seq)) return; // already delivered
-        if (!_fragments.TryGetValue(seq, out var f)) f = (kind, new byte[count][], 0, total);
+        if (!_fragments.ContainsKey(seq)) SweepFragments();
+        if (!_fragments.TryGetValue(seq, out var f)) f = (kind, new byte[count][], 0, total, Environment.TickCount64);
         if (f.Parts.Length != count) return;
         if (f.Parts[idx] is null) { f.Parts[idx] = rec.Payload; f.Have++; }
         _fragments[seq] = f;
@@ -195,5 +198,14 @@ public sealed class CabLink
         HighestContiguous = 0;
         LastPeerPing = null;
         TicksSent = 0;
+    }
+
+    void SweepFragments()
+    {
+        var now = Environment.TickCount64;
+        foreach (var seq in _fragments.Where(kv => now - kv.Value.At > FragmentTtlMs).Select(kv => kv.Key).ToList())
+            _fragments.Remove(seq);
+        while (_fragments.Count >= MaxFragments)
+            _fragments.Remove(_fragments.MinBy(kv => kv.Value.At).Key);
     }
 }
