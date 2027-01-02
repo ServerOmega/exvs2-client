@@ -791,8 +791,10 @@ public sealed class PortMapTests
         else Assert.Empty(up.Calls);
     }
 
-    [Fact]
-    public async Task The_game_port_mapping_prefers_the_48000_seat_socket_over_lan_discovery()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_game_port_mapping_prefers_the_48000_seat_socket_over_lan_discovery(bool wildcard)
     {
         await using var c = await TestClient.Start();
         c.Rt.AutoNetwork.Adapters = () => new[]
@@ -807,7 +809,7 @@ public sealed class PortMapTests
         map.UdpBindings = () => new[]
         {
             new ClientPortMap.UdpBind(100, 49000, IPAddress.Parse("192.168.1.51")),
-            new ClientPortMap.UdpBind(100, 48001, Pc),
+            new ClientPortMap.UdpBind(100, 48001, wildcard ? IPAddress.Any : Pc),
         };
         await map.TickAsync();
         Assert.Null(map.RouteWarning);

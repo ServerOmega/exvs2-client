@@ -106,8 +106,12 @@ public sealed class ClientPortMap : IAsyncDisposable
                 continue;
             }
             if (!on) continue;
-            var ip = playBinds.Select(b => b.Address).FirstOrDefault(a => MappedAddress(a, routed));
-            ip ??= discoveryBinds.Select(b => b.Address).FirstOrDefault(a => MappedAddress(a, routed));
+            // A wildcard listens on the routed adapter too. Don't send it to discovery,
+            // which would choose the first gateway instead of the OS route.
+            IPAddress? MappingAddress(List<UdpBind> sockets) =>
+                sockets.Select(b => b.Address).FirstOrDefault(routed.Contains)
+                ?? (sockets.Any(b => b.Address.Equals(IPAddress.Any)) ? primary?.Address : null);
+            var ip = MappingAddress(playBinds) ?? MappingAddress(discoveryBinds);
             if (ip is null && c.PcbIp is { Length: > 0 } s && IPAddress.TryParse(s, out var parsed))
             {
                 // Linux has no UDP-table reader. A saved cab address that is still on this PC but not on the
@@ -137,8 +141,6 @@ public sealed class ClientPortMap : IAsyncDisposable
     static bool UnroutedBind(IPAddress address, HashSet<IPAddress> routed) =>
         !address.Equals(IPAddress.Any) && !IPAddress.IsLoopback(address) && routed.Count > 0 && !routed.Contains(address);
 
-    static bool MappedAddress(IPAddress address, HashSet<IPAddress> routed) =>
-        routed.Contains(address) || address.Equals(IPAddress.Any);
 
     [DllImport("iphlpapi.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
