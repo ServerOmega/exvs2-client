@@ -304,7 +304,7 @@ public class RoomIssuesTests
     }
 
     [Fact]
-    public async Task Two_players_who_could_not_connect_to_each_other_get_one_neutral_line_and_no_pills()
+    public async Task Two_players_who_could_not_connect_get_one_neutral_line_and_both_rows_marked()
     {
         await using var c = await TestClient.Start();
         c.Rt.Settings.SetupComplete = true;
@@ -315,20 +315,41 @@ public class RoomIssuesTests
             Seat(9000, "MATE") with { Issues = new[] { "pair" }, PairWith = pierre },
             Seat(9001, "PIERRE") with { Issues = new[] { "pair" }, PairWith = mate }) with { EndReason = "failed" };
         var room = await RoomOf(c, a.Id, snap, finish: true);
-        Assert.Null(SeatOf(room, "MATE")["issue"]);
-        Assert.Null(SeatOf(room, "PIERRE")["issue"]);
+        Assert.Equal("Pair connection failed", SeatOf(room, "MATE")["issue"]!["pill"]!.GetValue<string>());
+        Assert.Equal("pair", SeatOf(room, "PIERRE")["issue"]!["code"]!.GetValue<string>());
+        Assert.Null(SeatOf(room, "ALPHA")["issue"]);
         Assert.Equal("MATE and PIERRE couldn't connect to each other.", room["issueText"]!.GetValue<string>());
     }
 
     [Fact]
-    public async Task A_failed_room_nobody_can_be_named_for_says_a_players_game_could_not_connect()
+    public async Task A_one_sided_pair_report_does_not_name_an_unconfirmed_pair()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        var a = await CurrentRoomTests.MakeCard(c, 574, "ALPHA");
+        c.Rt.Parity.Here.Seen(a.Id);
+        var snap = Snap(Seat(a.Pilot, "ALPHA", you: true),
+            Seat(9000, "MATE") with { Issues = new[] { "pair" }, PairWith = SeatKeys.Pilot(Room, 9001) },
+            Seat(9001, "PIERRE")) with { EndReason = "failed" };
+        var room = await RoomOf(c, a.Id, snap, finish: true);
+        Assert.All(room["seats"]!.AsArray(), s => Assert.Null(s!["issue"]));
+        Assert.DoesNotContain("PIERRE", room["issueText"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("noshow")]
+    public async Task An_unattributed_failure_names_the_missing_reporting_sides_without_blaming_weak_signal(string reason)
     {
         await using var c = await TestClient.Start();
         c.Rt.Settings.SetupComplete = true;
         var a = await CurrentRoomTests.MakeCard(c, 575, "ALPHA");
         c.Rt.Parity.Here.Seen(a.Id);
-        var room = await RoomOf(c, a.Id, Snap(Seat(a.Pilot, "ALPHA", you: true), Seat(9000, "MATE")) with { EndReason = "failed" }, finish: true);
-        Assert.Equal("a player's game couldn't connect.", room["issueText"]!.GetValue<string>());
+        var room = await RoomOf(c, a.Id, Snap(Seat(a.Pilot, "ALPHA", you: true),
+            Seat(9000, "MATE") with { Bars = 1, PingMs = 159 }) with { EndReason = reason }, finish: true);
+        Assert.Equal("the server did not identify which player's connection failed.", room["issueText"]!.GetValue<string>());
+        Assert.Contains("Your hook has no player-specific", room["failureDetails"]!.GetValue<string>());
+        Assert.All(room["seats"]!.AsArray(), s => Assert.Null(s!["issue"]));
     }
 
     [Fact]
@@ -431,7 +452,7 @@ public class RoomIssuesTests
     }
 
     [Fact]
-    public async Task What_only_a_cab_here_saw_reads_as_your_game_and_puts_no_pill_on_the_player()
+    public async Task A_local_failure_names_the_peer_and_marks_only_that_row_as_an_observation()
     {
         await using var c = await TestClient.Start();
         c.Rt.Settings.SetupComplete = true;
@@ -445,7 +466,59 @@ public class RoomIssuesTests
         c.Rt.Parity.Room.InjectHookMemoForTest(Room, memo);
         var room = (await c.Get("api/room/current"))["rooms"]!.AsArray().Single()!;
         Assert.Equal("Your game couldn't connect to PIERRE.", room["issueLines"]!.AsArray().Single()!.GetValue<string>());
-        Assert.Null(SeatOf(room, "PIERRE")["issue"]);
+        Assert.Equal("local", SeatOf(room, "PIERRE")["issue"]!["code"]!.GetValue<string>());
+        Assert.Equal("Not reached by your game", SeatOf(room, "PIERRE")["issue"]!["pill"]!.GetValue<string>());
+        Assert.Contains("not proof", SeatOf(room, "PIERRE")["issue"]!["tip"]!.GetValue<string>());
+        Assert.Null(SeatOf(room, "MATE")["issue"]);
+    }
+
+    [Fact]
+    public void Duplicate_relay_slots_do_not_pick_an_arbitrary_player()
+    {
+        var memo = new HookRoomMemo(DateTimeOffset.UtcNow, "own", "folder", null,
+            new[] { new HookRoomLog.Fail(DateTime.Now, new[] { 2 }, "silent") }, null);
+        var room = Snap(Seat(1, "ALPHA", slot: 0), Seat(2, "MATE", slot: 1), Seat(3, "PIERRE", slot: 1));
+        var (by, unmatched) = ClientRoomIssues.LocalIssues(room, new[] { memo });
+        Assert.Empty(by);
+        Assert.True(unmatched);
+    }
+
+    [Fact]
+    public async Task An_unmapped_hook_failure_explains_the_missing_roster_mapping_and_marks_nobody()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        var a = await CurrentRoomTests.MakeCard(c, 576, "ALPHA");
+        c.Rt.Parity.Here.Seen(a.Id);
+        var now = DateTimeOffset.UtcNow;
+        c.Rt.Parity.Room.Apply(a.Id, RoomAnswer.InRoom,
+            Snap(Seat(a.Pilot, "ALPHA", slot: 0), Seat(9000, "MATE", slot: null)) with { EndReason = "failed" }, now);
+        c.Rt.Parity.Room.Apply(a.Id, RoomAnswer.NotInRoom, null, now.AddSeconds(5));
+        c.Rt.Parity.Room.InjectHookMemoForTest(Room, new HookRoomMemo(now, SeatKeys.Serial(Room, "SERIAL-" + a.Pilot), "folder", null,
+            new[] { new HookRoomLog.Fail(now.AddSeconds(1).LocalDateTime, new[] { 2 }, "silent") }, null));
+        var room = (await c.Get("api/room/current"))["rooms"]!.AsArray().Single()!;
+        Assert.Contains("could not be matched to the server's player roster", room["failureDetails"]!.GetValue<string>());
+        Assert.All(room["seats"]!.AsArray(), s => Assert.Null(s!["issue"]));
+    }
+
+    [Theory]
+    [InlineData(-31)]
+    [InlineData(40)]
+    public async Task Failures_outside_this_rooms_window_do_not_name_a_player(int seconds)
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        var a = await CurrentRoomTests.MakeCard(c, 577, "ALPHA");
+        c.Rt.Parity.Here.Seen(a.Id);
+        var now = DateTimeOffset.UtcNow;
+        c.Rt.Parity.Room.Apply(a.Id, RoomAnswer.InRoom,
+            Snap(Seat(a.Pilot, "ALPHA", slot: 0), Seat(9000, "MATE", slot: 1)) with { EndReason = "failed" }, now);
+        c.Rt.Parity.Room.Apply(a.Id, RoomAnswer.NotInRoom, null, now.AddSeconds(5));
+        c.Rt.Parity.Room.InjectHookMemoForTest(Room, new HookRoomMemo(now, SeatKeys.Serial(Room, "SERIAL-" + a.Pilot), "folder", null,
+            new[] { new HookRoomLog.Fail(now.AddSeconds(seconds).LocalDateTime, new[] { 2 }, "silent") }, null));
+        var room = (await c.Get("api/room/current"))["rooms"]!.AsArray().Single()!;
+        Assert.Null(SeatOf(room, "MATE")["issue"]);
+        Assert.DoesNotContain("MATE", room["issueText"]!.GetValue<string>());
     }
 
     [Fact]

@@ -298,6 +298,7 @@
       if (s.you) name.append(" ", el("span", { class: "pill", text: "you" }));
       else if (s.here) name.append(" ", el("span", { class: "pill", title: "A cab at this Client", text: "here" }));
       const rc = window.exvs2RegionChip ? window.exvs2RegionChip(s.region) : null; if (rc) name.append(" ", rc);
+      if (s.issue && s.issue.pill) name.append(" ", el("span", { class: "pill " + (s.issue.code === "local" || s.issue.code === "pair" ? "warn" : "bad"), "data-room-issue": s.issue.code || "", title: s.issue.tip || "", text: s.issue.pill }));
       if (s.loadExit && s.loadExit.pill) name.append(" ", el("span", { class: "pill bad", text: s.loadExit.pill }));
       else if (s.dropped) name.append(" ", el("span", { class: "pill bad", text: "Disconnected" }));
     }
@@ -307,7 +308,7 @@
     const ping = el("div", { class: "rsb-ping" }); paintPing(ping, s, live);
     const right = el("div", { class: "rsb-net" }, s.cpu ? null : (window.exvs2QIcon ? window.exvs2QIcon(s.bars, s.connection, s.serverRttMs) : null), ping);
     const score = s.battle && s.battle.score != null ? el("div", { class: "rsb-score", title: "Score" }, el("span", { class: "muted", text: "Score" }), el("b", { text: String(s.battle.score) })) : null;
-    const row = el("div", { class: "rsb-seat" + (s.you ? " me" : "") + (s.dropped ? " dropped" : "") }, art, who, score, right);
+    const row = el("div", { class: "rsb-seat" + (s.you ? " me" : "") + (s.dropped ? " dropped" : "") + (s.issue ? " connection-issue" : ""), "data-room-issue": s.issue ? s.issue.code : null }, art, who, score, right);
     row.dataset.seat = seatKey(s);
     return row;
   }
@@ -384,6 +385,7 @@
     // [2026-12-16] After the match, the same specific reason (no IPv6, a closed port, a failed connection check) is its own line.
     // "Match didn't start" and the live trouble line already include it.
     else if (!live && whyText) box.append(el("p", { class: "banner", "data-room-why": "", text: leadIn(whyText) }));
+    if (r.failureDetails) box.append(el("p", { class: "hint", "data-room-failure-details": "", text: r.failureDetails }));
     // [2026-12-11 room issues] the player's own connection: enable IPv6, UPnP or a forwarded UDP port (only sent for your own seat's router problem)
     if (r.selfHint) box.append(el("p", { class: "hint", "data-room-selfhint": "", text: r.selfHint }));
     const peerPanel = peerLinkPanel(r);
