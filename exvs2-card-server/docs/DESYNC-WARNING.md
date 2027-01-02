@@ -103,6 +103,8 @@ When a match never starts, Current room names players supported by the
 server's per-seat issue reports and marks their scoreboard rows, even when
 Network stats is hidden. A reported pair gets a neutral **Pair connection
 failed** label on both rows, not an accusation against either player.
+Both seats must uniquely identify each other. A saved battle result suppresses
+setup-failure observations even if the server has not supplied an end reason.
 
 A mapped failure from this PC's hook says **Your game couldn't connect to
 NAME** and uses an amber **Not reached by your game** label. This is a local

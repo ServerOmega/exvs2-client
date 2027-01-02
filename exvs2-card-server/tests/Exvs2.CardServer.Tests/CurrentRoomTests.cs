@@ -1099,12 +1099,15 @@ public class CurrentRoomTests
         }), now);
         var peers = new[] { (Serials[0], 16u, 21u, 0f), (Serials[1], 30u, 35u, 0f), (Serials[2], 80u, 700u, 0.1f), (Serials[3], 41u, 60u, 0f) };
         var playedNow = (ulong)now.AddSeconds(60).ToUnixTimeSeconds();
-        ctx.Cards.RecordResult(a.Id, a.Uid, "vsm-on", Payload(a.Pilot, 9000, 9001, 9002, 1001, true, Serials[0], peers, played: playedNow, battle: Winner), DateTimeOffset.FromUnixTimeSeconds((long)playedNow), 2, true, "Server A", apply: null);
+        ctx.Cards.RecordResult(a.Id, a.Uid, "vsm-on", Payload(a.Pilot, 9000, 9001, 9002, 1001, true, Serials[0], peers, room: room, played: playedNow, battle: Winner), DateTimeOffset.FromUnixTimeSeconds((long)playedNow), 2, true, "Server A", apply: null);
         watch.Apply(a.Id, RoomAnswer.NotInRoom, null, now.AddSeconds(70));
+        watch.InjectHookMemoForTest(room, new HookRoomMemo(now, SeatKeys.Serial(room, Serials[0]), "folder", null,
+            new[] { new HookRoomLog.Fail(now.LocalDateTime, new[] { 2 }, "silent") }, null));
 
         var r = (await c.Get("api/room/current"))["rooms"]!.AsArray().Single()!;
         Assert.Equal("finished", r["state"]!.GetValue<string>());
         Assert.NotNull(r["summary"]);
+        Assert.Null(r["failureDetails"]);
         Assert.False(r["neverStarted"]!.GetValue<bool>());
 
         Assert.False(ClientCurrentRoom.NeverStarted(live: false, ended: "drop", summary: null, droppedSeats: 0));

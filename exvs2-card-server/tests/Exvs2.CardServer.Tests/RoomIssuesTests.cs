@@ -321,6 +321,21 @@ public class RoomIssuesTests
         Assert.Equal("MATE and PIERRE couldn't connect to each other.", room["issueText"]!.GetValue<string>());
     }
 
+    [Fact]
+    public async Task A_one_sided_pair_report_does_not_name_an_unconfirmed_pair()
+    {
+        await using var c = await TestClient.Start();
+        c.Rt.Settings.SetupComplete = true;
+        var a = await CurrentRoomTests.MakeCard(c, 574, "ALPHA");
+        c.Rt.Parity.Here.Seen(a.Id);
+        var snap = Snap(Seat(a.Pilot, "ALPHA", you: true),
+            Seat(9000, "MATE") with { Issues = new[] { "pair" }, PairWith = SeatKeys.Pilot(Room, 9001) },
+            Seat(9001, "PIERRE")) with { EndReason = "failed" };
+        var room = await RoomOf(c, a.Id, snap, finish: true);
+        Assert.All(room["seats"]!.AsArray(), s => Assert.Null(s!["issue"]));
+        Assert.DoesNotContain("PIERRE", room["issueText"]!.GetValue<string>());
+    }
+
     [Theory]
     [InlineData("failed")]
     [InlineData("noshow")]

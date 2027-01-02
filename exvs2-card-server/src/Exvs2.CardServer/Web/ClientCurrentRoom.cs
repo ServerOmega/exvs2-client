@@ -1442,10 +1442,9 @@ public static class ClientCurrentRoom
             var serverIssues = g.SelectMany(x => x.Room.Room!.Seats).Where(x => x.Pk is not null && x.Issues is { Count: > 0 }).GroupBy(x => x.Pk!)
                 .ToDictionary(x => x.Key, x => (Codes: x.SelectMany(y => y.Issues!).Distinct().ToList(), Kind: x.Select(y => y.DeadKind).FirstOrDefault(k => k is not null),
                     PairWith: x.Select(y => y.PairWith).FirstOrDefault(k => k is not null)));
-            // a room that was played has nothing to explain (a dropped player is already shown)
-            var issuesOn = !(endReason == "played" && ended != "drop");
             // [2026-12-16 load exit] a saved result, or the server saying the match was played, is not "quit during loading"
             var playedMatch = endReason == "played" || sum is not null;
+            var issuesOn = !playedMatch || ended == "drop";
             var loadLines = new List<ClientRoomIssues.SeatIssue>();
             // [2026-12-14 prepare check] the newest connection-check result a cab here sent for this room (null = none)
             var prepareHp = PrepareCheckOf(ctx, localPilots, first, g.Max(x => x.Room.LastSeen));
@@ -1497,6 +1496,13 @@ public static class ClientCurrentRoom
                 if (issuesOn && !s.Cpu && s.Pk is not null && serverIssues.TryGetValue(s.Pk, out var si))
                 {
                     codes.AddRange(si.Codes); deadKind = si.Kind; pairWith = si.PairWith;
+                    // Partial or conflicting snapshots must not name an unconfirmed pair.
+                    if (codes.Contains(RoomIssueWire.Pair) && (pairWith is null || pairWith == s.Pk
+                        || !serverIssues.TryGetValue(pairWith, out var peer) || peer.PairWith != s.Pk
+                        || !peer.Codes.Contains(RoomIssueWire.Pair)
+                        || snap.Seats.Count(x => !x.Cpu && x.Pk == s.Pk) != 1
+                        || snap.Seats.Count(x => !x.Cpu && x.Pk == pairWith) != 1))
+                        codes.Remove(RoomIssueWire.Pair);
                     hadWords = si.Codes.Count > 0;
                     if (!own) codes.RemoveAll(RoomIssueWire.IsPort);   // an older matchmaker sends router words on every seat: not for others to see
                 }
@@ -1511,7 +1517,7 @@ public static class ClientCurrentRoom
                 var portIssue = loadKind is null && own && ClientRoomIssues.PortEvidence(codes, deadKind, ClientRoomIssues.ReachedDirectly(memos, s.Sk), v6)
                     ? ClientRoomIssues.DescribePort(you, codes) : null;
                 var loadIssue = loadKind is null ? null : ClientRoomIssues.LoadExitIssue(shownName, you, loadKind);
-                if (issue is null && loadKind is null && issuesOn && !s.Cpu && s.Pk is not null
+                if (issue is null && loadKind is null && !playedMatch && !s.Cpu && s.Pk is not null
                     && !codes.Contains(RoomIssueWire.Pair) && localIssues.ContainsKey(s.Pk))
                     issue = ClientRoomIssues.LocalLine(shownName);
                 if (loadIssue is not null) loadLines.Add(loadIssue);
@@ -1574,7 +1580,7 @@ public static class ClientCurrentRoom
                 issueLines.Add(ClientRoomIssues.PairLine(p.Name, p.You, other.Name, other.You, pairCause.TryGetValue(p.Pk, out var pc) ? pc : pairCause.TryGetValue(other.Pk, out var oc) ? oc : null));
             }
             // a failed room nobody can be named for (or a cab here heard a seat drop that can't be matched)
-            var missingEvidence = issuesOn && issueLines.Count == 0 && (unmatchedLocal || !live && (endReason is "failed" or "noshow"));
+            var missingEvidence = !playedMatch && issueLines.Count == 0 && (unmatchedLocal || !live && (endReason is "failed" or "noshow"));
             if (missingEvidence) issueLines.Add(ClientRoomIssues.MissingFailureEvidence(unmatchedLocal));
             // [2026-12-14 prepare check] the game's own check while preparing the match failed.
             // [2026-12-16] A drop before any battle is the same failed connection. When no line already names a cause, say the check
@@ -1597,7 +1603,7 @@ public static class ClientCurrentRoom
                 issueLines = issueLines.Select(l => l.Line).Distinct().ToList(),
                 // [2026-12-13] the banner body ("Match didn't start: " + this): every affected seat once, no router lines
                 issueText = ClientRoomIssues.Banner(issueLines),
-                failureDetails = issuesOn && loadLines.Count == 0 && (missingEvidence || unmatchedLocal)
+                failureDetails = !playedMatch && loadLines.Count == 0 && (missingEvidence || unmatchedLocal)
                     ? ClientRoomIssues.MissingFailureEvidence(unmatchedLocal).Tip : null,
                 // [2026-12-16 load exit] sentences for seats whose game quit or ended during loading (not lower-cased)
                 loadExitText = loadLines.Count == 0 ? null : string.Join(" ", loadLines.Select(l => l.Line).Distinct()),
