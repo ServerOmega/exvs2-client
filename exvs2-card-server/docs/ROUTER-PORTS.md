@@ -60,7 +60,8 @@ While a game is running, stale cab/LM settings are not rewritten underneath its 
 update the addresses and rebind the stand-in LM, then press Play again; the new process gets a fresh router mapping.
 On Windows the Client also reads the game's actual PID-owned UDP sockets. An unrouted game socket produces a warning
 in the Client and is not advertised as a successful port mapping, even when UPnP would accept the wrong internal address.
-This check still runs when automatic router mapping is off.
+This check still runs when automatic router mapping is off. A wildcard game socket uses the selected route's address
+for mapping, not whichever gateway Windows enumerates first.
 
 A stale bind can make Mix fall into CPU practice without reaching the matchmaking server. The warning describes that
 risk; it does not invent a search ticket or change the server's searching state. Explicit cancel and other matching modes
